@@ -12,6 +12,7 @@ produces:
   - ".data/raw/ricequant/FIELD_INDEX.md (扫描派生)"
   - "logs/ricequant/.quota/<date>.json (配额日志)"
   - "data/pipeline/sources/ricequant/config.yaml (新数据集注册)"
+  - "<user_path>/<name>.parquet + <name>.manifest.json (点状 repair bundle)"
 ---
 
 # /auto-data:ricequant — 米筐 RQData 数据运维
@@ -115,8 +116,8 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 任何数据操作前，按顺序检查:
 
 ```bash
-# 1. license + 网络连通性
-.venv/bin/python3 -c "import rqdatac; rqdatac.init(); print(rqdatac.info())"
+# 1. license + 网络连通性（安全输出；只打印 SDK 版本/CONNECTED）
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py check-connection
 
 # 2. 当前配额状态 (多账号汇总)
 .venv/bin/python3 agent/skills/data/ricequant/scripts/rq_quota.py status
@@ -130,6 +131,9 @@ head -5 .data/raw/ricequant/README.md  # 数据源总览
 - license 失败 → 提示用户检查 `config/settings.yaml` 的 `ricequant.license_key(s)` 或申请试用 `https://www.ricequant.com/welcome/trial/rqsdk-cloud`
 - 网络失败 → 检查 `ping www.ricequant.com`，配置代理后重试
 - 配额已耗尽 (全部账号被 API 标记 api_exhausted) → 等次日 0 点重置; 若 RQ 端已重置但本地标记/记账残留, 把 `logs/ricequant/.quota/<今日>*.json` 归档到 `stale_<日期>_after_quota_refresh/` (有先例目录)
+
+> **凭据日志硬门**: 禁止调用/打印 `rqdatac.info()`；其字符串包含完整 license。
+> 连接检查只能使用上面的 `check-connection`，输出不超过 `CONNECTED + rqdatac_version`。
 
 ---
 
@@ -575,6 +579,87 @@ datasets:
 
 # --workers 0 (默认) = 账号数 (每账号 1 进程); --batch-size 500 = 单日内按标的批大小
 ```
+
+#### repair patch — 本地 API 点状取数 + 本地/云端离线事务修复（2026-07-11）
+
+`fetch-daily` 是**整日全市场替换**，`backfill_gaps_cs_quote_1m.py` 是**缺口追加**；二者都不能用于“少数已存在 bar 的值异常”修复。云端又可能没有 RQData license/SDK，因此正式修复必须分成两个职责隔离的命令：
+
+1. `fetch-repair-patch`：只在有 RQData 的本机按 inventory 点状取数，生成很小的 parquet+manifest；**不读、不写 raw**。
+2. `apply-repair-patch`：本地和云端复用原 inventory + parquet + manifest 三件套，完全离线校验并事务修复年度 raw；**不 import/初始化 rqdatac**。
+
+执行前必须先取得用户对数据修复与本次 API 配额消耗的明确确认。
+
+```bash
+# 0) inventory：allow_empty 默认 false。只有实拉确认供应商返回 0 行且需要
+#    delete-only 的股日才能显式 true。停牌本身不是理由：在固定
+#    skip_suspended=false 口径下，600817.SH/2012-05-17 实际返回 240 根平盘零量 bar。
+# date,secu_code,allow_empty
+# 2012-05-17,600817.SH,false
+# 2012-05-17,600818.SH,false
+
+# 1) 本机联网点状取数：只生成 bundle，绝不碰 raw
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \
+  fetch-repair-patch \
+  --inventory /path/repair_stock_days.csv \
+  --patch /path/cn_cs_quote_1m_repair.parquet
+
+# 输出默认配对：
+# /path/repair_stock_days.csv               # scope 外部 SHA 锚，必须原样保留
+# /path/cn_cs_quote_1m_repair.parquet
+# /path/cn_cs_quote_1m_repair.manifest.json
+
+# 2) 本机先完全离线 dry-run，再应用；dataset-dir 可显式指向任意副本
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \
+  apply-repair-patch \
+  --inventory /path/repair_stock_days.csv \
+  --patch /path/cn_cs_quote_1m_repair.parquet \
+  --dataset-dir .data/raw/ricequant/cn_cs_quote_1m \
+  --dry-run
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \
+  apply-repair-patch \
+  --inventory /path/repair_stock_days.csv \
+  --patch /path/cn_cs_quote_1m_repair.parquet \
+  --dataset-dir .data/raw/ricequant/cn_cs_quote_1m
+
+# 3) 只上传上面三个小文件（原 inventory + patch + manifest，保持文件名和 SHA
+#    不变）；云端无需 rqdatac。
+#    若云端使用个人 COW overlay，先做完整计划：
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \
+  prepare-repair-overlay \
+  --shared-raw-root /lakebasedata/data/raw \
+  --personal-raw-root /lakebasedata/panyue/aqh-data/raw \
+  --dry-run
+
+# prepare dry-run 审核后去掉 --dry-run 应用。personal raw/ricequant/cn_cs_quote_1m
+# 三层必须是真目录；若 personal raw 当前是共享根 symlink，命令会 fail-closed，
+# 必须在用户批准后先只移除该个人 symlink，再重跑 prepare（绝不改共享源）。
+
+# 4) ECS/Pod 共享 Lakebase，任选 CPU 更强的 ECS 做离线 apply；先 dry-run。
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \
+  apply-repair-patch \
+  --inventory /lakebasedata/panyue/patch/repair_stock_days.csv \
+  --patch /lakebasedata/panyue/patch/cn_cs_quote_1m_repair.parquet \
+  --dataset-dir /lakebasedata/panyue/aqh-data/raw/ricequant/cn_cs_quote_1m \
+  --dry-run
+# 审核 manifest 中的 requested/empty/synthetic_fields/sha256 后去掉 --dry-run。
+```
+
+硬门：
+
+- API 口径锁死 `get_price(frequency='1m', adjust_type='none', skip_suspended=False)`，不依赖 SDK 默认值；停牌日保留并以前值填充平盘零量 bar。真实请求字段只含 `open/high/low/close/volume/total_turnover`；任一核心字段缺失硬失败。manifest `api_contract` 必须逐项固化该口径。
+- `num_trades` 在 2021-06-25 前官方不可用，补丁统一按该 dataset README 口径填 `0.0`，且 manifest 的 `synthetic_fields` 必须逐股日记录；不能把核心字段也用合成值兜底。
+- manifest 固化 API 口径、parquet Arrow schema、parquet SHA-256、inventory 文件名/SHA-256/rows、requested stock-days、显式 `allow_empty`、实际 empty stock-days、synthetic fields。apply 强制传原 inventory，逐字节 SHA 和 canonical scope 必须与 manifest 完全一致；manifest 自哈希不能单独扩张 delete scope。
+- API 空返回默认硬失败。只有 inventory 对该股日显式 `allow_empty=true` 时才允许 manifest 记录空股日，并在 apply 中执行 delete-only；不能凭“可能停牌”自动放行。
+- apply 按 stock-day **delete-then-insert**，不能仅覆盖同分钟键；这样 API bar 数变化和停牌空返回都不会残留旧 bar。delete-only 重跑时，只有 manifest/原 inventory 均为 `allow_empty=true` 且 patch 对该股日为 0 行，才允许写前 scope 已为 0 行；其他 missing-existing 一律失败。
+- apply 以一个 parquet row-group + 小 patch 为内存上限：输入/候选/写后都证明 `(secu_code,datetime)` 跨 row-group 严格递增唯一，并校验 `output=input-deleted+patch` 行数恒等式与写后 scope 精确相等；禁止整年 `pd.read_parquet` 物化。
+- 所有受影响年度先全部 staging，再统一原子 commit；任一年度写后验证失败，全部年度恢复原文件/软链。`KeyboardInterrupt/SystemExit` 也先恢复再原样传播；progress 只在整个跨年度事务成功后提交。
+- `.repair_patch_writer.lock` 使用 stdlib `fcntl.flock(LOCK_EX|LOCK_NB)` 覆盖 recovery→preflight→transaction→progress；锁文件可常驻但进程退出/崩溃自动释锁，第二个活跃 apply 直接失败，不能把首进程的活 journal 误判为崩溃事务。文件系统不支持可靠 flock 时 fail-closed。
+- dataset 同目录持久化 `.repair_patch_transaction.json`，记录 target/backup/staged/year/patch SHA。apply 每次开始先自动恢复旧 journal；恢复通过临时 hardlink/symlink 克隆 backup，不消费唯一备份，恢复完成并 fsync 后先删 journal 再清 backup，因此进程 SIGKILL/主机崩溃可幂等续恢复。
+- 新云文件系统上线前必须在目标 dataset 目录做 `fcntl.flock` 与 directory `fsync` 小文件 smoke；不支持时禁止 apply。当前实现会 fail-closed 并保留可恢复 journal/backup，不能为了兼容挂载而跳过持久化门。
+- 年度软链以 COW 变为个人真实文件，共享文件不变。同一 inventory+patch+manifest 可分别应用于本地 raw 与云端个人 raw，结果必须一致。
+- 正式修复后必须重建受影响 matrix 并重跑 `/auto-data:dq`，不能以 apply 命令成功替代数据质量验收。
+
+旧 `repair-price --inventory ...` 仅保留单机一步式兼容入口，底层写入同样是 row-group 流式；它不支持 `allow_empty/delete-only`，也不能承担跨机器传输。新任务一律使用两阶段命令。
 
 ### rq_quota.py — 多账号配额管理
 

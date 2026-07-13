@@ -457,7 +457,7 @@ def run_factor_group_backtests(
     results: dict[str, pd.Series | None] = {}
     if max_workers is None:
         import os
-        max_workers = max(1, min(16, (os.cpu_count() or 4) - 2))
+        max_workers = max(1, min(8, (os.cpu_count() or 4) - 2))
 
     with ProcessPoolExecutor(max_workers=max_workers, max_tasks_per_child=1) as pool:
         futures = {pool.submit(_run_single, spec): spec.label for spec in all_specs}

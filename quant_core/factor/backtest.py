@@ -159,16 +159,16 @@ class FactorScoreBacktestParams:
     start: str | None = _param(None, "回测起始日期，YYYY-MM-DD；为空则使用 score 起点。")
     end: str | None = _param(None, "回测结束日期，YYYY-MM-DD；为空则使用 score 终点。")
     entry_lag: int = _param(1, "建仓延迟，单位为交易日；1 表示 T 日信号在下一个交易日建仓。")
-    fuzzy_rebalance_start: bool = _param(True, "是否模糊调仓起点；True 会按调仓周期拆分不同起点并合并，False 只使用第一个起点。")
+    fuzzy_rebalance_start: bool = _param(False, "是否模糊调仓起点；True 会按调仓周期拆分不同起点并合并，False 只使用第一个起点。")
     direction: str = _param("high", "因子排序方向；high 表示高分为多头，low/ascending 表示低分为多头。")
-    winsorize_sigma: float | None = _param(3.0, "截面极值处理 sigma；None 表示不做极值处理。")
+    winsorize_sigma: float | None = _param(5.0, "截面极值处理 sigma；None 表示不做极值处理。")
     standardize: str = _param("rank_pct", "截面标准化方法：rank_pct、zscore、minmax、none。")
     neutralize_industry: bool = _param(False, "是否做行业中性化；为 True 时会按 industry_field 或 industry_scheme 加载行业分类。")
     neutralize_size: bool = _param(False, "是否做市值中性化；为 True 时会按 size_field 加载市值并对 log(size) 做截面 OLS 残差化。")
     industry_scheme: str | None = _param(None, "行业分类体系别名，如 sw/sws/申万、citic/zx/中信、csrc/证监会、gics；industry_field 优先级更高。")
     industry_field: str | None = _param(None, "行业分类 matrix 名；显式提供时覆盖 industry_scheme 的默认映射。")
     size_field: str | None = _param(None, "市值 matrix 名；neutralize_size=True 时使用，默认建议米筐流通市值。")
-    min_listing_days: int | None = _param(60, "IPO 剔除阈值，单位为自然日；标准回测默认剔除上市未满 60 天的股票。")
+    min_listing_days: int | None = _param(365, "IPO 剔除阈值，单位为自然日；标准回测默认剔除上市未满 365 天的股票。")
     exclude_st: bool = _param(True, "是否剔除 ST 股票；标准回测默认读取米筐 ST matrix 并剔除。")
     exclude_suspended: bool = _param(True, "是否剔除停牌股票；标准回测默认读取米筐 suspended matrix 并剔除。")
     exclude_untradeable: bool = _param(True, "是否剔除不可交易股票；有 tradeable/universe matrix 时生效。")
@@ -489,6 +489,7 @@ def run_score_backtest(
     write_legacy: bool = False,
     write_charts: bool = True,
     matrix_root: str | None = None,
+    max_workers: int | None = None,
 ) -> FactorScoreBacktestOutput:
     """Run the standardized score-based factor backtest and persist dataframes.
 
@@ -701,6 +702,7 @@ def run_score_backtest(
             target_universe=target_universe,
             benchmark_close=benchmark_close,
             matrix_root=matrix_root,
+            max_workers=max_workers,
         )
         warnings.extend(combined["warnings"])
         ic_series = _compute_ic_frame(

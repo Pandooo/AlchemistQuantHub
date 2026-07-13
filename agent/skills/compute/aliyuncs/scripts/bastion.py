@@ -48,7 +48,8 @@ CONFIG = ROOT / "config" / "auto_compute.yaml"
 _EOC = "__AQH_EOC__"
 _EOC_EMIT = 'echo "__AQH""_EOC__$?"'
 _EOC_RE = re.compile(r"__AQH_EOC__(\d+)")
-_SHELL_RE = r"\][#$]\s*$|Welcome to Alibaba|Last login:"
+_SHELL_RE = r"[#$]\s*$"
+_K8S_NAME_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$")
 
 
 # --------------------------------------------------------------------------- #
@@ -82,16 +83,24 @@ def load_lakebase() -> dict:
 
 
 def load_gpu_k8s() -> dict:
-    """Load GPU K8s config (namespace, container name)."""
+    """Load GPU K8s config (preferred pod, namespace, container name)."""
     import yaml
 
     with open(CONFIG, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
     k8s = (cfg.get("aliyuncs") or {}).get("gpu_k8s") or {}
     return {
+        "pod": k8s.get("pod") or k8s.get("default_pod", ""),
         "namespace": k8s.get("namespace", "nffund"),
         "container": k8s.get("container", "demo"),
     }
+
+
+def _k8s_name(value: str, label: str) -> str:
+    """Reject shell syntax in Kubernetes resource names before PTY injection."""
+    if not value or len(value) > 253 or not _K8S_NAME_RE.fullmatch(value):
+        raise SystemExit(f"[gpu] invalid Kubernetes {label}: {value!r}")
+    return value
 
 
 def default_rundir(remote: str) -> str:
@@ -180,19 +189,36 @@ def cmd_mfa(a: argparse.Namespace) -> int:
 
 
 def _select_asset(rundir: str, line: int) -> int:
-    # validated: `:{line}<Enter>` jumps to that host line and connects.
+    # The curses menu consumes command-mode input one terminal event at a time.
+    # Sending `:{line}<Enter>` as one FIFO write is racy: on the real bastion it
+    # can leave the cursor on the asset without connecting.  Feed the sequence
+    # as a human terminal would, then use a second Enter when the first one only
+    # applied the jump.
+    if line < 1:
+        raise SystemExit(f"[select] asset line must be >= 1, got {line}")
     since = _log_size(rundir)
-    _write_fifo(rundir, f":{line}".encode() + b"\r")
-    # the inner bastion->host hop can be slow ("Waiting for connection ...");
-    # wait generously for either the shell prompt or that progress marker first.
-    if _wait(rundir, _SHELL_RE + r"|Waiting for connection", timeout=15, since=since):
+    _write_fifo(rundir, b":")
+    time.sleep(0.2)
+    _write_fifo(rundir, str(line).encode())
+    time.sleep(0.2)
+    _write_fifo(rundir, b"\r")
+
+    # Some menu versions connect immediately; most only highlight the selected
+    # asset after this first Enter.  Do not wait 15 seconds before confirming it.
+    if _wait(rundir, _SHELL_RE, timeout=2, since=since):
+        print(f"[select] landed on target host shell (asset line {line})")
+        return 0
+    if re.search(r"Waiting for connection", _read_new(rundir, since)):
         if _wait(rundir, _SHELL_RE, timeout=25, since=since):
             print(f"[select] landed on target host shell (asset line {line})")
             return 0
-    # nothing happened -> jump may have only moved the cursor (multi-asset menu);
-    # a single Enter connects. Only reached when NO connection was in progress.
+        print(f"[select] connection started for asset line {line}, but shell prompt timed out")
+        return 1
+
+    # The jump highlighted the asset; a deliberate second Enter starts the hop.
+    time.sleep(0.5)
     _write_fifo(rundir, b"\r")
-    if _wait(rundir, _SHELL_RE, timeout=25, since=since):
+    if _wait(rundir, _SHELL_RE, timeout=40, since=since):
         print(f"[select] landed on target host shell (asset line {line})")
         return 0
     print(f"[select] jumped to line {line} but no shell prompt — check `screen`")
@@ -208,6 +234,12 @@ def cmd_run(a: argparse.Namespace) -> int:
     new = _read_new(rundir, since)
     sm = _EOC_RE.search(new)
     if not sm:
+        # A foreground command that outlives the local wait must not poison the
+        # shared PTY for every subsequent operation.  Long jobs belong under
+        # nohup; ordinary timed-out commands are interrupted and the shell is
+        # recovered before returning control.
+        _write_fifo(rundir, b"\x03")
+        _wait(rundir, _SHELL_RE, timeout=5, since=since)
         print(f"[run] TIMEOUT after {a.timeout}s (no completion sentinel). Partial output:\n")
         print(new[-2000:])
         return 124
@@ -281,59 +313,119 @@ def cmd_status(a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_gpu(a: argparse.Namespace) -> int:
-    """From cloud host, find and enter the GPU K8s Pod via kubectl exec."""
-    rundir = a.run or default_rundir(a.remote)
-    k8s = load_gpu_k8s()
-    ns, ctr = k8s["namespace"], k8s["container"]
-
-    # 1. Find the GPU pod name
+def _discover_gpu_pod(rundir: str, namespace: str, timeout: float) -> str:
+    """Discover exactly one Running pod only when no known pod exists."""
     since = _log_size(rundir)
-    find_cmd = f"kubectl get pod -n {ns} -o jsonpath='{{.items[0].metadata.name}}'"
+    find_cmd = (
+        f"kubectl get pod -n {namespace} --field-selector=status.phase=Running "
+        r"-o jsonpath='{range .items[*]}{.metadata.name}{\"\n\"}{end}'"
+    )
     payload = f"{find_cmd}; {_EOC_EMIT}".encode() + b"\r"
     _write_fifo(rundir, payload)
-    _wait(rundir, r"__AQH_EOC__\d+", timeout=15, since=since)
+    _wait(rundir, r"__AQH_EOC__\d+", timeout=timeout, since=since)
     new = _read_new(rundir, since)
     sm = _EOC_RE.search(new)
     if not sm:
-        print("[gpu] TIMEOUT finding GPU pod — check `screen`")
-        return 1
+        print("[gpu] TIMEOUT discovering a Running pod — check `screen`")
+        return ""
     rc = int(sm.group(1))
     body = new[: sm.start()]
-    lines = body.split("\n")
-    pod_name = ""
-    for line in reversed(lines[1:]):
-        if line.strip():
-            pod_name = line.strip()
-            break
-    if not pod_name or rc != 0:
-        print(f"[gpu] Failed to get pod name (rc={rc}). Output:\n{body}")
-        return 1
-    print(f"[gpu] Found GPU pod: {pod_name}")
+    if rc != 0:
+        print(f"[gpu] Pod discovery failed (rc={rc}). Output:\n{body}")
+        return ""
+    candidates = []
+    for line in body.split("\n")[1:]:
+        name = line.strip()
+        if name and _K8S_NAME_RE.fullmatch(name) and name not in candidates:
+            candidates.append(name)
+    if not candidates:
+        print("[gpu] Discovery returned no Running pod; provide --pod when the name is known")
+        return ""
+    if len(candidates) != 1:
+        print(f"[gpu] Discovery is ambiguous ({len(candidates)} Running pods):")
+        for name in candidates:
+            print(f"[gpu]   {name}")
+        print("[gpu] Refusing to select .items[0]; rerun with --pod <exact-name>")
+        return ""
+    print(f"[gpu] Discovered sole Running pod: {candidates[0]}")
+    return candidates[0]
 
-    # 2. kubectl exec into it
+
+def cmd_gpu(a: argparse.Namespace) -> int:
+    """Enter the preferred GPU Pod; discovery is an explicit fallback only."""
+    rundir = a.run or default_rundir(a.remote)
+    k8s = load_gpu_k8s()
+    ns = _k8s_name(k8s["namespace"], "namespace")
+    ctr = _k8s_name(k8s["container"], "container")
+    timeout = float(getattr(a, "timeout", 30.0))
+
+    cli_pod = getattr(a, "pod", "")
+    discover = bool(getattr(a, "discover", False))
+    pod_name = "" if discover else (cli_pod or k8s.get("pod", ""))
+    if pod_name:
+        pod_name = _k8s_name(pod_name, "pod")
+        source = "CLI" if cli_pod else "config"
+        print(f"[gpu] Using {source} pod directly (no kubectl get): {pod_name}")
+    else:
+        pod_name = _discover_gpu_pod(rundir, ns, min(timeout, 20.0))
+        if not pod_name:
+            return 1
+        pod_name = _k8s_name(pod_name, "pod")
+
+    # Keep this exact interactive entry shape.  A known pod must never depend
+    # on list permission/API latency or be replaced by the first item returned.
     since = _log_size(rundir)
     exec_cmd = f"kubectl exec -it {pod_name} -c {ctr} -n {ns} -- bash"
     _write_fifo(rundir, exec_cmd.encode() + b"\r")
-    # Broader shell-prompt pattern for K8s pod (root@...:/# or just #)
-    if _wait(rundir, r"[#\$]\s*$", timeout=20, since=since):
+
+    # A failed kubectl exec also returns to a `#` prompt on the cloud host.  A
+    # prompt alone is therefore insufficient proof that we entered the pod.
+    if not _wait(rundir, r"[#\$]\s*$", timeout=timeout, since=since):
+        _write_fifo(rundir, b"\x03")
+        _wait(rundir, _SHELL_RE, timeout=5, since=since)
+        print("[gpu] Did not reach a shell prompt after exact kubectl exec — check `screen`")
+        print("[gpu] Timed-out kubectl was interrupted so the cloud-host shell remains usable")
+        return 1
+    probe_since = _log_size(rundir)
+    probe = (
+        f"if [ \"$(hostname)\" = \"{pod_name}\" ]; then "
+        'echo "__AQH_GPU""_READY__$(hostname)"; else '
+        'echo "__AQH_GPU""_WRONG_SHELL__$(hostname)"; fi'
+    )
+    _write_fifo(rundir, probe.encode() + b"\r")
+    _wait(rundir, r"__AQH_GPU_(?:READY|WRONG_SHELL)__[^\s]+", timeout=8, since=probe_since)
+    probe_out = _read_new(rundir, probe_since)
+    ready = re.search(r"__AQH_GPU_READY__([^\s]+)", probe_out)
+    wrong = re.search(r"__AQH_GPU_WRONG_SHELL__([^\s]+)", probe_out)
+    if ready:
         print(f"[gpu] Entered GPU pod: {pod_name}")
         print("[gpu] Use `run` to execute commands inside the pod")
         print("[gpu] To exit: `send 'exit' --enter` or `key ctrl-d`")
         return 0
-    print("[gpu] Did not reach GPU pod shell — check `screen`")
+    if wrong:
+        print(f"[gpu] kubectl exec returned to non-pod shell: {wrong.group(1)}")
+    else:
+        print("[gpu] Shell reached but pod identity probe timed out")
+    print("[gpu] Exact command was used; inspect `screen` for the kubectl error")
     return 1
 
 
 def cmd_tunnel(a: argparse.Namespace) -> int:
-    """Open a local SSH port-forward tunnel via ~C escape for rsync/scp.
+    """Open an explicitly targeted, experimental SSH local forward via ~C.
 
-    Requires EnableEscapeCommandline=yes (set in cmd_login). After tunnel is
-    up, rsync can go through the forwarded port to reach the cloud host's
-    lakebase storage directly.
+    The forwarding target is resolved from the outer bastion SSH transport,
+    not from the interactively selected asset shell.  Therefore localhost:22
+    is *not* a proven route to that asset and is intentionally rejected.
     """
     rundir = a.run or default_rundir(a.remote)
     lb = load_lakebase()
+    target_host = getattr(a, "target_host", "")
+    if not target_host:
+        print("[tunnel] disabled without --target-host: outer localhost is the bastion, not the selected asset")
+        print("[tunnel] use `upload` for the current deployment; only use a verified reachable asset address")
+        return 2
+    if not re.fullmatch(r"[A-Za-z0-9.-]+", target_host):
+        raise SystemExit(f"[tunnel] invalid target host: {target_host!r}")
     since = _log_size(rundir)
 
     # ~C must be at start of line; send Enter first, then ~C
@@ -347,11 +439,12 @@ def cmd_tunnel(a: argparse.Namespace) -> int:
         print("[tunnel] (the ~C escape only works on the SSH client, not inside kubectl exec)")
         return 1
 
-    fwd = f"-L {a.local_port}:localhost:{a.remote_port}"
+    fwd = f"-L {a.local_port}:{target_host}:{a.remote_port}"
     _write_fifo(rundir, fwd.encode() + b"\r")
     time.sleep(1)
     print(f"[tunnel] port forward sent: {fwd}")
-    print(f"[tunnel] now in another terminal:")
+    print("[tunnel] experimental transport only; target SSH authentication must still be verified")
+    print("[tunnel] now in another terminal:")
     lakebase = lb["cloud_host_mount"]
     ns = lb["personal_ns"]
     print(f"  rsync -avz -e 'ssh -p {a.local_port} -o StrictHostKeyChecking=no root@localhost' \\")
@@ -359,16 +452,56 @@ def cmd_tunnel(a: argparse.Namespace) -> int:
     return 0
 
 
+def _build_upload_archive(path_args: list[str]) -> tuple[bytes, list[tuple[Path, str]]]:
+    """Build an archive whose members retain paths relative to the AQH root.
+
+    ``basename`` is intentionally forbidden here: uploading two files named
+    ``SKILL.md`` from different skills would otherwise overwrite one another
+    at the remote root.  Inputs outside AQH are also rejected so extraction
+    can never escape or smuggle an unrelated local file into the deployment.
+    """
+    import io
+    import tarfile
+
+    root = ROOT.resolve(strict=True)
+    sources: list[tuple[Path, str]] = []
+    seen: set[str] = set()
+    for raw in path_args:
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            candidate = ROOT / candidate
+        try:
+            source = candidate.resolve(strict=True)
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(f"upload path not found: {raw}") from exc
+        try:
+            relative = source.relative_to(root)
+        except ValueError as exc:
+            raise ValueError(f"upload path must stay inside AQH root: {raw}") from exc
+        arcname = relative.as_posix()
+        if arcname in {"", "."}:
+            raise ValueError("uploading the entire AQH root is not allowed; name explicit paths")
+        if arcname in seen:
+            raise ValueError(f"duplicate upload path: {arcname}")
+        seen.add(arcname)
+        sources.append((source, arcname))
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for source, arcname in sources:
+            tar.add(source, arcname=arcname)
+    return buf.getvalue(), sources
+
+
 def cmd_upload(a: argparse.Namespace) -> int:
     """Upload local code to lakebase via tar+base64 through the PTY session.
 
     Packs the specified local paths into a tar.gz, base64-encodes, and sends
-    in chunks through the active PTY session. Slower than tunnel+rsync but
-    works through the interactive bastion without extra SSH auth.
+    in chunks through the active PTY session. It works through the interactive
+    bastion without assuming an unverified direct SSH route to the asset.
     """
     import base64
-    import io
-    import tarfile
+    import hashlib
 
     rundir = a.run or default_rundir(a.remote)
     lb = load_lakebase()
@@ -376,18 +509,22 @@ def cmd_upload(a: argparse.Namespace) -> int:
     ns = lb["personal_ns"]
     remote_path = a.dest or f"{lakebase}/{ns}/aqh"
 
-    # 1. Create tar.gz of specified paths
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for path in a.paths:
-            if os.path.exists(path):
-                tar.add(path, arcname=os.path.basename(path))
-                print(f"[upload] added: {path}")
-            else:
-                print(f"[upload] WARNING: {path} not found, skipping")
-    raw_size = len(buf.getvalue())
-    b64 = base64.b64encode(buf.getvalue()).decode()
-    print(f"[upload] tar.gz={raw_size} bytes, base64={len(b64)} chars -> {remote_path}")
+    # 1. Create tar.gz while preserving AQH-root-relative paths.  Missing or
+    # out-of-root inputs fail closed; a partial deployment is never uploaded.
+    try:
+        archive, sources = _build_upload_archive(a.paths)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"[upload] REFUSED: {exc}")
+        return 2
+    for source, arcname in sources:
+        print(f"[upload] added: {source} -> {arcname}")
+    raw_size = len(archive)
+    archive_sha256 = hashlib.sha256(archive).hexdigest()
+    b64 = base64.b64encode(archive).decode()
+    print(
+        f"[upload] tar.gz={raw_size} bytes, sha256={archive_sha256}, "
+        f"base64={len(b64)} chars -> {remote_path}"
+    )
 
     if not b64:
         print("[upload] nothing to upload")
@@ -405,16 +542,24 @@ def cmd_upload(a: argparse.Namespace) -> int:
         since = _log_size(rundir)
         _write_fifo(rundir, f"{cmd}; {_EOC_EMIT}".encode() + b"\r")
         _wait(rundir, r"__AQH_EOC__\d+", timeout=10, since=since)
+        chunk_out = _read_new(rundir, since)
+        chunk_done = _EOC_RE.search(chunk_out)
         idx = i // chunk_size + 1
+        if not chunk_done or int(chunk_done.group(1)) != 0:
+            rc = int(chunk_done.group(1)) if chunk_done else "timeout"
+            print(f"[upload] FAILED sending chunk {idx}/{total} (rc={rc}); aborting")
+            return 1
         if idx % 20 == 0 or idx == total:
             print(f"[upload] sent chunk {idx}/{total}")
 
-    # 3. Decode and extract on remote
+    # 3. Decode, verify the exact compressed archive, then extract on remote.
     since = _log_size(rundir)
+    remote_q = _q(remote_path)
     extract_cmd = (
-        f"mkdir -p {remote_path} && "
-        f"cat /tmp/_aqh_upload.b64 | base64 -d | tar xzf - -C {remote_path} && "
-        f"rm -f /tmp/_aqh_upload.b64"
+        f"base64 -d /tmp/_aqh_upload.b64 > /tmp/_aqh_upload.tgz && "
+        f"echo '{archive_sha256}  /tmp/_aqh_upload.tgz' | sha256sum -c - && "
+        f"mkdir -p {remote_q} && tar xzf /tmp/_aqh_upload.tgz -C {remote_q} && "
+        f"rm -f /tmp/_aqh_upload.b64 /tmp/_aqh_upload.tgz"
     )
     _write_fifo(rundir, f"{extract_cmd}; {_EOC_EMIT}".encode() + b"\r")
     _wait(rundir, r"__AQH_EOC__\d+", timeout=30, since=since)
@@ -472,11 +617,16 @@ def main() -> int:
 
     sub.add_parser("screen", parents=[common]).set_defaults(fn=cmd_screen)
 
-    sub.add_parser("gpu", parents=[common]).set_defaults(fn=cmd_gpu)
+    s = sub.add_parser("gpu", parents=[common])
+    s.add_argument("--pod", default="", help="known pod name; overrides config and skips discovery")
+    s.add_argument("--discover", action="store_true", help="ignore configured pod and discover a Running pod")
+    s.add_argument("--timeout", type=float, default=30.0, help="seconds to wait for pod shell")
+    s.set_defaults(fn=cmd_gpu)
 
     s = sub.add_parser("tunnel", parents=[common])
     s.add_argument("--local-port", type=int, default=2222, help="local port for forward")
     s.add_argument("--remote-port", type=int, default=22, help="remote port (cloud host ssh)")
+    s.add_argument("--target-host", default="", help="explicit host reachable from outer bastion transport")
     s.set_defaults(fn=cmd_tunnel)
 
     s = sub.add_parser("upload", parents=[common])
