@@ -54,7 +54,7 @@ quant_core/data/rqalpha_bridge/
                             + listed_date 解码合约 (matrix_name + encoding + epoch)
 ```
 
-调用方传给 `RQAlphaPlusRunner.run()` 的覆盖项 (`stock_fields=`, `index_fields=`, `listed_date_mapping=`, `matrix_root=`) 会透传到 mod_config, 由 Mod 内部解析.
+调用方传给 `RQAlphaPlusRunner.run()` 的覆盖项 (`stock_fields=`, `index_fields=`, `listed_date_mapping=`, `matrix_root=`) 会透传到 mod_config, 由 Mod 内部解析。普通 matrix-store 路径的逐股票完整结构化 bar 使用 DataSource 级有界 LRU，默认 `structured_bar_cache_size=8192`，可覆盖典型单市场全股票工作集；跨市场或更大 universe 可在 `run()` 显式调大，较小内存预算可调小。mmap/PIT 截面路径不使用这份逐股票历史缓存。
 
 ## 最小可跑示例
 

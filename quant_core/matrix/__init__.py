@@ -14,6 +14,7 @@ catalog / governance / PIT query / md_generator 等) 物理统一收束于本包
 
 """
 
+from quant_core.matrix import store
 from quant_core.matrix.auditor import MatrixAuditFinding, MatrixAuditor, MatrixAuditReport
 from quant_core.matrix.base import (
     BaseMatrix,
@@ -54,15 +55,34 @@ from quant_core.matrix.matrix_class_registry import (
 from quant_core.matrix.matrix_query import MatrixAdapter
 from quant_core.matrix.matrix_updater import MatrixUpdater
 from quant_core.matrix.meta_sync import extract_matrix_meta, md_meta_from_matrix_class
+from quant_core.matrix.preload import (
+    MatrixPreloadBuildError,
+    MatrixPreloadBundle,
+    MatrixPreloadError,
+    MatrixPreloadFrameSemantics,
+    MatrixPreloadIdentityError,
+    MatrixPreloadIntegrityError,
+    MatrixPreloadUnsupportedDtypeError,
+    cleanup_matrix_preload_bundle,
+    validate_matrix_preload_bundle,
+)
 from quant_core.matrix.runner import MatrixRunner, matrix_topological_layers
 from quant_core.matrix.sync import MatrixSyncResult, post_matrix_operation
-from quant_core.matrix import store
 
 __all__ = [
     # ── 目录式单日存储层 (2026-07 存储改造) ─────────────────────────────────
     "store",
     # ── 稳定工具 (原 quant_core.data.matrix 导出) ────────────────────────────
     "MatrixAdapter",
+    "MatrixPreloadBundle",
+    "MatrixPreloadError",
+    "MatrixPreloadFrameSemantics",
+    "MatrixPreloadBuildError",
+    "MatrixPreloadIntegrityError",
+    "MatrixPreloadIdentityError",
+    "MatrixPreloadUnsupportedDtypeError",
+    "validate_matrix_preload_bundle",
+    "cleanup_matrix_preload_bundle",
     "MatrixBuilder",
     "MatrixUpdater",
     "MatrixAuditor",

@@ -295,3 +295,39 @@ def test_upload_archive_rejects_duplicate_members(tmp_path, monkeypatch, bastion
 
     with pytest.raises(ValueError, match="duplicate upload path"):
         bastion._build_upload_archive(["tests/sample.py", str(file_path)])
+
+
+def test_upload_chunk_payload_stays_below_canonical_pty_limit(bastion):
+    chunk = "A" * bastion._PTY_UPLOAD_CHUNK_SIZE
+
+    payload = bastion._upload_chunk_payload(chunk)
+
+    assert len(payload) < bastion._PTY_CANONICAL_LINE_LIMIT
+    assert payload.endswith(b'echo "__AQH""_EOC__$?"\r')
+
+
+def test_upload_refuses_large_archive_before_fifo(monkeypatch, bastion):
+    too_large = b"x" * (bastion._PTY_UPLOAD_MAX_ARCHIVE_BYTES + 1)
+    monkeypatch.setattr(
+        bastion,
+        "_build_upload_archive",
+        lambda _paths: (too_large, [(Path("/tmp/source"), "source")]),
+    )
+    monkeypatch.setattr(
+        bastion,
+        "load_lakebase",
+        lambda: {"cloud_host_mount": "/lakebase", "personal_ns": "panyue"},
+    )
+    monkeypatch.setattr(
+        bastion,
+        "_write_fifo",
+        lambda *_args, **_kwargs: pytest.fail("oversized archive must not touch PTY"),
+    )
+    args = argparse.Namespace(
+        remote="panyue",
+        run="/tmp/aqh-bastion-test",
+        paths=["source"],
+        dest="",
+    )
+
+    assert bastion.cmd_upload(args) == 2

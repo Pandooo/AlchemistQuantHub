@@ -10,6 +10,15 @@ from quant_core.matrix import *  # noqa: F401,F403
 
 __all__ = [
     "MatrixAdapter",
+    "MatrixPreloadBundle",
+    "MatrixPreloadError",
+    "MatrixPreloadFrameSemantics",
+    "MatrixPreloadBuildError",
+    "MatrixPreloadIntegrityError",
+    "MatrixPreloadIdentityError",
+    "MatrixPreloadUnsupportedDtypeError",
+    "validate_matrix_preload_bundle",
+    "cleanup_matrix_preload_bundle",
     "MatrixBuilder",
     "MatrixUpdater",
     "MatrixAuditor",

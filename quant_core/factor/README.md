@@ -251,6 +251,8 @@ RiceQuant 交易日历 matrix, 不再从依赖矩阵交集推断交易日:
 
 地区由依赖/价格 matrix 名中的 `cn` / `hk` 自动识别。非日频字段的 `ffill`、
 `sparse_ffill`、`calendar_fill`、回测调仓与持有期窗口都沿该地区标准交易日历对齐。
+`month_end` / `week_end` 会先在完整交易日历上求官方月末 / ISO 周末，
+再与 score 日期精确相交；如 score 截止在月中或周中，不会回退到该期最后一个可见日。
 
 ---
 
@@ -321,12 +323,17 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 
 ## score / analysis 边界 (★ 2026-05-28)
 
-`FactorRunner.run()` 只负责 score 计算, 不接受 `rebalance_period` / `n_groups` / `entry_lag`。这些参数属于后续分析层, 调用方必须从研究报告或 SPEC 显式传给 `quant_core.factor.backtest.run_score_backtest()`:
+`FactorRunner.run()` 只负责 score 计算, 不接受 `rebalance_mode` / `rebalance_period` / `n_groups` / `entry_lag`。这些参数属于后续分析层, 调用方必须从研究报告或 SPEC 显式传给 `quant_core.factor.backtest.run_score_backtest()`:
 
-- `rebalance_period`: 组合调仓周期, 也是标准回测的收益评价窗口/持有期, 单位为交易日。例如 T 日收盘后得到 score, `entry_lag=1`, 报告写 T+1 收盘到 T+11 收盘, 则传 `rebalance_period=10`。
+- `rebalance_mode`: `month_end` 为官方月末信号、`week_end` 为官方周末信号、`fixed_interval` 为从首个有效 score 起的固定交易日间隔。默认仍为 `month_end`；严格周调仓必须显式使用 `week_end`，不能用 `fixed_interval=5` 代替。
+- `rebalance_period`: 收益评价 horizon, 单位为交易日。`fixed_interval` 中它同时是调仓间隔且必填；`month_end` / `week_end` 中只决定 IC / forward-return horizon，不改变 calendar 调仓日，缺省分别为 21 / 5。例如 T 日 score、`entry_lag=1`、T+1 收盘到 T+11 收盘，则传 `rebalance_period=10`。
 - `entry_lag`: 建仓延迟。标准低频因子策略为 T 日得到因子, T+1 建仓, 因而 `entry_lag=1`
 - `n_groups`: 分层组数。例如用户裁决 20 组则传 `n_groups=20`
-- `benchmark`: 默认名称为 `偏股混合基金指数`；若未提供 `benchmark_field` / `benchmark_close`, 标准回测会退化为测试池等权基准并写入 `warnings.json`。
+- `benchmark`: 默认名称为 `偏股混合基金指数`。显式传 `equal_weight` / `ew` 且未给 `benchmark_close` 时，引擎会用同一调仓日程和可投资池单独跑一条 RQAlpha 等权 NET 组合，不使用分组 NAV 均值代替。旧的非等权名称在缺基准数据时仍保持兼容 fallback 并写入 `warnings.json`。
+- `executor`: 可选共享 `concurrent.futures.ProcessPoolExecutor`。默认 `None` 仍由每次调用独立创建 RQAlpha 进程池；显式传入时必须使用 `multiprocessing.get_context("spawn")` 且 `max_tasks_per_child=1`，否则在数据加载/任务提交前 fail-fast。多个互不重叠的 score 回测可共享全局任务队列，但每个 RQAlpha 子进程只执行一个任务，避免引擎全局状态跨回测污染；ThreadPool 与可复用进程池明确拒绝。
+- `equal_weight_cache`: 可选的 batch-local `EqualWeightSingleFlight`。只对完整 `_RunSpec`（调仓计划、区间、universe、matrix root、目标仓位）逐项完全相同的显式等权基准复用同一个 Future；不持久化、不跨 coordinator 生命周期，也不复用候选自身的分组回测。默认 `None`，历史行为不变。
+- `matrix_preload`: 可选、spawn-safe 的本机只读 mmap bundle v2 描述。批量研究由 coordinator 经 `MatrixAdapter.load_frame()` 对每张依赖 matrix 只读一次完整物理双索引帧，并另外调用 `semantic_metadata()` 固化 `index_nlevels/watermark/event_state_snapshot/non_pit/non_pit_warning`；逐帧 `frame_source_identities` 与 `frame_semantics` 在 manifest/descriptor 中严格分离。worker attach 时缺任一语义、语义与物理索引不符或 identity 不匹配均直接失败，禁止回退远端 matrix 存储；non-PIT warning 在磁盘与 preload 路径一致发出。逐 bar 行情仍调用 `get_matrix(T=当前 bar, start=当前 bar, end=当前 bar)`，未来修订不会因预载而提前可见。
+- `use_running_total_optimization`: 默认 `False`。显式开启后，等权逐股下单使用一次组合总值读取加逐单实际现金/权益增量，避免全市场组合每一单都重新扫描全部持仓。部分成交按实际增量计入，拒单、无成交或仅冻结资金不会被误判为算法差异；每次调仓的所有订单调用结束后，引擎只额外读取一次 `account.total_value` 并与增量总值校验，未知 broker/mod 导致其他持仓或会计分量改变时立即 `RuntimeError`，禁止修正后继续。该开关必须先在目标 RQAlpha 版本上通过独立进程的 trades/NAV/fee golden A/B；未通过时保持关闭，不能以性能理由改变成交语义。
 - `winsorize_sigma` / `standardize`: 评价层截面预处理, 必须由 SPEC 显式声明；若 `BaseFactor.post_processing` 已经定义最终因子值, 评价层可传 `winsorize_sigma=None` / `standardize="none"` 作为显式 no-op。
 - `neutralize_industry` / `neutralize_size`: 评价层中性化。行业字段走 `industry_field` 的 PIT 状态面板; 市值字段走 `size_field` 并对 `log(size)` 做截面 OLS 残差化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
 - `PostProcess.params["source"]`: 因子值阶段的可选分叉来源。未声明时接上一执行步骤; 声明 `"raw"` 或前序 step name 时, 该步骤从指定结果执行, 用于同时产出原始、市值中性、行业中性、市值行业中性等并行口径。
@@ -406,6 +413,7 @@ standard = run_score_backtest(
     result.factor_values,
     "tmp/factor_backtest/MOMENTUM_1M",
     FactorScoreBacktestParams(
+        rebalance_mode="month_end",
         rebalance_period=20,
         n_groups=10,
         universe="all_market",

@@ -1,8 +1,8 @@
-# lakebase-mount.service — PolarFS /lakebasedata 挂载 systemd 纳管
+# lakebase-mount.service — PolarFS /lakebase 挂载 systemd 纳管
 # 背景: 2026-07-06 fuse 守护 (裸 nohup) 死亡导致全盘 I/O 挂死; 纳管后 Restart=always 自愈。
 # 安装: bin/pool/install_pool_services.sh; 密钥: /root/.lakebase.env (LAKEBASE_TOKEN=..., 0600)
 [Unit]
-Description=AQH PolarFS lakebase mount (/lakebasedata)
+Description=AQH PolarFS lakebase mount (/lakebase)
 After=network-online.target
 Wants=network-online.target
 
@@ -10,9 +10,9 @@ Wants=network-online.target
 Type=simple
 EnvironmentFile=/root/.lakebase.env
 # 启动前清掉可能残留的死挂载点 (幂等; 失败忽略)
-ExecStartPre=-/usr/bin/umount -l /lakebasedata
-ExecStart=/usr/sbin/lakebase-client-latest mount ${LAKEBASE_TOKEN} /lakebasedata --backup-meta=0 --no-sharing=true --prefetch=0 --cache-size=0 --max-readahead=0 --skip-dir-mtime=100s --max-readers=16 --max-uploads=50 --max-fuse-io=1024K --no-agent=true --no-bgjob=true
-ExecStop=/usr/bin/umount /lakebasedata
+ExecStartPre=-/usr/bin/umount -l /lakebase
+ExecStart=/usr/sbin/lakebase-client-latest mount ${LAKEBASE_TOKEN} /lakebase --backup-meta=0 --no-sharing=true --prefetch=0 --cache-size=0 --max-readahead=0 --skip-dir-mtime=100s --max-readers=16 --max-uploads=50 --max-fuse-io=1024K --no-agent=true --no-bgjob=true
+ExecStop=/usr/bin/umount /lakebase
 Restart=always
 RestartSec=5
 

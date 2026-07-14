@@ -23,11 +23,12 @@
 
 | 参数 | 当前值 | 默认值 | 是否非默认/必填 | 来源 | 影响 | 备注 |
 |---|---:|---:|---|---|---|---|
-| `rebalance_period` | `10` | 无 | 必填 | 📖 pX / [假设] | 收益评价窗口/持有期 | legacy `horizons` 换算到此参数 |
+| `rebalance_mode` | `month_end` / `week_end` / `fixed_interval` | `month_end` | 非默认时必填 | 📖 pX / [假设] | 信号日调度 | 严格周调仓用 `week_end`; `fixed_interval=5` 不等价 |
+| `rebalance_period` | `10` | calendar: `21` / `5`; fixed: 无 | 必填 | 📖 pX / [假设] | 收益评价 horizon | fixed 时同时是调仓间隔; calendar 时不改变官方期末日 |
 | `entry_lag` | `1` | `1` | 建议显式 | 📖 pX / [假设] | T 日 score 到建仓日延迟 | T+1 建仓=1 |
 | `n_groups` | `10` | `10` | 建议显式 | 📖 pX / [假设] | 分组数量 | 十分组=10, 二十分组=20 |
 | `direction` | `high` | `high` | 非默认时必填 | 📖 pX / [假设] | 高分/低分做多方向 | `low`/`ascending` 表示低分做多 |
-| `benchmark` | `偏股混合基金指数` | `偏股混合基金指数` | 非默认时必填 | 📖 pX / [假设] | 基准名称 | 无基准数据会退化等权并写 warnings |
+| `benchmark` | `偏股混合基金指数` / `equal_weight` | `偏股混合基金指数` | 非默认时必填 | 📖 pX / [假设] | 基准名称 | `equal_weight`/`ew` 独立跑同日程同池 RQAlpha NET 基准; 非 group NAV 均值 |
 | `benchmark_field` | — | `None` | 非默认时必填 | 📖 pX / [假设] | 基准收盘价 matrix | 指数/基金指数收盘价 |
 | `universe` | `all_market` / ... | `None` | 非默认时必填 | 📖 pX / [假设] | 回测股票池裁剪 | 可与 score universe 一致 |
 | `start` | `YYYY-MM-DD` | `None` | 非默认时必填 | 📖 pX / [假设] | Backtest 起点 | 空则用 score 起点 |
@@ -78,7 +79,8 @@
 
 ## 规则
 
-- `rebalance_period` 是 `run_score_backtest()` 必填参数；旧 `horizons` 只能作为来源或兼容说明。
+- `rebalance_mode` 必须准确表达 calendar 期末或 fixed interval；严格周调仓只用 `week_end`。
+- `rebalance_period` 是 `run_score_backtest()` 唯一收益评价 horizon；旧 `horizons` 只能作为来源或兼容说明。`fixed_interval` 中它还是调仓间隔，calendar mode 中不改变官方期末日。
 - score 与 backtest 的 `adj_factor_field` 默认使用米筐复权因子；原文明确不复权时写 `不复权` / `raw`，或运行时用 `--disable-adj-factor`。
 - `winsorize_sigma` / `standardize` 必须显式写当前值；若因子值已在 `BaseFactor.post_processing` 完成处理，backtest 端写 `None` / `none` 作为显式 no-op。
 - 同一类截面处理不得在 factor post_process 和 backtest preprocess 中无说明重复执行；若处理域不同，必须在 `7.2.1` 写清楚。

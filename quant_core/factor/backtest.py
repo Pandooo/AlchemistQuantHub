@@ -11,9 +11,11 @@ import json
 import math
 import time
 import uuid
+from collections.abc import Iterable
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -21,7 +23,6 @@ import pandas as pd
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 from quant_core.factor.execute import _load_standard_trading_calendar
 from quant_core.scorer import grouping_test, ic_score
-
 
 DEFAULT_BENCHMARK_NAME = "偏股混合基金指数"
 DEFAULT_RQ_CLOSE_FIELD = "ricequant_cn_eq_stock_quote_1d_close"
@@ -150,22 +151,44 @@ class FactorScoreBacktestParams:
     window, ranking direction, and cross-sectional preprocessing.
     """
 
-    rebalance_mode: str = _param("month_end", "调仓模式: month_end (每月末最后交易日调仓) 或 fixed_interval (固定N日调仓). 月末模式忽略 rebalance_period.")
-    rebalance_period: int | None = _param(None, "因子调仓周期/收益评价窗口, 单位为交易日; 仅 fixed_interval 模式使用.")
-    benchmark: str = _param(DEFAULT_BENCHMARK_NAME, "基准名称或基准矩阵列名; 默认接受偏股混合基金指数, 缺少基准数据时退化为等权基准并写入 warnings.")
-    benchmark_field: str | None = _param(None, "基准收盘价 matrix 名；用于从 MatrixAdapter 自动加载指数/基金指数收盘价。")
+    rebalance_mode: str = _param(
+        "month_end",
+        "调仓模式: month_end (月末最后交易日), week_end (周末最后交易日) "
+        "或 fixed_interval (固定N日). calendar 模式只有显式选择时生效.",
+    )
+    rebalance_period: int | None = _param(
+        None,
+        "收益评价窗口, 单位为交易日; fixed_interval 中同时是调仓间隔且必填; "
+        "month_end/week_end 中仅作显式评价 horizon, 缺省分别为 21/5.",
+    )
+    benchmark: str = _param(
+        DEFAULT_BENCHMARK_NAME,
+        "基准名称或基准矩阵列名; equal_weight/ew 会独立运行同池等权 RQAlpha 组合; "
+        "旧的其他名称缺少基准数据时保留 group NAV 均值兼容 fallback 并写入 warnings.",
+    )
+    benchmark_field: str | None = _param(
+        None, "基准收盘价 matrix 名；用于从 MatrixAdapter 自动加载指数/基金指数收盘价。"
+    )
     n_groups: int = _param(10, "分组数量；10 表示十分组，最高/最低组由 direction 决定。")
     universe: str | None = _param(None, "测试股票池；先按此池裁剪 score，再在池内做极值、中性化和标准化。")
     start: str | None = _param(None, "回测起始日期，YYYY-MM-DD；为空则使用 score 起点。")
     end: str | None = _param(None, "回测结束日期，YYYY-MM-DD；为空则使用 score 终点。")
     entry_lag: int = _param(1, "建仓延迟，单位为交易日；1 表示 T 日信号在下一个交易日建仓。")
-    fuzzy_rebalance_start: bool = _param(False, "是否模糊调仓起点；True 会按调仓周期拆分不同起点并合并，False 只使用第一个起点。")
+    fuzzy_rebalance_start: bool = _param(
+        False, "是否模糊调仓起点；True 会按调仓周期拆分不同起点并合并，False 只使用第一个起点。"
+    )
     direction: str = _param("high", "因子排序方向；high 表示高分为多头，low/ascending 表示低分为多头。")
     winsorize_sigma: float | None = _param(5.0, "截面极值处理 sigma；None 表示不做极值处理。")
     standardize: str = _param("rank_pct", "截面标准化方法：rank_pct、zscore、minmax、none。")
-    neutralize_industry: bool = _param(False, "是否做行业中性化；为 True 时会按 industry_field 或 industry_scheme 加载行业分类。")
-    neutralize_size: bool = _param(False, "是否做市值中性化；为 True 时会按 size_field 加载市值并对 log(size) 做截面 OLS 残差化。")
-    industry_scheme: str | None = _param(None, "行业分类体系别名，如 sw/sws/申万、citic/zx/中信、csrc/证监会、gics；industry_field 优先级更高。")
+    neutralize_industry: bool = _param(
+        False, "是否做行业中性化；为 True 时会按 industry_field 或 industry_scheme 加载行业分类。"
+    )
+    neutralize_size: bool = _param(
+        False, "是否做市值中性化；为 True 时会按 size_field 加载市值并对 log(size) 做截面 OLS 残差化。"
+    )
+    industry_scheme: str | None = _param(
+        None, "行业分类体系别名，如 sw/sws/申万、citic/zx/中信、csrc/证监会、gics；industry_field 优先级更高。"
+    )
     industry_field: str | None = _param(None, "行业分类 matrix 名；显式提供时覆盖 industry_scheme 的默认映射。")
     size_field: str | None = _param(None, "市值 matrix 名；neutralize_size=True 时使用，默认建议米筐流通市值。")
     min_listing_days: int | None = _param(365, "IPO 剔除阈值，单位为自然日；标准回测默认剔除上市未满 365 天的股票。")
@@ -173,27 +196,57 @@ class FactorScoreBacktestParams:
     exclude_suspended: bool = _param(True, "是否剔除停牌股票；标准回测默认读取米筐 suspended matrix 并剔除。")
     exclude_untradeable: bool = _param(True, "是否剔除不可交易股票；有 tradeable/universe matrix 时生效。")
     close_field: str | None = _param(DEFAULT_RQ_CLOSE_FIELD, "股票收盘价 matrix 名；默认使用米筐日频 close。")
-    adj_factor_field: str | None = _param(DEFAULT_RQ_ADJ_FACTOR_FIELD, "复权因子 matrix 名；默认使用米筐日频 adj_factor，设为 None 表示不复权。")
-    tradeable_field: str | None = _param(DEFAULT_RQ_TRADEABLE_FIELD, "可交易/全市场成员 matrix 名；tradeable 未传入且需要 mask 时使用。")
+    adj_factor_field: str | None = _param(
+        DEFAULT_RQ_ADJ_FACTOR_FIELD, "复权因子 matrix 名；默认使用米筐日频 adj_factor，设为 None 表示不复权。"
+    )
+    tradeable_field: str | None = _param(
+        DEFAULT_RQ_TRADEABLE_FIELD, "可交易/全市场成员 matrix 名；tradeable 未传入且需要 mask 时使用。"
+    )
     st_field: str | None = _param(DEFAULT_RQ_ST_FIELD, "ST 状态 matrix 名；exclude_st=True 且 st 未传入时使用。")
-    suspended_field: str | None = _param(DEFAULT_RQ_SUSPENDED_FIELD, "停牌状态 matrix 名；exclude_suspended=True 且 suspended 未传入时使用。")
-    listed_date_field: str | None = _param(DEFAULT_RQ_LISTED_DATE_FIELD, "上市日期 matrix 名；min_listing_days 非空且 listed_days 未传入时用它计算上市天数。")
+    suspended_field: str | None = _param(
+        DEFAULT_RQ_SUSPENDED_FIELD, "停牌状态 matrix 名；exclude_suspended=True 且 suspended 未传入时使用。"
+    )
+    listed_date_field: str | None = _param(
+        DEFAULT_RQ_LISTED_DATE_FIELD,
+        "上市日期 matrix 名；min_listing_days 非空且 listed_days 未传入时用它计算上市天数。",
+    )
     autocorr_lags: tuple[int, ...] = _param((1, 5, 20), "因子自相关统计的滞后期，单位为 score 行频。")
-    long_methods: tuple[str, ...] | str = _param(DEFAULT_LONG_METHODS, "多头定义方式：group_top、top30、top50、top100；topN 表示按因子截面取前 N 只 (等权持有)。")
-    label_windows: tuple[str, ...] | str = _param(DEFAULT_LABEL_WINDOWS, "每期截面标签回看窗口：1w、1m、1q、half_year、1y、ytd、3y。")
-    barra_fields: tuple[str, ...] | str | None = _param(None, "Barra/CNE5 风格暴露 matrix 名集合；提供后会在各多头截面内计算因子值与风格暴露相关性。")
-    output_items: tuple[str, ...] | str | None = _param(None, "标准回测产物选择；None/all 表示全量，可用 summary、barra_regression、style、diagnostics、charts 等名称或别名。")
-    require_universe_preprocess: bool = _param(True, "设置 universe 时是否强制要求评价层极值处理和标准化口径显式声明；None/none 可表示显式不做。")
-    write_processed_score: bool = _param(True, "是否落盘 processed_score.parquet；批量 no-png 分析可关闭以避免重复保存大面板。")
+    long_methods: tuple[str, ...] | str = _param(
+        DEFAULT_LONG_METHODS, "多头定义方式：group_top、top30、top50、top100；topN 表示按因子截面取前 N 只 (等权持有)。"
+    )
+    label_windows: tuple[str, ...] | str = _param(
+        DEFAULT_LABEL_WINDOWS, "每期截面标签回看窗口：1w、1m、1q、half_year、1y、ytd、3y。"
+    )
+    barra_fields: tuple[str, ...] | str | None = _param(
+        None, "Barra/CNE5 风格暴露 matrix 名集合；提供后会在各多头截面内计算因子值与风格暴露相关性。"
+    )
+    output_items: tuple[str, ...] | str | None = _param(
+        None,
+        "标准回测产物选择；None/all 表示全量，可用 summary、barra_regression、style、diagnostics、charts 等名称或别名。",
+    )
+    require_universe_preprocess: bool = _param(
+        True, "设置 universe 时是否强制要求评价层极值处理和标准化口径显式声明；None/none 可表示显式不做。"
+    )
+    write_processed_score: bool = _param(
+        True, "是否落盘 processed_score.parquet；批量 no-png 分析可关闭以避免重复保存大面板。"
+    )
 
     def normalized_rebalance_periods(self) -> tuple[int, ...]:
-        if self.rebalance_mode == "month_end":
-            return (21,)
-        if self.rebalance_period is None:
+        mode = str(self.rebalance_mode)
+        if self.rebalance_period is not None:
+            period = int(self.rebalance_period)
+            if period <= 0:
+                raise ValueError("rebalance_period must be positive")
+        else:
+            period = None
+        if mode == "month_end":
+            return (period if period is not None else 21,)
+        if mode == "week_end":
+            return (period if period is not None else 5,)
+        if mode != "fixed_interval":
+            raise ValueError("rebalance_mode must be 'month_end', 'week_end', or 'fixed_interval'")
+        if period is None:
             raise ValueError("rebalance_period must be explicit for fixed_interval mode")
-        period = int(self.rebalance_period)
-        if period <= 0:
-            raise ValueError("rebalance_period must be positive")
         return (period,)
 
     def main_rebalance_period(self) -> int:
@@ -206,10 +259,9 @@ class FactorScoreBacktestParams:
         return _normalize_label_windows(self.label_windows)
 
     def validate(self) -> None:
-        if self.rebalance_mode not in ("month_end", "fixed_interval"):
-            raise ValueError("rebalance_mode must be 'month_end' or 'fixed_interval'")
-        if self.rebalance_mode == "fixed_interval":
-            self.normalized_rebalance_periods()
+        if self.rebalance_mode not in ("month_end", "week_end", "fixed_interval"):
+            raise ValueError("rebalance_mode must be 'month_end', 'week_end', or 'fixed_interval'")
+        self.normalized_rebalance_periods()
         self.normalized_long_methods()
         self.normalized_label_windows()
         if int(self.n_groups) <= 1:
@@ -315,10 +367,7 @@ def compute_forward_returns(
     """Compute forward buy-and-hold returns from a close matrix."""
 
     lag = max(int(entry_lag), 0)
-    return {
-        int(period): close.shift(-(lag + int(period))).divide(close.shift(-lag)) - 1.0
-        for period in periods
-    }
+    return {int(period): close.shift(-(lag + int(period))).divide(close.shift(-lag)) - 1.0 for period in periods}
 
 
 def compute_single_period_return(close: pd.DataFrame) -> pd.DataFrame:
@@ -489,7 +538,11 @@ def run_score_backtest(
     write_legacy: bool = False,
     write_charts: bool = True,
     matrix_root: str | None = None,
+    matrix_preload: dict[str, Any] | None = None,
     max_workers: int | None = None,
+    executor: ProcessPoolExecutor | None = None,
+    equal_weight_cache: Any | None = None,
+    use_running_total_optimization: bool = False,
 ) -> FactorScoreBacktestOutput:
     """Run the standardized score-based factor backtest and persist dataframes.
 
@@ -502,7 +555,24 @@ def run_score_backtest(
         close: Adjusted close panel. If absent, ``params.close_field`` is used.
         write_charts: Whether to render standard ``charts/*.png`` outputs from
             the persisted DataFrame outputs.
+        executor: Optional caller-owned ``ProcessPoolExecutor`` for independent
+            RQAlpha group runs. It must use ``spawn`` and
+            ``max_tasks_per_child=1``; invalid pools fail before data loading.
+            ``None`` preserves the historical per-call process pool.
+        equal_weight_cache: Optional batch-local single-flight cache for exact
+            duplicate explicit equal-weight RQAlpha runs.
+        matrix_preload: Optional local read-only mmap bundle descriptor passed
+            to each isolated RQAlpha worker. ``None`` preserves ordinary reads.
+        use_running_total_optimization: Explicit opt-in for the algebraically
+            equivalent per-order total-value update path. Defaults to False.
     """
+
+    if executor is not None:
+        from quant_core.factor.rqalpha_group_backtest import (
+            _validate_shared_rqalpha_executor,
+        )
+
+        _validate_shared_rqalpha_executor(executor)
 
     params = _coerce_score_backtest_params(params)
     params.validate()
@@ -521,8 +591,14 @@ def run_score_backtest(
 
     score = _normalize_frame(_load_frame(score_path), "score")
     warnings: list[str] = []
+    schedule_trade_dates: pd.DatetimeIndex | None = None
     if needs_price or close is not None:
         close = _load_close_frame(params, score, close=close, data_loader=data_loader)
+        # Calendar schedules must identify the exchange's official period end,
+        # even when params.end or the score waterline cuts a week/month short.
+        # _load_close_frame intentionally carries look-ahead calendar rows; keep
+        # that calendar before _slice_window trims the evaluation panels.
+        schedule_trade_dates = pd.DatetimeIndex(close.index).drop_duplicates().sort_values()
         benchmark_close = _normalize_benchmark_frame(
             params,
             benchmark_close,
@@ -629,19 +705,20 @@ def run_score_backtest(
             for field in _split_string_tuple(params.barra_fields)
         }
     barra_factors = {
-        name: _normalize_frame(frame, name)
-        for name, frame in (barra_factors or {}).items()
-        if frame is not None
+        name: _normalize_frame(frame, name) for name, frame in (barra_factors or {}).items() if frame is not None
     }
 
-    if needs_price and benchmark_close is None and str(params.benchmark or "").lower() not in {"", "equal_weight", "ew"}:
+    if (
+        needs_price
+        and benchmark_close is None
+        and str(params.benchmark or "").lower() not in {"", "equal_weight", "ew"}
+    ):
         warnings.append(
-            f"benchmark {params.benchmark!r} has no benchmark_close/path/field; fallback to universe equal-weight benchmark"
+            f"benchmark {params.benchmark!r} has no benchmark_close/path/field; "
+            "legacy fallback to group-NAV mean approximation"
         )
     close_for_mask = (
-        close
-        if close is not None
-        else pd.DataFrame(True, index=score.index, columns=score.columns, dtype=bool)
+        close if close is not None else pd.DataFrame(True, index=score.index, columns=score.columns, dtype=bool)
     )
     eligibility = _build_eligibility_mask(
         score,
@@ -701,8 +778,13 @@ def run_score_backtest(
             tradeable=tradeable_for_eval,
             target_universe=target_universe,
             benchmark_close=benchmark_close,
+            trade_dates=schedule_trade_dates,
             matrix_root=matrix_root,
+            matrix_preload=matrix_preload,
             max_workers=max_workers,
+            executor=executor,
+            equal_weight_cache=equal_weight_cache,
+            use_running_total_optimization=use_running_total_optimization,
         )
         warnings.extend(combined["warnings"])
         ic_series = _compute_ic_frame(
@@ -858,10 +940,14 @@ def coverage_series_from_scores(
         if isinstance(attr_membership, pd.DataFrame):
             membership = attr_membership
     if isinstance(membership, pd.DataFrame):
-        membership = membership.reindex(
-            index=factor_values.index,
-            columns=factor_values.columns,
-        ).fillna(False).astype(bool)
+        membership = (
+            membership.reindex(
+                index=factor_values.index,
+                columns=factor_values.columns,
+            )
+            .fillna(False)
+            .astype(bool)
+        )
         universe_mask = universe_mask & membership
 
     denominator = universe_mask.sum(axis=1).astype(float)
@@ -884,16 +970,25 @@ def _load_frame(value: str | Path | pd.DataFrame) -> pd.DataFrame:
 def _normalize_frame(frame: pd.DataFrame, name: str = "frame") -> pd.DataFrame:
     if frame is None:
         raise ValueError(f"{name} is required")
-    out = frame.copy()
+    # Normalization only replaces axis metadata or creates a new object for an
+    # actual row/column reordering.  Keep an already-normalized wide matrix on
+    # its original read-only/mmap value blocks; callers below treat normalized
+    # inputs as immutable and allocate their own masks/returns before writing.
+    out = frame.copy(deep=False)
     if isinstance(out.index, pd.MultiIndex) and out.index.nlevels == 2:
         level_names = list(out.index.names)
         drop_level = "ann_date" if "ann_date" in level_names else 0
-        out = out.reset_index(level=drop_level, drop=True)
-        out = out[~out.index.duplicated(keep="last")]
+        out.index = out.index.droplevel(drop_level)
+        keep = ~out.index.duplicated(keep="last")
+        if not bool(keep.all()):
+            out = out.loc[keep]
     out.index = pd.to_datetime(out.index)
-    out = out.sort_index()
+    if not out.index.is_monotonic_increasing:
+        out = out.sort_index()
     out.columns = pd.Index([str(c) for c in out.columns])
-    return out.sort_index(axis=1)
+    if not out.columns.is_monotonic_increasing:
+        out = out.sort_index(axis=1)
+    return out
 
 
 def _series_asof_to_index(series: pd.Series, index: pd.Index) -> pd.Series:
@@ -1323,9 +1418,7 @@ def coverage_frame(
         "target_coverage": (target_numer / target_denom).fillna(0.0).clip(0, 1).astype("float64"),
     }
     if target_universe is not None:
-        data["market_coverage"] = (
-            (market_numer / market_denom).fillna(0.0).clip(0, 1).astype("float64")
-        )
+        data["market_coverage"] = (market_numer / market_denom).fillna(0.0).clip(0, 1).astype("float64")
     return pd.DataFrame(data, index=score.index)
 
 
@@ -1700,10 +1793,7 @@ def _long_method_membership_frames(
     """Boolean score-date membership masks for each long definition."""
 
     methods = params.normalized_long_methods()
-    out = {
-        method: pd.DataFrame(False, index=score.index, columns=score.columns, dtype=bool)
-        for method in methods
-    }
+    out = {method: pd.DataFrame(False, index=score.index, columns=score.columns, dtype=bool) for method in methods}
     tradeable_mask = _mask_like(tradeable, score.index, score.columns, default=False)
     target_mask = _mask_like(target_universe, score.index, score.columns, default=True)
     for dt in score.index:
@@ -2075,10 +2165,18 @@ def _compute_single_start_daily_nav(
         if signal_dt not in score.index:
             continue
         row = score.loc[signal_dt]
-        signal_eligible = tradeable.loc[signal_dt].reindex(row.index).fillna(False) if signal_dt in tradeable.index else pd.Series(False, index=row.index)
+        signal_eligible = (
+            tradeable.loc[signal_dt].reindex(row.index).fillna(False)
+            if signal_dt in tradeable.index
+            else pd.Series(False, index=row.index)
+        )
         entry_dt = calendar[entry_pos]
         entry_eligible = tradeable.loc[entry_dt].reindex(row.index).fillna(False)
-        universe_eligible = target_mask.loc[signal_dt].reindex(row.index).fillna(False) if signal_dt in target_mask.index else pd.Series(True, index=row.index)
+        universe_eligible = (
+            target_mask.loc[signal_dt].reindex(row.index).fillna(False)
+            if signal_dt in target_mask.index
+            else pd.Series(True, index=row.index)
+        )
         eligible = signal_eligible & entry_eligible & universe_eligible
         labels = _group_labels(row.where(eligible), int(params.n_groups))
         if labels.empty:
@@ -2086,9 +2184,7 @@ def _compute_single_start_daily_nav(
         window_idx = calendar[entry_pos : exit_pos + 1]
         if len(window_idx) < 2:
             continue
-        top_label = int(labels.max())
         bottom_label = int(labels.min())
-        top_members = labels.index[labels == top_label]
         bottom_members = labels.index[labels == bottom_label]
         all_members = labels.index
         window = close.iloc[entry_pos : exit_pos + 1].reindex(columns=all_members)
@@ -2103,13 +2199,17 @@ def _compute_single_start_daily_nav(
         if benchmark_close is None:
             bench_ret = _returns_from_relative_window(relative_nav, pd.Index(all_members), window_idx)
         else:
-            bench_ret = _benchmark_window_returns(
-                close,
-                benchmark_close,
-                pd.Index(all_members),
-                entry_pos=entry_pos,
-                exit_pos=exit_pos,
-            ).reindex(window_idx).fillna(0.0)
+            bench_ret = (
+                _benchmark_window_returns(
+                    close,
+                    benchmark_close,
+                    pd.Index(all_members),
+                    entry_pos=entry_pos,
+                    exit_pos=exit_pos,
+                )
+                .reindex(window_idx)
+                .fillna(0.0)
+            )
         for method in long_methods:
             members = _select_long_members(row.where(eligible), labels, method)
             if len(members) == 0:
@@ -2174,10 +2274,7 @@ def _average_nav_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
     for frame in frames[1:]:
         union = union.union(frame.index)
     union = pd.DatetimeIndex(union).sort_values()
-    aligned = [
-        sparse_observation_asof_to_calendar(frame, union).fillna(1.0)
-        for frame in frames
-    ]
+    aligned = [sparse_observation_asof_to_calendar(frame, union).fillna(1.0) for frame in frames]
     return sum(aligned) / len(aligned)
 
 
@@ -2199,9 +2296,7 @@ def _build_daily_staggered_nav(  # deprecated: replaced by rqalpha_group_backtes
     )
     sequence_items = [(idx, seq) for idx, seq in enumerate(sequences)]
     allow_fixed_offset_fallback = (
-        not params.fuzzy_rebalance_start
-        and len(sequences) == 1
-        and params.main_rebalance_period() > 1
+        not params.fuzzy_rebalance_start and len(sequences) == 1 and params.main_rebalance_period() > 1
     )
     if allow_fixed_offset_fallback:
         all_offsets = _signal_date_sequences(
@@ -2248,9 +2343,7 @@ def _build_daily_staggered_nav(  # deprecated: replaced by rqalpha_group_backtes
         )
         if allow_fixed_offset_fallback:
             if offset != 0:
-                warnings.append(
-                    f"fixed rebalance offset 0 had no valid window; used first valid offset {offset}"
-                )
+                warnings.append(f"fixed rebalance offset 0 had no valid window; used first valid offset {offset}")
             break
     if not nav_frames:
         raise ValueError("cannot build score backtest nav: no valid rebalance window")
@@ -2267,7 +2360,9 @@ def _build_daily_staggered_nav(  # deprecated: replaced by rqalpha_group_backtes
     start_offset = pd.concat(offset_frames, axis=1).sort_index() if offset_frames else pd.DataFrame()
     return {
         "long_nav": long_nav,
-        "long_short_returns": returns[long_short_cols].copy() if long_short_cols else pd.DataFrame(index=long_nav.index),
+        "long_short_returns": returns[long_short_cols].copy()
+        if long_short_cols
+        else pd.DataFrame(index=long_nav.index),
         "group_nav": group_nav,
         "start_offset_long_nav": start_offset,
         "warnings": warnings,
@@ -2346,7 +2441,9 @@ def _ic_stats(ic_series: pd.DataFrame, rebalance_period: int) -> tuple[float, fl
         return float("nan"), float("nan")
     mean = float(s.mean())
     std = float(s.std(ddof=1))
-    icir = mean / std * math.sqrt(252.0 / max(int(rebalance_period), 1)) if std and not math.isnan(std) else float("nan")
+    icir = (
+        mean / std * math.sqrt(252.0 / max(int(rebalance_period), 1)) if std and not math.isnan(std) else float("nan")
+    )
     return mean, icir
 
 
@@ -2404,7 +2501,9 @@ def _long_method_summary_frame(
                 ),
                 "annualized_return": ann,
                 "max_drawdown": mdd,
-                "volatility": float(ret.dropna().std(ddof=1) * math.sqrt(252.0)) if len(ret.dropna()) >= 2 else float("nan"),
+                "volatility": float(ret.dropna().std(ddof=1) * math.sqrt(252.0))
+                if len(ret.dropna()) >= 2
+                else float("nan"),
                 "sharpe": _sharpe(ret),
                 "calmar": ann / abs(mdd) if mdd and not math.isnan(mdd) and abs(mdd) > 1e-12 else float("nan"),
                 "long_short_cumulative_return": (
@@ -2447,9 +2546,7 @@ def _summary_frame(
         "sharpe": _sharpe(long.pct_change(fill_method=None).fillna(0.0)),
         "calmar": long_ann / abs(mdd) if mdd and not math.isnan(mdd) and abs(mdd) > 1e-12 else float("nan"),
         "long_short_cumulative_return": (
-            float((1.0 + ls_ret.fillna(0.0)).cumprod().iloc[-1] - 1.0)
-            if len(ls_ret)
-            else float("nan")
+            float((1.0 + ls_ret.fillna(0.0)).cumprod().iloc[-1] - 1.0) if len(ls_ret) else float("nan")
         ),
         "ic": ic_mean,
         "icir": icir,
@@ -2488,9 +2585,7 @@ def _summary_by_year_frame(
                     else float("nan")
                 ),
                 "long_relative_return": (
-                    float(rel_y.iloc[-1] / rel_y.iloc[0] - 1.0)
-                    if len(rel_y) >= 2 and rel_y.iloc[0]
-                    else float("nan")
+                    float(rel_y.iloc[-1] / rel_y.iloc[0] - 1.0) if len(rel_y) >= 2 and rel_y.iloc[0] else float("nan")
                 ),
                 "max_drawdown": _max_drawdown(long_y),
                 "relative_max_drawdown": _max_drawdown(rel_y),
@@ -2678,7 +2773,9 @@ def _period_label_frame(
                 win_idx = _label_window_dates(dates, pos, horizon)
                 nav = long_nav.loc[win_idx, nav_col].dropna()
                 ret = returns.loc[win_idx, long_ret_col].dropna() if long_ret_col in returns else pd.Series(dtype=float)
-                rel_ret = returns.loc[win_idx, rel_ret_col].dropna() if rel_ret_col in returns else pd.Series(dtype=float)
+                rel_ret = (
+                    returns.loc[win_idx, rel_ret_col].dropna() if rel_ret_col in returns else pd.Series(dtype=float)
+                )
                 mdd = _max_drawdown(nav)
                 ann = _annualized_return(nav)
                 row: dict[str, Any] = {
@@ -2691,9 +2788,7 @@ def _period_label_frame(
                         else float("nan")
                     ),
                     "relative_return": (
-                        float((1.0 + rel_ret.fillna(0.0)).prod() - 1.0)
-                        if len(rel_ret)
-                        else float("nan")
+                        float((1.0 + rel_ret.fillna(0.0)).prod() - 1.0) if len(rel_ret) else float("nan")
                     ),
                     "max_drawdown": mdd,
                     "volatility": float(ret.std(ddof=1) * math.sqrt(252.0)) if len(ret) >= 2 else float("nan"),
@@ -2709,7 +2804,7 @@ def _period_label_frame(
                     for col in bsub.columns:
                         col_str = str(col)
                         if col_str.startswith(prefix):
-                            row[f"barra_corr_{col_str[len(prefix):]}"] = float(bsub[col].mean(skipna=True))
+                            row[f"barra_corr_{col_str[len(prefix) :]}"] = float(bsub[col].mean(skipna=True))
                 if not barra_regression.empty:
                     ridx = pd.DatetimeIndex(barra_regression.index)
                     rmask = (ridx >= win_idx.min()) & (ridx <= win_idx.max()) if len(win_idx) else []
@@ -2719,9 +2814,9 @@ def _period_label_frame(
                         col_str = str(col)
                         if not col_str.startswith(prefix):
                             continue
-                        metric = col_str[len(prefix):]
+                        metric = col_str[len(prefix) :]
                         if metric.startswith("beta__"):
-                            row[f"barra_beta_{metric[len('beta__'):]}"] = float(rsub[col].mean(skipna=True))
+                            row[f"barra_beta_{metric[len('beta__') :]}"] = float(rsub[col].mean(skipna=True))
                         elif metric in {"r2", "adj_r2", "n_obs"}:
                             row[f"barra_reg_{metric}"] = float(rsub[col].mean(skipna=True))
                 rows.append(row)
@@ -2808,9 +2903,13 @@ def _write_legacy_outputs(
         if "group_returns" in group_payload:
             group_payload["group_returns"].to_parquet(out_dir / f"groups_{period}d_group_returns.parquet")
         if "long_short_nav" in group_payload:
-            group_payload["long_short_nav"].to_frame(name="long_short_nav").to_parquet(out_dir / f"groups_{period}d_long_short_nav.parquet")
+            group_payload["long_short_nav"].to_frame(name="long_short_nav").to_parquet(
+                out_dir / f"groups_{period}d_long_short_nav.parquet"
+            )
         if "long_short_returns" in group_payload:
-            group_payload["long_short_returns"].to_frame(name="long_short_returns").to_parquet(out_dir / f"groups_{period}d_long_short_returns.parquet")
+            group_payload["long_short_returns"].to_frame(name="long_short_returns").to_parquet(
+                out_dir / f"groups_{period}d_long_short_returns.parquet"
+            )
 
 
 def _safe_float(value: Any) -> float | None:

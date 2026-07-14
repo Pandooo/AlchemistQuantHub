@@ -14,10 +14,14 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPLORATION = ROOT / "factor" / "panyue" / "abcm_research" / "exploration"
+CLOUD_DEPLOY = ROOT / "factor" / "panyue" / "abcm_research" / "cloud_deploy"
 if str(EXPLORATION) not in sys.path:
     sys.path.insert(0, str(EXPLORATION))
+if str(CLOUD_DEPLOY) not in sys.path:
+    sys.path.insert(0, str(CLOUD_DEPLOY))
 
 import factor_r2 as fm  # noqa: E402
+import repair_r3_checkpoint_lineage as lineage_repair  # noqa: E402
 import train_r2 as trainer  # noqa: E402
 
 
@@ -571,6 +575,79 @@ def test_r3_checkpoint_verifier_proves_identity_chain_and_atomic_files(tmp_path,
         trainer._verify_checkpoints([2017, 2018], [seed])
 
 
+def test_r3_resume_lineage_repair_is_dry_run_first_and_tensor_preserving(tmp_path):
+    trainer.configure_runtime("daily", "r3")
+    seed = 42
+    variant = trainer.VARIANT
+    code_files = (EXPLORATION / "train_r2.py", EXPLORATION / "factor_r2.py")
+    code_sha256 = trainer._code_sha256()
+    root = tmp_path / "checkpoints" / "stage1" / variant
+
+    def write_checkpoint(year: int, warm_start: str, value: float) -> Path:
+        path = root / str(year) / f"seed_{seed}.pt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "state_dict": {
+                "weight": torch.full((2, 3), value),
+                "bias": torch.full((2,), -value),
+            },
+            "manifest": {
+                "variant": variant,
+                "path": "daily",
+                "model_year": year,
+                "seed": seed,
+                "best_val_r2": 0.12,
+                "best_epoch": 3,
+                "warm_start": warm_start,
+                "train_asof": f"{year - 1}-12-31",
+                "label_cutoff": f"{year - 1}-12-31",
+                "serving_start": f"{year}-01-01",
+                "serving_end": f"{year}-12-31",
+                "eligibility_policy": "server literal",
+                "recipe": "faithful",
+                "code_sha256": code_sha256,
+            },
+        }
+        torch.save(payload, path)
+        return path
+
+    previous = write_checkpoint(2019, f"warm-start←seed_{seed}.pt(2t)", 1.0)
+    target = write_checkpoint(2020, "resume@ep1", 2.0)
+    original = torch.load(target, weights_only=False)
+    original_bytes = target.read_bytes()
+
+    dry_run = lineage_repair.repair_checkpoint(
+        target, code_files=code_files, apply=False)
+    assert dry_run["status"] == "validated"
+    assert dry_run["previous_checkpoint"] == str(previous.resolve())
+    assert dry_run["matched_tensor_count"] == 2
+    assert target.read_bytes() == original_bytes
+    assert not target.with_name(f"{target.name}.pre_lineage_repair").exists()
+
+    applied = lineage_repair.repair_checkpoint(
+        target, code_files=code_files, apply=True)
+    assert applied["status"] == "repaired"
+    repaired = torch.load(target, weights_only=False)
+    assert repaired["manifest"]["warm_start"] == (
+        f"warm-start←seed_{seed}.pt(2t;recovered-resume@ep1)"
+    )
+    assert repaired["manifest"]["lineage_repair"]["original_warm_start"] == (
+        "resume@ep1"
+    )
+    assert repaired["manifest"]["code_sha256"] == code_sha256
+    for key, value in original["state_dict"].items():
+        assert torch.equal(repaired["state_dict"][key], value)
+    backup = target.with_name(f"{target.name}.pre_lineage_repair")
+    audit = target.with_name(f"{target.name}.lineage_repair.json")
+    assert backup.read_bytes() == original_bytes
+    assert json.loads(audit.read_text(encoding="utf-8"))["applied"] is True
+
+    repeated = lineage_repair.repair_checkpoint(
+        target, code_files=code_files, apply=True)
+    assert repeated["status"] == "already_repaired"
+    assert repeated["applied"] is False
+
+
 def test_atomic_pack_save_uses_large_object_protocol_and_never_exposes_partial_file(
         tmp_path, monkeypatch):
     target = tmp_path / "pack_intraday.pt"
@@ -606,11 +683,11 @@ def test_r3_launcher_assigns_all_15_seed_chains_once_across_two_h20():
     ).read_text(encoding="utf-8")
     normalized = launcher.replace("\\\n", " ")
     matches = re.findall(
-        r'dag --path (weekly|daily|intraday) --round r3 --years "\$YEARS"\s*'
+        r'dag --path (weekly|daily|intraday) --round r3 --years "\$TRAIN_YEARS"\s*'
         r'--seeds ([0-9,]+) --max-parallel 1 --gpu-ids ([01])',
         normalized,
     )
-    assert len(matches) == 6
+    assert len(matches) == 9
     expected = set(fm.SEEDS)
     assigned: dict[str, dict[int, set[int]]] = {
         path: {0: set(), 1: set()} for path in ("weekly", "daily", "intraday")
@@ -618,16 +695,22 @@ def test_r3_launcher_assigns_all_15_seed_chains_once_across_two_h20():
     for path, seeds, gpu in matches:
         subset = {int(seed) for seed in seeds.split(",")}
         assert not (assigned[path][0] | assigned[path][1]) & subset
-        assigned[path][int(gpu)] = subset
+        assigned[path][int(gpu)].update(subset)
     for path in assigned:
         assert assigned[path][0] | assigned[path][1] == expected
-    assert sum(len(assigned[path][0]) for path in assigned) == 8
-    assert sum(len(assigned[path][1]) for path in assigned) == 7
+    assert sum(len(assigned[path][0]) for path in assigned) == 7
+    assert sum(len(assigned[path][1]) for path in assigned) == 8
+    assert "gpu0_worker0" in launcher and "gpu0_worker1" in launcher
+    assert "gpu1_worker0" in launcher and "gpu1_worker1" in launcher
     assert "GPU 型号不是 H20" in launcher
     assert ".data 必须是 Lakebase 数据根软链接" in launcher
     assert 'export PYTHONPATH="$AQH_COMPAT_DIR:$PWD' in launcher
     assert "datetime.UTC is datetime.timezone.utc" in launcher
     assert "environment.txt" in launcher
+    assert "TRAIN_YEARS=2017-2026" in launcher
+    assert "FORMAL_YEARS=2018-2026" in launcher
+    assert 'formal --path "$path" --round r3 --years "$FORMAL_YEARS"' in normalized
+    assert 'verify --path "$path" --round r3 --years "$TRAIN_YEARS"' in normalized
     assert launcher.index("data-preflight --path") < launcher.index("nvidia-smi")
     assert launcher.index("data-preflight --path") < launcher.index("build-pack --path")
     assert launcher.index("build-pack --path") < launcher.index("dag --path")
@@ -652,6 +735,8 @@ def test_r3_launcher_fail_closes_dq_audit_and_final_artifact_gate():
     assert "expected_formals" in launcher
     assert "pd.read_parquet(path)" in launcher
     assert "counts != (150, 300, 3)" in launcher
+    assert "present_years != expected_years" in launcher
+    assert 'frame.index.min() < pd.Timestamp("2018-01-01")' in launcher
     final_gate = launcher.index("final artifact gate PASS")
     complete = launcher.index("COMPLETE: 150 checkpoints + 300 serving files + 3 formal parquets")
     assert final_gate < complete

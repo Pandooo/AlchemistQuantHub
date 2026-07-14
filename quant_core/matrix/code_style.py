@@ -107,10 +107,23 @@ def translate_columns(df: pd.DataFrame, target: CodeStyle) -> pd.DataFrame:
             [translate(v, target) if isinstance(v, str) else v for v in lvl]
             for lvl in df.columns.levels
         ]
-        df = df.copy()
-        df.columns = df.columns.set_levels(new_levels)
+        new_columns = df.columns.set_levels(new_levels)
+    else:
+        new_columns = pd.Index(
+            [
+                translate(c, target) if isinstance(c, str) else c
+                for c in df.columns
+            ],
+            name=df.columns.name,
+        )
+    if new_columns.equals(df.columns):
         return df
-    return df.rename(columns=lambda c: translate(c, target) if isinstance(c, str) else c)
+    # ``DataFrame.rename`` deep-copies numeric blocks when pandas CoW is off.
+    # Matrix labels are metadata only, so preserve the physical value owner
+    # (notably a read-only mmap preload) and replace only the axis object.
+    out = df.copy(deep=False)
+    out.columns = new_columns
+    return out
 
 
 def translate_index(obj: pd.Series | pd.DataFrame, target: CodeStyle) -> pd.Series | pd.DataFrame:
@@ -120,7 +133,25 @@ def translate_index(obj: pd.Series | pd.DataFrame, target: CodeStyle) -> pd.Seri
     """
     if obj is None or obj.empty:
         return obj
-    return obj.rename(index=lambda c: translate(c, target) if isinstance(c, str) else c)
+    if isinstance(obj.index, pd.MultiIndex):
+        new_levels = [
+            [translate(v, target) if isinstance(v, str) else v for v in lvl]
+            for lvl in obj.index.levels
+        ]
+        new_index = obj.index.set_levels(new_levels)
+    else:
+        new_index = pd.Index(
+            [
+                translate(c, target) if isinstance(c, str) else c
+                for c in obj.index
+            ],
+            name=obj.index.name,
+        )
+    if new_index.equals(obj.index):
+        return obj
+    out = obj.copy(deep=False)
+    out.index = new_index
+    return out
 
 
 @lru_cache(maxsize=1)

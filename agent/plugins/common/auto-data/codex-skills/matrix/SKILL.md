@@ -1,6 +1,6 @@
 ---
 name: matrix
-description: "matrix 层唯一总入口 — class-base 注册 (matrix/<source>/*.py BaseMatrix 子类) + 定义 base (raw_direct/raw_state/source_normalized/factor) / temp matrix 边界, 调度 quant_core.matrix (MatrixRunner / MatrixClassRegistry / MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix) / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix、写 matrix 脚本。插件：auto-data"
+description: "matrix 层唯一总入口 — class-base 注册 (matrix/<source>/*.py BaseMatrix 子类) + 定义 base (raw_direct/raw_state/source_normalized/factor) 边界, 调度 quant_core.matrix (MatrixRunner / MatrixClassRegistry / MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix) / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix、写 matrix 脚本。插件：auto-data"
 ---
 
 # auto-data:matrix

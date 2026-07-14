@@ -27,79 +27,16 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5]))
 from data.pipeline.clients.fmp_client import mask_key, request  # noqa: E402
+from data.pipeline.sources.fmp.fetcher import (  # noqa: E402
+    fetch_fmp_etf_reference,
+    filter_us_acs_common_stocks,
+    merge_us_acs_info_sources,
+)
 
 DEFAULT_EXCHANGES = ("NASDAQ", "NYSE", "AMEX")
 INFO_DATASET = "us_acs_info"
 EOD_DATASET = "us_acs_eod"
 EOD_NUMERIC_COLUMNS = ("open", "high", "low", "close", "volume", "change", "changePercent", "vwap")
-
-
-def _text_col(df: pd.DataFrame, column: str) -> pd.Series:
-    if column not in df.columns:
-        return pd.Series("", index=df.index, dtype="string")
-    return df[column].fillna("").astype(str)
-
-
-def _bool_col(df: pd.DataFrame, column: str) -> pd.Series:
-    if column not in df.columns:
-        return pd.Series(False, index=df.index, dtype=bool)
-    return df[column].fillna(False).astype(bool)
-
-
-def filter_us_acs_common_stocks(info: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Filter FMP's loose equity universe down to common-stock-like US listings."""
-    if info.empty:
-        return info.copy(), {"input_rows": 0, "kept_rows": 0, "excluded_rows": 0, "exclude_reasons": {}}
-
-    out = info.copy()
-    symbol = _text_col(out, "symbol").str.upper()
-    name = _text_col(out, "companyName").str.upper()
-    normalized_name = name.str.replace(r"[^A-Z0-9]+", "", regex=True)
-    reason = pd.Series("", index=out.index, dtype=object)
-
-    def mark(mask: pd.Series, label: str) -> None:
-        reason.loc[mask.fillna(False) & reason.eq("")] = label
-
-    mark(_bool_col(out, "isEtf"), "isEtf")
-    mark(_bool_col(out, "isFund"), "isFund")
-    mark(symbol.str.contains(r"-(?:P[A-Z0-9]*|PR[A-Z0-9]*|UN|U|WT|WS|W|RT|R)$", regex=True), "symbol_suffix_non_common")
-    mark(name.str.contains(r"\bWARRANTS?\b|\bWTS?\b|\bRIGHTS?\b|\bUNITS?\b", regex=True), "name_unit_warrant_right")
-    mark(
-        name.str.contains(
-            r"\bPREFERRED\s+(?:STOCK|SHARES?|SECURIT(?:Y|IES))\b"
-            r"|\bPREFERENCE\s+SHARES?\b"
-            r"|\bDEPOSITARY\s+SHARES?\b",
-            regex=True,
-        ),
-        "name_preferred_security",
-    )
-    mark(
-        name.str.contains(r"\b(?:SENIOR|SUBORDINATED)?\s*NOTES?\b|\bDEBENTURES?\b|\bBONDS?\b", regex=True),
-        "name_debt",
-    )
-    mark(name.str.contains(r"\bFUND\b|\bETF\b|EXCHANGE TRADED FUND", regex=True), "name_fund")
-    mark(
-        symbol.str.endswith(("U", "W", "R"))
-        & name.str.contains(r"\b(?:ACQUISITION|ACQUIR|SPAC|BLANK CHECK)\b", regex=True),
-        "spac_suffix_unit_warrant_right",
-    )
-    name_by_symbol = dict(zip(symbol, normalized_name, strict=False))
-    root_symbol = symbol.str[:-1]
-    root_name = root_symbol.map(name_by_symbol)
-    mark(
-        symbol.str.endswith(("U", "W", "R", "P")) & root_name.notna() & normalized_name.eq(root_name),
-        "same_name_suffix_non_common",
-    )
-
-    excluded = reason.ne("")
-    filtered = out.loc[~excluded].sort_values("symbol").reset_index(drop=True)
-    audit = {
-        "input_rows": int(len(out)),
-        "kept_rows": int(len(filtered)),
-        "excluded_rows": int(excluded.sum()),
-        "exclude_reasons": {str(k): int(v) for k, v in reason.loc[excluded].value_counts().sort_index().items()},
-    }
-    return filtered, audit
 
 
 def parse_csv(value: str) -> list[str]:
@@ -234,11 +171,7 @@ def build_info(
     )
     if screener.empty:
         raise RuntimeError("company-screener universe 为空")
-    screener = screener.drop_duplicates("symbol").copy()
-    screener["universe_source"] = "company-screener"
-    screener["as_of_date"] = pd.Timestamp(date.today())
-
-    frames = [screener]
+    delisted = pd.DataFrame(columns=["symbol"])
     if include_delisted:
         delisted = fetch_delisted_universe(
             set(exchanges),
@@ -247,26 +180,18 @@ def build_info(
             page_limit=delisted_page_limit,
             sleep=sleep,
         )
-        if not delisted.empty:
-            delisted = delisted.drop_duplicates("symbol").copy()
-            delisted["universe_source"] = "delisted-companies"
-            delisted["country"] = "US"
-            delisted["exchangeShortName"] = delisted.get("exchange")
-            delisted["isEtf"] = False
-            delisted["isFund"] = False
-            delisted["isActivelyTrading"] = False
-            delisted["as_of_date"] = pd.Timestamp(date.today())
-            frames.append(delisted)
-
-    info = pd.concat(frames, ignore_index=True, sort=False)
-    # screener 行字段更完整, 让其覆盖同 symbol 的 delisted 简表。
-    info["_rank"] = info["universe_source"].map({"company-screener": 0, "delisted-companies": 1}).fillna(9)
-    info = info.sort_values(["symbol", "_rank"]).drop_duplicates("symbol", keep="first").drop(columns=["_rank"])
-    info = info.sort_values("symbol").reset_index(drop=True)
+    info = merge_us_acs_info_sources(
+        screener,
+        delisted,
+        as_of_date=pd.Timestamp(date.today()),
+    )
     candidate_rows = int(len(info))
     common_filter: dict[str, Any] | None = None
     if not include_non_common:
-        info, common_filter = filter_us_acs_common_stocks(info)
+        info, common_filter = filter_us_acs_common_stocks(
+            info,
+            known_non_common_reference=fetch_fmp_etf_reference(),
+        )
         print(
             f"[fmp-us-eod] us_acs common filter: {common_filter['kept_rows']}/{common_filter['input_rows']} kept, "
             f"excluded={common_filter['excluded_rows']}"
@@ -302,7 +227,10 @@ def load_or_build_info(args: argparse.Namespace, raw_root: Path) -> pd.DataFrame
     if info_path.exists() and not args.refresh_info:
         info = pd.read_parquet(info_path)
         if not args.include_non_common:
-            filtered, audit = filter_us_acs_common_stocks(info)
+            filtered, audit = filter_us_acs_common_stocks(
+                info,
+                known_non_common_reference=fetch_fmp_etf_reference(),
+            )
             if audit["excluded_rows"]:
                 print(
                     f"[fmp-us-eod] info loaded {info_path} ({len(info)} rows), "
@@ -769,4 +697,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except RuntimeError as exc:
         print(mask_key(str(exc)), file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc

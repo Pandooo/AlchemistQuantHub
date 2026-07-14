@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from pathlib import Path
 
@@ -33,6 +34,19 @@ class FmpStorage:
         d = self.cache_root / dataset
         d.mkdir(parents=True, exist_ok=True)
         return d
+
+    def save_json(self, payload: object, dataset: str, filename: str) -> Path:
+        """以 UTF-8 原子写入数据集 sidecar JSON。"""
+        if Path(filename).name != filename or not filename.endswith(".json"):
+            raise ValueError(f"非法 JSON sidecar 文件名: {filename!r}")
+        path = self.dataset_dir(dataset) / filename
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        tmp.replace(path)
+        return path
 
     def save(self, df: pd.DataFrame, dataset: str,
              dedup_keys: list[str] | None = None,

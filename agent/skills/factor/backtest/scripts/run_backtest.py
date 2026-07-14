@@ -29,14 +29,13 @@ sys.path.insert(0, str(PROJECT_ROOT))
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
+
 from quant_core.factor.backtest import run_score_backtest  # noqa: E402
 from quant_core.factor.factor_class_registry import load_factor_classes  # noqa: E402
 from quant_core.factor.leakage_audit import audit_factor_timing  # noqa: E402
 from quant_core.factor.runner import FactorRunner  # noqa: E402
 from quant_core.utils.round_manager import save_round_metadata  # noqa: E402
-
-from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
-
 
 RAW_BRANCH = "raw"
 NEUTRALIZED_BRANCH = "neutralized_industry_size"
@@ -178,6 +177,7 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         ("end", "--end"),
         ("universe", "--universe"),
         ("ids", "--ids"),
+        ("rebalance_mode", "--rebalance-mode"),
         ("rebalance_period", "--rebalance-period"),
         ("entry_lag", "--entry-lag"),
         ("n_groups", "--n-groups"),

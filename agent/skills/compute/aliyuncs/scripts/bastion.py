@@ -51,6 +51,16 @@ _EOC_RE = re.compile(r"__AQH_EOC__(\d+)")
 _SHELL_RE = r"[#$]\s*$"
 _K8S_NAME_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$")
 
+# Linux N_TTY canonical input commonly caps one line at 4096 bytes.  Keep the
+# complete base64 append command comfortably below that boundary; a 4096-char
+# *chunk* is already too large once shell syntax and the completion sentinel
+# are added.  PTY upload remains a small-bundle fallback because every chunk
+# costs an interactive round trip.  Medium/large files belong on Bastionhost
+# SFTP (documented in SKILL.md).
+_PTY_CANONICAL_LINE_LIMIT = 4096
+_PTY_UPLOAD_CHUNK_SIZE = 3072  # base64-aligned and leaves ~1 KiB headroom
+_PTY_UPLOAD_MAX_ARCHIVE_BYTES = 4 * 1024 * 1024
+
 
 # --------------------------------------------------------------------------- #
 # config + run dir
@@ -75,7 +85,7 @@ def load_lakebase() -> dict:
         cfg = yaml.safe_load(f) or {}
     lb = (cfg.get("aliyuncs") or {}).get("lakebase") or {}
     return {
-        "cloud_host_mount": lb.get("cloud_host_mount", "/lakebasedata"),
+        "cloud_host_mount": lb.get("cloud_host_mount", "/lakebase"),
         "gpu_pod_mount": lb.get("gpu_pod_mount", "/lakebase"),
         "personal_ns": lb.get("personal_ns", "panyue"),
         "shared_data_dir": lb.get("shared_data_dir", "data"),
@@ -493,6 +503,24 @@ def _build_upload_archive(path_args: list[str]) -> tuple[bytes, list[tuple[Path,
     return buf.getvalue(), sources
 
 
+def _upload_chunk_payload(chunk: str) -> bytes:
+    """Build one canonical-PTY-safe base64 append command."""
+    if not chunk or len(chunk) > _PTY_UPLOAD_CHUNK_SIZE:
+        raise ValueError(f"invalid upload chunk length: {len(chunk)}")
+    if not re.fullmatch(r"[A-Za-z0-9+/=]+", chunk):
+        raise ValueError("upload chunk is not base64")
+    payload = (
+        f"printf %s '{chunk}' >> /tmp/_aqh_upload.b64; {_EOC_EMIT}".encode()
+        + b"\r"
+    )
+    if len(payload) >= _PTY_CANONICAL_LINE_LIMIT:
+        raise ValueError(
+            "upload command exceeds canonical PTY line limit: "
+            f"{len(payload)} >= {_PTY_CANONICAL_LINE_LIMIT}"
+        )
+    return payload
+
+
 def cmd_upload(a: argparse.Namespace) -> int:
     """Upload local code to lakebase via tar+base64 through the PTY session.
 
@@ -520,27 +548,36 @@ def cmd_upload(a: argparse.Namespace) -> int:
         print(f"[upload] added: {source} -> {arcname}")
     raw_size = len(archive)
     archive_sha256 = hashlib.sha256(archive).hexdigest()
+    print(f"[upload] tar.gz={raw_size} bytes, sha256={archive_sha256} -> {remote_path}")
+
+    # Fail before base64 expansion or any PTY write.  Large archives turn into
+    # thousands of round trips and can wedge the shared interactive session;
+    # Alibaba Bastionhost SFTP is the verified transport for those files.
+    if raw_size > _PTY_UPLOAD_MAX_ARCHIVE_BYTES:
+        print(
+            "[upload] REFUSED: compressed archive exceeds the small-bundle "
+            f"limit ({raw_size} > {_PTY_UPLOAD_MAX_ARCHIVE_BYTES} bytes)."
+        )
+        print("[upload] Use the Bastionhost SFTP recipe in aliyuncs/SKILL.md.")
+        return 2
+
     b64 = base64.b64encode(archive).decode()
-    print(
-        f"[upload] tar.gz={raw_size} bytes, sha256={archive_sha256}, "
-        f"base64={len(b64)} chars -> {remote_path}"
-    )
+    print(f"[upload] base64={len(b64)} chars")
 
     if not b64:
         print("[upload] nothing to upload")
         return 1
 
     # 2. Send through PTY in chunks (base64 is safe in single quotes)
-    chunk_size = 4096
+    chunk_size = _PTY_UPLOAD_CHUNK_SIZE
     _write_fifo(rundir, b"rm -f /tmp/_aqh_upload.b64\r")
     time.sleep(0.3)
 
     total = (len(b64) + chunk_size - 1) // chunk_size
     for i in range(0, len(b64), chunk_size):
         chunk = b64[i : i + chunk_size]
-        cmd = f"echo -n '{chunk}' >> /tmp/_aqh_upload.b64"
         since = _log_size(rundir)
-        _write_fifo(rundir, f"{cmd}; {_EOC_EMIT}".encode() + b"\r")
+        _write_fifo(rundir, _upload_chunk_payload(chunk))
         _wait(rundir, r"__AQH_EOC__\d+", timeout=10, since=since)
         chunk_out = _read_new(rundir, since)
         chunk_done = _EOC_RE.search(chunk_out)

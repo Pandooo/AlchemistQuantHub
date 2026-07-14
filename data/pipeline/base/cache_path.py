@@ -101,7 +101,7 @@ CACHE_DIR_SOURCE_MAP: dict[str, str] = {
 }
 
 # 根级保留条目（不迁移）
-ROOT_LEVEL_KEEP = {"README.md", "BLUEPRINT.md", "FIELD_INDEX.md", "dq_reports"}
+ROOT_LEVEL_KEEP = {"README.md", "BLUEPRINT.md", "FIELD_INDEX.md"}
 
 
 def get_source_cache_root(source: str = "gild") -> Path:

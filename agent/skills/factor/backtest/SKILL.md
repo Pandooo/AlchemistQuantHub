@@ -91,9 +91,10 @@ skip-allowed: false
 硬约束:
 
 - `start` / `end` / `universe` 或 `ids` 属于 score 计算参数
-- `rebalance_period` 是标准回测唯一收益评价窗口/持有期
+- `rebalance_mode` 决定信号日调度: `month_end` / `week_end` / `fixed_interval`；严格周调仓必须用 `week_end`，不得用从首日起算的 `fixed_interval=5` 冒充
+- `rebalance_period` 是标准回测唯一收益评价 horizon；`fixed_interval` 中同时是调仓间隔，calendar mode 中仅评价 horizon（默认 month_end=21 / week_end=5）
 - `entry_lag` 表示 T 日 score 到建仓日的延迟, T+1 建仓即 `entry_lag=1`
-- `n_groups`、`direction`、`benchmark`、mask、中性化、标准化都属于 Backtest 参数
+- `n_groups`、`direction`、`benchmark`、mask、中性化、标准化都属于 Backtest 参数；`benchmark=equal_weight|ew` 表示显式独立跑同池等权 RQAlpha NET 基准，不是 group NAV 均值 fallback
 - `score.adj_factor_field` 与 `backtest.adj_factor_field` 默认使用米筐复权因子; 只有原文明确要求原始收盘价时, 才写 `不复权` / `raw` 或在 CLI 使用 `--disable-adj-factor`
 - `winsorize_sigma` / `standardize` 必须显式声明; 若因子值已在 `BaseFactor.post_processing` 完成处理, backtest 端写 `None` / `none` 作为显式 no-op
 - 若设置 backtest `universe`, 必须同步声明截面预处理口径: `winsorize_sigma` / `standardize`; 行业中性化还必须给 `industry_scheme` 或 `industry_field`
@@ -181,7 +182,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
     --round-dir factor/{user}/{name}/rounds/r{N} \
     --factor-py factor/{user}/{name}/exploration/factor.py \
     --spec-md factor/{user}/{name}/SPEC.md \
-    --rebalance-period 10 --entry-lag 1 --n-groups 20 \
+    --rebalance-mode week_end --rebalance-period 5 --entry-lag 1 --n-groups 20 \
     --backtest-universe hs300 \
     --benchmark 偏股混合基金指数 \
     --direction high \

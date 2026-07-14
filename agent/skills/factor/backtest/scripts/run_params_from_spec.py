@@ -120,7 +120,7 @@ class FactorRunParams:
 
     score: ScoreRunParams
     backtest: FactorScoreBacktestParams
-    runtime: "RuntimeRunParams"
+    runtime: RuntimeRunParams
     raw_spec: dict[str, dict[str, Any]] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
 
@@ -427,6 +427,7 @@ def build_factor_run_params_from_spec(
     universe: str | None = None,
     ids: str | None = None,
     skip_post: str | None = None,
+    rebalance_mode: str | None = None,
     rebalance_period: int | None = None,
     entry_lag: int | None = None,
     n_groups: int | None = None,
@@ -516,6 +517,13 @@ def build_factor_run_params_from_spec(
     )
 
     bt_sources: dict[str, str] = {}
+    resolved_rebalance_mode = _override(
+        bt_sources,
+        "rebalance_mode",
+        bv("rebalance_mode") or "month_end",
+        rebalance_mode,
+        "CLI:--rebalance-mode",
+    )
     resolved_rebalance = _parse_int(_override(bt_sources, "rebalance_period", bv("rebalance_period"), rebalance_period, "CLI:--rebalance-period"))
     resolved_entry_lag = _parse_int(_override(bt_sources, "entry_lag", bv("entry_lag"), entry_lag, "CLI:--entry-lag"))
     resolved_n_groups = _parse_int(_override(bt_sources, "n_groups", bv("n_groups"), n_groups, "CLI:--n-groups"))
@@ -576,6 +584,7 @@ def build_factor_run_params_from_spec(
     listed_date_field_value = _override(bt_sources, "listed_date_field", bv("listed_date_field") or DEFAULT_RQ_LISTED_DATE_FIELD, listed_date_field, "CLI:--listed-date-field")
 
     params = FactorScoreBacktestParams(
+        rebalance_mode=str(resolved_rebalance_mode or "month_end"),
         rebalance_period=int(resolved_rebalance or 0),
         entry_lag=int(resolved_entry_lag if resolved_entry_lag is not None else 1),
         n_groups=int(resolved_n_groups if resolved_n_groups is not None else 10),
@@ -632,6 +641,11 @@ def _add_common_overrides(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--universe", default=None, help="score universe override")
     parser.add_argument("--ids", default=None, help="Comma-separated explicit ids for score calculation")
     parser.add_argument("--skip-post", default=None, help="Comma-separated post-processing step names to skip")
+    parser.add_argument(
+        "--rebalance-mode",
+        default=None,
+        choices=["month_end", "week_end", "fixed_interval"],
+    )
     parser.add_argument("--rebalance-period", type=int, default=None)
     parser.add_argument("--entry-lag", type=int, default=None)
     parser.add_argument("--n-groups", type=int, default=None)
@@ -670,6 +684,7 @@ def params_from_args(args: argparse.Namespace) -> FactorRunParams:
         universe=args.universe,
         ids=args.ids,
         skip_post=args.skip_post,
+        rebalance_mode=args.rebalance_mode,
         rebalance_period=args.rebalance_period,
         entry_lag=args.entry_lag,
         n_groups=args.n_groups,

@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections import OrderedDict
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import pandas as pd
 
+from quant_core.matrix import store
 from quant_core.matrix.code_style import (
     CodeStyle,
     resolve_code_style,
@@ -34,8 +37,12 @@ from quant_core.matrix.event_state import (
     event_state_at,
     sparse_observation_asof_to_calendar,
 )
-from quant_core.matrix import store
 from quant_core.matrix.matrix_updater import MatrixUpdater
+from quant_core.matrix.preload import (
+    MatrixPreloadBundle,
+    MatrixPreloadFrameSemantics,
+    MatrixPreloadIntegrityError,
+)
 from quant_core.matrix.raw_to_matrix import FormType, convert
 from quant_core.matrix.symbol_normalize import normalize_symbol, parse_asset_cat
 from quant_core.matrix.time_consistency import check
@@ -49,6 +56,33 @@ def _legacy_single_file(path: Path) -> Path:
 def _matrix_storage_exists(path: Path) -> bool:
     """目录式 (新) 或旧单文件 (迁移窗口) 任一存在。"""
     return store.exists(path) or _legacy_single_file(path).exists()
+
+
+def _ann_equals_biz(index: pd.MultiIndex) -> bool:
+    """Return whether a dual-index frame is a version-free daily panel."""
+    if index.nlevels != 2:
+        return False
+    ann = pd.DatetimeIndex(pd.to_datetime(index.get_level_values(0)))
+    biz = pd.DatetimeIndex(pd.to_datetime(index.get_level_values(1)))
+    return ann.equals(biz) and not biz.has_duplicates
+
+
+def _slice_monotonic_dates(
+    df: pd.DataFrame,
+    *,
+    start: str | pd.Timestamp | None = None,
+    end: str | pd.Timestamp | None = None,
+) -> pd.DataFrame:
+    """Slice a monotonic DatetimeIndex through positional views when possible."""
+    if not isinstance(df.index, pd.DatetimeIndex) or not df.index.is_monotonic_increasing:
+        if start is not None:
+            df = df.loc[df.index >= pd.Timestamp(start)]
+        if end is not None:
+            df = df.loc[df.index <= pd.Timestamp(end)]
+        return df
+    left = 0 if start is None else int(df.index.searchsorted(pd.Timestamp(start), side="left"))
+    right = len(df) if end is None else int(df.index.searchsorted(pd.Timestamp(end), side="right"))
+    return df.iloc[left:right]
 
 
 def _load_matrix_frame(
@@ -165,14 +199,23 @@ def _event_state_snapshot_frame(df: pd.DataFrame) -> pd.DataFrame:
     return df.sort_index()
 
 
-def _is_event_state_snapshot(path: Path) -> bool:
-    """Return True when matrix metadata declares complete event-state rows."""
+def _matrix_metadata_text(path: Path) -> str | None:
+    """Read optional matrix documentation once for semantic inspection."""
+
     md_path = path.with_suffix(".md")
     if not md_path.exists():
-        return False
+        return None
     try:
-        text = md_path.read_text(encoding="utf-8")
+        return md_path.read_text(encoding="utf-8")
     except OSError:
+        return None
+
+
+def _is_event_state_snapshot(path: Path, *, metadata_text: str | None = None) -> bool:
+    """Return True when matrix metadata declares complete event-state rows."""
+
+    text = metadata_text if metadata_text is not None else _matrix_metadata_text(path)
+    if text is None:
         return False
     for line in text.splitlines():
         if line.strip().startswith("- 频率:"):
@@ -183,24 +226,53 @@ def _is_event_state_snapshot(path: Path) -> bool:
 _NON_PIT_KEYWORDS = ("追溯修正快照", "非严格 PIT", "不得作为正式财务因子")
 
 
-def _check_non_pit_warning(path: Path, name: str) -> None:
-    """Emit a RuntimeWarning when matrix metadata signals non-PIT data."""
-    md_path = path.with_suffix(".md")
-    if not md_path.exists():
-        return
-    try:
-        text = md_path.read_text(encoding="utf-8")
-    except OSError:
-        return
+def _non_pit_warning(
+    path: Path,
+    name: str,
+    *,
+    metadata_text: str | None = None,
+) -> str | None:
+    """Return the warning message encoded by matrix documentation, if any."""
+
+    text = metadata_text if metadata_text is not None else _matrix_metadata_text(path)
+    if text is None:
+        return None
     for kw in _NON_PIT_KEYWORDS:
         if kw in text:
-            warnings.warn(
+            return (
                 f"matrix '{name}' 元数据含非 PIT 标记 ('{kw}')。"
-                f"该 matrix 不适合作为正式 PIT 因子输入，请改用 RiceQuant/Gild PIT 源。",
-                RuntimeWarning,
-                stacklevel=4,
+                f"该 matrix 不适合作为正式 PIT 因子输入，请改用 RiceQuant/Gild PIT 源。"
             )
-            return
+    return None
+
+
+def _disk_frame_semantics(name: str, path: Path) -> MatrixPreloadFrameSemantics:
+    """Capture disk-backed query semantics for preload transport."""
+
+    metadata_text = _matrix_metadata_text(path)
+    index_nlevels = store.index_nlevels(path)
+    if index_nlevels is None:
+        legacy = _legacy_single_file(path)
+        if not legacy.exists():
+            raise MatrixPreloadIntegrityError(
+                f"matrix {name!r} has no readable index-level metadata"
+            )
+        index_nlevels = pd.read_parquet(legacy).index.nlevels
+    watermark = store.watermark(path)
+    legacy = _legacy_single_file(path)
+    if watermark is None and legacy.exists():
+        watermark = pd.Timestamp.fromtimestamp(legacy.stat().st_mtime).normalize()
+    warning = _non_pit_warning(path, name, metadata_text=metadata_text)
+    return MatrixPreloadFrameSemantics(
+        index_nlevels=int(index_nlevels),
+        watermark=watermark.strftime("%Y-%m-%d") if watermark is not None else None,
+        event_state_snapshot=_is_event_state_snapshot(
+            path,
+            metadata_text=metadata_text,
+        ),
+        non_pit=warning is not None,
+        non_pit_warning=warning,
+    )
 
 
 class MatrixAdapter:
@@ -221,11 +293,158 @@ class MatrixAdapter:
         *,
         code_style: CodeStyle | None = None,
         auto_update: bool = False,
+        preload_bundle: MatrixPreloadBundle | None = None,
+        strict_preload: bool = False,
     ) -> None:
         self.matrix_root = Path(matrix_root)
         self.updater = MatrixUpdater(self.matrix_root)
         self.code_style: CodeStyle = resolve_code_style(code_style)
         self.auto_update = bool(auto_update)
+        self._preload_bundle = preload_bundle
+        self.strict_preload = bool(strict_preload)
+        if self.strict_preload and preload_bundle is None:
+            raise ValueError("strict_preload=True requires preload_bundle")
+        self._preload_semantics: dict[str, MatrixPreloadFrameSemantics] = {}
+        if preload_bundle is not None:
+            self._preload_semantics = {
+                name: preload_bundle.frame_semantics(name)
+                for name in preload_bundle.names
+            }
+        # A strict RQAlpha worker asks for the same six wide axes on every bar.
+        # Cache translated labels by Index identity so that ~5000 symbols are
+        # not translated again for every daily slice.  Each entry retains the
+        # source Index itself, preventing CPython id reuse from colliding with
+        # a different axis; the bound limits retention of transient subsets.
+        self._translated_columns_cache: OrderedDict[
+            int, tuple[pd.Index, pd.Index]
+        ] = OrderedDict()
+
+    @property
+    def is_preloaded(self) -> bool:
+        """Whether physical frames come from a local read-only mmap bundle."""
+        return self._preload_bundle is not None
+
+    def close(self) -> None:
+        """Release this adapter's local mmap attachments, if any."""
+        self._translated_columns_cache.clear()
+        if self._preload_bundle is not None:
+            self._preload_bundle.close()
+
+    def _translate_frame_columns(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Translate a frame axis, memoising persistent column identities."""
+        if df is None or df.empty or not len(df.columns):
+            return df
+        source = df.columns
+        key = id(source)
+        cached = self._translated_columns_cache.get(key)
+        if cached is not None and cached[0] is source:
+            self._translated_columns_cache.move_to_end(key)
+            translated = cached[1]
+            if translated is source:
+                return df
+            out = df.copy(deep=False)
+            out.columns = translated
+            return out
+
+        translated_frame = translate_columns(df, self.code_style)
+        self._translated_columns_cache[key] = (source, translated_frame.columns)
+        self._translated_columns_cache.move_to_end(key)
+        while len(self._translated_columns_cache) > 256:
+            self._translated_columns_cache.popitem(last=False)
+        return translated_frame
+
+    def _has_preloaded(self, name: str) -> bool:
+        return self._preload_bundle is not None and name in self._preload_bundle.names
+
+    def _read_frame(
+        self,
+        name: str,
+        path: Path,
+        *,
+        upto: pd.Timestamp | None = None,
+        columns: list[str] | None = None,
+    ) -> pd.DataFrame:
+        """Read one physical frame from mmap or the ordinary matrix store."""
+        if self._has_preloaded(name):
+            assert self._preload_bundle is not None
+            frame = self._preload_bundle.frame(name)
+            if upto is not None and len(frame.index):
+                if isinstance(frame.index, pd.MultiIndex):
+                    axis = pd.DatetimeIndex(
+                        pd.to_datetime(frame.index.get_level_values(0))
+                    )
+                else:
+                    axis = pd.DatetimeIndex(pd.to_datetime(frame.index))
+                if axis.is_monotonic_increasing:
+                    stop = int(axis.searchsorted(pd.Timestamp(upto), side="right"))
+                    frame = frame.iloc[:stop]
+                else:
+                    frame = frame.loc[axis <= pd.Timestamp(upto)]
+            if columns is not None:
+                available = [column for column in columns if column in frame.columns]
+                if len(available) != len(frame.columns) or available != list(frame.columns):
+                    frame = frame.loc[:, available]
+            return frame
+        if self.strict_preload:
+            raise FileNotFoundError(
+                f"matrix {name!r} is not present in strict preload bundle"
+            )
+        return _load_matrix_frame(path, upto=upto, columns=columns)
+
+    def _index_nlevels(self, name: str, path: Path) -> int:
+        if self._has_preloaded(name):
+            return self._preload_semantics[name].index_nlevels
+        value = store.index_nlevels(path)
+        if value is None:
+            return _disk_frame_semantics(name, path).index_nlevels
+        return int(value)
+
+    def _event_state_snapshot(self, name: str, path: Path) -> bool:
+        if self._has_preloaded(name):
+            return self._preload_semantics[name].event_state_snapshot
+        return _is_event_state_snapshot(path)
+
+    def _watermark(self, name: str, path: Path) -> pd.Timestamp | None:
+        if self._has_preloaded(name):
+            raw = self._preload_semantics[name].watermark
+            return pd.Timestamp(raw) if raw else None
+        raw = _disk_frame_semantics(name, path).watermark
+        return pd.Timestamp(raw) if raw else None
+
+    def semantic_metadata(
+        self,
+        name: str,
+        *,
+        warn_stale: bool = False,
+    ) -> MatrixPreloadFrameSemantics:
+        """Return transport-safe query semantics for a physical matrix frame.
+
+        Disk and preload paths return the same validated object.  Coordinators
+        should capture this alongside (but separate from) source identity when
+        building a :class:`MatrixPreloadBundle`.
+        """
+
+        path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
+        if self._has_preloaded(name):
+            return self._preload_semantics[name]
+        return _disk_frame_semantics(name, path)
+
+    def _warn_non_pit(self, name: str, path: Path) -> None:
+        if self._has_preloaded(name):
+            semantics = self._preload_semantics[name]
+            # Validation guarantees a non-empty warning when non_pit=True.
+            warning = semantics.non_pit_warning if semantics.non_pit else None
+        else:
+            # Preserve the ordinary-disk path's lightweight behaviour: warning
+            # detection only needs the matrix documentation, not parquet index
+            # metadata or the storage watermark.
+            warning = _non_pit_warning(path, name)
+        if warning is not None:
+            warnings.warn(
+                warning,
+                RuntimeWarning,
+                stacklevel=4,
+            )
 
     def _project_root(self) -> Path:
         root = self.matrix_root.resolve()
@@ -243,14 +462,20 @@ class MatrixAdapter:
 
     def exists(self, name: str) -> bool:
         """Return whether a base/temp matrix exists on its routed path."""
+        if self._has_preloaded(name):
+            return True
+        if self.strict_preload:
+            return False
         return _matrix_storage_exists(self._matrix_path(name))
 
     def list_matching(self, pattern: str) -> list[str]:
         """List matrix names matching a stem glob pattern."""
         import fnmatch
 
-        names = set(store.list_matrices(self.matrix_root))
-        names.update(p.stem for p in self.matrix_root.glob(f"{pattern}.parquet"))  # 迁移窗口 legacy
+        names = set(self._preload_bundle.names) if self._preload_bundle is not None else set()
+        if not self.strict_preload:
+            names.update(store.list_matrices(self.matrix_root))
+            names.update(p.stem for p in self.matrix_root.glob(f"{pattern}.parquet"))
         return sorted(n for n in names if fnmatch.fnmatch(n, pattern))
 
     def load_frame(
@@ -274,20 +499,25 @@ class MatrixAdapter:
         parquet_columns = None
         if columns is not None:
             requested = [translate(str(col), "wind") for col in columns]
-            schema = store.last_file_schema(path)
-            if schema is not None:
-                available = set(schema.names)
+            if self._has_preloaded(name):
+                assert self._preload_bundle is not None
+                available = set(self._preload_bundle.frame(name).columns)
                 parquet_columns = [col for col in requested if col in available]
             else:
-                parquet_columns = requested
+                schema = store.last_file_schema(path)
+                if schema is not None:
+                    available = set(schema.names)
+                    parquet_columns = [col for col in requested if col in available]
+                else:
+                    parquet_columns = requested
         try:
-            df = _load_matrix_frame(path, columns=parquet_columns)
+            df = self._read_frame(name, path, columns=parquet_columns)
         except (KeyError, ValueError):
             if not parquet_columns:
                 raise
-            df = _load_matrix_frame(path)
+            df = self._read_frame(name, path)
         if translate_output:
-            df = translate_columns(df, self.code_style)
+            df = self._translate_frame_columns(df)
         return df
 
     def list_columns(
@@ -302,6 +532,33 @@ class MatrixAdapter:
         This reads only parquet schema/metadata. Callers should still use
         ``get_matrix`` / ``load_panel`` / ``state_at`` for actual values.
         """
+        if self._has_preloaded(name):
+            assert self._preload_bundle is not None
+            frame = self._preload_bundle.frame(name)
+            index_columns = [
+                str(level_name)
+                if level_name is not None
+                else f"__index_level_{position}__"
+                for position, level_name in enumerate(frame.index.names)
+            ]
+            value_columns = [str(column) for column in frame.columns]
+            all_columns = value_columns + index_columns
+            index_column_set = set(index_columns)
+            data_columns = [
+                column
+                for column in all_columns
+                if (include_index or column not in index_column_set)
+                and not column.startswith("__")
+            ]
+            return {
+                "matrix_name": name,
+                "parquet_path": str(self._matrix_path(name)),
+                "columns": data_columns,
+                "data_columns": data_columns,
+                "index_columns": sorted(index_columns),
+                "all_columns": all_columns,
+            }
+
         import pyarrow.parquet as pq
 
         path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
@@ -327,6 +584,29 @@ class MatrixAdapter:
 
     def inspect(self, name: str, *, warn_stale: bool = False) -> dict[str, Any]:
         """Return lightweight matrix metadata through the sanctioned adapter gate."""
+        if self._has_preloaded(name):
+            assert self._preload_bundle is not None
+            frame = self._preload_bundle.frame(name)
+            metadata = self._preload_bundle.frame_source_identity(name)
+            semantics = self._preload_semantics[name]
+            n_files = int(
+                metadata.get("n_data_files", metadata.get("n_day_files", 0)) or 0
+            )
+            return {
+                "matrix_name": name,
+                "parquet_path": str(
+                    metadata.get("parquet_path") or self._matrix_path(name)
+                ),
+                "md_path": None,
+                "rows": int(frame.shape[0]),
+                "cols": int(frame.shape[1]),
+                "size_bytes": int(metadata.get("size_bytes", 0) or 0),
+                "mtime": float(metadata.get("mtime", 0.0) or 0.0),
+                "n_data_files": n_files,
+                "n_day_files": n_files,
+                **semantics.to_dict(),
+            }
+
         import pyarrow.parquet as pq
 
         path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
@@ -342,7 +622,7 @@ class MatrixAdapter:
                 size += int(st.st_size)
                 mtime = max(mtime, st.st_mtime)
             cols = int(len(store.last_file_columns(path)))
-            wm = store.watermark(path)
+            semantics = _disk_frame_semantics(name, path)
             return {
                 "matrix_name": name,
                 "parquet_path": str(path),
@@ -353,10 +633,11 @@ class MatrixAdapter:
                 "mtime": mtime,
                 "n_data_files": len(data_files),
                 "n_day_files": len(data_files),  # 兼容旧键 (2026-07-08 年块化后 = 数据文件总数)
-                "watermark": wm.strftime("%Y-%m-%d") if wm is not None else None,
+                **semantics.to_dict(),
             }
         legacy = _legacy_single_file(path)  # 迁移窗口 fallback
         meta = pq.read_metadata(str(legacy))
+        semantics = _disk_frame_semantics(name, path)
         return {
             "matrix_name": name,
             "parquet_path": str(legacy),
@@ -365,6 +646,9 @@ class MatrixAdapter:
             "cols": int(meta.num_columns),
             "size_bytes": int(legacy.stat().st_size),
             "mtime": legacy.stat().st_mtime,
+            "n_data_files": 1,
+            "n_day_files": 1,
+            **semantics.to_dict(),
         }
 
     def _raw_paths_from_md(self, matrix_path: Path) -> list[Path]:
@@ -421,6 +705,13 @@ class MatrixAdapter:
         warn_stale: bool = True,
     ) -> Path:
         path = self._matrix_path(name)
+
+        if self._has_preloaded(name):
+            return path
+        if self.strict_preload:
+            raise FileNotFoundError(
+                f"matrix {name!r} is not present in strict preload bundle"
+            )
 
         if not _matrix_storage_exists(path) and self.auto_update:
             self._try_auto_update(name)
@@ -534,24 +825,42 @@ class MatrixAdapter:
         # 少读 (T, 水位] 的日文件; 单 index matrix 的 T 在 get_matrix 语义中
         # 不参与过滤, 不预过滤。精确 ann_date<=T 过滤在下方仍保留。
         upto = None
-        if T is not None and store.index_nlevels(path) == 2:
+        if T is not None and self._index_nlevels(name, path) == 2:
             upto = pd.Timestamp(T)
-        df = _load_matrix_frame(path, upto=upto)
-        event_state_snapshot = _is_event_state_snapshot(path)
-        _check_non_pit_warning(path, name)
+        df = self._read_frame(name, path, upto=upto)
+        event_state_snapshot = self._event_state_snapshot(name, path)
+        self._warn_non_pit(name, path)
 
         # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图.
         # ann_date 是事件/公告/可见日, 是 PIT 截断轴；biz_date 是数据
         # 归属日/报告期/预测年度, 是消费侧的业务时间轴。
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+            version_free_daily = _ann_equals_biz(df.index)
             if T is not None:
                 T_ts = pd.Timestamp(T)
-                ann_dates = df.index.get_level_values("ann_date")
-                df = df[ann_dates <= T_ts]
+                ann_dates = pd.DatetimeIndex(
+                    pd.to_datetime(df.index.get_level_values("ann_date"))
+                )
+                if ann_dates.is_monotonic_increasing:
+                    stop = int(ann_dates.searchsorted(T_ts, side="right"))
+                    df = df.iloc[:stop]
+                else:
+                    df = df.loc[ann_dates <= T_ts]
             if keep_ann:
                 # 保留 (ann_date, biz_date) 完整 PIT 历史 — 多截面消费的一次 IO
                 # 入口; 排序后消费端可对任意截面 S 做 ann_date<=S 二分切片。
                 df = df.sort_index()
+            elif version_free_daily:
+                # 行情/逐日状态常见 ann_date == biz_date 且业务日唯一。
+                # 此时 PIT 投影只是替换 index 标签；跳过 reset_index +
+                # groupby.last，保留只读 mmap 的数值 owner，不复制宽表。
+                biz_dates = pd.DatetimeIndex(
+                    pd.to_datetime(df.index.get_level_values("biz_date")),
+                    name="biz_date",
+                )
+                projected = df.copy(deep=False)
+                projected.index = biz_dates
+                df = projected
             elif not df.empty:
                 df = df.reset_index(level="ann_date", drop=True)
                 # 每个 biz_date 可能有多行 (同一业务期有多次可见版本)。
@@ -575,8 +884,12 @@ class MatrixAdapter:
         # OV 快照: index=[0] → 快照日 = 目录式取最新日文件名 (修复旧 mtime
         # 冒充快照日的脆弱点); 迁移窗口 legacy 单文件仍用 mtime。
         if len(df) == 1 and not isinstance(df.index, (pd.DatetimeIndex, pd.MultiIndex)):
-            snap = store.watermark(path)
+            snap = self._watermark(name, path)
             if snap is None:
+                if self._has_preloaded(name):
+                    raise MatrixPreloadIntegrityError(
+                        f"preloaded snapshot matrix {name!r} is missing watermark identity"
+                    )
                 snap = pd.Timestamp.fromtimestamp(
                     _legacy_single_file(path).stat().st_mtime
                 ).normalize()
@@ -589,12 +902,14 @@ class MatrixAdapter:
                     f"get_matrix({name!r}) 启用 pit_anchor_matrix 需要传 target_calendar"
                 )
             anchor_path = self._matrix_path(pit_anchor_matrix)
-            if not _matrix_storage_exists(anchor_path):
+            if not self._has_preloaded(pit_anchor_matrix) and (
+                self.strict_preload or not _matrix_storage_exists(anchor_path)
+            ):
                 raise FileNotFoundError(
                     f"PIT anchor matrix {anchor_path} 不存在; 无法重采样"
                 )
             from quant_core.matrix.pit_resampler import asof_resample_to_daily
-            anchor_df = _load_matrix_frame(anchor_path)
+            anchor_df = self._read_frame(pit_anchor_matrix, anchor_path)
             df = asof_resample_to_daily(df, anchor_df, target_calendar)
 
         # ★ industry dummy 转换分支 (在 start/end 切之前做, 与 PIT 分支互斥)
@@ -613,17 +928,14 @@ class MatrixAdapter:
                 event_state_snapshot=event_state_snapshot,
             )
 
-        if start is not None:
-            df = df.loc[df.index >= start]
-        if end is not None:
-            df = df.loc[df.index <= end]
+        df = _slice_monotonic_dates(df, start=start, end=end)
         cols = columns or universe
         if cols:
             asset_cat = parse_asset_cat(name)
             cols = [normalize_symbol(c, asset_cat) for c in cols]
             df = df.reindex(columns=cols)
         # ★ 出口翻译: matrix 物理列 Wind → 配置的 code_style
-        return translate_columns(df, self.code_style)
+        return self._translate_frame_columns(df)
 
     # ────────────────────────────────────────────────────────────────
     # ★ 公共消费 API (load_panel / load_state_panel / state_at / load_raw_view)
@@ -645,7 +957,7 @@ class MatrixAdapter:
         双 index matrix 直接保留 biz_date (行情数据 ann==biz 无 PIT 问题).
         """
         path = self._ensure_matrix_ready(name)
-        df = _load_matrix_frame(path)
+        df = self._read_frame(name, path)
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             df = df.droplevel("ann_date")
             df = df[~df.index.duplicated(keep="last")]
@@ -663,7 +975,7 @@ class MatrixAdapter:
             asset_cat = parse_asset_cat(name)
             cols = [normalize_symbol(c, asset_cat) for c in universe]
             df = df.reindex(columns=cols)
-        return translate_columns(df, self.code_style)
+        return self._translate_frame_columns(df)
 
     def load_state_panel(
         self,
@@ -687,9 +999,9 @@ class MatrixAdapter:
         返回 date × symbol DataFrame, index=DatetimeIndex.
         """
         path = self._ensure_matrix_ready(name)
-        df = _load_matrix_frame(path)
+        df = self._read_frame(name, path)
         cal = pd.DatetimeIndex(pd.to_datetime(calendar), name="date")
-        event_state_snapshot = _is_event_state_snapshot(path)
+        event_state_snapshot = self._event_state_snapshot(name, path)
 
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             if event_state_snapshot:
@@ -713,7 +1025,7 @@ class MatrixAdapter:
             asset_cat = parse_asset_cat(name)
             cols = [normalize_symbol(c, asset_cat) for c in universe]
             panel = panel.reindex(columns=cols)
-        return translate_columns(panel, self.code_style)
+        return self._translate_frame_columns(panel)
 
     def state_at(
         self,
@@ -729,9 +1041,9 @@ class MatrixAdapter:
         path = self._ensure_matrix_ready(name)
         # as-of ≤ T 语义与文件名轴一致 (双 index=ann_date, 单 index=观测日),
         # 两种形态都可安全做文件名预过滤
-        df = _load_matrix_frame(path, upto=pd.Timestamp(T))
+        df = self._read_frame(name, path, upto=pd.Timestamp(T))
         T_ts = pd.Timestamp(T)
-        event_state_snapshot = _is_event_state_snapshot(path)
+        event_state_snapshot = self._event_state_snapshot(name, path)
 
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             ann_dates = df.index.get_level_values("ann_date")
@@ -803,7 +1115,7 @@ class MatrixAdapter:
                 result = result.loc[result.index >= start]
             if end is not None:
                 result = result.loc[result.index <= end]
-            result = translate_columns(result, self.code_style)
+            result = self._translate_frame_columns(result)
         return result
 
     def raw_to_matrix(
@@ -836,8 +1148,16 @@ class MatrixAdapter:
         return self.updater.update(name, mode="rebuild", rebuild_callback=rebuild_callback)
 
     def list(self, *, source_prefix: str | None = None) -> list[str]:
-        names = set(store.list_matrices(self.matrix_root))
-        names.update(p.stem for p in self.matrix_root.glob("*.parquet"))  # 迁移窗口 legacy
+        names = (
+            set(self._preload_bundle.names)
+            if self._preload_bundle is not None
+            else set()
+        )
+        if not self.strict_preload:
+            names.update(store.list_matrices(self.matrix_root))
+            names.update(
+                p.stem for p in self.matrix_root.glob("*.parquet")
+            )  # 迁移窗口 legacy
         names = sorted(names)
         if source_prefix:
             names = [n for n in names if n.startswith(f"{source_prefix}_")]

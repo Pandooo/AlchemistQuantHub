@@ -8,9 +8,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 import pandas as pd
+import yaml
 
 from data.pipeline.sources.fmp.fetcher import FmpFetcher
 from data.pipeline.sources.fmp.storage import FmpStorage
@@ -74,6 +73,7 @@ class FmpPipeline:
 
         total_rows = 0
         errors: dict[str, str] = {}
+        pending_sidecars: dict[str, object] = {}
 
         for result in self.fetcher.fetch(name, ds_cfg, years=years, skip_check=skip_check,
                                          incremental_start=incremental_start):
@@ -94,6 +94,11 @@ class FmpPipeline:
                 if sym:
                     self._mark_symbol_done(name, sym)
                     logger.info("%s %s: %d rows", name, sym, saved)
+            pending_sidecars.update(result.metadata.get("sidecars", {}))
+
+        for filename, payload in sorted(pending_sidecars.items()):
+            self.storage.save_json(payload, name, filename)
+            logger.info("%s sidecar: %s", name, filename)
 
         if errors:
             logger.warning("%s: %d 个 symbol 错误", name, len(errors))
@@ -108,6 +113,9 @@ class FmpPipeline:
 
         if mode == "snapshot":
             return self.run_dataset(name, force=True)
+        if mode == "exchange_calendar":
+            logger.info("%s: 稀疏例外表执行完整刷新", name)
+            return self.run_dataset(name, force=True, replace=True)
 
         cached_years = self.storage.get_cached_years(name)
         if cached_years:

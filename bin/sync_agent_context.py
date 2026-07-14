@@ -241,9 +241,21 @@ def _extract_skill_description(skill_dir: Path, fallback: str) -> str:
     parts = text.split("---", 2)
     if len(parts) < 3:
         return fallback
-    for line in parts[1].splitlines():
-        if line.startswith("description:"):
-            return line.split(":", 1)[1].strip().strip('"').strip("'") or fallback
+    lines = parts[1].splitlines()
+    for index, line in enumerate(lines):
+        if not line.startswith("description:"):
+            continue
+        value = line.split(":", 1)[1].strip()
+        if value in {">", ">-", "|", "|-"}:
+            continuation: list[str] = []
+            for following in lines[index + 1 :]:
+                if following and not following[0].isspace():
+                    break
+                stripped = following.strip()
+                if stripped:
+                    continuation.append(stripped)
+            return " ".join(continuation) or fallback
+        return value.strip('"').strip("'") or fallback
     return fallback
 
 

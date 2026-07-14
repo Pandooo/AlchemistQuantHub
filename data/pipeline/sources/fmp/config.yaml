@@ -17,9 +17,21 @@ datasets:
     exchanges: [NASDAQ, NYSE, AMEX]
     include_delisted: true
     include_non_common: false
+    preserve_existing_symbols: true
+    exclude_fmp_etf_list: true
     screener_limit: 10000
     delisted_max_pages: 1000
     delisted_page_limit: 100
+
+  us_exchange_calendar:
+    mode: exchange_calendar
+    holidays_endpoint: holidays-by-exchange
+    market_hours_endpoint: exchange-market-hours
+    exchanges: [NASDAQ, NYSE, AMEX]
+    start_date: "2005-01-01"
+    date_col: date
+    dedup_keys: [queryExchange, date]
+    sleep: 0.15
 
   us_acs_eod:
     mode: symbol_eod

@@ -27,11 +27,11 @@ sys.path.insert(0, str(PROJECT_ROOT))
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
+
 from quant_core.factor.factor_class_registry import load_factor_classes  # noqa: E402
 from quant_core.factor.runner import FactorRunner, topological_layers  # noqa: E402
 from quant_core.utils.round_manager import save_round_metadata  # noqa: E402
-
-from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -259,6 +259,7 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         ("universe", "--universe"),
         ("ids", "--ids"),
         ("skip_post", "--skip-post"),
+        ("rebalance_mode", "--rebalance-mode"),
         ("rebalance_period", "--rebalance-period"),
         ("entry_lag", "--entry-lag"),
         ("n_groups", "--n-groups"),

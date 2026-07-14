@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from pathlib import Path
@@ -82,6 +83,76 @@ def register_all():
     for f in result["failed"]:
         click.echo(f"  ✗ {f}", err=True)
     sys.exit(1 if result["failed"] else 0)
+
+
+@cli.command("refilter-us-acs")
+@click.option("--plan", "plan_path", required=True, type=click.Path(path_type=Path))
+@click.option("--apply", "apply_changes", is_flag=True, help="按已锁定 plan 发布；默认仅生成 plan")
+@click.option("--cache-root", type=click.Path(path_type=Path), default=PROJECT_ROOT / ".data/raw/fmp", show_default=True)
+@click.option("--source-archive", required=True, type=click.Path(path_type=Path))
+@click.option("--expected-archive-sha256", required=True)
+@click.option("--journal-root", type=click.Path(path_type=Path), default=PROJECT_ROOT / "logs/fmp/refilter", show_default=True)
+def refilter_us_acs(
+    plan_path: Path,
+    apply_changes: bool,
+    cache_root: Path,
+    source_archive: Path,
+    expected_archive_sha256: str,
+    journal_root: Path,
+):
+    """重筛 us_acs_info/EOD/mkt_cap；不调用 clean/delete，不改原始归档。"""
+    _setup_logging()
+    from data.pipeline.sources.fmp.refilter import (
+        apply_us_acs_refilter_plan,
+        build_us_acs_refilter_plan,
+        sha256_file,
+        write_us_acs_refilter_plan,
+    )
+
+    expected_sha = expected_archive_sha256.strip().lower()
+    if apply_changes:
+        result = apply_us_acs_refilter_plan(
+            plan_path=plan_path,
+            cache_root=cache_root,
+            source_archive=source_archive,
+            expected_archive_sha256=expected_sha,
+            journal_root=journal_root,
+        )
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if not source_archive.is_file():
+        raise click.ClickException(f"原始归档不存在: {source_archive}")
+    actual_sha = sha256_file(source_archive)
+    if actual_sha != expected_sha:
+        raise click.ClickException(
+            f"原始归档 SHA 不匹配: expected={expected_sha} actual={actual_sha}"
+        )
+
+    from data.pipeline.sources.fmp.fetcher import fetch_fmp_etf_reference
+
+    reference = fetch_fmp_etf_reference()
+    plan = build_us_acs_refilter_plan(
+        cache_root=cache_root,
+        etf_reference=reference,
+        backup_archive_name=source_archive.name,
+        backup_archive_sha256=expected_sha,
+    )
+    write_us_acs_refilter_plan(plan_path, plan)
+    click.echo(
+        json.dumps(
+            {
+                "plan": str(plan_path),
+                "plan_sha256": plan["plan_sha256"],
+                "before_symbols": plan["universe"]["before_symbols"],
+                "after_symbols": plan["universe"]["after_symbols"],
+                "removed_symbols": plan["universe"]["removed_symbols"],
+                "blockers": plan["blockers"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 @cli.command()

@@ -17,9 +17,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 import pandas as pd
 
@@ -141,9 +142,11 @@ class RQAlphaPlusRunner(BacktestRunner):
         plot_save_file: Optional[str] = None,
         # 数据合约
         matrix_root: Optional[str] = None,
+        matrix_preload: Optional[dict[str, Any]] = None,
         stock_fields: Optional[dict[str, str]] = None,
         index_fields: Optional[dict[str, str]] = None,
         listed_date_mapping: Optional[dict] = None,
+        structured_bar_cache_size: int | None = None,
         # 回测约束
         constraints: Any = None,
         # 逃生口 (透传任意 rqalpha config / mod 配置)
@@ -197,7 +200,11 @@ class RQAlphaPlusRunner(BacktestRunner):
 
         — 数据合约 (rqalpha_bridge mod) —
         matrix_root : matrix 根目录; None=用 MatrixAdapter 默认 (.data/matrix)
+        matrix_preload : 可选本机只读 mmap bundle 描述。提供时 worker
+            严格从 bundle 取物理 frame，未预载 matrix 直接失败，不回退远端存储。
         stock_fields / index_fields / listed_date_mapping : 字段合约覆盖, None=default_mapping.yaml
+        structured_bar_cache_size : 普通 matrix-store 路径每个 DataSource 的
+            结构化股票历史 LRU 上限；None 使用桥接层通用默认值 8192。
 
         — 回测约束 —
         constraints : BacktestConstraints | dict | None
@@ -310,11 +317,13 @@ class RQAlphaPlusRunner(BacktestRunner):
                     "lib": _MATRIX_DATA_MOD_LIB,
                     "enabled": True,
                     "matrix_root": matrix_root,
+                    "matrix_preload": matrix_preload,
                     "universe": universe_list,
                     "stock_fields": stock_fields,
                     "index_fields": index_fields,
                     "listed_date_mapping": listed_date_mapping,
                     "constraints": constraints_dict,
+                    "structured_bar_cache_size": structured_bar_cache_size,
                     "priority": 50,
                 },
             },

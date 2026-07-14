@@ -31,6 +31,7 @@ quant_core/
 │   └── citation.py               引用记录 (append-only citations.jsonl)
 ├── matrix/                       ★ matrix 层唯一公共入口 (2026-07-02 起 data/matrix + data/adapter 的 matrix 部分统一收束于此)
 │   ├── matrix_query.py           MatrixAdapter (PIT 查询)
+│   ├── preload.py                只读 mmap matrix bundle（spawn worker 共享物理帧）
 │   ├── builder.py                MatrixBuilder (含 build_factor_frame)
 │   ├── executor.py               MatrixBuildExecutor / MatrixBuildRegistry (class-first 增量更新 + 全量重建)
 │   ├── matrix_updater.py         MatrixUpdater (OTV/OTTV/OTIV 增量; 3 交易日 overload 窗口)
@@ -62,7 +63,7 @@ quant_core/
 │   ├── materialization.py        ★ 切 parquet (P3 cache 三规范), aqh_materialized_v2
 │   ├── source_adapters/          DataAdapter Protocol
 │   └── rqalpha_bridge/           ★ 数据 → rqalpha 引擎桥接 (单向依赖 data + rqalpha, 不被 strategy 反向 import)
-│       ├── data_source.py        MatrixDataSource (实现 rqalpha.AbstractDataSource, 走 MatrixAdapter)
+│       ├── data_source.py        MatrixDataSource (实现 rqalpha.AbstractDataSource, 走 MatrixAdapter; ordinary-disk 结构化 bar 为可配置有界 LRU)
 │       ├── mod.py                MatrixDataMod (rqalpha 扩展模块, env.set_data_source)
 │       ├── field_mapping.py      默认字段映射加载器 + secucode↔obid 规则
 │       └── default_mapping.yaml  CS/INDX × {open/high/low/close/volume/...} → matrix unique_name
@@ -157,6 +158,7 @@ from quant_core.factor.dependency_graph import (
 # (2026-07-02 起统一入口 quant_core.matrix; 旧路径 quant_core.data.matrix / quant_core.data.adapter 为兼容 shim)
 from quant_core.matrix import (
     MatrixAdapter, MatrixBuilder, MatrixUpdater, MatrixBuildRegistry, MatrixBuildExecutor,
+    MatrixPreloadBundle, MatrixPreloadFrameSemantics,
     MatrixAuditor,
     MatrixCatalog, delete_matrix,
     rebuild_catalog, post_matrix_operation,
@@ -205,7 +207,7 @@ from quant_core.runtime import (
 | 模块 | 职责 | 不做 |
 |------|------|------|
 | factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/<author>/) |
-| matrix | matrix 层统一模块 (2026-07-02 收束, 2026-07-09 移除 temp_matrix 双根): 标准增删改查入口 (MatrixAdapter 统一查询 `.data/matrix/`; MatrixBuilder 统一构建 base/factor matrix; MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 治理抓手; 写后同步 CATALOG/StateIndex) + 底层实现 (raw_to_matrix / form_handlers / catalog / governance 3 类 base: raw_direct/raw_state/source_normalized + PIT query / md_generator) + class-base 注册层 (BaseMatrix / MatrixRunner / MatrixClassRegistry) | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry; 不做数据接入脚本 |
+| matrix | matrix 层统一模块 (2026-07-02 收束, 2026-07-09 移除 temp_matrix 双根): 标准增删改查入口 (MatrixAdapter 统一查询 `.data/matrix/`; MatrixBuilder 统一构建 base/factor matrix; MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 治理抓手; 写后同步 CATALOG/StateIndex) + 底层实现 (raw_to_matrix / form_handlers / catalog / governance 3 类 base: raw_direct/raw_state/source_normalized + PIT query / md_generator) + class-base 注册层 (BaseMatrix / MatrixRunner / MatrixClassRegistry)；`MatrixPreloadBundle` 可把完整物理双索引帧发布为本机只读 mmap，让 spawn worker 共用一份页缓存，PIT 投影仍统一由 `MatrixAdapter.get_matrix(T=...)` 执行。v2 manifest 将逐帧 `source_identity` 与 `MatrixPreloadFrameSemantics` 分离，强制承载 `index_nlevels`、`watermark`、`event_state_snapshot`、`non_pit` 与 `non_pit_warning`；缺字段或与物理索引不符直接失败，磁盘与 preload 均保留同一 non-PIT 警告语义。旧参数名 `frame_identities` 暂留 deprecation alias（须同时提供 v2 semantics）；未发布的 v1 bundle 因无法可靠推断 non-PIT/event-state 元数据而 fail-closed 拒绝 attach，需本地重建 | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry; 不做数据接入脚本 |
 | data/matrix, data/adapter | deprecated shim → `quant_core.matrix` re-export (旧 import / 旧 CLI 向后兼容); data/adapter 仅 cache_writer 留守为实现事实源 | 不新增实现代码; 新代码不引用 |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
