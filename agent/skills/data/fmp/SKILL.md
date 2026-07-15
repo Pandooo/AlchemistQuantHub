@@ -15,6 +15,8 @@ FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符�
 - FMP 全集 raw dataset: `fmp`，用于承载 FMP 跨资产全集数据，后续可包含海外股票、ETF、指数、外汇、加密、商品等
 - 美股日度行情 dataset: `us_acs_eod`
 - 美股股票基本信息 dataset: `us_acs_info`
+- 美股日度历史市值 dataset: `us_acs_mkt_cap`
+- 美股三所交易日历事实 dataset: `us_exchange_calendar`
 
 行情数据集命名与米筐等源保持 region/asset/category 语义对齐。正式落 raw 时使用 `.data/raw/fmp/<dataset>/...`，例如 `.data/raw/fmp/us_acs_eod/`。
 
@@ -102,6 +104,27 @@ Bulk CSV endpoint:
   --info-only --refresh-info
 ```
 
+刷新 NASDAQ/NYSE/AMEX 官方休市/早收市事实与基础信息 provider 字段:
+
+```bash
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli update us_exchange_calendar
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli update us_acs_info
+```
+
+`us_exchange_calendar` 每次必须完整刷新，不能用“最新 holiday 减 overlap”做增量：它是稀疏例外表，供应商撤销旧记录时 merge 无法传播删除语义。年度 parquet 主键为 `(queryExchange, date)`；`market_hours.json` 与 `fetch_manifest.json` 是原子 sidecar，不参与 parquet schema 检查。
+
+Calendar session 语义固定为：单所 `工作日 - {isClosed=True}`，NASDAQ/NYSE/AMEX 全市场取三所并集。`isClosed=<NA>, isFullyClosed=False` 表示早收市，必须保留为 session；严禁把 nullable boolean 的缺失值填成 `False` 后冒充 provider 事实。
+
+`us_acs_info` 必须通过 `merge_us_acs_info_sources` 字段级合并：重叠 symbol 的身份/分类字段取 `company-screener`，`ipoDate/delistedDate` 优先取 `delisted-companies`，并记录字段 source。日期只表示 FMP provider-reported 状态，不是交易所或 SEC 官方停牌/退市日。
+
+正式刷新使用既有 snapshot 的精确 symbol freeze，禁止静默扩张或收缩候选池。对冻结集合中的每个 symbol，选行优先级固定为：
+
+1. `current_filtered`：当前 endpoint 合并行仍通过普通股过滤；
+2. `current_unfiltered_preserved`：当前 endpoint 仍返回该 symbol，但本次分类器把它排除；保留当前行及其最新 provider 字段，不因分类漂移丢失冻结标的；
+3. `existing_snapshot_carry_forward`：当前 endpoint 完全缺失该 symbol；原样沿用既有 snapshot 行。
+
+三类来源的完整 symbol 清单、计数与规范化 symbol 集 SHA-256 必须写入 `snapshot_meta.json#universeFreeze`，并与冻结集合及已提交 refilter manifest 的 `allowed_symbols_sha256` 精确对账，不能只校验行数。旧 snapshot 早于日期 provenance 字段时，carry 行的非空日期不得猜成某个 endpoint；对应空 source 必须逐 symbol+field 记录到 `legacy_provenance_gaps(reason=pre_provenance_snapshot)`，且只能出现在 `existing_snapshot_carry_forward` 集合。legacy ISO 日期字符串与当前 datetime 合并时只允许做等值、日级 datetime normalization；数值日期、非法字符串或任何会引入邻日/时区偏移的值必须 fail-closed。`profile`、`quote`、`actively-trading-list`、`symbol-change` 等 endpoint 仅用于停牌、退市、换码或 provider 异常的交叉验证；不得把 profile/quote 字段合并进 `us_acs_info` raw，也不得据此改动冻结 symbol 集合。
+
 ## 日线拉取粒度
 
 FMP 有两条不同路线:
@@ -126,6 +149,7 @@ FMP 有两条不同路线:
 4. 只做即席查询时，把结果落 `/tmp` 或直接预览；不要污染 `.data/`。
 5. 需要落 `.data/raw/fmp/` 时，先向用户确认 dataset 名、覆盖资产/字段/日期范围、是否后续建 matrix。
 6. raw 落地使用 `fmp_fetch.py --output-dir .data/raw/fmp/<dataset> --date-col <col> --dedup-keys <keys>` 按年分区。
+   已注册的 `us_exchange_calendar/us_acs_info/us_acs_eod/us_acs_mkt_cap` 优先使用 `data.pipeline.sources.fmp.cli`，不要另写拉取脚本。
 7. raw 写入后必须补齐 `.data/raw/fmp/README.md`、`.data/raw/fmp/FIELD_INDEX.md` 与对应 dataset README，并遵循 `.data` Obsidian wiki-link 规范。
 8. 要正式消费时，路由 `/auto-data:matrix` 写 `matrix/fmp/*.py` 的 `BaseMatrix` 类并构建 matrix；禁止从 FMP raw 或临时输出直接供因子/策略使用。
 9. 完成 forward 后，至少执行一次 align/dq 或明确记录未执行原因；数据问题导致的区间/字段/窗口妥协必须停下来问用户。
@@ -145,4 +169,5 @@ https://financialmodelingprep.com/mcp?apikey=YOUR_FMP_API_KEY
 - 预览: stdout 的 shape、columns、head
 - 单文件: `.json` / `.csv` / `.parquet`
 - raw 分区: `.data/raw/fmp/<dataset>/<year>.parquet`
+- calendar sidecar: `.data/raw/fmp/us_exchange_calendar/{market_hours,fetch_manifest}.json`
 - MCP: 只给连接方法或 masked URL，不回显真实 key

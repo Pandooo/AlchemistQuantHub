@@ -17,9 +17,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from functools import wraps
 from typing import Any, Optional
 
 import pandas as pd
@@ -149,6 +150,8 @@ class RQAlphaPlusRunner(BacktestRunner):
         structured_bar_cache_size: int | None = None,
         # 回测约束
         constraints: Any = None,
+        # RQAlpha callback 异常跨引擎边界通道（默认关闭）
+        callback_exception_types: tuple[type[Exception], ...] = (),
         # 逃生口 (透传任意 rqalpha config / mod 配置)
         extra_config: Optional[dict[str, Any]] = None,
         extra_mods: Optional[dict[str, dict[str, Any]]] = None,
@@ -210,6 +213,13 @@ class RQAlphaPlusRunner(BacktestRunner):
         constraints : BacktestConstraints | dict | None
             涨跌停 / 停牌 / ST / 退市 / 分红 / 拆股 / 成交量限制 / 滑点 (详见 quant_core.data.rqalpha_bridge.BacktestConstraints)
             None=乐观无约束 (M2 兼容)
+
+        callback_exception_types : tuple[type[Exception], ...]
+            显式 opt-in 的 callback 异常跨 RQAlpha 边界重抛类型。RQAlpha 5.x
+            会捕获策略 callback 的普通异常并返回 ``None``；列入此元组的首个
+            异常会在 ``run_func`` 返回后按原类型重抛。默认空元组不包装 callback，
+            保持 RQAlpha 原有异常行为。仅接受 ``Exception`` 子类，不接受
+            ``BaseException`` / 实例。
 
         — 逃生口 —
         extra_config : 深合并到 rqalpha config 顶层 (覆盖任意 base/extra 字段)
@@ -343,7 +353,20 @@ class RQAlphaPlusRunner(BacktestRunner):
             if bound is not None:
                 callbacks[name] = bound
 
-        result = run_func(config=config, **callbacks)
+        exception_bridge = _CallbackExceptionBridge(callback_exception_types)
+        if exception_bridge.enabled:
+            callbacks = {
+                name: exception_bridge.wrap(callback)
+                for name, callback in callbacks.items()
+            }
+            try:
+                result = run_func(config=config, **callbacks)
+            except Exception:
+                exception_bridge.reraise_if_captured()
+                raise
+            exception_bridge.reraise_if_captured()
+        else:
+            result = run_func(config=config, **callbacks)
         return self._normalize_result(result)
 
     @staticmethod
@@ -392,6 +415,60 @@ class RQAlphaPlusRunner(BacktestRunner):
                 RQAlphaPlusRunner._deep_merge(dst[k], v)
             else:
                 dst[k] = v
+
+
+class _CallbackExceptionBridge:
+    """将显式选定的 callback 异常可靠带出 RQAlpha 事件循环。
+
+    RQAlpha 5.x 的 ``main.run`` 会捕获 callback 的 ``Exception`` 并在异常退出时
+    返回 ``None``，调用层无法只凭返回值区分具体失败。该 bridge 仅在调用方显式
+    列出异常类型时安装，记录第一个匹配异常并继续在 callback 内抛出，让引擎按
+    原流程停止；引擎返回后再重抛原异常。空类型元组时不包装任何 callback。
+    """
+
+    def __init__(
+        self,
+        exception_types: tuple[type[Exception], ...],
+    ) -> None:
+        if not isinstance(exception_types, tuple):
+            raise TypeError("callback_exception_types must be a tuple")
+        for exception_type in exception_types:
+            if not (
+                isinstance(exception_type, type)
+                and issubclass(exception_type, Exception)
+            ):
+                raise TypeError(
+                    "callback_exception_types entries must be Exception subclasses"
+                )
+        self._exception_types = exception_types
+        self._captured: Exception | None = None
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self._exception_types)
+
+    def wrap(
+        self,
+        callback: Callable[..., Any],
+    ) -> Callable[..., Any]:
+        """保留 callback 元数据并锁存第一个匹配异常。"""
+
+        @wraps(callback)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return callback(*args, **kwargs)
+            except self._exception_types as exc:
+                if self._captured is None:
+                    self._captured = exc
+                raise
+
+        return wrapped
+
+    def reraise_if_captured(self) -> None:
+        """按原类型和原 traceback 重抛首个匹配异常。"""
+        if self._captured is not None:
+            captured = self._captured
+            raise captured.with_traceback(captured.__traceback__)
 
 
 def _reset_rqalpha_api_dispatch_cache() -> int:

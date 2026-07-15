@@ -246,6 +246,8 @@ def test_dynamic_intervals_split_three_party_and_r3_v3_long() -> None:
     assert long_interval["start"] == pd.Timestamp("2019-01-01")
     assert long_interval["end"] == pd.Timestamp("2025-12-31")
     assert "r2_weekly" not in long_interval["candidates"]
+    assert "stage1_weekly_seed_990203" not in primary["candidates"]
+    assert "stage1_weekly_seed_990203" not in long_interval["candidates"]
 
 
 def test_expected_candidate_labels_cover_all_28_semantic_candidates() -> None:
@@ -258,6 +260,56 @@ def test_expected_candidate_labels_cover_all_28_semantic_candidates() -> None:
     assert "huayuan_long_ensemble_combined" in labels
     assert sum(label.endswith("_diagnostic") for label in labels) == 6
     assert labels[-2:] == ("v3", "r2_weekly")
+
+
+def test_formal_core_labels_and_task_matrix_are_exact_7_40_50() -> None:
+    formal = bt.formal_backtest_candidate_labels()
+    assert formal == bt.FORMAL_BACKTEST_CANDIDATE_LABELS
+    assert formal == (
+        "stage1_weekly_ensemble",
+        "stage1_daily_ensemble",
+        "stage1_intraday_ensemble",
+        "server_single_tree_combined",
+        "huayuan_long_ensemble_combined",
+        "v3",
+        "r2_weekly",
+    )
+    assert len(formal) == 7
+    assert set(formal) < set(bt.EXPECTED_CANDIDATE_LABELS)
+
+    views = (bt.NATIVE_VIEW, bt.FAIR_ALL_VIEW, bt.FAIR_LONG_VIEW)
+    tasks = bt.expected_backtest_tasks(
+        formal,
+        requested_views=views,
+        modes=bt.BACKTEST_MODES,
+    )
+    assert len(tasks) == 40
+    assert len(set(tasks)) == 40
+    assert sum(task[0] == bt.NATIVE_VIEW for task in tasks) == 14
+    assert sum(task[0] == bt.FAIR_ALL_VIEW for task in tasks) == 14
+    assert sum(task[0] == bt.FAIR_LONG_VIEW for task in tasks) == 12
+    assert not any(
+        view == bt.FAIR_LONG_VIEW and candidate == "r2_weekly"
+        for view, _mode, candidate in tasks
+    )
+
+    pairs = bt.expected_relative_comparison_pairs(
+        formal,
+        requested_views=views,
+        modes=bt.BACKTEST_MODES,
+    )
+    assert len(pairs) == 50
+    assert len(set(pairs)) == 50
+    assert sum(pair[0] == bt.NATIVE_VIEW for pair in pairs) == 20
+    assert sum(pair[0] == bt.FAIR_ALL_VIEW for pair in pairs) == 20
+    assert sum(pair[0] == bt.FAIR_LONG_VIEW for pair in pairs) == 10
+
+    with pytest.raises(ValueError, match="diagnostic"):
+        bt.expected_backtest_tasks(
+            (*formal, "stage1_weekly_seed_42"),
+            requested_views=views,
+            modes=bt.BACKTEST_MODES,
+        )
 
 
 def test_postprocess_manifest_accepts_parts_and_semantic_tree_fields(tmp_path: Path) -> None:
@@ -484,6 +536,110 @@ def test_parallel_task_scheduler_uses_one_shared_executor(
     ]
 
 
+def test_core40_keeps_28_inventory_but_only_runs_and_aggregates_formal_core(
+    tmp_path: Path,
+) -> None:
+    dates = pd.date_range("2024-01-02", periods=4, name="date")
+    symbols = [f"{number:06d}.XSHE" for number in range(40)]
+    market = _market_data(dates, symbols)
+    candidates = [
+        _candidate(
+            label,
+            tmp_path / f"{label}.parquet",
+            dates,
+            symbols,
+            value=float(position + 1),
+        )
+        for position, label in enumerate(bt.EXPECTED_CANDIDATE_LABELS)
+    ]
+
+    # Diagnostic 故意全 NaN；它应留在 inventory/lineage，但不得收窄
+    # core fair mask，也不得生成 native/20-group 回测。
+    diagnostic = next(
+        candidate
+        for candidate in candidates
+        if candidate.label == "stage1_weekly_seed_990203"
+    )
+    _panel(dates, symbols, np.nan).to_parquet(diagnostic.paths[0])
+
+    status = bt.validate_candidate_inventory(candidates, allow_partial=False)
+    inventory = bt.write_inventory(candidates, status, output_root=tmp_path)
+    assert len(inventory["expected_labels"]) == 28
+    assert inventory["formal_backtest_labels"] == list(
+        bt.FORMAL_BACKTEST_CANDIDATE_LABELS
+    )
+
+    masks = bt.prepare_masks(candidates, market, end=None, output_root=tmp_path)
+    fair_all = pd.read_parquet(
+        tmp_path / "masks" / f"{bt.FAIR_ALL_VIEW}.parquet"
+    ).astype(bool)
+    assert fair_all.to_numpy().all()
+    assert masks[bt.FAIR_ALL_VIEW]["candidate_labels"] == list(
+        bt.FORMAL_BACKTEST_CANDIDATE_LABELS
+    )
+    assert masks[bt.FAIR_LONG_VIEW]["candidate_labels"] == [
+        label
+        for label in bt.FORMAL_BACKTEST_CANDIDATE_LABELS
+        if label != "r2_weekly"
+    ]
+    native_masks = sorted(
+        path.stem for path in (tmp_path / "masks" / bt.NATIVE_VIEW).glob("*.parquet")
+    )
+    assert native_masks == sorted(bt.FORMAL_BACKTEST_CANDIDATE_LABELS)
+    assert diagnostic.label not in native_masks
+
+    calls: list[dict[str, object]] = []
+    run_manifest = bt.run_backtests(
+        candidates,
+        market,
+        end=None,
+        output_root=tmp_path,
+        matrix_root=tmp_path / "matrix",
+        skip_existing=False,
+        max_workers=None,
+        task_workers=1,
+        runner=_fake_runner(calls),
+    )
+    assert run_manifest["formal_backtest_labels"] == list(
+        bt.FORMAL_BACKTEST_CANDIDATE_LABELS
+    )
+    assert len(run_manifest["expected_tasks"]) == 40
+    assert len(run_manifest["markers"]) == 40
+    assert len(calls) == 40
+    assert not any(marker["candidate"] == diagnostic.label for marker in run_manifest["markers"])
+
+    final_manifest = bt.aggregate_results(output_root=tmp_path, end=None)
+    assert len(final_manifest["completed_tasks"]) == 40
+    policy = final_manifest["comparison_policy"]
+    assert policy["formal_backtest_labels"] == list(
+        bt.FORMAL_BACKTEST_CANDIDATE_LABELS
+    )
+    assert policy["expected_task_count"] == 40
+    assert policy["expected_relative_pair_count"] == 50
+    assert len(final_manifest["benchmark_gates"]) == 4
+    for key, gate in final_manifest["benchmark_gates"].items():
+        expected = 6 if key.startswith(f"{bt.FAIR_LONG_VIEW}/") else 7
+        assert len(gate["expected_candidates"]) == expected
+        assert len(gate["candidate_hashes"]) == expected
+    assert pd.read_parquet(tmp_path / "summary.parquet").shape[0] == 40
+    paired_ci = pd.read_parquet(tmp_path / "paired_daily_return_ci.parquet")
+    assert paired_ci.shape[0] == 50
+    assert paired_ci[["view", "mode", "candidate", "baseline"]].drop_duplicates().shape[0] == 50
+
+    active_diagnostic_marker = (
+        tmp_path
+        / "backtests"
+        / bt.FAIR_ALL_VIEW
+        / "monthly"
+        / diagnostic.label
+        / "_SUCCESS.json"
+    )
+    active_diagnostic_marker.parent.mkdir(parents=True)
+    active_diagnostic_marker.write_text("{}", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="回测任务矩阵不完整"):
+        bt.aggregate_results(output_root=tmp_path, end=None)
+
+
 def test_persisted_mask_has_content_and_file_sha(tmp_path: Path) -> None:
     dates = pd.date_range("2024-03-01", periods=2, name="date")
     mask = pd.DataFrame(
@@ -561,6 +717,63 @@ def test_skip_existing_invalidates_when_score_values_change_but_finite_mask_does
     assert len(calls) == 2
     assert first["mask_sha256"] == second["mask_sha256"]
     assert first["candidate_score_sha256"] != second["candidate_score_sha256"]
+    assert first["run_identity_sha256"] != second["run_identity_sha256"]
+
+
+def test_skip_existing_rejects_pre_core40_backtest_code_identity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dates = pd.date_range("2024-01-02", periods=4, name="date")
+    symbols = [f"{number:06d}.XSHE" for number in range(40)]
+    candidate = _candidate(
+        "server_single_tree_combined",
+        tmp_path / "candidate.parquet",
+        dates,
+        symbols,
+        value=1.0,
+    )
+    market = _market_data(dates, symbols)
+    mask = pd.DataFrame(True, index=dates, columns=symbols, dtype=bool)
+    calls: list[dict[str, object]] = []
+    runner = _fake_runner(calls)
+    current = bt.runtime_contract_identity()
+    state = {"backtest_r3_sha": "a" * 64}
+
+    def runtime_identity() -> dict[str, object]:
+        return {
+            **current,
+            "code_sha256": {
+                **current["code_sha256"],
+                "backtest_r3": state["backtest_r3_sha"],
+            },
+        }
+
+    monkeypatch.setattr(bt, "runtime_contract_identity", runtime_identity)
+    first = bt.run_backtest_task(
+        candidate,
+        view=bt.FAIR_ALL_VIEW,
+        mode="monthly",
+        mask=mask,
+        market=market,
+        end=None,
+        output_root=tmp_path,
+        runner=runner,
+    )
+    state["backtest_r3_sha"] = "b" * 64
+    second = bt.run_backtest_task(
+        candidate,
+        view=bt.FAIR_ALL_VIEW,
+        mode="monthly",
+        mask=mask,
+        market=market,
+        end=None,
+        output_root=tmp_path,
+        skip_existing=True,
+        runner=runner,
+    )
+
+    assert len(calls) == 2
     assert first["run_identity_sha256"] != second["run_identity_sha256"]
 
 
@@ -1180,13 +1393,17 @@ def test_main_cleans_preload_when_backtest_fails(
     assert state["cleaned"] is True
 
 
-def test_ecs_launcher_uses_global_20_preload_and_opt_in_running_total() -> None:
+def test_ecs_launcher_uses_global_60_core40_preload_and_opt_in_running_total() -> None:
     launcher = (
         bt.RESEARCH_ROOT / "cloud_deploy/run_r3_postprocess_ecs.sh"
     ).read_text(encoding="utf-8")
 
-    assert "AQH_R3_BACKTEST_PROCESS_WORKERS:-20" in launcher
-    assert "AQH_R3_BACKTEST_TASK_WORKERS:-20" in launcher
+    assert "AQH_R3_BACKTEST_PROCESS_WORKERS:-60" in launcher
+    assert "AQH_R3_BACKTEST_TASK_WORKERS:-40" in launcher
+    assert "BACKTEST_PROCESS_WORKERS <= 60" in launcher
+    assert "BACKTEST_TASK_WORKERS <= 40" in launcher
+    assert "len(completed) != 40" in launcher
+    assert "len(summary) != 40" in launcher
     assert "共享同一进程池，不相乘" in launcher
     assert "AQH_R3_BACKTEST_PRELOAD_PARENT:-/dev/shm" in launcher
     assert '--preload-parent "$BACKTEST_PRELOAD_PARENT"' in launcher

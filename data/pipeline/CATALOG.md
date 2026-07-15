@@ -22,6 +22,7 @@
 | `fmp_us_acs_info` | FMP | `.data/raw/fmp/us_acs_info/` | `sources/fmp/` | active |
 | `fmp_us_acs_eod` | FMP | `.data/raw/fmp/us_acs_eod/` | `sources/fmp/` | active |
 | `fmp_us_acs_mkt_cap` | FMP | `.data/raw/fmp/us_acs_mkt_cap/` | `sources/fmp/` | active |
+| `fmp_us_exchange_calendar` | FMP | `.data/raw/fmp/us_exchange_calendar/` | `sources/fmp/` | active |
 
 ### ricequant (117 数据集, 11 Phase, 2.42 亿行)
 

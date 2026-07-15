@@ -9,15 +9,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import time
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from numbers import Number
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -51,6 +54,7 @@ class FetchResult:
 
 
 # ── 工具函数 ──────────────────────────────────────────────────
+
 
 def _text_col(df: pd.DataFrame, column: str) -> pd.Series:
     if column not in df.columns:
@@ -121,25 +125,14 @@ def filter_us_acs_common_stocks(
     exchange = exchange_short.where(exchange_short.ne(""), _text_col(out, "exchange").str.upper())
     normalized_name = name.str.replace(r"[^A-Z0-9]+", "", regex=True)
     reason = pd.Series("", index=out.index, dtype=object)
-    reference_symbols = {
-        str(value).strip().upper()
-        for value in known_non_common_symbols
-        if str(value).strip()
-    }
+    reference_symbols = {str(value).strip().upper() for value in known_non_common_symbols if str(value).strip()}
     reference_names = {
-        str(key).strip().upper(): {
-            _normalize_security_name(name)
-            for name in names
-            if _normalize_security_name(name)
-        }
+        str(key).strip().upper(): {_normalize_security_name(name) for name in names if _normalize_security_name(name)}
         for key, names in (known_non_common_reference or {}).items()
         if str(key).strip()
     }
     composite_reference_match = pd.Series(
-        [
-            normalized_name.loc[idx] in reference_names.get(symbol.loc[idx], set())
-            for idx in out.index
-        ],
+        [normalized_name.loc[idx] in reference_names.get(symbol.loc[idx], set()) for idx in out.index],
         index=out.index,
         dtype=bool,
     )
@@ -206,9 +199,7 @@ def filter_us_acs_common_stocks(
             {
                 "symbol": str(symbol.loc[idx]),
                 "companyName": str(out.at[idx, "companyName"]) if "companyName" in out.columns else "",
-                "universe_source": (
-                    str(out.at[idx, "universe_source"]) if "universe_source" in out.columns else ""
-                ),
+                "universe_source": (str(out.at[idx, "universe_source"]) if "universe_source" in out.columns else ""),
                 "reason": str(reason.loc[idx]),
             }
         )
@@ -311,12 +302,8 @@ def merge_us_acs_info_sources(
     delisted_columns = [column for column in delisted_rows.columns if column != "symbol"]
     value_columns = list(dict.fromkeys([*screener_columns, *delisted_columns]))
 
-    left = screener_rows.rename(
-        columns={column: f"{column}__screener" for column in screener_columns}
-    )
-    right = delisted_rows.rename(
-        columns={column: f"{column}__delisted" for column in delisted_columns}
-    )
+    left = screener_rows.rename(columns={column: f"{column}__screener" for column in screener_columns})
+    right = delisted_rows.rename(columns={column: f"{column}__delisted" for column in delisted_columns})
     joined = left.merge(right, on="symbol", how="outer", validate="one_to_one", indicator=True)
     joined = joined.sort_values("symbol", kind="mergesort").reset_index(drop=True)
     has_screener = joined["_merge"].isin(("left_only", "both"))
@@ -337,9 +324,7 @@ def merge_us_acs_info_sources(
             else pd.Series(pd.NA, index=joined.index, dtype=object)
         )
         if column in {"ipoDate", "delistedDate"}:
-            result[column] = delisted_values.where(
-                has_delisted & delisted_values.notna(), screener_values
-            )
+            result[column] = delisted_values.where(has_delisted & delisted_values.notna(), screener_values)
             result[column] = pd.to_datetime(result[column], errors="coerce").dt.normalize()
         elif column not in screener_columns:
             result[column] = delisted_values
@@ -388,42 +373,199 @@ def merge_us_acs_info_sources(
     return result.sort_values("symbol", kind="mergesort").reset_index(drop=True)
 
 
+def _canonical_day_datetime(values: pd.Series, *, column: str) -> pd.Series:
+    """把 provider/legacy 日期严格收敛为无时区的日级 datetime64[ns]。"""
+    parsed: list[pd.Timestamp | Any] = []
+    for index, value in values.items():
+        missing = pd.isna(value)
+        if isinstance(missing, (bool, np.bool_)) and bool(missing):
+            parsed.append(pd.NaT)
+            continue
+        if isinstance(value, str):
+            iso_value = value.strip()
+            if not iso_value:
+                parsed.append(pd.NaT)
+                continue
+            try:
+                parsed_value = datetime.fromisoformat(
+                    f"{iso_value[:-1]}+00:00" if iso_value.endswith("Z") else iso_value
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    f"us_acs_info universe freeze {column} 含非 ISO 日期: "
+                    f"index={index!r} value={value!r}"
+                ) from exc
+            day = parsed_value.date()
+        elif isinstance(value, Number) and not isinstance(value, (bool, np.bool_)):
+            raise ValueError(
+                f"us_acs_info universe freeze {column} 含数值日期，"
+                f"拒绝猜测 epoch: index={index!r} value={value!r}"
+            )
+        elif isinstance(value, pd.Timestamp):
+            day = value.date()
+        elif isinstance(value, datetime):
+            day = value.date()
+        elif isinstance(value, date):
+            day = value
+        elif isinstance(value, np.datetime64):
+            day = pd.Timestamp(value).date()
+        else:
+            raise ValueError(
+                f"us_acs_info universe freeze {column} 含非日期类型: "
+                f"index={index!r} value={value!r} type={type(value).__name__}"
+            )
+        parsed.append(pd.Timestamp(day))
+
+    try:
+        return pd.Series(parsed, index=values.index, dtype="datetime64[ns]")
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"us_acs_info universe freeze {column} 无法规范化为 datetime64[ns]"
+        ) from exc
+
+
 def restrict_us_acs_info_to_existing_symbols(
     info: pd.DataFrame,
     snapshot_path: Path,
+    *,
+    current_unfiltered: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """刷新 provider 字段时冻结既有候选 symbol 集，禁止静默扩张/收缩。"""
+    """刷新 provider 字段时冻结既有候选 symbol 集，禁止静默扩张/收缩。
+
+    当前 classifier 已保留的行优先；classifier 排除但仍属于既有 universe 的
+    endpoint 当前行次之；当前 endpoints 完全缺失的既有行最后从旧 snapshot
+    原样中继。三类来源只写入审计元数据，不污染 provider raw 字段。
+    """
     if not snapshot_path.is_file():
         return info.copy(), {"applied": False, "reason": "existing_snapshot_missing"}
-    existing = pd.read_parquet(snapshot_path, columns=["symbol"])
-    if "symbol" not in info.columns or "symbol" not in existing.columns:
-        raise ValueError("us_acs_info universe freeze 需要新旧 snapshot 均含 symbol")
-    old_symbols = existing["symbol"].fillna("").astype(str).str.strip().str.upper()
-    new_symbols = info["symbol"].fillna("").astype(str).str.strip().str.upper()
-    if old_symbols.eq("").any() or old_symbols.duplicated().any():
-        raise ValueError("既有 us_acs_info snapshot symbol 为空或重复，拒绝 universe freeze")
-    if new_symbols.eq("").any() or new_symbols.duplicated().any():
-        raise ValueError("新 us_acs_info snapshot symbol 为空或重复，拒绝 universe freeze")
 
-    old_set = set(old_symbols)
-    new_set = set(new_symbols)
-    missing = sorted(old_set - new_set)
-    if missing:
-        raise RuntimeError(
-            "新 FMP snapshot 缺失既有候选，拒绝静默收缩: "
-            f"count={len(missing)} sample={missing[:20]}"
+    def normalize(frame: pd.DataFrame, *, label: str) -> pd.DataFrame:
+        if "symbol" not in frame.columns:
+            raise ValueError(f"us_acs_info universe freeze 需要 {label} 含 symbol")
+        normalized = frame.copy()
+        normalized["symbol"] = normalized["symbol"].fillna("").astype(str).str.strip().str.upper()
+        if normalized["symbol"].eq("").any() or normalized["symbol"].duplicated().any():
+            raise ValueError(f"{label} symbol 为空或重复，拒绝 universe freeze")
+        return normalized
+
+    existing = normalize(pd.read_parquet(snapshot_path), label="既有 us_acs_info snapshot")
+    current_filtered = normalize(info, label="当前 filtered snapshot")
+    current_all = normalize(
+        info if current_unfiltered is None else current_unfiltered,
+        label="当前 unfiltered snapshot",
+    )
+
+    old_set = set(existing["symbol"])
+    filtered_set = set(current_filtered["symbol"])
+    unfiltered_set = set(current_all["symbol"])
+    if not old_set:
+        raise ValueError("既有 us_acs_info snapshot symbol 集为空，拒绝 universe freeze")
+    if not filtered_set.issubset(unfiltered_set):
+        inconsistent = sorted(filtered_set - unfiltered_set)
+        raise ValueError(
+            "当前 filtered snapshot 含 unfiltered snapshot 不存在的 symbol: "
+            f"count={len(inconsistent)} symbols={inconsistent}"
         )
-    restricted = info.loc[new_symbols.isin(old_set)].copy()
-    restricted["symbol"] = new_symbols.loc[restricted.index]
+
+    current_filtered_symbols = sorted(old_set & filtered_set)
+    current_unfiltered_preserved_symbols = sorted((old_set & unfiltered_set) - filtered_set)
+    existing_snapshot_carry_forward_symbols = sorted(old_set - unfiltered_set)
+    existing_symbols_sha256 = hashlib.sha256(
+        "\n".join(sorted(old_set)).encode("utf-8")
+    ).hexdigest()
+
+    filtered_by_symbol = current_filtered.set_index("symbol", drop=False)
+    unfiltered_by_symbol = current_all.set_index("symbol", drop=False)
+    existing_by_symbol = existing.set_index("symbol", drop=False)
+    output_columns = list(
+        dict.fromkeys(
+            [*current_all.columns, *current_filtered.columns, *existing.columns]
+        )
+    )
+    selected_frames = []
+    if current_filtered_symbols:
+        selected_frames.append(
+            filtered_by_symbol.loc[current_filtered_symbols].reindex(columns=output_columns)
+        )
+    if current_unfiltered_preserved_symbols:
+        selected_frames.append(
+            unfiltered_by_symbol.loc[current_unfiltered_preserved_symbols].reindex(
+                columns=output_columns
+            )
+        )
+    if existing_snapshot_carry_forward_symbols:
+        selected_frames.append(
+            existing_by_symbol.loc[existing_snapshot_carry_forward_symbols].reindex(
+                columns=output_columns
+            )
+        )
+    restricted = pd.concat(selected_frames, ignore_index=True, sort=False)
     restricted = restricted.sort_values("symbol", kind="mergesort").reset_index(drop=True)
     if set(restricted["symbol"]) != old_set or len(restricted) != len(old_set):
         raise RuntimeError("us_acs_info universe freeze 后 symbol 集不精确")
+    for date_field in ("ipoDate", "delistedDate"):
+        if date_field in restricted.columns:
+            restricted[date_field] = _canonical_day_datetime(
+                restricted[date_field],
+                column=date_field,
+            )
+
+    legacy_provenance_gaps = []
+    for symbol in existing_snapshot_carry_forward_symbols:
+        row = existing_by_symbol.loc[symbol]
+        for date_field in ("ipoDate", "delistedDate"):
+            source_field = f"{date_field}_source"
+            if date_field not in existing.columns:
+                continue
+            date_value = row[date_field]
+            date_missing = pd.isna(date_value) or (
+                isinstance(date_value, str) and not date_value.strip()
+            )
+            if date_missing:
+                continue
+            source_value = row[source_field] if source_field in existing.columns else pd.NA
+            source_missing = pd.isna(source_value) or (
+                isinstance(source_value, str) and not source_value.strip()
+            )
+            if source_missing:
+                legacy_provenance_gaps.append(
+                    {
+                        "symbol": symbol,
+                        "date_field": date_field,
+                        "source_field": source_field,
+                        "reason": "pre_provenance_snapshot",
+                    }
+                )
+    legacy_provenance_gaps.sort(
+        key=lambda item: (item["symbol"], item["date_field"], item["source_field"])
+    )
+
+    dropped_new = sorted(filtered_set - old_set)
     return restricted, {
         "applied": True,
         "existing_symbols": len(old_set),
-        "provider_symbols": len(new_set),
-        "dropped_new_symbols": len(new_set - old_set),
-        "dropped_new_symbol_sample": sorted(new_set - old_set)[:20],
+        "existing_symbols_sha256": existing_symbols_sha256,
+        "provider_symbols": len(filtered_set),
+        "current_filtered_provider_symbols": len(filtered_set),
+        "current_unfiltered_provider_symbols": len(unfiltered_set),
+        "dropped_new_symbols": len(dropped_new),
+        "dropped_new_symbol_sample": dropped_new[:20],
+        "dropped_new_symbol_symbols": dropped_new,
+        "legacy_provenance_gaps": legacy_provenance_gaps,
+        "selection_sources": {
+            "current_filtered": {
+                "count": len(current_filtered_symbols),
+                "symbols": current_filtered_symbols,
+            },
+            "current_unfiltered_preserved": {
+                "count": len(current_unfiltered_preserved_symbols),
+                "symbols": current_unfiltered_preserved_symbols,
+            },
+            "existing_snapshot_carry_forward": {
+                "count": len(existing_snapshot_carry_forward_symbols),
+                "symbols": existing_snapshot_carry_forward_symbols,
+            },
+        },
     }
 
 
@@ -451,6 +593,7 @@ def _nullable_boolean(values: pd.Series, *, column: str) -> pd.Series:
 
 
 # ── Fetcher ──────────────────────────────────────────────────
+
 
 class FmpFetcher:
     """FMP 数据拉取引擎。
@@ -499,29 +642,31 @@ class FmpFetcher:
         sleep = ds_cfg.get("sleep", 0.15)
 
         screener = self._fetch_screener_universe(
-            exchanges, include_etf=include_etf, include_fund=include_fund,
-            limit=screener_limit, sleep=sleep,
+            exchanges,
+            include_etf=include_etf,
+            include_fund=include_fund,
+            limit=screener_limit,
+            sleep=sleep,
         )
         if screener.empty:
             raise RuntimeError("company-screener universe 为空")
         delisted = pd.DataFrame(columns=["symbol"])
         if include_delisted:
             delisted = self._fetch_delisted_universe(
-                set(exchanges), max_pages=delisted_max_pages,
-                page_limit=delisted_page_limit, sleep=sleep,
+                set(exchanges),
+                max_pages=delisted_max_pages,
+                page_limit=delisted_page_limit,
+                sleep=sleep,
             )
-        info = merge_us_acs_info_sources(
+        current_unfiltered = merge_us_acs_info_sources(
             screener,
             delisted,
             as_of_date=pd.Timestamp(date.today()),
         )
+        info = current_unfiltered
 
         if not include_non_common:
-            reference = (
-                fetch_fmp_etf_reference()
-                if ds_cfg.get("exclude_fmp_etf_list", True)
-                else {}
-            )
+            reference = fetch_fmp_etf_reference() if ds_cfg.get("exclude_fmp_etf_list", True) else {}
             info, audit = filter_us_acs_common_stocks(
                 info,
                 known_non_common_reference=reference,
@@ -530,14 +675,11 @@ class FmpFetcher:
 
         universe_freeze = {"applied": False, "reason": "disabled"}
         if ds_cfg.get("preserve_existing_symbols", False):
-            snapshot_path = (
-                self.cache_root
-                / name
-                / str(ds_cfg.get("storage_filename", "snapshot.parquet"))
-            )
+            snapshot_path = self.cache_root / name / str(ds_cfg.get("storage_filename", "snapshot.parquet"))
             info, universe_freeze = restrict_us_acs_info_to_existing_symbols(
                 info,
                 snapshot_path,
+                current_unfiltered=current_unfiltered,
             )
             logger.info("us_acs_info universe freeze: %s", universe_freeze)
 
@@ -609,10 +751,7 @@ class FmpFetcher:
                 max_retries=8,
             )
             if not isinstance(payload, (list, dict)):
-                raise RuntimeError(
-                    f"{market_hours_endpoint} {exchange} 返回非 list/dict: "
-                    f"{type(payload).__name__}"
-                )
+                raise RuntimeError(f"{market_hours_endpoint} {exchange} 返回非 list/dict: {type(payload).__name__}")
             rows = payload if isinstance(payload, list) else [payload]
             for row in rows:
                 if not isinstance(row, dict):
@@ -620,8 +759,7 @@ class FmpFetcher:
                 provider_exchange = str(row.get("exchange", exchange)).strip().upper()
                 if provider_exchange != exchange:
                     raise ValueError(
-                        f"{market_hours_endpoint} exchange 不匹配: "
-                        f"query={exchange} provider={provider_exchange}"
+                        f"{market_hours_endpoint} exchange 不匹配: query={exchange} provider={provider_exchange}"
                     )
             market_hours[exchange] = payload
             if sleep and index < len(exchanges) - 1:
@@ -634,10 +772,7 @@ class FmpFetcher:
                 calendar.duplicated(["queryExchange", "date"], keep=False),
                 ["queryExchange", "date"],
             ]
-            raise ValueError(
-                "exchange_calendar 跨响应主键重复: "
-                f"{duplicates.head(10).to_dict('records')}"
-            )
+            raise ValueError(f"exchange_calendar 跨响应主键重复: {duplicates.head(10).to_dict('records')}")
 
         manifest = {
             "dataset": name,
@@ -648,10 +783,7 @@ class FmpFetcher:
             "queryTo": date_to,
             "exchanges": exchanges,
             "rows": int(len(calendar)),
-            "rowsByExchange": {
-                exchange: int((calendar["queryExchange"] == exchange).sum())
-                for exchange in exchanges
-            },
+            "rowsByExchange": {exchange: int((calendar["queryExchange"] == exchange).sum()) for exchange in exchanges},
             "providerSchema": list(calendar.columns),
             "fetchedAtUtc": fetched_at,
         }
@@ -686,9 +818,7 @@ class FmpFetcher:
         provenance: str,
     ) -> pd.DataFrame:
         if not isinstance(payload, list):
-            raise RuntimeError(
-                f"holidays-by-exchange {query_exchange} 返回非 list: {type(payload).__name__}"
-            )
+            raise RuntimeError(f"holidays-by-exchange {query_exchange} 返回非 list: {type(payload).__name__}")
         if not payload:
             raise RuntimeError(f"holidays-by-exchange {query_exchange} 返回空列表")
         if any(not isinstance(row, dict) for row in payload):
@@ -714,9 +844,7 @@ class FmpFetcher:
         provider_exchange = chunk["exchange"].fillna("").astype(str).str.strip().str.upper()
         if provider_exchange.ne(query_exchange).any():
             bad = sorted(provider_exchange.loc[provider_exchange.ne(query_exchange)].unique())
-            raise ValueError(
-                f"holidays-by-exchange exchange 不匹配: query={query_exchange} provider={bad}"
-            )
+            raise ValueError(f"holidays-by-exchange exchange 不匹配: query={query_exchange} provider={bad}")
 
         chunk["date"] = parsed_dates
         for column in ("isClosed", "isFullyClosed"):
@@ -726,12 +854,9 @@ class FmpFetcher:
                 chunk[column] = _nullable_boolean(chunk[column], column=column)
         if chunk.duplicated(["date"]).any():
             duplicate_dates = (
-                chunk.loc[chunk.duplicated(["date"], keep=False), "date"]
-                .dt.date.astype(str).unique().tolist()
+                chunk.loc[chunk.duplicated(["date"], keep=False), "date"].dt.date.astype(str).unique().tolist()
             )
-            raise ValueError(
-                f"holidays-by-exchange {query_exchange} 日期重复: {duplicate_dates[:10]}"
-            )
+            raise ValueError(f"holidays-by-exchange {query_exchange} 日期重复: {duplicate_dates[:10]}")
 
         chunk["queryExchange"] = query_exchange
         chunk["queryFrom"] = query_from
@@ -741,8 +866,13 @@ class FmpFetcher:
         return chunk
 
     def _fetch_screener_universe(
-        self, exchanges: list[str], *, include_etf: bool, include_fund: bool,
-        limit: int, sleep: float,
+        self,
+        exchanges: list[str],
+        *,
+        include_etf: bool,
+        include_fund: bool,
+        limit: int,
+        sleep: float,
     ) -> pd.DataFrame:
         rows: list[dict[str, Any]] = []
         for i, exchange in enumerate(exchanges):
@@ -761,7 +891,12 @@ class FmpFetcher:
         return pd.json_normalize(rows) if rows else pd.DataFrame()
 
     def _fetch_delisted_universe(
-        self, exchanges: set[str], *, max_pages: int, page_limit: int, sleep: float,
+        self,
+        exchanges: set[str],
+        *,
+        max_pages: int,
+        page_limit: int,
+        sleep: float,
     ) -> pd.DataFrame:
         rows: list[dict[str, Any]] = []
         for page in range(max_pages):
@@ -773,9 +908,7 @@ class FmpFetcher:
             page_df = pd.json_normalize(data)
             if "delistedDate" in page_df.columns:
                 page_df["delistedDate"] = pd.to_datetime(page_df["delistedDate"], errors="coerce")
-            filtered = page_df[
-                page_df.get("exchange", pd.Series(dtype=object)).isin(exchanges)
-            ].copy()
+            filtered = page_df[page_df.get("exchange", pd.Series(dtype=object)).isin(exchanges)].copy()
             if not filtered.empty:
                 rows.extend(filtered.to_dict("records"))
             if sleep:
@@ -785,7 +918,11 @@ class FmpFetcher:
     # ── symbol_eod: us_acs_eod ─────────────────────────────
 
     def _fetch_symbol_eod(
-        self, name: str, ds_cfg: dict, skip_check, incremental_start: str | None,
+        self,
+        name: str,
+        ds_cfg: dict,
+        skip_check,
+        incremental_start: str | None,
     ) -> Iterator[FetchResult]:
         symbols = self._load_universe()
         window_years = ds_cfg.get("symbol_window_years", 12)
@@ -797,7 +934,10 @@ class FmpFetcher:
         logger.info("%s: universe=%d todo=%d from=%s to=%s", name, len(symbols), len(todo), date_from, date_to)
 
         yield from self._iter_symbols(
-            todo, name, workers, sleep,
+            todo,
+            name,
+            workers,
+            sleep,
             fetch_fn=lambda sym: self._fetch_one_eod(sym, date_from, date_to, window_years),
         )
 
@@ -807,7 +947,8 @@ class FmpFetcher:
             data = request(
                 "historical-price-eod/full",
                 {"symbol": symbol, "from": window_start, "to": window_end},
-                max_retries=8, timeout=90,
+                max_retries=8,
+                timeout=90,
             )
             if isinstance(data, str):
                 raise RuntimeError(f"{symbol} historical-price-eod/full 返回 CSV 文本")
@@ -836,7 +977,11 @@ class FmpFetcher:
     # ── symbol_mkt_cap: us_acs_mkt_cap ─────────────────────
 
     def _fetch_symbol_mkt_cap(
-        self, name: str, ds_cfg: dict, skip_check, incremental_start: str | None,
+        self,
+        name: str,
+        ds_cfg: dict,
+        skip_check,
+        incremental_start: str | None,
     ) -> Iterator[FetchResult]:
         symbols = self._load_universe()
         workers = ds_cfg.get("symbol_workers", 1)
@@ -847,13 +992,15 @@ class FmpFetcher:
         logger.info("%s: universe=%d todo=%d from=%s to=%s", name, len(symbols), len(todo), date_from, date_to)
 
         yield from self._iter_symbols(
-            todo, name, workers, sleep,
+            todo,
+            name,
+            workers,
+            sleep,
             fetch_fn=lambda sym: self._fetch_one_mkt_cap(sym, date_from, date_to),
         )
 
     def _fetch_one_mkt_cap(self, symbol: str, date_from: str, date_to: str) -> pd.DataFrame:
-        resp = request("historical-market-capitalization",
-                       {"symbol": symbol, "from": date_from, "to": date_to})
+        resp = request("historical-market-capitalization", {"symbol": symbol, "from": date_from, "to": date_to})
         rows = resp if isinstance(resp, list) else []
         if not rows:
             return pd.DataFrame()
@@ -888,12 +1035,19 @@ class FmpFetcher:
         return [s for s in symbols if not skip_check(dataset, s)]
 
     def _iter_symbols(
-        self, todo: list[str], dataset: str, workers: int, sleep: float, *, fetch_fn,
+        self,
+        todo: list[str],
+        dataset: str,
+        workers: int,
+        sleep: float,
+        *,
+        fetch_fn,
     ) -> Iterator[FetchResult]:
         if not todo:
             return
         if workers > 1:
             from concurrent.futures import ThreadPoolExecutor, as_completed
+
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futures = {pool.submit(fetch_fn, sym): sym for sym in todo}
                 for future in as_completed(futures):
@@ -903,8 +1057,12 @@ class FmpFetcher:
                         yield FetchResult(df, year=None, dataset=dataset, metadata={"symbol": sym})
                     except Exception as e:
                         logger.error("%s: %s", sym, mask_key(str(e)))
-                        yield FetchResult(pd.DataFrame(), year=None, dataset=dataset,
-                                          metadata={"symbol": sym, "error": mask_key(str(e))})
+                        yield FetchResult(
+                            pd.DataFrame(),
+                            year=None,
+                            dataset=dataset,
+                            metadata={"symbol": sym, "error": mask_key(str(e))},
+                        )
         else:
             for i, sym in enumerate(todo):
                 try:
@@ -912,7 +1070,8 @@ class FmpFetcher:
                     yield FetchResult(df, year=None, dataset=dataset, metadata={"symbol": sym})
                 except Exception as e:
                     logger.error("%s: %s", sym, mask_key(str(e)))
-                    yield FetchResult(pd.DataFrame(), year=None, dataset=dataset,
-                                      metadata={"symbol": sym, "error": mask_key(str(e))})
+                    yield FetchResult(
+                        pd.DataFrame(), year=None, dataset=dataset, metadata={"symbol": sym, "error": mask_key(str(e))}
+                    )
                 if sleep and i < len(todo) - 1:
                     time.sleep(sleep)

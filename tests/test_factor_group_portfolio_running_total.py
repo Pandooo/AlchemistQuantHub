@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from quant_core.factor import rqalpha_group_backtest as group_backtest
+from quant_core.strategy import RQAlphaPlusRunner, rqalpha_runner
 
 
 class _Position:
@@ -251,14 +252,52 @@ def test_running_total_strategy_accepts_scale_appropriate_float_roundoff(
     assert account.total_value_reads == 2
 
 
-def test_run_single_propagates_running_total_invariant(monkeypatch):
-    class _FailingRunner:
-        def run(self, _strategy, **_kwargs):
-            raise group_backtest._RunningTotalInvariantError(
-                "running-total invariant violated after rebalance"
-            )
+def test_run_single_reraises_invariant_swallowed_by_rqalpha(monkeypatch):
+    import rqalpha
 
-    monkeypatch.setattr(group_backtest, "RQAlphaPlusRunner", _FailingRunner)
+    swallowed: list[Exception] = []
+
+    def fake_run_func(*, config, **callbacks):
+        del config
+        handle_bar = callbacks["handle_bar"]
+        assert handle_bar.__name__ == handle_bar.__wrapped__.__name__
+        account = _Account(total_cash=1_000.0, total_value=1_000.0)
+        context = SimpleNamespace(
+            now=pd.Timestamp("2024-01-03 15:00:00"),
+            portfolio=SimpleNamespace(positions={}),
+            stock_account=account,
+        )
+        callbacks["init"](context)
+        try:
+            handle_bar(context, {})
+        except Exception as exc:
+            # 对齐 RQAlpha 5.6.5 main.run：吞掉 callback Exception 并返回 None。
+            swallowed.append(exc)
+            return None
+        raise AssertionError("fixture must trigger the running-total invariant")
+
+    def fail_invariant(_account, _running_total) -> None:
+        raise group_backtest._RunningTotalInvariantError(
+            "running-total invariant violated after rebalance"
+        )
+
+    monkeypatch.setattr(rqalpha, "run_func", fake_run_func)
+    monkeypatch.setattr(
+        rqalpha_runner,
+        "_reset_rqalpha_api_dispatch_cache",
+        lambda: 0,
+    )
+    monkeypatch.setattr(group_backtest, "update_universe", lambda _members: None)
+    monkeypatch.setattr(
+        group_backtest,
+        "_order_target_percent_with_running_total",
+        lambda _account, _order_book_id, _target_percent, running_total: running_total,
+    )
+    monkeypatch.setattr(
+        group_backtest,
+        "_assert_running_total_matches_account",
+        fail_invariant,
+    )
     spec = group_backtest._RunSpec(
         label="group_0",
         schedule=[("2024-01-03", ["000001.XSHE"])],
@@ -269,8 +308,109 @@ def test_run_single_propagates_running_total_invariant(monkeypatch):
         use_running_total_optimization=True,
     )
 
-    with pytest.raises(RuntimeError, match="running-total invariant violated"):
+    with pytest.raises(
+        RuntimeError,
+        match="running-total invariant violated",
+    ) as raised:
         group_backtest._run_single(spec)
+
+    assert len(swallowed) == 1
+    assert isinstance(swallowed[0], group_backtest._RunningTotalInvariantError)
+    assert raised.value is swallowed[0]
+
+
+def test_callback_exception_bridge_keeps_unlisted_business_exception_behavior(
+    monkeypatch,
+):
+    import rqalpha
+
+    swallowed: list[Exception] = []
+
+    def fake_run_func(*, config, **callbacks):
+        del config
+        context = SimpleNamespace(
+            now=pd.Timestamp("2024-01-03 15:00:00"),
+            portfolio=SimpleNamespace(positions={}),
+        )
+        callbacks["init"](context)
+        try:
+            callbacks["handle_bar"](context, {})
+        except Exception as exc:
+            swallowed.append(exc)
+            return None
+        raise AssertionError("fixture must trigger the business exception")
+
+    strategy = group_backtest.FactorGroupPortfolio(
+        schedule=[
+            (
+                pd.Timestamp("2024-01-03"),
+                ["000001.XSHE"],
+            )
+        ],
+    )
+    monkeypatch.setattr(rqalpha, "run_func", fake_run_func)
+    monkeypatch.setattr(
+        rqalpha_runner,
+        "_reset_rqalpha_api_dispatch_cache",
+        lambda: 0,
+    )
+    monkeypatch.setattr(group_backtest, "update_universe", lambda _members: None)
+
+    def raise_business_error(
+        _order_book_id: str,
+        _target_percent: float,
+    ) -> None:
+        raise ValueError("ordinary order callback failure")
+
+    monkeypatch.setattr(
+        group_backtest,
+        "order_target_percent",
+        raise_business_error,
+    )
+
+    result = RQAlphaPlusRunner().run(
+        strategy,
+        start_date="2024-01-02",
+        end_date="2024-01-05",
+        callback_exception_types=(group_backtest._RunningTotalInvariantError,),
+    )
+
+    assert len(swallowed) == 1
+    assert isinstance(swallowed[0], ValueError)
+    assert result.nav.nav.empty
+
+
+def test_default_runner_path_does_not_install_callback_exception_bridge(
+    monkeypatch,
+):
+    import rqalpha
+
+    def fake_run_func(*, config, **callbacks):
+        del config
+        assert "handle_bar" in callbacks
+        return None
+
+    monkeypatch.setattr(rqalpha, "run_func", fake_run_func)
+    monkeypatch.setattr(
+        rqalpha_runner,
+        "_reset_rqalpha_api_dispatch_cache",
+        lambda: 0,
+    )
+    monkeypatch.setattr(
+        rqalpha_runner._CallbackExceptionBridge,
+        "wrap",
+        lambda *_args, **_kwargs: pytest.fail(
+            "default path must not install the callback exception bridge"
+        ),
+    )
+
+    result = RQAlphaPlusRunner().run(
+        group_backtest.FactorGroupPortfolio(schedule=[]),
+        start_date="2024-01-02",
+        end_date="2024-01-05",
+    )
+
+    assert result.nav.nav.empty
 
 
 def test_default_strategy_path_keeps_order_target_percent_behavior(monkeypatch):

@@ -6,6 +6,13 @@
 
 `RQAlphaPlusRunner = class-based 策略代码 + 透传数据合约配置, 调 rqalpha.run_func 逐 bar 跑撮合, 输出 NavFrame + 原生 sys_analyser 结果`.
 
+`RQAlphaPlusRunner.run(..., callback_exception_types=())` 提供默认关闭的 callback
+异常跨引擎边界通道。RQAlpha 5.x 会捕获策略 callback 的普通 `Exception` 并在异常
+退出时返回 `None`；调用方只有显式列入某个异常类型时，runner 才包装全部已绑定
+callbacks、锁存第一个匹配异常并在 `run_func` 返回后按原类型重抛。空元组不安装
+包装器，未列入的业务异常也保持 RQAlpha 原有行为；该参数不能用于把所有
+`run_func is None` 全局改成 fail-fast。
+
 ## 关键设计: strategy 与数据源强隔离
 
 - **本模块 0 数据耦合**: `strategy_base.py` / `rqalpha_runner.py` 都不 import 数据层任何模块

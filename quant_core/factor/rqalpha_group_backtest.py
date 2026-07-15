@@ -451,6 +451,11 @@ def _run_single(spec: _RunSpec) -> tuple[str, pd.Series | None]:
             log_level="error",
             matrix_root=spec.matrix_root,
             matrix_preload=spec.matrix_preload,
+            callback_exception_types=(
+                (_RunningTotalInvariantError,)
+                if spec.use_running_total_optimization
+                else ()
+            ),
         )
         nav = result.nav.nav.dropna().astype(float)
         nav.index = pd.to_datetime(nav.index)
