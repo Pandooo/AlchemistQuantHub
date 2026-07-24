@@ -75,7 +75,7 @@ skip-allowed: true
 | 工具 | 用途 | 用法 |
 |------|------|------|
 | [[agent/skills/factor/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/{user}/{name}/SPEC.md` |
-| [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/{user}/{name}` |
+| [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 支持显式服务月与同源 symbol 文件；通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/{user}/{name} [--smoke-start YYYY-MM-DD --smoke-end YYYY-MM-DD] [--ids-file FILE --max-ids N]` |
 
 ---
 
@@ -411,7 +411,7 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 
 | 维度 | 说明 |
 |------|------|
-| **执行** | `run_checkpoints.py` 用 `make_loader` 解析 leaf matrix / 外部 standard factor / 本文件上游 factor, 按 dependency.window / 本地拓扑 / frequency 推断短 smoke 窗口. **若 Factor.masks 非空, 同样 dry-load 每个 mask.field**, 验证 matrix 存在 + shape 非空 |
+| **执行** | `run_checkpoints.py` 用 `make_loader` 解析 leaf matrix / 外部 standard factor / 本文件上游 factor, 按 dependency.window / 本地拓扑 / frequency 推断短 smoke 窗口. **精确月份 artifact 的模型类因子必须用 `--smoke-start/--smoke-end` 对齐首个真实服务月, 禁止为自动推断出的更早月份伪造 artifact**；检查器会按本地拓扑向前生成上游 score 预热，但 CP1/CP2 仍只评价显式服务窗口，终端模型不会跨月执行。动态或外部同源股票池可用 `--ids-file`, 大池用 `--max-ids` 保序抽取 smoke 样本. **若 Factor.masks 非空, 同样 dry-load 每个 mask.field**, 验证 matrix 存在 + shape 非空 |
 | **PASS** | 字段能加载并让 `execute_factor` 产出非空 factor_values; universe 覆盖率可诊断; mask 字段加载成功 |
 | **FAIL** | dep 字段加载失败 → 主 agent 调 `MatrixCatalog.suggest()` 复核 matrix 名 (大批量盘点可委派 auto-data-ops); **mask 字段加载失败** → AskUser: 该 mask matrix 是否需要先 build (e.g. ST/停牌 OTV→日历 ffill) 还是改 `SPEC.6` |
 
@@ -419,7 +419,7 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 
 | 维度 | 说明 |
 |------|------|
-| **执行** | 按 `topological_layers()` 对每个 Factor 类跑 `execute_factor(..., data_loader=loader)` 短区间; 本文件内部上游 score 只写临时目录, 为下游 lookback 可多预热少量 bar |
+| **执行** | 按 `topological_layers()` 对每个 Factor 类跑 `execute_factor(..., data_loader=loader)` 短区间; 本文件内部上游 score 只写临时目录, 为下游 lookback 可多预热少量 bar. 使用 `--ids-file` 时 symbol 必须来自 SPEC 声明的同一数据源/universe 事实源, 不得换源取便捷样本 |
 | **PASS** | factor_values 非空 + 横截面 std ≠ 0 (避免常数因子) + null_rate < 100% |
 | **不验** | ★ 数值是否对 / IC 是否高 / 分组是否单调 — 这些归 **backtest score+analysis 阶段**, construct 不验 |
 | **FAIL** | calc 抛异常 → 经验辅助 (§4.4) + AskUser |

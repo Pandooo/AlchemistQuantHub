@@ -62,9 +62,11 @@
 |----------|---------|------|
 | `historical-price-eod/full` | symbol, from, to | 日线全字段 (OHLCV+vwap+change; **split-adjusted**) |
 | `historical-price-eod/light` | symbol, from, to | 日线轻量 (date, price, volume) |
-| `historical-price-eod/dividend-adjusted` | symbol, from, to | 分红复权 (回测总收益口径用这个) |
+| `historical-price-eod/dividend-adjusted` | symbol, from, to | split + 现金分红复权 OHLC (`adjOpen/adjHigh/adjLow/adjClose`)；只用于收益序列，不是真实成交价 |
 | `historical-price-eod/non-split-adjusted` | symbol, from, to | 不复权原始价 |
 | `historical-chart/{1min,5min,15min,30min,1hour,4hour}` | symbol, from, to | 分钟/小时线 |
+
+> `dividend-adjusted` 价格禁止再叠加现金分红事件，否则双计。对 `^IXIC` 这类价格指数，该 endpoint 也不会凭空纳入成分股分红，不得称为指数 total return。
 
 ## 财务报表 (Financial Statements)
 
@@ -106,10 +108,13 @@
 | endpoint | 关键参数 | 说明 |
 |----------|---------|------|
 | `earnings` / `earnings-calendar` | symbol / from, to | 财报日与 EPS surprise |
-| `dividends` / `dividends-calendar` | symbol / from, to | 分红 |
+| `dividends` | symbol | 单标的全历史分红事件；AQH 只发 `symbol`，本地按日期窗口过滤 |
+| `dividends-calendar` | from, to | 按日期窗口查询的分红日历 |
 | `splits` / `splits-calendar` | symbol / from, to | 拆股 |
 | `ipos-calendar` / `ipos-disclosure` / `ipos-prospectus` | from, to | IPO |
 | `economic-calendar` | from, to | 宏观数据发布日历 |
+
+> `dividends` 的关键返回字段为 `date` (ex-date)、`recordDate`、`paymentDate`、`declarationDate`、`adjDividend`、`dividend`、`yield`、`frequency`。`adjDividend` 是与 split-adjusted 股价/当前股数口径配对的每股现金额；provider 历史快照没有版本化 ann_date，不可直接当 PIT 信号。
 
 ## 电话会纪要 (Transcripts)
 

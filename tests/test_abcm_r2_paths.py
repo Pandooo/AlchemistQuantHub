@@ -13,15 +13,18 @@ import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPLORATION = ROOT / "factor" / "panyue" / "abcm_research" / "exploration"
-CLOUD_DEPLOY = ROOT / "factor" / "panyue" / "abcm_research" / "cloud_deploy"
+ABCM_ROOT = ROOT / "factor" / "panyue" / "abcm_research"
+EXPLORATION = ABCM_ROOT / "exploration"
+R3_MAINTENANCE = ABCM_ROOT / "rounds" / "r3" / "maintenance"
+R3_DEPLOYMENT = ABCM_ROOT / "rounds" / "r3" / "deployment"
+R4_DEPLOYMENT = ABCM_ROOT / "rounds" / "r4" / "deployment"
 if str(EXPLORATION) not in sys.path:
     sys.path.insert(0, str(EXPLORATION))
-if str(CLOUD_DEPLOY) not in sys.path:
-    sys.path.insert(0, str(CLOUD_DEPLOY))
+if str(R3_MAINTENANCE) not in sys.path:
+    sys.path.insert(0, str(R3_MAINTENANCE))
 
 import factor_r2 as fm  # noqa: E402
-import repair_r3_checkpoint_lineage as lineage_repair  # noqa: E402
+import repair_checkpoint_lineage as lineage_repair  # noqa: E402
 import train_r2 as trainer  # noqa: E402
 
 
@@ -40,6 +43,50 @@ def _identity_stats(recipe: fm.PathRecipe) -> np.ndarray:
     if recipe.kind == "daily_blocks":
         return stats.transpose(0, 1, 3, 2).reshape(4, recipe.lookback, recipe.in_channels)
     return stats
+
+
+def _synthetic_pack(path: str | None = None) -> dict:
+    """构造覆盖 v2 身份全部训练数组的最小物理 pack。"""
+    path = path or trainer.RECIPE.path
+    recipe = trainer.TRAINING_RECIPES[path]
+    common = {
+        "path": path,
+        "variant": trainer.PACK_VARIANT,
+        "dates": np.array(["2017-12-29"], dtype="datetime64[ns]"),
+        "symbols": np.array(["000001.XSHE"]),
+        "close_adj": np.ones((1, 1), dtype=np.float32),
+        "y_mse": np.zeros((1, 1), dtype=np.float32),
+        "y_rsq": np.zeros((1, 1), dtype=np.float32),
+        "y_eval": np.zeros((1, 1), dtype=np.float32),
+        "base_train_mask": np.ones((1, 1), dtype=bool),
+        "feature_eligibility": np.ones((1, 1), dtype=bool),
+        "feat_day_available": np.ones((1, 1), dtype=bool),
+        "scaler": _identity_stats(recipe),
+        "provenance": {"code_sha256": trainer.LEGACY_R3_CODE_SHA256},
+    }
+    if path == "intraday":
+        common.update({
+            "bars_rel": np.zeros((1, 1, 6, 8), dtype=np.float32),
+            "minute_available": np.ones((1, 1), dtype=bool),
+        })
+    else:
+        common["fields"] = np.zeros((1, 1, 6), dtype=np.float32)
+    return common
+
+
+def _test_pack_identity(pack: dict | None = None) -> dict[str, object]:
+    pack = pack or _synthetic_pack()
+    return trainer._runtime_pack_identity(
+        trainer._pack_content_identity(pack),
+        Path("/lakebase/panyue/aqh/factor/panyue/abcm_research/rounds/r3/cache")
+        / f"pack_{trainer.PACK_VARIANT}.pt",
+    )
+
+
+def _identity_bound_pack(path: str | None = None) -> dict:
+    pack = _synthetic_pack(path)
+    pack["_pack_identity"] = _test_pack_identity(pack)
+    return pack
 
 
 def _serving_gate_fixture(tmp_path: Path, monkeypatch):
@@ -79,14 +126,14 @@ def _write_serving_pair(
     )
     score.to_parquet(out_dir / f"seed_{seed}_score.parquet")
     shape = weak_shape or (
-        len(index), len(columns), fm.N_ALPHA + fm.N_RISK,
+        len(index), len(columns), trainer.ALPHA_COUNT + trainer.RISK_COUNT,
     )
     weak_values = (
         np.full(shape, np.nan, dtype=np.float32)
         if weak_all_nan else np.zeros(shape, dtype=np.float32)
     )
-    if not weak_all_nan and shape[2] >= fm.N_ALPHA:
-        weak_values[:, :, :fm.N_ALPHA] = (
+    if not weak_all_nan and shape[2] >= trainer.ALPHA_COUNT:
+        weak_values[:, :, :trainer.ALPHA_COUNT] = (
             value if weak_alpha_value is None else weak_alpha_value
         )
     np.savez_compressed(
@@ -102,8 +149,8 @@ def _write_serving_pair(
             else columns.to_numpy(),
             dtype=str,
         ),
-        alpha_dim=fm.N_ALPHA,
-        risk_dim=fm.N_RISK,
+        alpha_dim=trainer.ALPHA_COUNT,
+        risk_dim=trainer.RISK_COUNT,
         variant=trainer.VARIANT,
         path=trainer.RECIPE.path,
         seed=seed if identity_seed is None else identity_seed,
@@ -468,6 +515,619 @@ def test_weekly_r3_runtime_is_isolated_from_r2():
 
 
 @pytest.mark.parametrize(
+    ("path", "variant", "r3_variant", "shape"),
+    [
+        ("weekly", "weekly_r4_alpha8_risk8",
+         "weekly_r3_server_aligned", (31, 30, 6, 5)),
+        ("daily", "daily_r4_alpha8_risk8",
+         "daily_r3_faithful", (31, 6, 6, 5)),
+        ("intraday", "intraday30m_r4_alpha8_risk8",
+         "intraday30m_r3_faithful", (31, 30, 6, 8)),
+    ],
+)
+def test_r4_three_paths_change_only_both_heads_and_reuse_corresponding_r3_pack(
+        path: str, variant: str, r3_variant: str, shape: tuple[int, ...],
+        monkeypatch):
+    monkeypatch.delenv("AQH_FACTOR_ROUND_DIR", raising=False)
+    monkeypatch.delenv("AQH_R4_PACK_PATH", raising=False)
+    monkeypatch.delenv(f"AQH_R4_{path.upper()}_PACK_PATH", raising=False)
+    trainer.configure_runtime(path, "r4")
+    assert trainer.VARIANT == variant
+    assert trainer.ROUND_DIR.name == "r4"
+    assert trainer.CKPT_ROOT.parts[-2:] == ("stage1", variant)
+    assert (trainer.ALPHA_COUNT, trainer.RISK_COUNT) == (8, 8)
+    assert trainer.PACK_VARIANT == r3_variant
+    assert trainer.PACK_PATH.parts[-3:] == (
+        "r3", "cache", f"pack_{r3_variant}.pt",
+    )
+    assert trainer._is_clean_faithful_round()
+
+    model = trainer._new_model().eval()
+    with torch.no_grad():
+        out = model(torch.randn(*shape))
+    assert out["alpha"].shape == (31, 8)
+    assert out["risk"].shape == (31, 8)
+    assert out["all_factors"].shape == (31, 16)
+    assert out["alpha_pred"].shape == (31,)
+
+
+@pytest.mark.parametrize(
+    ("path", "wrong_variant"),
+    [
+        ("weekly", "weekly_r4_wrong"),
+        ("daily", "daily_r4_wrong"),
+        ("intraday", "intraday30m_r4_wrong"),
+    ],
+)
+def test_r4_rejects_noncanonical_variant(path: str, wrong_variant: str):
+    with pytest.raises(ValueError, match="r4 variant 必须"):
+        trainer.configure_runtime(path, "r4", wrong_variant)
+
+
+@pytest.mark.parametrize(
+    ("path", "r3_variant", "r4_variant"),
+    [
+        ("weekly", "weekly_r3_server_aligned", "weekly_r4_alpha8_risk8"),
+        ("daily", "daily_r3_faithful", "daily_r4_alpha8_risk8"),
+        ("intraday", "intraday30m_r3_faithful",
+         "intraday30m_r4_alpha8_risk8"),
+    ],
+)
+def test_r4_reuses_exact_corresponding_r3_pack_identity(
+        path: str, r3_variant: str, r4_variant: str,
+        tmp_path, monkeypatch):
+    trainer.configure_runtime(path, "r4")
+    pack_path = tmp_path / f"pack_{r3_variant}.pt"
+    torch.save(_synthetic_pack(path), pack_path)
+    monkeypatch.setattr(trainer, "PACK_PATH", pack_path)
+    loaded = trainer.load_pack()
+    assert loaded["variant"] == r3_variant
+    identity = loaded["_pack_identity"]
+    assert identity["schema"] == "abcm-pack-runtime-v2"
+    assert identity["runtime_variant"] == r4_variant
+    assert identity["physical_pack_variant"] == r3_variant
+    assert identity["content_identity_origin"] == "computed-from-pack-content"
+    assert set(identity["content"]["arrays"]) == set(
+        trainer._pack_array_keys(path)
+    )
+
+    payload = torch.load(pack_path, weights_only=False)
+    payload["variant"] = r4_variant
+    torch.save(payload, pack_path)
+    with pytest.raises(ValueError, match="期望数据 variant"):
+        trainer.load_pack()
+
+
+def test_pack_v2_rejects_embedded_v1_and_detects_each_array_content_drift(
+        tmp_path, monkeypatch):
+    trainer.configure_runtime("daily", "r4")
+    pack_path = tmp_path / "pack_daily_r3_faithful.pt"
+    pack = _synthetic_pack("daily")
+    pack["pack_identity"] = {"schema": "abcm-pack-content-v1"}
+    torch.save(pack, pack_path)
+    monkeypatch.setattr(trainer, "PACK_PATH", pack_path)
+    with pytest.raises(ValueError, match="不是完整 v2"):
+        trainer.load_pack()
+
+    pack = _synthetic_pack("daily")
+    pack["pack_identity"] = trainer._pack_content_identity(pack)
+    pack["y_eval"][0, 0] = 1.0
+    torch.save(pack, pack_path)
+    with pytest.raises(ValueError, match="关键内容不一致"):
+        trainer.load_pack()
+
+
+def test_pack_v2_hashes_dtype_shape_and_all_consumed_array_bytes():
+    trainer.configure_runtime("intraday", "r4")
+    pack = _synthetic_pack("intraday")
+    identity = trainer._pack_content_identity(pack)
+    assert identity["schema"] == "abcm-pack-content-v2"
+    assert set(identity["arrays"]) == set(trainer._pack_array_keys("intraday"))
+    for key, descriptor in identity["arrays"].items():
+        assert descriptor["dtype"] == str(np.asarray(pack[key]).dtype)
+        assert descriptor["shape"] == list(np.asarray(pack[key]).shape)
+        assert re.fullmatch(r"[0-9a-f]{64}", descriptor["sha256"])
+
+    drifted = _synthetic_pack("intraday")
+    drifted["bars_rel"][0, 0, 0, 0] = 1.0
+    assert (
+        trainer._pack_content_identity(drifted)["arrays"]["bars_rel"]["sha256"]
+        != identity["arrays"]["bars_rel"]["sha256"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "round_name", "accepted"),
+    [
+        ("weekly", "r4", True),
+        ("daily", "r4", False),
+        ("intraday", "r4", False),
+        ("weekly", "r3", False),
+    ],
+)
+def test_legacy_r4_weekly_code_sha_is_strictly_scoped(
+        path: str, round_name: str, accepted: bool):
+    trainer.configure_runtime(path, round_name)
+    manifest = {"code_sha256": trainer.LEGACY_R4_WEEKLY_CODE_SHA256}
+    assert trainer._code_sha256_matches(
+        trainer.LEGACY_R4_WEEKLY_CODE_SHA256) is accepted
+    assert trainer._is_legacy_r4_weekly_manifest(manifest) is accepted
+
+
+@pytest.mark.parametrize(
+    ("path", "round_name", "accepted"),
+    [
+        ("daily", "r4", True),
+        ("intraday", "r4", True),
+        ("weekly", "r4", False),
+        ("daily", "r3", False),
+    ],
+)
+def test_legacy_r4_daily_intraday_code_sha_is_strictly_scoped(
+        path: str, round_name: str, accepted: bool):
+    trainer.configure_runtime(path, round_name)
+    assert trainer._code_sha256_matches(
+        trainer.LEGACY_R4_DAILY_INTRADAY_CODE_SHA256) is accepted
+
+
+def _checkpoint_manifest(year: int, seed: int) -> dict:
+    return {
+        "variant": trainer.VARIANT,
+        "path": trainer.RECIPE.path,
+        "model_year": year,
+        "seed": seed,
+        "alpha_count": trainer.ALPHA_COUNT,
+        "risk_count": trainer.RISK_COUNT,
+        "best_val_r2": 0.12,
+        "best_epoch": 3,
+        "warm_start": (
+            "cold-start@2017" if year == 2017
+            else f"warm-start←seed_{seed}.pt(42t)"
+        ),
+        "train_asof": f"{year - 1}-12-31",
+        "label_cutoff": f"{year - 1}-12-31",
+        "serving_start": f"{year}-01-01",
+        "serving_end": f"{year}-12-31",
+        "eligibility_policy": "server literal",
+        "symbol_universe_asof": f"{year - 1}-12-31",
+        "scaler_path": f"{trainer.PACK_PATH}#scaler",
+        "telemetry": {
+            "device": "cuda:0",
+            "physical_gpu_index": "0",
+            "device_name": "NVIDIA H20",
+            "epoch_count": 3,
+            "epoch_seconds": [10.0, 9.0, 8.0],
+            "median_epoch_seconds_excluding_first": 8.5,
+            "cuda_peak_memory_allocated_bytes": 1024,
+            "cuda_peak_memory_reserved_bytes": 2048,
+        },
+        "recipe": "faithful alpha8+risk8",
+        "code_sha256": trainer._code_sha256(),
+        "pack_identity": _test_pack_identity(),
+    }
+
+
+def _runtime_state_dict() -> dict[str, torch.Tensor]:
+    return {
+        key: value.detach().cpu().clone()
+        for key, value in trainer._new_model().state_dict().items()
+    }
+
+
+def test_r4_checkpoint_gate_requires_exact_state_dict_and_head_dims(
+        tmp_path, monkeypatch):
+    trainer.configure_runtime("daily", "r4")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    seed = 990203
+    for year in (2017, 2018):
+        path = trainer._ckpt_path(year, seed)
+        trainer._atomic_torch_save(
+            {"state_dict": _runtime_state_dict(),
+             "manifest": _checkpoint_manifest(year, seed)},
+            path,
+        )
+    identity = _test_pack_identity()
+    assert trainer._verify_checkpoints(
+        [2017, 2018], [seed], expected_pack_identity=identity) == 2
+
+    bad_path = trainer._ckpt_path(2018, seed)
+    bad = torch.load(bad_path, weights_only=False)
+    bad["manifest"]["alpha_count"] = 16
+    trainer._atomic_torch_save(bad, bad_path)
+    with pytest.raises(RuntimeError, match="head 维度不匹配"):
+        trainer._verify_checkpoints(
+            [2017, 2018], [seed], expected_pack_identity=identity)
+
+    bad["manifest"]["alpha_count"] = 8
+    bad["state_dict"].pop(next(iter(bad["state_dict"])))
+    trainer._atomic_torch_save(bad, bad_path)
+    with pytest.raises(RuntimeError, match="state_dict key 集合"):
+        trainer._verify_checkpoints(
+            [2017, 2018], [seed], expected_pack_identity=identity)
+
+    bad["state_dict"] = _runtime_state_dict()
+    tensor_key = next(iter(bad["state_dict"]))
+    tensor = bad["state_dict"][tensor_key]
+    bad["state_dict"][tensor_key] = torch.empty(
+        tensor.numel() + 1, dtype=tensor.dtype)
+    trainer._atomic_torch_save(bad, bad_path)
+    with pytest.raises(RuntimeError, match="tensor shape 与 runtime 不匹配"):
+        trainer._verify_checkpoints(
+            [2017, 2018], [seed], expected_pack_identity=identity)
+
+    bad["state_dict"] = _runtime_state_dict()
+    float_key = next(
+        key for key, value in bad["state_dict"].items()
+        if value.is_floating_point()
+    )
+    bad["state_dict"][float_key] = bad["state_dict"][float_key].to(torch.float64)
+    trainer._atomic_torch_save(bad, bad_path)
+    with pytest.raises(RuntimeError, match="dtype"):
+        trainer._verify_checkpoints(
+            [2017, 2018], [seed], expected_pack_identity=identity)
+
+
+def test_r4_checkpoint_gate_requires_pit_scaler_and_telemetry_manifest_fields(
+        tmp_path, monkeypatch):
+    trainer.configure_runtime("intraday", "r4")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    seed, year = 990203, 2017
+    path = trainer._ckpt_path(year, seed)
+    state = _runtime_state_dict()
+    identity = _test_pack_identity()
+    for missing in ("symbol_universe_asof", "scaler_path", "telemetry"):
+        manifest = _checkpoint_manifest(year, seed)
+        manifest.pop(missing)
+        trainer._atomic_torch_save(
+            {"state_dict": state, "manifest": manifest}, path)
+        with pytest.raises(RuntimeError, match=missing):
+            trainer._verify_checkpoints(
+                [year], [seed], expected_pack_identity=identity)
+
+    manifest = _checkpoint_manifest(year, seed)
+    manifest["label_cutoff"] = "2017-01-01"
+    trainer._atomic_torch_save(
+        {"state_dict": state, "manifest": manifest}, path)
+    with pytest.raises(RuntimeError, match="label_cutoff 越过 train_asof"):
+        trainer._verify_checkpoints(
+            [year], [seed], expected_pack_identity=identity)
+
+
+def test_completed_r4_weekly_legacy_checkpoint_remains_readable(
+        tmp_path, monkeypatch):
+    trainer.configure_runtime("weekly", "r4")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    seed, year = 990203, 2017
+    manifest = _checkpoint_manifest(year, seed)
+    manifest["code_sha256"] = trainer.LEGACY_R4_WEEKLY_CODE_SHA256
+    for field in ("symbol_universe_asof", "scaler_path", "telemetry"):
+        manifest.pop(field)
+    trainer._atomic_torch_save(
+        {"state_dict": _runtime_state_dict(), "manifest": manifest},
+        trainer._ckpt_path(year, seed),
+    )
+    assert trainer._verify_checkpoints(
+        [year], [seed], expected_pack_identity=_test_pack_identity()) == 1
+
+
+def test_frozen_r4_weekly_legacy_checkpoint_without_pack_identity_passes(
+        tmp_path, monkeypatch):
+    # 真实冻结的 weekly checkpoint 早于 v2 pack 身份机制, manifest 无
+    # pack_identity; 防伪由 weekly_frozen gate 的 sha/mtime 锚定承担。
+    trainer.configure_runtime("weekly", "r4")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    seed, year = 990203, 2017
+    manifest = _checkpoint_manifest(year, seed)
+    manifest["code_sha256"] = trainer.LEGACY_R4_WEEKLY_CODE_SHA256
+    for field in ("symbol_universe_asof", "scaler_path", "telemetry",
+                  "pack_identity"):
+        manifest.pop(field)
+    trainer._atomic_torch_save(
+        {"state_dict": _runtime_state_dict(), "manifest": manifest},
+        trainer._ckpt_path(year, seed),
+    )
+    assert trainer._verify_checkpoints(
+        [year], [seed], expected_pack_identity=_test_pack_identity()) == 1
+
+
+def test_clean_checkpoint_rejects_missing_or_v1_pack_identity(
+        tmp_path, monkeypatch):
+    trainer.configure_runtime("daily", "r4")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    seed, year = 990203, 2017
+    path = trainer._ckpt_path(year, seed)
+    expected = _test_pack_identity()
+    for old_identity in (None, {"schema": "abcm-pack-runtime-v1"}):
+        manifest = _checkpoint_manifest(year, seed)
+        if old_identity is None:
+            manifest.pop("pack_identity")
+        else:
+            manifest["pack_identity"] = old_identity
+        trainer._atomic_torch_save(
+            {"state_dict": _runtime_state_dict(), "manifest": manifest}, path)
+        with pytest.raises(RuntimeError, match="pack_identity"):
+            trainer._verify_checkpoints(
+                [year], [seed], expected_pack_identity=expected)
+
+
+def _write_resume_fixture(path: Path, *, model_year: int = 2018,
+                          seed: int = 990203, warm_start: str | None = None,
+                          pack_identity: dict[str, object] | None = None) -> dict:
+    model = trainer._new_model()
+    optimizer = torch.optim.Adam(model.parameters(), lr=fm.LEARNING_RATE)
+    lineage = warm_start or f"warm-start←seed_{seed}.pt(42t)"
+    telemetry = [{
+        "epoch": 2,
+        "epoch_seconds": 7.5,
+        "train_days_per_second": 123.0,
+        "cuda_peak_memory_allocated_bytes": 4096,
+        "cuda_peak_memory_reserved_bytes": 8192,
+        "execution_plane": "gpu-pod",
+        "hostname": "gpu-pod-test",
+        "cuda_visible_devices": "2",
+    }]
+    trainer._save_resume(
+        path, model, optimizer, 2, _runtime_state_dict(), 0.12, 2, 0,
+        model_year=model_year, seed=seed, warm_start=lineage,
+        resumed_from_epoch=None, epoch_telemetry=telemetry,
+        pack_identity=pack_identity or _test_pack_identity(),
+    )
+    return torch.load(path, map_location="cpu", weights_only=False)
+
+
+def test_r4_resume_persists_year_seed_original_lineage_and_telemetry(tmp_path):
+    trainer.configure_runtime("daily", "r4")
+    seed, year = 990203, 2018
+    resume = tmp_path / "seed_990203.resume.pt"
+    payload = _write_resume_fixture(resume, model_year=year, seed=seed)
+    assert payload["path"] == "daily"
+    assert payload["variant"] == "daily_r4_alpha8_risk8"
+    assert (payload["model_year"], payload["seed"]) == (year, seed)
+    assert payload["warm_start"] == f"warm-start←seed_{seed}.pt(42t)"
+    assert payload["resumed_from_epoch"] is None
+    assert payload["epoch_telemetry"][0]["epoch_seconds"] == 7.5
+    assert payload["epoch_telemetry"][0]["execution_plane"] == "gpu-pod"
+    assert (payload["alpha_count"], payload["risk_count"]) == (8, 8)
+    assert payload["pack_identity"]["schema"] == "abcm-pack-runtime-v2"
+
+
+@pytest.mark.parametrize(
+    ("field", "wrong_value", "expected_error"),
+    [
+        ("model_year", 2019, "与当前运行不一致"),
+        ("seed", 42, "与当前运行不一致"),
+        ("warm_start", "resume@ep2", "warm-start 血缘非法"),
+    ],
+)
+def test_r4_resume_rejects_cross_owner_or_lost_original_lineage(
+        field: str, wrong_value, expected_error: str, tmp_path, monkeypatch):
+    trainer.configure_runtime("daily", "r4")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    seed, year = 990203, 2018
+    resume = trainer._resume_path(year, seed)
+    payload = _write_resume_fixture(resume, model_year=year, seed=seed)
+    payload[field] = wrong_value
+    trainer._atomic_torch_save(payload, resume)
+    monkeypatch.setattr(
+        trainer, "window_indices",
+        lambda _pack, _year: ([0], [0], np.zeros((1, 1), dtype=np.float32)),
+    )
+    with pytest.raises(RuntimeError, match=expected_error):
+        trainer.train_one(
+            _identity_bound_pack("daily"), year, seed,
+            torch.device("cpu"), max_epochs=2,
+        )
+    assert resume.exists(), "R4 fail-closed 时必须保留待审计 resume"
+
+
+def test_clean_resume_rejects_v1_pack_identity_and_preserves_file(
+        tmp_path, monkeypatch):
+    trainer.configure_runtime("daily", "r4")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    seed, year = 990203, 2018
+    resume = trainer._resume_path(year, seed)
+    payload = _write_resume_fixture(resume, model_year=year, seed=seed)
+    payload["pack_identity"] = {"schema": "abcm-pack-runtime-v1"}
+    trainer._atomic_torch_save(payload, resume)
+    monkeypatch.setattr(
+        trainer, "window_indices",
+        lambda _pack, _year: ([0], [0], np.zeros((1, 1), dtype=np.float32)),
+    )
+    with pytest.raises(RuntimeError, match="旧或不完整 pack_identity"):
+        trainer.train_one(
+            _identity_bound_pack("daily"), year, seed,
+            torch.device("cpu"), max_epochs=2,
+        )
+    assert resume.exists()
+
+
+def test_r4_valid_resume_preserves_lineage_writes_telemetry_and_then_skips(
+        tmp_path, monkeypatch):
+    trainer.configure_runtime("daily", "r4")
+    monkeypatch.setenv("AQH_EXECUTION_PLANE", "gpu-pod")
+    monkeypatch.setenv("AQH_PHYSICAL_GPU_INDEX", "2")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "2")
+    monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
+    monkeypatch.setattr(trainer, "LOG_DIR", tmp_path / "logs")
+    seed, year = 990203, 2018
+    resume = trainer._resume_path(year, seed)
+    _write_resume_fixture(resume, model_year=year, seed=seed)
+    monkeypatch.setattr(
+        trainer, "window_indices",
+        lambda _pack, _year: ([0], [0], np.zeros((1, 1), dtype=np.float32)),
+    )
+    pack = _identity_bound_pack("daily")
+    result = trainer.train_one(
+        pack, year, seed, torch.device("cpu"), max_epochs=2)
+    assert result == {"best_val_r2": 0.12, "best_epoch": 2}
+    assert not resume.exists()
+    checkpoint = torch.load(
+        trainer._ckpt_path(year, seed), map_location="cpu", weights_only=False)
+    manifest = checkpoint["manifest"]
+    assert manifest["warm_start"] == f"warm-start←seed_{seed}.pt(42t)"
+    assert manifest["resumed_from_epoch"] == 2
+    assert manifest["symbol_universe_asof"] == "2017-12-29"
+    assert manifest["scaler_path"].endswith("#scaler")
+    assert manifest["telemetry"]["device"] == "cpu"
+    assert manifest["telemetry"]["epoch_seconds"] == [7.5]
+    assert manifest["telemetry"]["execution_plane"] == "gpu-pod"
+    assert manifest["telemetry"]["physical_gpu_index"] == "2"
+    assert manifest["telemetry"]["cuda_visible_devices"] == "2"
+    assert trainer.train_one(
+        pack, year, seed, torch.device("cpu"), max_epochs=2) == {"skipped": True}
+
+
+def test_r4_formal_rejects_2017_before_loading_pack(monkeypatch):
+    trainer.configure_runtime("intraday", "r4")
+    monkeypatch.setattr(
+        trainer, "load_pack",
+        lambda: pytest.fail("formal year gate must run before loading the pack"),
+    )
+    with pytest.raises(ValueError, match="2017 仅作 warm-start pre-roll"):
+        trainer.cmd_formal(argparse.Namespace(years="2017"))
+
+
+def test_infer_cli_exposes_canonical_seed_subset(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_infer(args):
+        captured.update(vars(args))
+        return 0
+
+    monkeypatch.setattr(trainer, "cmd_infer", fake_infer)
+    monkeypatch.setattr(
+        sys, "argv",
+        [
+            "train_r2.py", "infer", "--path", "daily", "--round", "r4",
+            "--years", "2018", "--seeds", "990203,42", "--device", "cuda:0",
+        ],
+    )
+    assert trainer.main() == 0
+    assert captured["seeds"] == "990203,42"
+    assert captured["years"] == "2018"
+    assert captured["device"] == "cuda:0"
+
+
+@pytest.mark.parametrize("seeds", ["990203,990203", "990203,123456"])
+def test_infer_rejects_duplicate_or_unknown_seed_before_any_io(
+        seeds: str, monkeypatch):
+    trainer.configure_runtime("daily", "r4")
+    monkeypatch.setattr(
+        trainer, "_verify_checkpoints",
+        lambda *_args, **_kwargs: pytest.fail("invalid seed must fail before verify"),
+    )
+    monkeypatch.setattr(
+        trainer, "load_pack",
+        lambda: pytest.fail("invalid seed must fail before pack IO"),
+    )
+    with pytest.raises(ValueError, match="canonical seed 的无重复子集"):
+        trainer.cmd_infer(argparse.Namespace(
+            years="2018", seeds=seeds, device="cpu"))
+
+
+def test_infer_loads_pack_identity_then_forwards_subset_to_checkpoint_gate(monkeypatch):
+    trainer.configure_runtime("intraday", "r4")
+    pack = _identity_bound_pack("intraday")
+    calls: list[tuple[list[int], list[int], bool, object]] = []
+
+    class StopAfterCheckpointGateError(RuntimeError):
+        pass
+
+    def verify(years, seeds, require_no_resume=True,
+               expected_pack_identity=None):
+        calls.append((years, seeds, require_no_resume, expected_pack_identity))
+        raise StopAfterCheckpointGateError
+
+    monkeypatch.setattr(trainer, "_verify_checkpoints", verify)
+    monkeypatch.setattr(
+        trainer, "load_pack", lambda: pack,
+    )
+    with pytest.raises(StopAfterCheckpointGateError):
+        trainer.cmd_infer(argparse.Namespace(
+            years="2018-2019", seeds="3407,1447", device="cuda:0"))
+    assert calls == [
+        ([2018, 2019], [3407, 1447], True, pack["_pack_identity"]),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "expected_geometry"),
+    [("daily", (6, 6, 5)), ("intraday", (30, 6, 8))],
+)
+def test_device_probe_exercises_selected_runtime_and_reports_physical_device(
+        monkeypatch, path: str, expected_geometry: tuple[int, int, int]):
+    trainer.configure_runtime(path, "r4")
+    logs: list[str] = []
+    probe_shapes: list[tuple[int, ...]] = []
+
+    class ProbeModel(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.tensor(1.0))
+
+        def to(self, _device):
+            return self
+
+        def forward(self, x):
+            return {"probe": self.weight * x.sum() * 0.0}
+
+    model = ProbeModel()
+    real_zeros, real_ones = torch.zeros, torch.ones
+    monkeypatch.setattr(trainer, "_device", lambda _args: torch.device("cuda:0"))
+    monkeypatch.setattr(trainer, "_new_model", lambda: model)
+    def fake_randn(*shape, device=None, dtype=None):
+        probe_shapes.append(shape)
+        return real_zeros(*shape, dtype=dtype)
+
+    monkeypatch.setattr(trainer.torch, "randn", fake_randn)
+    monkeypatch.setattr(
+        trainer.torch, "ones",
+        lambda *shape, device=None, dtype=None: real_ones(*shape, dtype=dtype),
+    )
+    monkeypatch.setattr(
+        trainer.FM, "abcm_loss",
+        lambda output, *_args: {
+            "total": output["probe"] + model.weight.square()
+        },
+    )
+    monkeypatch.setattr(trainer.torch.cuda, "manual_seed_all", lambda _seed: None)
+    monkeypatch.setattr(trainer.torch.cuda, "synchronize", lambda _device: None)
+    monkeypatch.setattr(
+        trainer.torch.cuda, "get_device_properties",
+        lambda _device: type("Props", (), {"name": "NVIDIA H20"})(),
+    )
+    monkeypatch.setattr(
+        trainer.torch.cuda, "get_device_capability", lambda _device: (9, 0))
+    monkeypatch.setattr(trainer, "_log", logs.append)
+
+    assert trainer.cmd_device_probe(argparse.Namespace(device="cuda:0")) == 0
+    assert probe_shapes[0][1:] == expected_geometry
+    assert model.weight.item() < 1.0
+    assert any("NVIDIA H20" in row for row in logs)
+    assert any(f"path={path}" in row and "heads=8/8" in row for row in logs)
+
+
+def test_r4_launcher_is_weekly_only_and_partitions_five_seeds_once():
+    script = (R4_DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
+    assert "VARIANT=weekly_r4_alpha8_risk8" in script
+    assert "unset AQH_FACTOR_ROUND_DIR" in script
+    assert "--path daily" not in script
+    assert "--path intraday" not in script
+    assert "results/stage2" in script  # 只允许出现在禁止产物的最终门禁中
+    assert "R4 must not create Stage-2 artifacts" in script
+    worker_block = script[script.index("gpu0_worker0()"):
+                          script.index('echo "[r4] 6/8')]
+    assigned: list[int] = []
+    for spec in re.findall(r"--seeds ([0-9,]+)", worker_block):
+        assigned.extend(int(seed) for seed in spec.split(","))
+    assert sorted(assigned) == sorted(fm.SEEDS)
+    assert len(assigned) == len(set(assigned)) == 5
+    assert worker_block.count("--gpu-ids 0") == 2
+    assert worker_block.count("--gpu-ids 1") == 2
+    assert "checkpoints=50 serving=100 formal=1" in script
+
+
+@pytest.mark.parametrize(
     ("path", "variant"),
     [
         ("weekly", "weekly_r3_server_aligned"),
@@ -540,6 +1200,7 @@ def test_r3_checkpoint_verifier_proves_identity_chain_and_atomic_files(tmp_path,
     trainer.configure_runtime("daily", "r3")
     monkeypatch.setattr(trainer, "CKPT_ROOT", tmp_path / "checkpoints")
     seed = 990203
+    pack_identity = _test_pack_identity()
 
     for year in (2017, 2018):
         path = trainer._ckpt_path(year, seed)
@@ -559,20 +1220,30 @@ def test_r3_checkpoint_verifier_proves_identity_chain_and_atomic_files(tmp_path,
             "serving_start": f"{year}-01-01",
             "serving_end": f"{year}-12-31",
             "eligibility_policy": "server literal",
+            "symbol_universe_asof": f"{year - 1}-12-31",
+            "scaler_path": f"{trainer.PACK_PATH}#scaler",
+            "telemetry": {
+                "device": "cuda:0",
+                "epoch_count": 1,
+                "epoch_seconds": [1.0],
+            },
             "recipe": "faithful",
             "code_sha256": trainer._code_sha256(),
+            "pack_identity": pack_identity,
         }
         trainer._atomic_torch_save(
-            {"state_dict": {"weight": torch.ones(1)}, "manifest": manifest}, path)
+            {"state_dict": _runtime_state_dict(), "manifest": manifest}, path)
         assert not list(path.parent.glob(f"{path.name}.tmp.*"))
 
-    assert trainer._verify_checkpoints([2017, 2018], [seed]) == 2
+    assert trainer._verify_checkpoints(
+        [2017, 2018], [seed], expected_pack_identity=pack_identity) == 2
 
     bad = torch.load(trainer._ckpt_path(2018, seed), weights_only=False)
     bad["manifest"]["seed"] = 42
     trainer._atomic_torch_save(bad, trainer._ckpt_path(2018, seed))
     with pytest.raises(RuntimeError, match="manifest 身份不匹配"):
-        trainer._verify_checkpoints([2017, 2018], [seed])
+        trainer._verify_checkpoints(
+            [2017, 2018], [seed], expected_pack_identity=pack_identity)
 
 
 def test_r3_resume_lineage_repair_is_dry_run_first_and_tensor_preserving(tmp_path):
@@ -678,9 +1349,7 @@ def test_atomic_pack_save_uses_large_object_protocol_and_never_exposes_partial_f
 
 
 def test_r3_launcher_assigns_all_15_seed_chains_once_across_two_h20():
-    launcher = (
-        ROOT / "factor/panyue/abcm_research/cloud_deploy/run_r3.sh"
-    ).read_text(encoding="utf-8")
+    launcher = (R3_DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
     normalized = launcher.replace("\\\n", " ")
     matches = re.findall(
         r'dag --path (weekly|daily|intraday) --round r3 --years "\$TRAIN_YEARS"\s*'
@@ -717,9 +1386,7 @@ def test_r3_launcher_assigns_all_15_seed_chains_once_across_two_h20():
 
 
 def test_r3_launcher_fail_closes_dq_audit_and_final_artifact_gate():
-    launcher = (
-        ROOT / "factor/panyue/abcm_research/cloud_deploy/run_r3.sh"
-    ).read_text(encoding="utf-8")
+    launcher = (R3_DEPLOYMENT / "run.sh").read_text(encoding="utf-8")
 
     audit_run = launcher.index('"$PY" -m quant_core.matrix --json audit')
     audit_parse = launcher.index('report.get("ok") is True')
@@ -743,9 +1410,9 @@ def test_r3_launcher_fail_closes_dq_audit_and_final_artifact_gate():
 
 
 def test_aliyuncs_matrix_builder_is_personal_overlay_and_fail_closed():
-    script = (
-        ROOT / "factor/panyue/abcm_research/cloud_deploy/build_required_matrices.sh"
-    ).read_text(encoding="utf-8")
+    script = (R3_DEPLOYMENT / "build_required_matrices.sh").read_text(
+        encoding="utf-8"
+    )
     assert "set -euo pipefail" in script
     assert "build_required_matrices.lock" in script
     assert "AQH_EXPECTED_DATA_ROOT:-/lakebase/panyue/aqh-data" in script

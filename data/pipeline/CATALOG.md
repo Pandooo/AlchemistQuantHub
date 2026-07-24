@@ -23,6 +23,20 @@
 | `fmp_us_acs_eod` | FMP | `.data/raw/fmp/us_acs_eod/` | `sources/fmp/` | active |
 | `fmp_us_acs_mkt_cap` | FMP | `.data/raw/fmp/us_acs_mkt_cap/` | `sources/fmp/` | active |
 | `fmp_us_exchange_calendar` | FMP | `.data/raw/fmp/us_exchange_calendar/` | `sources/fmp/` | active |
+| `fmp_us_acs_lifecycle_event` | FMP 候选/filing 索引 + SEC accession 原文 | `.data/raw/fmp/us_acs_lifecycle_event/` | `sources/fmp/` | active |
+| `fmp_global_index_info` | FMP | `.data/raw/fmp/global_index_info/` | `sources/fmp/` | active |
+| `fmp_global_benchmark_eod` | FMP | `.data/raw/fmp/global_benchmark_eod/` | `sources/fmp/` | active |
+
+### fmp — 美股/全球市场
+
+| 模块 | 来源 | 输出/用途 | 备注 |
+|------|------|-----------|------|
+| `us_acs_info` / `us_acs_eod` / `us_acs_mkt_cap` | FMP | 美股候选、日线与历史市值 raw | provider 静态 `delistedDate`/active flag 及未来最后有限行情日不得铺成历史生命周期状态 |
+| `us_acs_lifecycle_event` | FMP candidate + `sec-filings-search/symbol`；同 accession SEC 原文字节 | PIT 生命周期事件 raw；下游 `exit_signal`、`non_primary`、`non_common` 三 matrix | `acceptedDate` 可空且仅审计，`ann_date=filingDate`；append-only `review_ledger.jsonl` 保留 parser 原值与逐条/整账本 SHA；未裁定、孤儿/重复 key、证据 SHA 或 required coverage 异常一律 fail-closed |
+| `us_exchange_calendar` | FMP NASDAQ/NYSE/AMEX calendar | 严格 T+1 official-session 轴 | 早收市仍是 session，三所取并集 |
+| `global_index_info` / `global_benchmark_eod` | FMP | 全球指数目录与 benchmark EOD | `SOXX` 仅为 PHLX Semiconductor/SOX ETF proxy |
+
+`us_acs_lifecycle_event` 的退出信号只有在 `next_session(filingDate) < effective_suspend_date` 时生成；`HGEN` 因下一 session 已是 2023-07-26 生效日而无提前退出，`non_primary` 自该日生效；`GMBLZ` 依据 SEC 官方 title 标为 `non_common`。人工审核账本必须绑定 symbol、accession、event type 与 SEC 原文字节 SHA，缺失或不匹配不得发布。
 
 ### ricequant (117 数据集, 11 Phase, 2.42 亿行)
 

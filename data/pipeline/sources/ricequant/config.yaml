@@ -1429,6 +1429,8 @@ datasets:
   cn_risk_factor_return_1d:
     mode: G
     api: get_factor_return
+    date_col: date
+    dedup_keys: [date]
   cn_risk_factor_covariance:
     mode: custom
     custom_handler: fetch_factor_covariance

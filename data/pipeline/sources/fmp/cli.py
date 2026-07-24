@@ -85,6 +85,68 @@ def register_all():
     sys.exit(1 if result["failed"] else 0)
 
 
+@cli.command("review-lifecycle")
+@click.option("--dataset", default="us_acs_lifecycle_event", show_default=True)
+@click.option("--symbol", required=True)
+@click.option("--source-accession", required=True)
+@click.option(
+    "--event-type",
+    required=True,
+    type=click.Choice(
+        ["primary_listing_suspension", "security_classification"],
+        case_sensitive=True,
+    ),
+)
+@click.option("--source-sha256", required=True)
+@click.option(
+    "--decision",
+    required=True,
+    type=click.Choice(
+        ["no_exit", "exit_candidate", "non_common"],
+        case_sensitive=True,
+    ),
+)
+@click.option("--reviewer", required=True)
+@click.option("--reviewed-at-utc", required=True)
+@click.option("--rationale", required=True)
+@click.option("--effective-suspend-date")
+@click.option("--security-title")
+@click.option("--security-type")
+def review_lifecycle(
+    dataset: str,
+    symbol: str,
+    source_accession: str,
+    event_type: str,
+    source_sha256: str,
+    decision: str,
+    reviewer: str,
+    reviewed_at_utc: str,
+    rationale: str,
+    effective_suspend_date: str | None,
+    security_title: str | None,
+    security_type: str | None,
+):
+    """追加一条人工 lifecycle 裁定；必须由 reviewer 显式给出业务决定。"""
+    _setup_logging()
+    from data.pipeline.sources.fmp.pipeline import FmpPipeline
+
+    result = FmpPipeline().append_lifecycle_review(
+        dataset=dataset,
+        symbol=symbol,
+        source_accession=source_accession,
+        event_type=event_type,
+        source_sha256=source_sha256,
+        decision=decision,
+        reviewer=reviewer,
+        reviewed_at_utc=reviewed_at_utc,
+        rationale=rationale,
+        effective_suspend_date=effective_suspend_date,
+        security_title=security_title,
+        security_type=security_type,
+    )
+    click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 @cli.command("refilter-us-acs")
 @click.option("--plan", "plan_path", required=True, type=click.Path(path_type=Path))
 @click.option("--apply", "apply_changes", is_flag=True, help="按已锁定 plan 发布；默认仅生成 plan")
