@@ -18,6 +18,7 @@ P2: 文件 = 事实源 — matrix.py 类属性是事实源, ``.data/matrix/*.md`
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -57,6 +58,19 @@ class MatrixOutput:
     matrix_name: str
     fields_spec: dict[str, Any] = field(default_factory=dict)
     md_overrides: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class MatrixFrameStream:
+    """有界内存的预成形 frame 流。
+
+    用于事件文本等无法一次装入 pandas 的大型 matrix。每个元素仍必须是已经
+    成形且 dtype 稳定的 ``DataFrame``；底层通过 matrix store 的原子流式写入
+    落盘，不改变普通 ``DataFrame`` build 的既有行为。
+    """
+
+    frames: Iterable[Any]
+    manifest_factory: Callable[[], Mapping[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -161,9 +175,7 @@ class BaseMatrix:
             elif isinstance(item, str):
                 normalized.append(_dependency_from_str(item))
             else:
-                raise TypeError(
-                    f"{cls.__name__}.dependencies 元素必须是 MatrixDependency 或 str, 收到 {item!r}"
-                )
+                raise TypeError(f"{cls.__name__}.dependencies 元素必须是 MatrixDependency 或 str, 收到 {item!r}")
         return MatrixDefinition(
             dependencies=tuple(normalized),
             outputs=tuple(cls.outputs),
@@ -197,6 +209,8 @@ class BaseMatrix:
           ``fields_spec`` 走 ``raw_to_matrix.convert``。
         - 返回 ``pd.DataFrame``: 单产出 — runner 走 ``build_class_frame`` 落盘。
         - 返回 ``dict[matrix_name -> DataFrame]``: 多产出 — runner 逐个落。
+        - 返回 ``MatrixFrameStream``: 单产出大型事件 matrix — runner 有界内存
+          原子写入；不支持增量模式。
 
         ★ 全量矢量计算铁律: build 一次拿到全量 raw / 上游 matrix, 用 pandas/numpy
         面板操作 (pivot/groupby/merge/rolling) 一次成形 — **禁止逐日/逐 bar/逐行

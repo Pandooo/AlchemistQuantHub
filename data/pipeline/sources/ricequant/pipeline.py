@@ -284,7 +284,9 @@ class RqPipeline:
                 "asset_col": asset_col,
                 "unique_key": dedup,
                 "table": "rq_" + name.replace("/", "_").lower(),
-                "partition_pattern": "{year}.parquet",
+                "partition_pattern": ds_cfg.get(
+                    "partition_pattern", "{year}.parquet"
+                ),
             }
             from quant_core.state_index.registry_sync import upsert_raw_dataset
 
@@ -311,7 +313,9 @@ class RqPipeline:
                     "asset_col": next((k for k in dedup if k != date_col), ""),
                     "unique_key": dedup,
                     "table": "rq_" + name.replace("/", "_").lower(),
-                    "partition_pattern": "{year}.parquet",
+                    "partition_pattern": ds_cfg.get(
+                        "partition_pattern", "{year}.parquet"
+                    ),
                 })
                 results[action] += 1
             except Exception as exc:  # noqa: BLE001
@@ -408,6 +412,14 @@ class RqPipeline:
         dedup_keys = ds_cfg.get("dedup_keys")
         date_col = self._update_date_col(ds_cfg)
         ds_cfg["date_col"] = date_col
+        if ds_cfg.get("partition_granularity") == "month":
+            dataset_dir = self.storage.cache_root / name
+            ds_cfg["_existing_partition_files"] = (
+                {path.name for path in dataset_dir.glob("*.parquet")}
+                if dataset_dir.exists()
+                else set()
+            )
+            ds_cfg["_force"] = bool(force)
         write_mode = "replace" if replace else "merge"
 
         def skip_check(dataset, year):
@@ -432,6 +444,31 @@ class RqPipeline:
 
             key = result.year
             ci = _col_info(result.df)
+
+            partition_filename = result.metadata.get("partition_filename")
+            if partition_filename:
+                partition_write_mode = (
+                    "replace"
+                    if result.metadata.get("full_partition")
+                    else write_mode
+                )
+                saved = self.storage.save(
+                    result.df,
+                    name,
+                    dedup_keys,
+                    filename=str(partition_filename),
+                    write_mode=partition_write_mode,
+                )
+                total_rows += saved
+                mb = result.df.memory_usage(deep=True).sum() / 1024 / 1024
+                logger.info(
+                    "%s %s: %d rows, %.1f MB",
+                    name,
+                    partition_filename,
+                    saved,
+                    mb,
+                )
+                continue
 
             if mode in ("C",):
                 saved = self.storage.save(result.df, name, dedup_keys, year=key, write_mode=write_mode)
@@ -505,6 +542,20 @@ class RqPipeline:
 
         if mode == "B":
             return self.run_dataset(name, force=True)
+
+        if ds_cfg.get("partition_granularity") == "month":
+            start_year = int(ds_cfg.get("start_year", date.today().year))
+            end_year = min(
+                int(ds_cfg.get("end_year", date.today().year)),
+                date.today().year,
+            )
+            # run_dataset 会跳过已落地的封闭月份，只完整替换当前开放月。
+            # 不传 force / incremental_start，避免一次日常更新重拉全部历史月，
+            # 也避免用半月结果覆盖完整月分区。
+            return self.run_dataset(
+                name,
+                years=list(range(start_year, end_year + 1)),
+            )
 
         if mode in ("D",) and not self._update_date_col(ds_cfg):
             return self.run_dataset(name)

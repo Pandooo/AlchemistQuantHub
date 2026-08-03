@@ -1395,7 +1395,7 @@ def test_main_cleans_preload_when_backtest_fails(
 
 def test_ecs_launcher_uses_global_60_core40_preload_and_opt_in_running_total() -> None:
     launcher = (
-        bt.RESEARCH_ROOT / "cloud_deploy/run_r3_postprocess_ecs.sh"
+        bt.RESEARCH_ROOT / "rounds/r3/deployment/postprocess_ecs.sh"
     ).read_text(encoding="utf-8")
 
     assert "AQH_R3_BACKTEST_PROCESS_WORKERS:-60" in launcher

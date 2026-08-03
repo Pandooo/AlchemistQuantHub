@@ -1,0 +1,10 @@
+{
+  "user": "replace_with_mac_user",
+  "password": "replace_with_mac_password",
+  "host": "replace_with_mac_host",
+  "port": 1521,
+  "service_name": "replace_with_mac_service_name",
+  "sid": null,
+  "conn_str": null,
+  "oracle_client_dir": null
+}

@@ -114,3 +114,6 @@ agent/gateway/cc_hooks/.state/*.json
 
 # Gangtise skill 凭证 (AK/SK 明文, 绝不入 git; 每人本地各自配置)
 agent/skills/data/gangtise-*/scripts/.authorization
+
+# MAC Oracle 独立导出凭据（仅 example 模板入库）
+agent/skills/data/mkt/scripts/mac_export_config.json

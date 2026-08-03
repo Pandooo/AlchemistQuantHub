@@ -12,6 +12,7 @@
     python cli.py ricequant verify cn_cs_fin/cf/ALL
     python cli.py ricequant status --schema
     python cli.py ricequant register-all   # config → raw_registry 全量对账
+    python cli.py ricequant smartag-import --input-dir /path/to/delivery
 """
 
 from __future__ import annotations
@@ -101,6 +102,130 @@ def register_all():
     for f in result["failed"]:
         click.echo(f"  ✗ {f}", err=True)
     sys.exit(1 if result["failed"] else 0)
+
+
+@cli.command("smartag-import")
+@click.option(
+    "--input-dir",
+    type=click.Path(path_type=Path, exists=True, file_okay=False),
+    required=True,
+    help="Smartag CSV 下载目录；可递归扫描",
+)
+@click.option("--tables", help="仅导入逗号分隔的指定表")
+@click.option("--capture-ts", help="本批接收时间；默认当前 UTC 时间")
+@click.option("--chunk-size", type=int, default=100_000, show_default=True)
+@click.option("--dry-run", is_flag=True, help="只读全量文件并校验，不建目录、不写数据")
+@click.option("--force", is_flag=True, help="重新处理已成功导入的同哈希文件；raw 仍幂等")
+@click.option("--strict-unknown", is_flag=True, help="发现未识别 CSV 时失败")
+def smartag_import(
+    input_dir: Path,
+    tables: str | None,
+    capture_ts: str | None,
+    chunk_size: int,
+    dry_run: bool,
+    force: bool,
+    strict_unknown: bool,
+):
+    """导入 Smartag 新闻舆情 A/U/D 文件交付。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.smartag_import import (
+        import_smartag,
+        load_smartag_config,
+    )
+
+    table_set = {item.strip() for item in tables.split(",") if item.strip()} if tables else None
+    result = import_smartag(
+        load_smartag_config(),
+        input_dir=input_dir,
+        chunk_size=chunk_size,
+        tables=table_set,
+        capture_ts=capture_ts,
+        dry_run=dry_run,
+        force=force,
+        strict_unknown=strict_unknown,
+    )
+    for item in result["results"]:
+        click.echo(
+            f"{item['table']}: {item['status']} rows={item['rows']:,} "
+            f"partitions={item.get('partitions', [])}"
+        )
+    if result["unknown_files"]:
+        click.echo(
+            f"未识别 CSV {len(result['unknown_files'])} 个: "
+            + ", ".join(result["unknown_files"]),
+            err=True,
+        )
+    counts = result["data_counts"]
+    click.echo(
+        f"Smartag {'校验' if dry_run else '导入'}完成: "
+        f"files={result['recognized_files']} "
+        f"news_info={counts['news_info_files']} files/{counts['news_info_rows']:,} rows, "
+        f"labels={counts['label_files']} files/{counts['label_rows']:,} rows, "
+        f"dictionaries={counts['dictionary_files']} files/"
+        f"{counts['dictionary_rows']:,} rows, "
+        f"news_payload_ready={counts['news_payload_ready']}"
+    )
+
+
+@cli.command("smartag-tar-import")
+@click.option(
+    "--input-dir",
+    type=click.Path(path_type=Path, exists=True, file_okay=False),
+    required=True,
+    help="Smartag 月度 TAR 下载目录；递归扫描 .tar/.tar.gz/.tgz",
+)
+@click.option("--tables", help="仅导入逗号分隔的指定表")
+@click.option("--capture-ts", help="本批接收时间；默认当前 UTC 时间")
+@click.option("--chunk-size", type=int, default=100_000, show_default=True)
+@click.option("--dry-run", is_flag=True, help="逐月解包并全量校验，但不写 raw")
+@click.option("--force", is_flag=True, help="重新处理已成功导入的同哈希文件")
+@click.option("--strict-unknown", is_flag=True, help="TAR 内出现未知 ZIP 时失败")
+def smartag_tar_import(
+    input_dir: Path,
+    tables: str | None,
+    capture_ts: str | None,
+    chunk_size: int,
+    dry_run: bool,
+    force: bool,
+    strict_unknown: bool,
+):
+    """低内存导入 Smartag 月度 TAR；每次仅临时展开一个月。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.smartag_import import (
+        import_smartag_tars,
+        load_smartag_config,
+    )
+
+    table_set = (
+        {item.strip() for item in tables.split(",") if item.strip()}
+        if tables
+        else None
+    )
+    result = import_smartag_tars(
+        load_smartag_config(),
+        input_dir=input_dir,
+        chunk_size=chunk_size,
+        tables=table_set,
+        capture_ts=capture_ts,
+        dry_run=dry_run,
+        force=force,
+        strict_unknown=strict_unknown,
+    )
+    for item in result["results"]:
+        click.echo(
+            f"{item['file']}: {item['table']} {item['status']} "
+            f"rows={item['rows']:,} partitions={item.get('partitions', [])}"
+        )
+    counts = result["data_counts"]
+    click.echo(
+        f"Smartag TAR {'校验' if dry_run else '导入'}完成: "
+        f"archives={result['recognized_archives']}/{len(result['archives'])} "
+        f"files={result['recognized_files']} "
+        f"news_info={counts['news_info_files']} files/"
+        f"{counts['news_info_rows']:,} rows, "
+        f"labels={counts['label_files']} files/{counts['label_rows']:,} rows, "
+        f"news_payload_ready={counts['news_payload_ready']}"
+    )
 
 
 @cli.command("run-all")

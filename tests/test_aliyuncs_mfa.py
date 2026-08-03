@@ -113,6 +113,9 @@ def test_sms_helper_selftest_and_rowid_compensators():
     assert result.returncode == 0, result.stderr
     source = SMS_SCRIPT.read_text(encoding="utf-8")
     assert "sqlite_otp_since" in source
+    assert "sqlite_candidate_chat_ids" in source
+    assert "auth_started_epoch" in source
+    assert "chat_message_join" in source
     assert "last_message_at //" not in source
     assert 'history --chat-id "$chat_id" --limit 5' in source
     assert '--start "$trigger_utc"' not in source
@@ -128,5 +131,5 @@ def test_skill_freezes_requested_mfa_priority_and_secret_boundary():
     ]
     positions = [text.index(item) for item in ordered]
     assert positions == sorted(positions)
-    assert "30 秒 / 60 秒 / 90 秒 / 120 秒" in text
+    assert "60 秒 / 120 秒 / 180 秒" in text
     assert "TOTP key 只允许存放在 macOS 钥匙串" in text

@@ -17,6 +17,7 @@
 | `gild_cn_eq_stock_fininfo_wind` | 内部衍生 (聚源→wind schema) | `.data/raw/gild/cn_eq_stock_fininfo_wind/` | `sources/gild/cn_eq_stock_fininfo_wind/` | active |
 | `cn_eq_barra_cne6` | 内部计算 (gild_wind, 日频) | `.data/raw/internal/` | `sources/internal/cn_eq_barra_cne6/` | active |
 | `cn_eq_stock_ms_1d` | 内部计算 (RiceQuant 1min → 日频微观结构) | `.data/matrix/` | `sources/internal/cn_eq_stock_ms_1d/` | active |
+| `mac_cn_doc_article_pit_text` | 内部 MAC Oracle | `.data/raw/mac/` → `.data/matrix/mac_cn_doc_article_pit_text/` | `agent/skills/data/mkt/scripts/mac_export.py` + `matrix/mac/article_text_pit.py` | active |
 | `cn_eq_brokerreport` | gangtise | `literature/catalog/gangtise/` | `sources/gangtise/cn_eq_brokerreport/` | active |
 | `mysteel (17 子目录)` | Mysteel Client API | `.data/raw/mysteel/cn_{spot|fut}_{variety}/{indicator}/` | skill 管理 (按需) | active |
 | `fmp_us_acs_info` | FMP | `.data/raw/fmp/us_acs_info/` | `sources/fmp/` | active |
@@ -38,7 +39,7 @@
 
 `us_acs_lifecycle_event` 的退出信号只有在 `next_session(filingDate) < effective_suspend_date` 时生成；`HGEN` 因下一 session 已是 2023-07-26 生效日而无提前退出，`non_primary` 自该日生效；`GMBLZ` 依据 SEC 官方 title 标为 `non_common`。人工审核账本必须绑定 symbol、accession、event type 与 SEC 原文字节 SHA，缺失或不匹配不得发布。
 
-### ricequant (117 数据集, 11 Phase, 2.42 亿行)
+### ricequant (140 个配置数据集, 14 个 Phase 项，含 1b/1c)
 
 | Phase | 名称 | 数据集 | 文件数 | 行数 | 代表性数据集 |
 |-------|------|--------|--------|------|-------------|
@@ -55,8 +56,9 @@
 | 8 | 风险因子 | 1/8 | 10 | 4.4M | risk_factor_exposure_1d (BARRA 10 风格因子 + 行业 dummy, 待扩展: specific_return/risk, stock_beta, factor_return/covariance, descriptor, style) |
 | 9 | 货币市场 | 2/2 | 46 | 11K | macro_yield_curve, macro_shibor |
 | 10 | 宏观经济 | 0/4 | 0 | 0 | 待拉取: reserve_ratio, money_supply, factors, exchange_rate |
+| 11 | 另类数据-个股新闻舆情 | 1/1 | 6 | 1.38M | [[raw/ricequant/cn_cs_news_sentiment/README|cn_cs_news_sentiment]]；2024-07~2024-12 已落地，2025+ 受供应商授权上限约束；只供无 Topic 被动检索 |
 
-管线代码: `data_pipeline/sources/ricequant/`, 配置: `config.yaml` (11 Phase, 160 数据集定义), CLI: `cli.py`.
+管线代码: `data/pipeline/sources/ricequant/`，配置: `config.yaml`，CLI: `cli.py`。
 
 脚本搬运数据集 (聚源 JYDB / Wind / MKT) 见下方分节.
 
@@ -166,13 +168,14 @@
 | `wind_cn_eq_opt_iv_1d` | `.data/raw/wind/cn_eq_opt_iv_1d/` | 中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY, 8 列, ETF 期权+股指期权, 2015-02-09+) — ATM IV 曲线备用源 |
 | `wind_cn_eq_opt_valuation_1d` | `.data/raw/wind/cn_eq_opt_valuation_1d/` | 中国期权每日估值宽表 (WINDCHINAOPTIONVALUATION JOIN CHINAOPTIONDESCRIPTION, 22 列: IV+5 Greeks+理论价+合约静态, ETF+股指期权, 2015-02-09+) — **dim4 主 IV 源 + 精准 Delta 源**, 管线就绪待内网 export |
 
-### MKT (深南内部 Oracle 落地库, 走 `/auto_data:shennan-mkt`) / mysteel (外部 API)
+### MKT / MAC (深南内部 Oracle 落地库, 走 `/auto-data:mkt`) / mysteel (外部 API)
 
 > MKT 数据搬运: 远端执行 `scripts/mkt_*_export.py` (落地脚本, 拷到内网) → 邮件回传 → 本地 `skills/shennan-mkt/scripts/mkt_import.py` 导入
 
 | 数据集 | 缓存路径 | 说明 |
 |--------|---------|------|
 | `mkt_cn_eq_barra_cne5` | `.data/raw/mkt/cn_eq_barra_cne5/rsk/` | Barra CNE5 官方因子: 暴露+风险项 (rsk, 2000~2027). `scripts/mkt_export.py --only rsk` 搬运 (P1 -i N 增量已上线). ⚠️ dret 源端仅 2000~2001 无法用, 已删 |
+| `mac_cn_doc_article_pit_text` | `.data/raw/mac/{article,article_body,component,text,topic,topic_item}/` → `.data/matrix/mac_cn_doc_article_pit_text/` | MAC 正式 Article 原生文本事件长表；`MultiIndex(ann_date,biz_date,document_id)`，前两层均取根 Article `V_PUBLISH_TIME`；只含 v1/v2/v3 文本关系图与源生 HTML 纯文本，不含图片/OCR/视觉转录；消费必须 `keep_ann=True` |
 | `mysteel_cn_spot_i_price` | `.data/raw/mysteel/cn_spot_i/price/` | 铁矿石现货 (2 个指标) |
 | `mysteel_cn_spot_i_margin` | `.data/raw/mysteel/cn_spot_i/margin/` | 铁矿石进口利润 PB粉/超特粉/巴混 (3 个指标) |
 | `mysteel_cn_spot_i_shipping_out` | `.data/raw/mysteel/cn_spot_i/shipping_out/` | 铁矿石日均疏港量 41港/45港 (2 个指标) |

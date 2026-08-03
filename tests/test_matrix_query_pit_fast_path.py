@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from quant_core.matrix import MatrixAdapter, store
 
@@ -56,3 +57,34 @@ def test_future_revision_is_not_taken_by_daily_fast_path(tmp_path) -> None:
 
     assert before_revision.loc[pd.Timestamp("2023-12-31"), "000001.SZ"] == 1.0
     assert after_revision.loc[pd.Timestamp("2023-12-31"), "000001.SZ"] == 9.0
+
+
+def test_long_form_pit_matrix_preserves_row_identity_and_fails_closed_by_default(
+    tmp_path,
+) -> None:
+    first = pd.Timestamp("2024-01-02 09:30:00")
+    later = pd.Timestamp("2024-01-03 09:30:00")
+    index = pd.MultiIndex.from_tuples(
+        [
+            (first, first, "doc-a"),
+            (first, first, "doc-b"),
+            (later, later, "doc-c"),
+        ],
+        names=["ann_date", "biz_date", "document_id"],
+    )
+    source = pd.DataFrame({"text": ["a", "b", "c"]}, index=index)
+    store.write_full(store.matrix_dir(tmp_path, "documents"), source)
+    adapter = MatrixAdapter(tmp_path, code_style="wind")
+
+    visible = adapter.get_matrix(
+        "documents",
+        T=first,
+        keep_ann=True,
+        warn_stale=False,
+    )
+
+    assert visible.index.names == ["ann_date", "biz_date", "document_id"]
+    assert visible.index.is_unique
+    assert visible.index.get_level_values("document_id").tolist() == ["doc-a", "doc-b"]
+    with pytest.raises(ValueError, match="keep_ann=True"):
+        adapter.get_matrix("documents", T=first, warn_stale=False)

@@ -14,6 +14,7 @@ from factor.panyue.abcm_research.exploration import (
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "factor" / "panyue" / "abcm_research" / "rounds" / "r4" / "deployment" / "compare_ecs.sh"
+LAUNCHER_71B = ROOT / "factor" / "panyue" / "abcm_research" / "rounds" / "r4" / "deployment" / "compare_ecs_71b.sh"
 R4_LABEL = "r4_weekly_8x8"
 R3_LABEL = "r3_weekly_16x16"
 VIEW = "fair_r4_r3"
@@ -381,6 +382,79 @@ def test_ecs_launcher_locks_r4_r3_weekly_comparison_contract() -> None:
     assert "-name 'stage2*'" in source
     assert "run_r4.sh" not in source
     assert "--expected-task-count" not in source
+
+
+def test_ecs_launcher_locks_71b_experiment_matrix_contract() -> None:
+    source = LAUNCHER_71B.read_text(encoding="utf-8")
+
+    assert "usage: compare_ecs_71b.sh <daily|intraday|long|short|weekly-recut>" in source
+    assert "HORIZON_END=2026-06-01" in source
+    assert '--end "$HORIZON_END"' in source
+    assert "aqh.abcm.r4.stage2_gate.v3" in source
+    for fragment in (
+        # daily 消融
+        'R4_SCORE="$R4/results/stage1_formal/formal_daily_r4_alpha8_risk8_factor.parquet"',
+        'R3_SCORE="$R3/results/stage2_tree_subset/formal_daily_r3_faithful_factor.parquet"',
+        "CANDIDATE_LABEL=r4_daily_8x8",
+        "CANDIDATE_VARIANT=daily_r4_alpha8_risk8",
+        "BASELINE_LABEL=r3_daily_16x16",
+        "BASELINE_VARIANT=daily_r3_faithful",
+        "BASELINE_SOURCE_LABEL=stage1_daily_ensemble",
+        'OUTPUT="$R4/results/daily_r3_reuse_comparison"',
+        # intraday 消融
+        'R4_SCORE="$R4/results/stage1_formal/formal_intraday30m_r4_alpha8_risk8_factor.parquet"',
+        'R3_SCORE="$R3/results/stage2_tree_subset/formal_intraday30m_r3_faithful_factor.parquet"',
+        "CANDIDATE_LABEL=r4_intraday_8x8",
+        "CANDIDATE_VARIANT=intraday30m_r4_alpha8_risk8",
+        "BASELINE_VARIANT=intraday30m_r3_faithful",
+        "BASELINE_SOURCE_LABEL=stage1_intraday_ensemble",
+        'OUTPUT="$R4/results/intraday_r3_reuse_comparison"',
+        # weekly 06-01 重切
+        'R4_SCORE="$R4/results/stage1_formal/formal_weekly_r4_alpha8_risk8_factor.parquet"',
+        "CANDIDATE_LABEL=r4_weekly_8x8",
+        "BASELINE_SOURCE_LABEL=stage1_weekly_ensemble",
+        'OUTPUT="$R4/results/weekly_r3_reuse_comparison_2026h1"',
+        # long 树 vs R3 同名复用
+        'R4_SCORE="$R4/results/stage2_huayuan/huayuan_long_ensemble/combined/formal_score.parquet"',
+        'R3_SCORE="$R3_BASELINE_RESULTS/huayuan_long_ensemble/combined/formal_score.parquet"',
+        "CANDIDATE_LABEL=r4_huayuan_long_8x8",
+        "CANDIDATE_VARIANT=huayuan_long_ensemble",
+        "BASELINE_SOURCE_LABEL=huayuan_long_ensemble_combined",
+        'OUTPUT="$R4/results/stage2_tree_comparison/long"',
+        # short 树 R4-only
+        'R4_SCORE="$R4/results/stage2_huayuan/huayuan_short_ensemble/combined/formal_score.parquet"',
+        "CANDIDATE_LABEL=r4_huayuan_short_8x8",
+        "CANDIDATE_VARIANT=huayuan_short_ensemble",
+        "VIEW=native_r4_only",
+        'OUTPUT="$R4/results/stage2_tree_comparison/short"',
+        # 公共契约
+        "--modes monthly,weekly",
+        "--required-years 2018-2026",
+        "--require-identical-axis-mask",
+        "--no-baseline",
+        "--skip-existing",
+        "--expected-executed-task-count",
+        "--expected-reused-baseline-task-count",
+        "--expected-comparison-input-count",
+        "--expected-relative-pair-count",
+        "--validate-only",
+        "PROCESS_WORKERS=20",
+        "TASK_WORKERS=2",
+        "run_r4_compare_71b_ecs.lock",
+        "EXPECTED=(2 2 4 2)",
+        "EXPECTED=(2 0 2 0)",
+        "run_r4_daily_intraday_h20.exitcode",
+        "run_r4_daily_intraday_rtx5000.exitcode",
+        "run_r4_postprocess_h20.exitcode",
+        "aqh.abcm.r4.stage2_gate.v3",
+        "'*.resume.pt'",
+    ):
+        assert fragment in source
+    # short 树禁止任何 R3 复用参数
+    short_block = source.split("short)")[1].split(";;")[0]
+    assert "R3_SCORE=" in short_block
+    assert "BASELINE_SOURCE_LABEL=" in short_block
+    assert "-name 'stage2*'" not in source
 
 
 def _write_backtest_files(

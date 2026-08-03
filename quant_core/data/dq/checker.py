@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +20,6 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-
 
 CheckMode = Literal["full", "incremental"]
 
@@ -108,9 +106,14 @@ def full_check(matrix_name: str, matrix_root: str | Path = ".data/matrix") -> DQ
         report.nan_count = nan_count
         report.coverage = float(1.0 - nan_count / max(total, 1))
         if numeric_df.size:
-            inf_mask = ~np.isfinite(numeric_df.fillna(0).to_numpy())  # 保留 NaN 不算 inf
-            inf_count = int(inf_mask.sum() - df.isna().to_numpy().sum())
-            report.inf_count = max(inf_count, 0)
+            # pandas nullable Int*/UInt*/Float* 混排时 to_numpy() 会返回
+            # object，np.isfinite 无法处理。显式投影到 float64，并只用
+            # isinf 统计，NaN/NA 继续由 coverage 单独负责。
+            numeric_values = numeric_df.to_numpy(
+                dtype=np.float64,
+                na_value=np.nan,
+            )
+            report.inf_count = int(np.isinf(numeric_values).sum())
         if report.coverage < 0.5:
             _add_issue(report, "warning", "low_coverage", f"覆盖率 {report.coverage:.2%} < 50%")
         if report.inf_count > 0:
@@ -157,9 +160,13 @@ def full_check(matrix_name: str, matrix_root: str | Path = ".data/matrix") -> DQ
 
     # 异常值: 数值列均值 ± 6σ
     if numeric_df.size:
-        means = numeric_df.mean(skipna=True)
-        stds = numeric_df.std(ddof=1, skipna=True).replace(0, np.nan)
-        z_scores = (numeric_df.sub(means, axis=1)).div(stds, axis=1)
+        finite_numeric = numeric_df.astype("float64").replace(
+            [np.inf, -np.inf],
+            np.nan,
+        )
+        means = finite_numeric.mean(skipna=True)
+        stds = finite_numeric.std(ddof=1, skipna=True).replace(0, np.nan)
+        z_scores = (finite_numeric.sub(means, axis=1)).div(stds, axis=1)
         outlier_cols = []
         for col in numeric_df.columns:
             col_z = z_scores[col].abs()

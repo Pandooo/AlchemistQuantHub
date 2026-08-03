@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from factor.panyue.abcm_research.cloud_deploy.validate_required_matrices import (
+from factor.panyue.abcm_research.exploration.validate_required_matrices import (
     DAILY_MATRICES,
     INTRADAY_FIELDS,
     INTRADAY_MATRICES,

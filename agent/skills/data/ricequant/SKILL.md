@@ -6,9 +6,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch, WebSearch, AskUse
 phase: forward
 depends-on:
   - "rqdatac SDK 已安装 + license 已配置 (config/settings.yaml: ricequant.license_key/license_keys)"
+  - "新闻数据需 rqdatac_news（项目依赖 rqdatac-news；官方安装 pip install \"rqdatac[news]\"）"
   - "网络可达 www.ricequant.com (init/取数)"
 produces:
-  - ".data/raw/ricequant/<dataset>/{year}.parquet (按年分区)"
+  - ".data/raw/ricequant/<dataset>/{year}.parquet (默认按年；新闻为 {year}-{month}.parquet)"
   - ".data/raw/ricequant/FIELD_INDEX.md (扫描派生)"
   - "logs/ricequant/.quota/<date>.json (配额日志)"
   - "data/pipeline/sources/ricequant/config.yaml (新数据集注册)"
@@ -47,7 +48,7 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 
 | 文件 | 内容 |
 |------|------|
-| [references/api_catalog.md](references/api_catalog.md) | **优先**: 124 API 完整目录 + 管道覆盖状态 (已审计) |
+| [references/api_catalog.md](references/api_catalog.md) | **优先**: 125 API 完整目录 + 管道覆盖状态 (已审计) |
 | [references/naming_conventions.md](references/naming_conventions.md) | 米筐 ↔ 项目标准编码/字段/数据集命名映射 |
 | [references/asset_code_query.md](references/asset_code_query.md) | 资产代码强校验 (股票/期货/期权/ETF/中文名解析) |
 | [references/pitfall.md](references/pitfall.md) | 10 大常见陷阱 (代码格式/字段后缀/复权/试用限制 等) |
@@ -65,7 +66,7 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 | 港股 | **不可用** (`market='hk'` 返回 0 行) |
 | A股/期货/期权 | 无时间区间限制，历史数据可按需抽样 |
 | 试用 0 行 API | BARRA 风险因子 / 期权 Greeks / 部分一致预期 (详见 api_catalog 中 `(试用0行)` 标注) |
-| 核心原则 | **一取一落**：每批数据取到即写盘，绝不在内存中累积大量数据 |
+| 核心原则 | **分区有界**：默认一取一落；新闻只允许在内存中聚合一个自然月，禁止全年聚合 |
 
 ---
 
@@ -141,7 +142,7 @@ head -5 .data/raw/ricequant/README.md  # 数据源总览
 
 | 层 | 入口 | 适用 |
 |----|------|------|
-| L1 | [references/api_catalog.md](references/api_catalog.md) | 已审计 124 API + 覆盖状态 — **绝大多数查询从这里开始** |
+| L1 | [references/api_catalog.md](references/api_catalog.md) | 已审计 125 API + 覆盖状态 — **绝大多数查询从这里开始** |
 | L2 | `scripts/browse_rqdata.py` (categories/apis/fields/factors/sample) | 实时调 rqdatac 验证字段/合约/样本 |
 | L3 | [references/online_docs.md](references/online_docs.md) → 官方文档 curl | L1 没列 (新 API / 罕用参数) 时兜底 |
 
@@ -168,7 +169,7 @@ data/pipeline/sources/ricequant/
 ├── pipeline.py             # 编排层 (RqPipeline class)
 ├── cli.py                  # CLI 入口 (run / phase / run-all / update / clean / verify / status / quota)
 ├── fetcher.py              # API 调用 (5 种 mode: A/B/C/D/E + statements 参数支持)
-├── storage.py              # parquet 写入 (按年分区 + dedup + schema 检测)
+├── storage.py              # parquet 写入 (按年/月分区 + dedup + schema 检测)
 ├── structurer.py           # 字段标准化 (米筐 ↔ 项目编码 + dtype 归一)
 ├── quota.py                # 配额管理 (多账号接力)
 └── FINANCIAL_DESIGN.md     # 财务数据集群专项设计 ⭐
@@ -198,6 +199,7 @@ datasets:
 | **D** | 期货/期权专属 | `futures.get_dominant_price`, `options.get_*` |
 | **E** | 财务/PIT (季度循环 + 二分法字段容错) | `get_pit_financials_ex`, `consensus.*` |
 | **F** | 指数区间数据 (区间调用 + 可选事件快照压缩) | `index_components`, `index_weights` |
+| **custom** | 特殊有界分区/专用协议 | `news.get_stock_news`（按月×股票批） |
 
 ### Phase 编排
 
@@ -208,6 +210,7 @@ Phase 1b — A股公司行为/一致预期
 Phase 1c — A股扩展 (分钟线/换手率/特殊价位)
 Phase 2 — 指数/ETF/可转债/基金/期货/期权
 Phase 3 — 宏观/风险因子/Alt-data
+Phase 11 — 个股新闻舆情（rqdatac_news；2024-07 起接续 Smartag）
 ```
 
 ### CLI 标准动作
@@ -227,6 +230,24 @@ Phase 3 — 宏观/风险因子/Alt-data
 
 # 增量更新 (检测缺失年份 + 刷新当年)
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py update "cn_cs_quote_1d"
+
+# 新闻初始回补：每月独立落盘；封闭月已存在则跳过，当前月从月初完整刷新
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run \
+  "cn_cs_news_sentiment" -y 2024 -y 2025 -y 2026
+
+# 新闻日常增量：只补缺失月并完整替换当前开放月；不要加 --force
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py update \
+  "cn_cs_news_sentiment"
+
+# Smartag 月度 TAR 交付：每次只临时展开一个月，按 ZIP hash 幂等续跑
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py smartag-tar-import \
+  --input-dir "/path/to/smartag-monthly-delivery" \
+  --chunk-size 100000 --strict-unknown
+
+# 先只校验新闻主体；不会写 raw，也不会同时解压全部月份
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py smartag-tar-import \
+  --input-dir "/path/to/smartag-monthly-delivery" \
+  --tables news_info --chunk-size 100000 --dry-run
 
 # 字段侧历史补全 (大表按需落库新增指标; 只请求指定字段并并回已有年度 parquet)
 # 注: cn_cs_factor_{financial,valuation,profitability,technical}_1d 已退役
@@ -417,6 +438,14 @@ grep -A 20 "^## {dataset}" .data/raw/ricequant/FIELD_INDEX.md
 # 跑整个 phase
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py phase 1
 ```
+
+**新闻专用约束**：
+
+- `rqdatac_news` 必须在 `rqdatac.init()` 前导入；`quota.py` 与探索脚本会自动注册扩展命名空间。
+- raw 唯一键为 `(secu_code, datetime, news_id)`；`datetime` 是 `ann_date`，`original_time` 是 `biz_date`。
+- `datetime < original_time` 的记录保留在 raw 并标记 `pit_valid=False`，检索索引/MCP 必须隔离。
+- 完整自然月最多 100 个股票一批，在内存中只聚合当前一个月；任一 batch 失败时整月不写，全市场整月空结果硬失败。
+- 历史封闭月默认不重拉，当前开放月始终从月初重拉并原子替换。除明确修复历史外，不对新闻使用 `--force`。
 
 **新数据集** — 先在 config.yaml 注册:
 

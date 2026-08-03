@@ -33,6 +33,11 @@ def _init_rq():
     try:
         import rqdatac
 
+        try:
+            import rqdatac_news  # noqa: F401
+        except ImportError:
+            pass
+
         license_key = _load_license_key()
         if license_key:
             rqdatac.init("license", license_key)
@@ -135,7 +140,7 @@ def cmd_instruments(args):
 
     if args.type and args.type == "CS":
         exchanges = df["exchange"].value_counts() if "exchange" in df.columns else {}
-        print(f"\n交易所分布:")
+        print("\n交易所分布:")
         for ex, cnt in exchanges.items():
             print(f"  {ex}: {cnt}")
 

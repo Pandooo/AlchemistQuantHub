@@ -30,6 +30,10 @@ def _load_rq_extensions():
         import rqdatac_fund  # noqa: F401
     except ImportError:
         logger.debug("rqdatac_fund 未安装，跳过 fund 扩展注册")
+    try:
+        import rqdatac_news  # noqa: F401
+    except ImportError:
+        logger.debug("rqdatac_news 未安装，跳过 news 扩展注册")
 
 
 class QuotaManager:
@@ -65,7 +69,11 @@ class QuotaManager:
 
     def _init_rq(self):
         import rqdatac
-        from rq_quota import load_license_keys, find_available_account, set_active_account_idx
+        from rq_quota import (
+            find_available_account,
+            load_license_keys,
+            set_active_account_idx,
+        )
 
         _load_rq_extensions()
 
@@ -91,7 +99,11 @@ class QuotaManager:
     def reinit(self):
         """强制重新初始化连接 (账号切换/重绑后调用)。"""
         import rqdatac
-        from rq_quota import load_license_keys, get_active_account_idx, set_active_account_idx
+        from rq_quota import (
+            get_active_account_idx,
+            load_license_keys,
+            set_active_account_idx,
+        )
 
         _load_rq_extensions()
 

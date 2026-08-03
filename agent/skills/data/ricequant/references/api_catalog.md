@@ -3,7 +3,7 @@
 > 完整 API 约 130+ 函数。本文档按资产类别和功能分类索引。
 > 在线文档: https://www.ricequant.com/doc/rqdata/python/
 >
-> **覆盖审计 (2026-05-08)**: 124 API 已接入管道, 7 真缺失 (基金高级6 + 期权Greeks), 17 不需要 (工具/实时/便捷函数)
+> **覆盖审计 (2026-08-01)**: 125 API 已接入管道, 7 真缺失 (基金高级6 + 期权Greeks), 17 不需要 (工具/实时/便捷函数)
 
 ## 管道覆盖状态标记
 
@@ -260,10 +260,41 @@
 
 ## 新闻/ESG (需扩展包)
 
+新闻扩展按米筐官方方式安装：`pip install "rqdatac[news]"`，并在
+`rqdatac.init()` 前先 `import rqdatac_news`。官方口径为 2017 年起至今，
+正式数据日内每半小时更新；起止日期都不传时默认返回最近 1 个月。
+
 | 函数 | 返回 | 说明 | 覆盖 |
 |------|------|------|------|
-| `news.get_stock_news(ids, start, end, fields)` | DataFrame | 新闻情绪(-1/0/1)。需 rqdatac_news | 📦 需扩展包 |
+| `news.get_stock_news(ids, start, end, fields)` | DataFrame | 个股新闻、新闻级/公司级情绪与三分类权重 | ✅ cn_cs_news_sentiment（月分区；需 rqdatac_news） |
 | `esg.get_rating(ids, start, end, level, type)` | DataFrame | ESG 评级(AAA~C)。需 rqdatac_esg | 📦 需扩展包 |
+
+### `news.get_stock_news` 返回字段
+
+| 字段 | 官方类型 | 完整语义 |
+|------|----------|----------|
+| `datetime` | pandas.Timestamp | 新闻时间戳；AQH 用作 `ann_date` / 可见时点 |
+| `order_book_id` | str | 股票代码；raw 标准化为 `secu_code`（SH/SZ 后缀） |
+| `news_id` | int(11) | 新闻 Id |
+| `title` | varchar(2000) | 新闻标题 |
+| `original_time` | pandas.Timestamp | 新闻发布时间；AQH 用作 `biz_date` |
+| `url` | varchar(2000) | 新闻 Url |
+| `source` | varchar(200) | 新闻源 |
+| `news_emotion_indicator` | tinyint(2) | 新闻舆情指标，其中 -1 代表负向、0 代表中性、1 代表正向 |
+| `news_neutral_weight` | double | 新闻舆情中性指标权重 |
+| `news_positive_weight` | double | 新闻舆情正向指标权重 |
+| `news_negative_weight` | double | 新闻舆情负向指标权重 |
+| `company_relevance` | float | 公司标签的相关度 |
+| `company_emotion_indicator` | Integer | 公司舆情指标，其中 -1 代表负向、0 代表中性、1 代表正向 |
+| `company_neutral_weight` | float | 公司舆情中性指标权重 |
+| `company_positive_weight` | float | 公司舆情正向指标权重 |
+| `company_negative_weight` | float | 公司舆情负向指标权重 |
+
+AQH 额外落 `capture_ts/source_api/query_start/query_end/pit_valid` 五个审计字段。
+`pit_valid=False` 表示 `datetime < original_time`，raw 保留原始记录，但任何检索
+索引和 MCP 消费层必须隔离。`cn_cs_news_sentiment` 从 2024-07-01 接续
+Smartag 实际覆盖至 2024-06-30 的历史段；按 `{year}-{month}.parquet` 原子替换完整月，
+历史封闭月默认跳过，当前开放月每次从月初重拉。
 
 ---
 

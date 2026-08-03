@@ -20,6 +20,7 @@ from quant_core.matrix.base import (
     BaseMatrix,
     MatrixDefinition,
     MatrixDependency,
+    MatrixFrameStream,
     MatrixMetadata,
     MatrixOutput,
 )
@@ -110,6 +111,7 @@ __all__ = [
     "MatrixClassRegistry",
     "MatrixDefinition",
     "MatrixDependency",
+    "MatrixFrameStream",
     "MatrixEntry",
     "MatrixMetadata",
     "MatrixOutput",

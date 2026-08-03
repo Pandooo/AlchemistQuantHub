@@ -213,6 +213,358 @@ phases:
       - cn_macro_factors
       - cn_macro_exchange_rate
 
+  - phase_num: 11
+    name: "另类数据-个股新闻舆情"
+    datasets:
+      - cn_cs_news_sentiment
+
+# ═══════════════════════════════════════════════════════════════
+# Smartag 新闻舆情文件交付
+# ═══════════════════════════════════════════════════════════════
+#
+# Smartag 不走 RQData API 配额管线。CSV 由 smartag-import 独立导入，保留
+# 供应商 A/U/D 事件，不覆盖历史版本；raw 唯一键是文件哈希 + 源行号。
+smartag:
+  dataset_root: cn_news_smartag
+  guide_version: "4.2_CN"
+  delivery_format: csv
+  encoding: utf-8
+  main_table: news_info
+  label_tables:
+    - news_event_label
+    - news_company_label
+    - news_concept_label
+    - news_product_label
+    - news_industry_label
+    - news_event_entity
+    - news_people_label
+    - news_region_label
+  dictionary_tables:
+    - concept_dictionary
+    - concept_stock
+    - event_dictionary
+    - region_dictionary
+  delimiters: [";", ","]
+  operation_field: operation
+  allowed_operations: [A, U, D]
+  provenance_fields:
+    - capture_ts
+    - source_file_name
+    - source_path_rel
+    - source_file_sha256
+    - source_row_number
+  tables:
+    news_info:
+      description: 新闻主体表；Smartag 当前仅交付标题、中文标题和摘要，不含正文
+      partition_col: news_ts
+      natural_key: [news_id]
+      required_fields: [operation, news_id, news_ts]
+      date_fields: [news_ts, news_original_ts]
+      integer_fields: [whitelist_flag, emotion_indicator]
+      float_fields: [emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_original_ts
+        symbol_col: news_id
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        news_title: 新闻标题
+        news_title_cn: 新闻中文标题
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳，也是首次可用时间
+        news_original_ts: 原始新闻发布时间
+        news_url: 新闻URL
+        news_source: 新闻源
+        news_summary: 新闻摘要
+        whitelist_flag: 是否加入白名单，1是、0否
+        news_ext_id: 新闻内部ID
+        emotion_indicator: 舆情指标，0中性、1正面、2负面
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_event_label:
+      description: 新闻事件标签表
+      partition_col: news_ts
+      natural_key: [event_code, news_id]
+      required_fields: [operation, event_code, news_id, news_ts]
+      date_fields: [news_ts]
+      integer_fields: [emotion_indicator]
+      float_fields: [emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields: &smartag_event_label_fields
+        operation: A新增、U更新、D删除
+        event_code: 事件代码
+        chinese_name: 事件中文名称
+        english_name: 事件英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        emotion_indicator: 舆情指标，0中性、1正面、2负面
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_company_label:
+      description: 新闻公司标签表
+      partition_col: news_ts
+      natural_key: [stock_code, company_id, news_id]
+      required_fields: [operation, stock_code, company_id, news_id, news_ts]
+      date_fields: [news_ts]
+      integer_fields: [item_relevance_type, emotion_indicator]
+      float_fields: [relevance, emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        stock_code: 股票代码
+        company_id: 公司ID
+        chinese_name: 公司中文名称
+        english_name: 公司英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        relevance: 标签相关度
+        item_relevance_type: 标签重要程度，0较相关、1全部公司、2最相关
+        emotion_indicator: 舆情指标
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_concept_label:
+      description: 新闻概念标签表；手册中的 news_concept_labelo 视为排版笔误
+      partition_col: news_ts
+      natural_key: [concept_code, news_id]
+      required_fields: [operation, concept_code, news_id, news_ts]
+      date_fields: [news_ts]
+      integer_fields: [emotion_indicator]
+      float_fields: [relevance, emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields: &smartag_concept_label_fields
+        operation: A新增、U更新、D删除
+        concept_code: 概念代码
+        chinese_name: 概念中文名称
+        english_name: 概念英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        relevance: 标签相关度
+        emotion_indicator: 舆情指标，0中性、1正面、2负面
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_product_label:
+      description: 新闻产品标签表
+      partition_col: news_ts
+      natural_key: [product_code, news_id]
+      required_fields: [operation, product_code, news_id, news_ts]
+      date_fields: [news_ts]
+      integer_fields: [emotion_indicator]
+      float_fields: [relevance, emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        product_code: 产品代码
+        chinese_name: 产品中文名称
+        english_name: 产品英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        relevance: 标签相关度
+        emotion_indicator: 舆情指标，0中性、1正面、2负面
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_industry_label:
+      description: 新闻行业标签表；国标、中信、申万扩展表待实际文件到达后单独注册
+      partition_col: news_ts
+      natural_key: [industry_code, news_id]
+      required_fields: [operation, industry_code, news_id, news_ts]
+      date_fields: [news_ts]
+      integer_fields: [emotion_indicator]
+      float_fields: [relevance, emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        industry_code: 行业代码
+        chinese_name: 行业中文名称
+        english_name: 行业英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        relevance: 标签相关度
+        emotion_indicator: 舆情指标，0中性、1正面、2负面
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_event_entity:
+      description: 新闻事件与主体关系表
+      partition_col: news_ts
+      natural_key: [event_code, news_id, item_ext_type, item_ext_id]
+      required_fields: [operation, event_code, news_id, news_ts, item_ext_type, item_ext_id]
+      date_fields: [news_ts]
+      integer_fields: [emotion_indicator]
+      float_fields: [emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        event_code: 事件代码
+        chinese_name: 事件中文名称
+        english_name: 事件英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        item_ext_type: 主体类别，Company公司或Person人物
+        item_ext_id: 主体ID
+        emotion_indicator: 舆情指标，0中性、1正面、2负面
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_people_label:
+      description: 新闻人物标签表
+      partition_col: news_ts
+      natural_key: [person_code, news_id]
+      required_fields: [operation, person_code, news_id, news_ts]
+      date_fields: [news_ts]
+      integer_fields: [emotion_indicator]
+      float_fields: [emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        person_code: 人物代码
+        chinese_name: 人物中文名称
+        english_name: 人物英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        emotion_indicator: 人物舆情指标，0中性、1正面、2负面
+        emotion_weight: 人物舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    news_region_label:
+      description: 新闻地区标签表
+      partition_col: news_ts
+      natural_key: [region_code, news_id]
+      required_fields: [operation, region_code, news_id, news_ts]
+      date_fields: [news_ts]
+      integer_fields: [emotion_indicator]
+      float_fields: [emotion_weight]
+      matrix_schema:
+        ann_date_col: news_ts
+        biz_date_col: news_ts
+        symbol_col: news_id
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        region_code: 地区代码
+        chinese_name: 地区中文名称
+        english_name: 地区英文名称
+        news_id: 新闻ID
+        news_ts: Smartag新闻时间戳
+        emotion_indicator: 舆情指标，0中性、1正面、2负面
+        emotion_weight: 舆情指标权重
+        emotion_detail: 三类舆情指标权重明细
+    concept_dictionary:
+      description: Smartag概念字典
+      partition_col: update_time
+      natural_key: [concept_code]
+      required_fields: [operation, concept_code, update_time]
+      date_fields: [inclusion_date, create_time, update_time]
+      matrix_schema:
+        ann_date_col: update_time
+        biz_date_col: inclusion_date
+        symbol_col: concept_code
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        concept_code: 概念代码
+        concept_name: 概念中文名称
+        concept_name_en: 概念英文名称
+        concept_id: 概念ID
+        inclusion_date: 纳入日期
+        def: 概念定义
+        create_time: 创建时间
+        update_time: 更新时间
+    concept_stock:
+      description: Smartag概念与股票关系
+      partition_col: update_time
+      natural_key: [secu, concept_code, inclusion_date]
+      required_fields: [operation, secu, concept_code, update_time]
+      date_fields: [inclusion_date, delete_date, create_time, update_time]
+      matrix_schema:
+        ann_date_col: update_time
+        biz_date_col: inclusion_date
+        symbol_col: secu
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        secu: 证券代码
+        abbr: 证券简称
+        name_en: 证券英文名称
+        concept_code: 概念代码
+        inclusion_date: 纳入日期
+        delete_date: 删除日期
+        create_time: 创建时间
+        update_time: 更新时间
+    event_dictionary:
+      description: Smartag事件分层字典
+      partition_col: update_time
+      natural_key: [event_code]
+      required_fields: [operation, event_code, update_time]
+      date_fields: [inclusion_date, delete_date, create_time, update_time]
+      integer_fields: [event_level, event_pos, event_importance]
+      matrix_schema:
+        ann_date_col: update_time
+        biz_date_col: inclusion_date
+        symbol_col: event_code
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        event_code: 事件代码
+        event_name: 事件中文名称
+        event_name_en: 事件英文名称
+        parent_code: 父事件代码
+        event_level: 事件层级
+        event_pos: 事件正负向属性
+        event_importance: 事件重要性
+        inclusion_date: 纳入日期
+        delete_date: 删除日期
+        create_time: 创建时间
+        update_time: 更新时间
+    region_dictionary:
+      description: Smartag地区层级字典
+      partition_col: update_time
+      natural_key: [region_code]
+      required_fields: [operation, region_code, update_time]
+      date_fields: [create_time, update_time]
+      integer_fields: [region_level]
+      matrix_schema:
+        ann_date_col: update_time
+        biz_date_col: update_time
+        symbol_col: region_code
+        form: OTV
+      fields:
+        operation: A新增、U更新、D删除
+        region_code: 地区代码
+        region_name: 地区中文名称
+        region_name_en: 地区英文名称
+        region_level: 地区层级
+        parent_code: 父地区代码
+        ancestors: 祖先地区路径
+        external_code: 外部地区代码
+        create_time: 创建时间
+        update_time: 更新时间
+
 # ═══════════════════════════════════════════════════════════════
 # 数据集定义
 # ═══════════════════════════════════════════════════════════════
@@ -998,6 +1350,41 @@ datasets:
     mode: custom
     custom_handler: fetch_consensus_industry_rating
     start_year: 2010
+
+  # 个股新闻舆情扩展包。按完整自然月查询并原子替换月分区，避免把约
+  # 470 万行/年的结果一次性聚合进内存；当前月每次更新都会完整重拉。
+  cn_cs_news_sentiment:
+    mode: custom
+    custom_handler: fetch_stock_news_monthly
+    api: news.get_stock_news
+    start_year: 2024
+    end_year: 2026
+    start_date: "2024-07-01"
+    asset_type: CS
+    batch_size: 100
+    partition_granularity: month
+    partition_pattern: "{year}-{month}.parquet"
+    refresh_open_month: true
+    fail_on_empty_partition: true
+    date_col: datetime
+    biz_date_col: original_time
+    dedup_keys: [secu_code, datetime, news_id]
+    description: 米筐个股新闻舆情；新闻级与公司级方向及三分类权重
+    fields:
+      - news_id
+      - title
+      - original_time
+      - url
+      - source
+      - news_emotion_indicator
+      - news_neutral_weight
+      - news_positive_weight
+      - news_negative_weight
+      - company_relevance
+      - company_emotion_indicator
+      - company_neutral_weight
+      - company_positive_weight
+      - company_negative_weight
 
   # ─── Phase 1c: 缺失API补全 ────────────────────────────────
   cn_cs_split:

@@ -159,9 +159,9 @@ $PY $B send 'exit' --enter
      --session <default|ecs|rtx5000> --line <1|2>
    ```
 
-   helper 先取 Messages 全局 message-rowid 水位，再启动 `imsg watch --json --debounce 100ms --since-rowid <watermark>`，随后向同一认证会话发送一次 `SMS`。针对“短信已经入库但 imsg 没找到”的历史故障，监听采用三路互补：`imsg watch` 实时流、**不使用 chat 时间过滤**的 `imsg chats/history` 扫描、同一 `chat.db` 的只读全局 rowid 扫描。三路都只接受 `id > watermark`、非本人发送且正文同时含“阿里云 / 验证码 / 6 位数字”的消息；watcher 单独退出只降级，不再提前结束整轮监听。
+   helper 先读取 fresh rundir 的 `daemon.pid` mtime 作为本轮登录起点，再取 Messages 全局 message-rowid 水位、启动 `imsg watch --json --debounce 100ms --since-rowid <watermark>`，随后向同一认证会话发送一次 `SMS`。针对“登录一进入 MFA prompt 就已自动下发短信”和“虚拟发送号码变化”的实际故障，监听采用三路互补：`imsg watch` 实时流、`imsg chats/history` 扫描、同一 `chat.db` 的只读全局 rowid 扫描；history 除 recent chats 外，还通过 `chat_message_join` 直接找到本轮登录后有新消息的 chat id，因此不依赖号码、chat id 或 recent-chat 排序，且可由 `imsg` 解码只存于 `attributedBody` 的正文。新鲜度规则为 `id > watermark` **或** `created_at >= 本轮登录起点`；随后仍必须满足非本人发送且正文同时含“阿里云 / 验证码 / 6 位数字”。watcher 单独退出只降级，不再提前结束整轮监听。
 
-   监听持续到固定的 **30 秒 / 60 秒 / 90 秒 / 120 秒**四个检查点：前三次未命中只记录 `MISS` 并继续，任一时刻捕获后立即经 stdin 调用 `mfa`；只有 120 秒仍未命中才返回 124。发送方号码和 chat id 都不写死。验证码只保存在 shell 内存变量，不落文件、不写 argv、不回显。旧 `--timeout` 参数仅为兼容保留，传入时会提示弃用并仍执行四个固定检查点。
+   监听持续到固定的 **60 秒 / 120 秒 / 180 秒**三个检查点：前两次未命中只记录 `MISS` 并继续，任一时刻捕获后立即经 stdin 调用 `mfa`；只有 180 秒仍未命中才返回 124。发送方号码和 chat id 都不写死。验证码只保存在 shell 内存变量，不落文件、不写 argv、不回显。旧 `--timeout` 参数仅为兼容保留，传入时会提示弃用并仍执行三个固定检查点。
 3. `Two-Step Vertication failure` 可能只是短信下发后的提示，不足以判断会话已经失效。helper 会复核 daemon ALIVE 且屏幕仍在 MFA prompt 后才提交；若原认证 child 已退出，helper 会自动创建派生的新 rundir、重新 `login` 到提示符，并立即提交本轮刚由 rowid 门禁捕获的新码，最后打印实际 `MFA_RUN_DIR`。
 4. **第二优先级：基于密钥本地计算 TOTP**。仅在短信 helper 返回 124，或 `imsg`/Messages DB 本身不可用时启用。计算器 [[agent/skills/compute/aliyuncs/scripts/mfa_totp.py|mfa_totp.py]] 只用 Python 标准库按 RFC 6238（HMAC-SHA1、30 秒、6 位）计算，不再访问 Chrome。密钥一次性写入 macOS 登录钥匙串，不进入仓库、`config/`、`logs/`、shell history 或进程参数：
 
@@ -401,7 +401,7 @@ $PY $B run 'cd /lakebase/panyue/aqh && .venv/bin/python3 <gpu-train-command>'
 | 选机可靠方法 | **按终端事件分开发送 `:` → 行号 → Enter → 等高亮 → Enter**。第一下 Enter 常常只执行 Jump，第二下才连接；禁止把 `:1\r` 一次性批量写入 PTY。 |
 | MFA 送了没进菜单 | 码错/过期, 或提示符已超时; `screen` 看当前屏, 必要时 `logout` 重来。 |
 | 输入 `SMS` 后显示 failure/permission denied | 用 `mfa_sms_imsg.sh` 保证 rowid 水位 + `imsg watch/history` + `chat.db` 只读补偿先于 SMS 触发；prompt 仍在且 daemon ALIVE 就原会话立即提交，child 已退出则 helper 自动派生新 rundir/login 并提交本轮新码。不得复用历史码或仅凭一行 failure 推断资源状态。 |
-| “信息”里已有新短信但 helper 一直 MISS | 不再依赖 chat 时间投影：确认当前脚本含无时间过滤 history + 全局 rowid 只读扫描；watcher 退出只应显示降级告警并继续到 120 秒。仍失败时按固定优先级转本地 TOTP，再用 Computer Use 查看“信息”。 |
+| “信息”里已有新短信但 helper 一直 MISS | 确认使用 fresh rundir，且当前脚本同时以 `daemon.pid` 登录起点补偿 rowid 水位竞态、通过 `chat_message_join` 发现更换虚拟号码后的候选 chat，并用 `imsg history` 解码 `attributedBody`；watcher 退出只应显示降级告警并继续到 180 秒。仍失败时按固定优先级转本地 TOTP，再用 Computer Use 查看“信息”。 |
 | 本地 TOTP 报未登记或 key 无效 | 执行 `mfa_totp.py enroll`，在无回显提示中录入 Base32 key/`otpauth://totp` URI，再用 `status` 校验。禁止把 key 写进 `config/`、SKILL、命令行或聊天记录。 |
 
 ### K8s GPU Pod

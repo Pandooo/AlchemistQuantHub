@@ -963,11 +963,14 @@ def cmd_launch(a: argparse.Namespace) -> int:
     log_dir = _job_log_dir(a)
     command = a.command
     inner = command + f"; echo $? > {_q(log_dir)}/run.exitcode"
+    # `A && B & C` 会把 mkdir 一并打入后台组，PolarFS 上 run.pid 与 mkdir 赛跑必输；
+    # mkdir 同步先行。setsid --wait 让 setsid 进程驻留为子进程父并复用其 pid，
+    # 否则 setsid fork-and-exit 会让 $! 立即变僵尸，jobs 状态恒 DEAD。
     full = (
-        f"mkdir -p {_q(log_dir)} && "
-        f"nohup setsid bash -c {_q(inner)} "
+        f"mkdir -p {_q(log_dir)} && {{ "
+        f"nohup setsid --wait bash -c {_q(inner)} "
         f">{_q(log_dir)}/run.log 2>&1 </dev/null & "
-        f"echo $! > {_q(log_dir)}/run.pid && cat {_q(log_dir)}/run.pid"
+        f"echo $! > {_q(log_dir)}/run.pid; }} && cat {_q(log_dir)}/run.pid"
     )
     payload = f"{full}; {_EOC_EMIT}".encode() + b"\r"
     if len(payload) >= _PTY_CANONICAL_LINE_LIMIT:

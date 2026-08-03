@@ -48,6 +48,14 @@ web/
 - **策略**: 策略初始化、研究插件监控、标准策略库、引擎 — Phase 2
 - **管理**: 数据管理 / 经验池 / 治理工具 / 文献管理
 
+数据管理中的“专业短语”页面只读展示
+`.data/cache/panyue_agent_market_research_training_phrases/`：
+
+- 抽取期间展示纳入语料、初始批次、checkpoint 和失败批进度；
+- 统一评价完成后分页展示 accepted / borderline / rejected、短语类型与支持强度；
+- 详情展示含义、适用/禁用语境、首末出现时间和 canonical 原文证据；
+- Web 不触发 Qoder、不修改裁决，也不把尚未完成的候选冒充正式词典。
+
 ## 三主题系统
 
 移植 CQ 三主题, 通过 CSS 变量 + `data-theme` 属性切换:
