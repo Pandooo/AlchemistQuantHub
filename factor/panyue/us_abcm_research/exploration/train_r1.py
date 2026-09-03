@@ -1045,9 +1045,10 @@ def cmd_knn_parity(args) -> int:
     values = close.reindex(
         index=dates, columns=selected_symbols
     ).to_numpy(dtype=np.float64)
-    if _is_market_cap_early_stop_experiment():
-        support, _ = _current_identity_support(dates, selected_symbols)
-        values[~support] = np.nan
+    # SPEC 0.3.36: 与 build-pack 同口径无条件施加身份支持区间 —— parity 校验的输入
+    # 必须与 pack 实际使用的数据一致, 否则验的不是同一份面板。
+    support, _ = _current_identity_support(dates, selected_symbols)
+    values[~support] = np.nan
     fwd_short = _forward_returns(values, FM.SHORT_HORIZON)
     gate = np.ones_like(values, dtype=bool)
     kwargs = {"corr_window": args.corr_window, "top_k": args.top_k}
