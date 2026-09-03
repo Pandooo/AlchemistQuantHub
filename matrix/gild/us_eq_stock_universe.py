@@ -22,8 +22,11 @@ FMP 美股数据在身份与时序上有三类根本缺陷, 且都无法在 FMP 
 
 ## 域定义 (universe)
 
-`secucategory ∈ {74 普通股, 75 ADR}` ∩ `secumarket ∈ {76, 77, 78}`。**ADR 纳入**
-(用户 2026-09-03 方向调整)。
+`secucategory == 74 普通股` ∩ `secumarket ∈ {76, 77, 78}`。
+
+**ADR 不纳入** —— 用户 2026-09-03 先要求纳入后撤回。实测原因: FMP 侧没有 ADR 价格
+(其 us_acs_info universe 在拉取阶段按 isAdr 过滤掉 670 只), gild ADR 域 1,272 只里
+1,107 只在 FMP 无任何行情。要纳入须先补拉这批 FMP 价格。
 
 ## ticker 区间解析 —— 三类事件一次处理
 
@@ -45,7 +48,7 @@ ticker 段 (实测某些实体改名 5 次, 如 AQU→KBSF→LLL→JXJT→JXG), 
   MMC/MRSH    同 innercode 7002868, 按 2026-01-14 切开
   STRR   两个 innercode 两段 (Star Equity / Hudson Global) —— 真 ticker 复用
   OXLCM  不在域内 (secucategory=55 优先股)
-  BABA/TSM  cat=75 保留 (ADR 纳入)
+  BABA/TSM  不在域内 (ADR 已撤回)
 """
 
 from __future__ import annotations
@@ -59,7 +62,12 @@ from quant_core.matrix.raw_loader import MatrixBuildError
 # ── 域定义 ────────────────────────────────────────────────────
 COMMON_CATEGORY = 74
 ADR_CATEGORY = 75
-UNIVERSE_CATEGORIES = (COMMON_CATEGORY, ADR_CATEGORY)
+# 用户 2026-09-03 先纳入 ADR 后又撤回: "算了, 不要 ADR 了, 那就只覆盖普通股"。
+# 撤回的实际原因是 FMP 侧根本没有 ADR 价格 —— 其 us_acs_info universe 在拉取阶段就按
+# isAdr 把 670 只 ADR 全过滤了 (common_stock_filter_reason = isAdr), gild ADR 域 1,272
+# 只里 1,107 只在 FMP 无任何行情。纳入 ADR 需先补拉这批价格, 成本与收益不匹配。
+# ADR_CATEGORY 常量保留 —— 将来若补齐 FMP ADR 行情, 改这一行即可。
+UNIVERSE_CATEGORIES = (COMMON_CATEGORY,)
 MAIN_BOARD_MARKETS = (76, 77, 78)          # AMEX / NASDAQ / NYSE
 
 # ── 事件类型 (us_eq_stock_secu_changes) ──────────────────────
@@ -310,7 +318,7 @@ class GildUsEqStockUniverseMatrix(BaseMatrix):
         "(1101 上市状态变更 / 1201 证券代码变更)"
     )
     transform_desc = (
-        "secucategory∈{74 普通股,75 ADR} ∩ secumarket∈{76,77,78} 主板; "
+        "secucategory==74 普通股 ∩ secumarket∈{76,77,78} 主板; "
         "按 ticker 变更事件切段并用 [ipo, delist] 夹住; 同 ISIN 段合并, 真复用取最长段"
     )
     derivation = "source_normalized"
@@ -319,7 +327,7 @@ class GildUsEqStockUniverseMatrix(BaseMatrix):
         "先确保 .data/raw/gild/us_eq_stock_{basicinfo,secu_changes} 与 "
         f"{_CALENDAR} 就绪, 再 build 任一声明产出名; 四个产出同源, 必须一起重建"
     )
-    scope = "美股主板普通股与 ADR; **FMP 价格清洗的身份与时序权威源**"
+    scope = "美股主板普通股; **FMP 价格清洗的身份与时序权威源**"
     adjusted = "not applicable"
     frequency = "1d"
     known_limitations = _UNIVERSE_LIMITATIONS
@@ -351,8 +359,8 @@ class GildUsEqStockUniverseMatrix(BaseMatrix):
         MatrixOutput(
             "gild_us_eq_stock_static_secu_category",
             md_overrides={
-                "transform_desc": "聚源证券类别码: 74=普通股 75=ADR",
-                "extract_snippet": "域内只含 74/75; 55 优先股 / 62 ETF / 207 权证等已在域外",
+                "transform_desc": "聚源证券类别码; 本域恒为 74=普通股",
+                "extract_snippet": "域内只含 74 普通股; 55 优先股 / 62 ETF / 75 ADR / 207 权证等均在域外",
             },
         ),
     )
@@ -396,7 +404,7 @@ class GildUsEqStockTickerLineageMatrix(BaseMatrix):
     derivation = "source_normalized"
     owner_code = "matrix/gild/us_eq_stock_universe.py"
     rebuild_hint = "与 gild_us_eq_stock_1d_is_active 同源, 一起重建"
-    scope = "美股主板普通股与 ADR 的 ticker 血统全表"
+    scope = "美股主板普通股的 ticker 血统全表"
     adjusted = "not applicable"
     frequency = "event"
     known_limitations = (

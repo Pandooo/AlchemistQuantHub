@@ -41,19 +41,43 @@ from quant_core.matrix.raw_loader import MatrixBuildError
 from matrix.fmp.us_acs_quote_clean import build_clean_total_return_views
 
 # ── 上游中间层 ───────────────────────────────────────────────
-_IDENTITY = "fmp_us_security_static_is_primary_common_non_adr_clean"
-_LISTED = "fmp_us_security_static_listed_date"
-_DELISTED = "fmp_us_security_static_delisted_date"
-_CLEAN_CLOSE = "fmp_us_acs_eod_clean_1d_close"
-_CLEAN_OPEN = "fmp_us_acs_eod_clean_1d_open"
-_CLEAN_HIGH = "fmp_us_acs_eod_clean_1d_high"
-_CLEAN_LOW = "fmp_us_acs_eod_clean_1d_low"
+# SPEC 0.3.40 起域判定与支持区间整体移交 gild, 以下三个 FMP 轴退出池层依赖 (仍存在,
+# 供审计与市值链使用): fmp_us_security_static_{is_primary_common_non_adr_clean,
+# listed_date, delisted_date}。
+# ★ 池层四价仍消费 clean 版, **不**接 gild 修复层。
+# 曾于 2026-09-03 短暂接过 `fmp_us_acs_eod_repaired_1d_*`, 已回滚: 修复层当时用「价位
+# 偏差」判据, 而实测 **gild 的美股日行情是做过拆股回溯调整的** (其 README 那句"无复权
+# 信息, OHLCV 为原始价"不准) —— FMP/gild 的比值台阶与 FMP 登记的拆股日精确对齐:
+#   ON  台阶前 10, 2014-03-11 后 1   ← FMP 登记 2014-03-11 10:1
+#   HUN 台阶前 10, 2014-07-07 后 1   ← FMP 登记 2014-07-04 10:1
+#   SGU 台阶前 20, 2013-12-23 后 1   ← FMP 登记 2013-12-23 20:1
+# 价位判据把这种**口径差**当成 FMP 错误, 实测顶替了池内 311,074 bar (1.93%), 其中 HUN
+# 2,363 / SGU 2,259 全是误改。改用 FMP 自建 split 因子抹平口径也不行 —— 该因子只含验证
+# 通过的事件 (provider 事件表 17.4% 量级矛盾被拒), 与 gild 的复权集不同, 偏差标的反而
+# 从 375 只涨到 1,746 只。
+# 现行判据 = **收益不符 + 登记事件排除** (对任何常数尺度不变, 故不受两源拆股集差异
+# 影响), 修复只改被标记 bar 的收益、不动价位。实测 1,799 bar / 102 只, 且 ON/HUN/SGU/
+# J/ARC/CMT/NWFL 这些纯口径差标的标记数全为 0。已重新接入。
+_CLEAN_CLOSE = "fmp_us_acs_eod_repaired_1d_close"
+_CLEAN_OPEN = "fmp_us_acs_eod_repaired_1d_open"
+_CLEAN_HIGH = "fmp_us_acs_eod_repaired_1d_high"
+_CLEAN_LOW = "fmp_us_acs_eod_repaired_1d_low"
 _CLEAN_VOLUME = "fmp_us_acs_eod_clean_1d_volume"
 _CLEAN_SPLIT_FACTOR = "fmp_us_acs_eod_clean_1d_split_adj_factor"
 _CASH_DIVIDEND = "fmp_us_acs_distribution_1d_cash_dividend"
 _CAP_CLEAN = "fmp_us_acs_mkt_cap_clean_1d_market_cap"
 
 _MODELABLE_AXIS = "fmp_us_security_static_is_modelable"
+
+# ── gild 权威身份/时序工具层 (SPEC 0.3.40) ───────────────────
+# FMP 无证券类别字段 / 无永久证券 ID / ipoDate 是原始上市日而非主板上市日, 三者都
+# 无法在 FMP 内部根治。聚源 US_SecuMain 把它们作为事实字段给出, 且换交易所即新建
+# innercode —— 主板过滤后的 listeddate 天然是主板上市日, OTC 期在另一条记录里。
+# 用户 2026-09-03 裁定: "用 gild 作为辅助工具清洗 FMP"。
+_GILD_ACTIVE = "gild_us_eq_stock_1d_is_active"
+_GILD_IPO = "gild_us_eq_stock_static_ipo_date"
+_GILD_DELIST = "gild_us_eq_stock_static_delist_date"
+_GILD_CATEGORY = "gild_us_eq_stock_static_secu_category"
 
 # 池规模下限: 低于此值说明上游身份轴或清洗价格出了系统性问题, fail-closed
 MIN_POOL_SYMBOLS = 5_000
@@ -84,59 +108,41 @@ def _latest_static(frame: pd.DataFrame, name: str) -> pd.Series:
 
 
 def resolve_modelable_pool(
-    identity: pd.DataFrame,
-    listed: pd.DataFrame,
-    delisted: pd.DataFrame,
+    gild_active: pd.DataFrame,
     clean_close: pd.DataFrame,
 ) -> tuple[list[str], dict[str, int]]:
-    """可建模池 = 身份轴==1 ∩ 有 listedDate ∩ 全轴任意处有清洗价格 (三者均 fail-closed)。
+    """可建模池 = gild 域内 ticker ∩ 有清洗价格 (SPEC 0.3.40)。
 
-    身份轴自身已在上游单调收窄 (剔未并购 SPAC 1,100 只 / provider 漏标 ADR 与 OTC
-    外国股 34 只 / 既薄又常无成交 159 只), 已退市证券**保留** —— 轴内占 32.8%,
-    整体剔出会引入生存者偏差。
+    ★ 域判定整体移交 gild —— FMP 侧的身份轴 (`is_primary_common_non_adr_clean`)、
+    Nasdaq 第五位字母优先股判据、SPAC/ADR/流动性筛选全部退役。gild 的
+    `secucategory` 是事实字段 (74 普通股 / 75 ADR / 55 优先股 / 62 ETF / 207 权证),
+    比任何启发式都准: 实测 FMP 池里还残留约 200 只非普通股 (含 127 只优先股),
+    而此前的后缀判据只抓到 30 只。
 
-    ★ 第三个条件是「**全轴任意处**有值」而非「支持区间内有值」(用户 2026-09-03 裁定):
-    matrix 是团队共享基础资产, 消费方不止本研究项目, 其他消费的时间周期可能与本项目
-    的 5,445 天轴不一致 —— 池成员资格应表达「这是一个可建模的证券身份」, 不应被某一条
-    具体时间轴上的取值情况决定。逐消费周期的 PIT 列切割由 `MatrixAdapter` 负责, 未来
-    上市标的在历史时点为空值不构成未来信息泄漏。
+    **ADR 纳入** (用户 2026-09-03 方向调整): 域 = secucategory ∈ {74, 75}。
 
-    代价 (已知并接受): 在本项目当前轴上, 有 21 只标的的价格 bar 全部落在退市日之后
-    (JW-A 退市 2022-04-01 却在 2025-04-24 有一根 bar, RDS-A 同日 —— provider 批量幻影
-    报价), 施加支持区间后成为全 NaN 列。审计字段 `all_nan_after_support` 记录该数量,
-    消费端如需非空列自行 dropna(axis=1, how="all")。
+    第二个条件仍是「全轴任意处有清洗价格」而非「支持区间内有」(用户 2026-09-03
+    裁定): matrix 是团队共享资产, 消费方时间周期不一, 池成员资格不应被某一条轴上
+    的取值决定; 逐消费周期的 PIT 列切割由 MatrixAdapter 负责。
     """
-    ident = pd.to_numeric(_latest_static(identity, _IDENTITY), errors="coerce")
-    listed_s = pd.to_datetime(_latest_static(listed, _LISTED), errors="coerce")
-    delisted_s = pd.to_datetime(_latest_static(delisted, _DELISTED), errors="coerce")
-
+    active = _as_biz_frame(gild_active, _GILD_ACTIVE)
     close = _as_biz_frame(clean_close, _CLEAN_CLOSE)
+
+    gild_tickers = set(active.columns.astype(str))
     priced = set(close.columns[close.notna().any(axis=0)].astype(str))
-    confirmed = set(ident.index[ident.eq(1.0)].astype(str))
-    dated = set(listed_s.index[listed_s.notna()].astype(str))
-
-    pool = sorted(confirmed & dated & priced)
+    pool = sorted(gild_tickers & priced)
     if not pool:
-        raise MatrixBuildError("身份轴 ∩ listedDate ∩ 有清洗价格 为空")
+        raise MatrixBuildError("gild 域 ∩ 有清洗价格 为空")
 
-    # 诊断: 施加支持区间后会变成全 NaN 的列数 (不影响池成员资格, 只做可见性)
-    dates = close.index
-    date_v = dates.to_numpy(dtype="datetime64[ns]")[:, None]
-    listed_v = listed_s.reindex(pool).to_numpy(dtype="datetime64[ns]")[None, :]
-    delisted_v = delisted_s.reindex(pool).to_numpy(dtype="datetime64[ns]")[None, :]
-    support = (date_v >= listed_v) & (
-        np.isnat(delisted_v) | (date_v <= delisted_v)
-    )
-    has_bar = (close[pool].notna().to_numpy() & support).any(axis=0)
-
+    # 诊断: 施加 gild 支持区间后会变成全 NaN 的列数 (不影响成员资格, 只做可见性)
+    support = _gild_support(gild_active, close.index, pool)
+    has_bar = (close.reindex(columns=pool).notna().to_numpy() & support).any(axis=0)
     audit = {
-        "identity_axis_total": int(ident.size),
-        "identity_confirmed": len(confirmed),
-        "identity_explicit_zero": int(ident.eq(0.0).sum()),
-        "identity_unknown": int(ident.isna().sum()),
-        "has_listed_date": len(dated),
-        "has_clean_price_anywhere": len(priced),
+        "gild_universe_tickers": len(gild_tickers),
+        "fmp_priced_tickers": len(priced),
         "pool_symbols": len(pool),
+        "fmp_priced_not_in_gild": len(priced - gild_tickers),
+        "gild_not_priced_in_fmp": len(gild_tickers - priced),
         "all_nan_after_support": int((~has_bar).sum()),
     }
     if len(pool) < MIN_POOL_SYMBOLS:
@@ -144,39 +150,49 @@ def resolve_modelable_pool(
     return pool, audit
 
 
+def _gild_support(
+    active: pd.DataFrame, dates: pd.DatetimeIndex, pool: list[str]
+) -> np.ndarray:
+    """gild 掩码投影到给定日期轴与 ticker 轴; 缺失一律 False (fail-closed)。
+
+    ★ 必须先 `_as_biz_frame` 降成单层日期索引: gild 掩码是 MultiIndex(ann,biz),
+    直接 `reindex(index=DatetimeIndex, columns=...)` 会走 pandas 的 `_reindex_multi`
+    并在 `MultiIndex.from_tuples` 上抛 "cannot include dtype 'M' in a buffer"。
+    """
+    frame = _as_biz_frame(active, _GILD_ACTIVE)
+    view = frame.reindex(index=dates).reindex(columns=pool)
+    values = view.to_numpy(dtype="float64")
+    return np.isfinite(values) & (values > 0.5)
+
+
 def resolve_support_mask(
+    gild_active: pd.DataFrame,
     dates: pd.DatetimeIndex,
     pool: list[str],
-    listed: pd.DataFrame,
-    delisted: pd.DataFrame,
 ) -> tuple[np.ndarray, dict[str, int]]:
-    """统一支持区间掩码 [max(listedDate, 轴起点), delistedDate]。
+    """统一支持区间掩码 —— 直接取 gild 的 `is_active` (SPEC 0.3.40)。
 
-    这是「每只标的有效期都一样」这条契约的载体 —— 池内所有日度产出共用这一份掩码,
-    消费端不必也不应再自行施加 listed/delisted 门。
+    这是「每只标的有效期都一样」这条契约的载体, 且区间来源从 FMP 的 ipoDate 换成
+    gild 的 ticker 区间解析:
+
+      · ipoDate → 主板上市日。PRTG 由 [2002-01-02 起] 收紧为 [2021-02-25 →
+        2025-09-04], OTC 期整段剔除; APEN 由 2005-04-21 收紧为 2012-10-22
+        (与用户实测"合理股价从 2012-10-26 开始"吻合)。
+      · 改名/借壳/ticker 复用一次处理。CLSN/IMNN 与 MMC/MRSH 按改名日切开
+        (FMP 侧两列各持一份全历史, 此前的固定比值判据抓不到比值漂移的那些);
+        STRR 上 Star Equity 与 Hudson Global 两个主体被正确分开。
+
+    FMP 侧原先在此处用 listed/delisted 静态轴现算, 与 matrix 层是两套实现;
+    0.3.38 让它改读池层 is_active, 0.3.40 让区间本身来自 gild。
     """
-    listed_s = pd.to_datetime(_latest_static(listed, _LISTED), errors="coerce").reindex(pool)
-    delisted_s = pd.to_datetime(
-        _latest_static(delisted, _DELISTED), errors="coerce"
-    ).reindex(pool)
-    if listed_s.isna().any():
-        missing = sorted(listed_s.index[listed_s.isna()].astype(str))[:10]
-        raise MatrixBuildError(f"池内标的缺 listedDate (应已在池定义处剔除): {missing}")
-
-    listed_v = listed_s.to_numpy(dtype="datetime64[ns]")[None, :]
-    delisted_v = delisted_s.to_numpy(dtype="datetime64[ns]")[None, :]
-    date_v = dates.to_numpy(dtype="datetime64[ns]")[:, None]
-
-    support = (date_v >= listed_v) & (
-        np.isnat(delisted_v) | (date_v <= delisted_v)
-    )
+    support = _gild_support(gild_active, dates, pool)
     audit = {
+        "support_source_matrix": _GILD_ACTIVE,
         "pool_symbols": len(pool),
         "sessions": int(len(dates)),
         "supported_stock_days": int(support.sum()),
         "total_stock_days": int(support.size),
-        "delisted_present": int(delisted_s.notna().sum()),
-        "listed_before_axis_start": int((listed_s < dates[0]).sum()),
+        "fully_masked_symbols": int((~support.any(axis=0)).sum()),
     }
     return support, audit
 
@@ -251,31 +267,33 @@ class FmpUsSecurityStaticIsModelableMatrix(BaseMatrix):
     frequency = "static"
     known_limitations = (
         "NON_PIT 当前快照, 不得回填为历史可投资域。",
-        "池 = 身份轴==1 ∩ 有 listedDate ∩ 全轴任意处有清洗价格; 三者任一未知即判 0 "
-        "(fail-closed), 因此池是**偏保守**的下界。",
+        "池 = **gild 域内 ticker** ∩ 全轴任意处有清洗价格 (SPEC 0.3.40)。gild 域 = "
+        "secucategory ∈ {74 普通股, 75 ADR} ∩ secumarket ∈ {76 AMEX, 77 NASDAQ, 78 NYSE}。"
+        "FMP 侧的身份轴与 Nasdaq 第五位字母优先股判据已整体退役 —— gild 的 secucategory "
+        "是事实字段, 实测 FMP 池里曾残留约 200 只非普通股 (含 127 只优先股), 而后缀判据"
+        "只抓到 30 只。**ADR 已纳入** (用户 2026-09-03 方向调整)。",
         "第三个条件按**全轴任意处**判定 (用户 2026-09-03 裁定): matrix 是团队共享资产, "
         "消费方的时间周期可能与某个项目的轴不一致, 池成员资格不应被单条轴上的取值决定; "
         "逐消费周期的 PIT 列切割由 MatrixAdapter 负责。代价是本项目轴上有 21 只施加支持"
         "区间后成为全 NaN 列 (价格 bar 全部落在退市日之后, provider 幻影报价), "
         "审计字段 all_nan_after_support 记录该数量。",
-        "身份轴自身的已知缺陷会传导到池: provider 漏标的 ADR 需退市日印证才采信, "
-        "个别 ADR (如 CEO/中海油) 仍可能漏在池内。",
+        "gild 侧的已知限制会传导到池: 真 ticker 复用 (不同 ISIN 共用 ticker, 实测 280 个) "
+        "在 ticker 轴上只能保留跨度最长的那段, 其余段被掩码剔除; 详见 "
+        "gild_us_eq_stock_1d_is_active 的 known_limitations。",
     )
     dependencies = (
-        MatrixDependency(ref=_IDENTITY, ref_type="matrix", fields=("is_primary_common_non_adr_clean",)),
-        MatrixDependency(ref=_LISTED, ref_type="matrix", fields=("ipoDate",)),
-        MatrixDependency(ref=_DELISTED, ref_type="matrix", fields=("delistedDate",)),
+        MatrixDependency(ref=_GILD_ACTIVE, ref_type="matrix", fields=("is_active",)),
+        MatrixDependency(ref=_GILD_CATEGORY, ref_type="matrix", fields=("secucategory",)),
         MatrixDependency(ref=_CLEAN_CLOSE, ref_type="matrix", fields=("close",)),
     )
 
     def build(self, ctx):
-        identity = ctx.load_matrix(_IDENTITY)
-        listed = ctx.load_matrix(_LISTED)
+        active = ctx.load_matrix(_GILD_ACTIVE, keep_ann=True)
         close = ctx.load_matrix(_CLEAN_CLOSE, keep_ann=True)
-        delisted = ctx.load_matrix(_DELISTED)
-        pool, audit = resolve_modelable_pool(identity, listed, delisted, close)
+        pool, audit = resolve_modelable_pool(active, close)
 
-        template = identity.iloc[[-1]]
+        category = ctx.load_matrix(_GILD_CATEGORY)
+        template = category.iloc[[-1]]
         flag = pd.Series(0.0, index=template.columns.astype(str), dtype="float32")
         flag.loc[flag.index.isin(pool)] = 1.0
         out = pd.DataFrame(
@@ -333,8 +351,24 @@ class FmpUsAcsEodMdlMatrix(BaseMatrix):
         _mdl_output("fmp_us_acs_eod_mdl_1d_volume", "池约束清洗成交量; 掩码同 close"),
         _mdl_output(
             "fmp_us_acs_eod_mdl_1d_is_active",
-            "统一支持区间掩码 1/0 —— [max(listedDate, 轴起点), delistedDate]; "
+            "统一支持区间掩码 1/0 —— 直接取 gild 的 ticker 区间解析结果; "
             "与四价/成交量的 NaN 边界一致, 但不含个别停牌日的 bar 级缺失",
+        ),
+        MatrixOutput(
+            "fmp_us_acs_eod_mdl_static_ipo_date",
+            md_overrides={
+                "matrix_source": "gild_us_eq_stock_static_ipo_date 投到可建模池轴",
+                "transform_desc": "★ 回测用: 该 ticker 的可建仓起点; 与 is_active 左边界严格一致",
+                "extract_snippet": "gild 主板上市日与 ticker 生效日的较晚者",
+            },
+        ),
+        MatrixOutput(
+            "fmp_us_acs_eod_mdl_static_delist_date",
+            md_overrides={
+                "matrix_source": "gild_us_eq_stock_static_delist_date 投到可建模池轴",
+                "transform_desc": "★ 回测用: 持仓强制清算日; 仍在用则 NaT; 与 is_active 右边界严格一致",
+                "extract_snippet": "gild 退市日或改名离开日",
+            },
         ),
     )
     dependencies = (
@@ -343,20 +377,18 @@ class FmpUsAcsEodMdlMatrix(BaseMatrix):
         MatrixDependency(ref=_CLEAN_HIGH, ref_type="matrix", fields=("high",)),
         MatrixDependency(ref=_CLEAN_LOW, ref_type="matrix", fields=("low",)),
         MatrixDependency(ref=_CLEAN_VOLUME, ref_type="matrix", fields=("volume",)),
-        MatrixDependency(ref=_IDENTITY, ref_type="matrix", fields=("is_primary_common_non_adr_clean",)),
-        MatrixDependency(ref=_LISTED, ref_type="matrix", fields=("ipoDate",)),
-        MatrixDependency(ref=_DELISTED, ref_type="matrix", fields=("delistedDate",)),
+        MatrixDependency(ref=_GILD_ACTIVE, ref_type="matrix", fields=("is_active",)),
+        MatrixDependency(ref=_GILD_IPO, ref_type="matrix", fields=("ipo_date",)),
+        MatrixDependency(ref=_GILD_DELIST, ref_type="matrix", fields=("delist_date",)),
     )
 
     def build(self, ctx):
-        identity = ctx.load_matrix(_IDENTITY)
-        listed = ctx.load_matrix(_LISTED)
-        delisted = ctx.load_matrix(_DELISTED)
+        active = ctx.load_matrix(_GILD_ACTIVE, keep_ann=True)
         close = ctx.load_matrix(_CLEAN_CLOSE, keep_ann=True)
 
-        pool, _ = resolve_modelable_pool(identity, listed, delisted, close)
+        pool, _ = resolve_modelable_pool(active, close)
         dates = _as_biz_frame(close, _CLEAN_CLOSE).index
-        support, _ = resolve_support_mask(dates, pool, listed, delisted)
+        support, _ = resolve_support_mask(active, dates, pool)
 
         views = project_to_pool(
             {
@@ -374,6 +406,22 @@ class FmpUsAcsEodMdlMatrix(BaseMatrix):
         views["fmp_us_acs_eod_mdl_1d_is_active"] = pd.DataFrame(
             support.astype("float32"), index=index, columns=pool
         )
+        # ★ 回测需要 ipo/delist 静态表来处理组合内的上市与退市 (用户 2026-09-03):
+        #   建仓可用起点 / 持仓强制清算日。投到池轴, 与 is_active 边界严格一致。
+        snapshot = pd.Index([dates[-1]], name="snapshot")
+        for name, ref in (
+            ("fmp_us_acs_eod_mdl_static_ipo_date", _GILD_IPO),
+            ("fmp_us_acs_eod_mdl_static_delist_date", _GILD_DELIST),
+        ):
+            src = ctx.load_matrix(ref)
+            if src.empty:
+                raise MatrixBuildError(f"{ref} 为空")
+            row = src.iloc[-1].reindex(pool)
+            views[name] = pd.DataFrame(
+                [pd.to_datetime(row.to_numpy(), errors="coerce")],
+                index=snapshot,
+                columns=pd.Index(pool, name="symbol"),
+            )
         return views
 
 
@@ -472,9 +520,7 @@ class FmpUsAcsMktCapMdlMatrix(BaseMatrix):
         MatrixDependency(
             ref="fmp_us_acs_eod_mdl_1d_close", ref_type="matrix", fields=("close",)
         ),
-        MatrixDependency(ref=_IDENTITY, ref_type="matrix", fields=("is_primary_common_non_adr_clean",)),
-        MatrixDependency(ref=_LISTED, ref_type="matrix", fields=("ipoDate",)),
-        MatrixDependency(ref=_DELISTED, ref_type="matrix", fields=("delistedDate",)),
+        MatrixDependency(ref=_GILD_ACTIVE, ref_type="matrix", fields=("is_active",)),
     )
 
     def build(self, ctx):
@@ -485,7 +531,7 @@ class FmpUsAcsMktCapMdlMatrix(BaseMatrix):
         pool = [str(c) for c in mdl_close.columns]
         dates = mdl_close.index
         support, _ = resolve_support_mask(
-            dates, pool, ctx.load_matrix(_LISTED), ctx.load_matrix(_DELISTED)
+            ctx.load_matrix(_GILD_ACTIVE, keep_ann=True), dates, pool
         )
         views = project_to_pool(
             {"fmp_us_acs_mkt_cap_mdl_1d_market_cap": ctx.load_matrix(_CAP_CLEAN, keep_ann=True)},
