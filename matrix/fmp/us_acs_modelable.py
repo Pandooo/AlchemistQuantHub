@@ -2,10 +2,10 @@
 
 FMP 美股原始数据质量差 (provider 复权链与自建事件因子在 428 只证券上矛盾、十进制
 尺度错位、SPAC/ADR 混入、ticker 复用跨主体拼接)。经多轮清洗后, 全轴 23,054 只证券
-收敛为 **6,053 只可建模标的**; 本模块把清洗链的产物投影到这个池上, 使**所有给下游
+收敛为 **6,074 只可建模标的**; 本模块把清洗链的产物投影到这个池上, 使**所有给下游
 的日度市场数据集长得完全一样**:
 
-* 同 columns —— 池内 6,053 只, 一只不多一只不少
+* 同 columns —— 池内 6,074 只, 一只不多一只不少
 * 同 index —— 同一条交易日轴
 * 同支持区间 —— 每只标的的有效期一律 [max(listedDate, 轴起点), delistedDate], 由
   本模块统一施加, 不再由各消费者各自 reindex
@@ -89,50 +89,55 @@ def resolve_modelable_pool(
     delisted: pd.DataFrame,
     clean_close: pd.DataFrame,
 ) -> tuple[list[str], dict[str, int]]:
-    """可建模池 = 身份轴==1 ∩ 有 listedDate ∩ **支持区间内**至少一根清洗价格 bar。
+    """可建模池 = 身份轴==1 ∩ 有 listedDate ∩ 全轴任意处有清洗价格 (三者均 fail-closed)。
 
     身份轴自身已在上游单调收窄 (剔未并购 SPAC 1,100 只 / provider 漏标 ADR 与 OTC
     外国股 34 只 / 既薄又常无成交 159 只), 已退市证券**保留** —— 轴内占 32.8%,
     整体剔出会引入生存者偏差。
 
-    ★ 第三个条件必须是"**支持区间内**有价格", 不能是"全轴任意处有价格"。松口径下
-    有 21 只标的的价格 bar 全部落在退市日之后 (JW-A 退市 2022-04-01 却在 2025-04-24
-    有一根 bar; RDS-A 同日, 多只共享这个幻影报价日 —— provider 的批量脏数据), 它们
-    能通过松判定却在施加支持区间后变成全 NaN 列。一个"可建模池"里放零可用数据的列
-    与池的语义矛盾, 也违反「每只标的有效期一致」的契约。
+    ★ 第三个条件是「**全轴任意处**有值」而非「支持区间内有值」(用户 2026-09-03 裁定):
+    matrix 是团队共享基础资产, 消费方不止本研究项目, 其他消费的时间周期可能与本项目
+    的 5,445 天轴不一致 —— 池成员资格应表达「这是一个可建模的证券身份」, 不应被某一条
+    具体时间轴上的取值情况决定。逐消费周期的 PIT 列切割由 `MatrixAdapter` 负责, 未来
+    上市标的在历史时点为空值不构成未来信息泄漏。
+
+    代价 (已知并接受): 在本项目当前轴上, 有 21 只标的的价格 bar 全部落在退市日之后
+    (JW-A 退市 2022-04-01 却在 2025-04-24 有一根 bar, RDS-A 同日 —— provider 批量幻影
+    报价), 施加支持区间后成为全 NaN 列。审计字段 `all_nan_after_support` 记录该数量,
+    消费端如需非空列自行 dropna(axis=1, how="all")。
     """
     ident = pd.to_numeric(_latest_static(identity, _IDENTITY), errors="coerce")
     listed_s = pd.to_datetime(_latest_static(listed, _LISTED), errors="coerce")
     delisted_s = pd.to_datetime(_latest_static(delisted, _DELISTED), errors="coerce")
 
     close = _as_biz_frame(clean_close, _CLEAN_CLOSE)
+    priced = set(close.columns[close.notna().any(axis=0)].astype(str))
     confirmed = set(ident.index[ident.eq(1.0)].astype(str))
     dated = set(listed_s.index[listed_s.notna()].astype(str))
-    candidates = sorted(confirmed & dated & set(close.columns.astype(str)))
-    if not candidates:
-        raise MatrixBuildError("身份轴 ∩ listedDate ∩ 清洗价格列 为空")
 
-    # 候选集上先算支持区间, 再要求区间内有 bar
+    pool = sorted(confirmed & dated & priced)
+    if not pool:
+        raise MatrixBuildError("身份轴 ∩ listedDate ∩ 有清洗价格 为空")
+
+    # 诊断: 施加支持区间后会变成全 NaN 的列数 (不影响池成员资格, 只做可见性)
     dates = close.index
     date_v = dates.to_numpy(dtype="datetime64[ns]")[:, None]
-    listed_v = listed_s.reindex(candidates).to_numpy(dtype="datetime64[ns]")[None, :]
-    delisted_v = delisted_s.reindex(candidates).to_numpy(dtype="datetime64[ns]")[None, :]
+    listed_v = listed_s.reindex(pool).to_numpy(dtype="datetime64[ns]")[None, :]
+    delisted_v = delisted_s.reindex(pool).to_numpy(dtype="datetime64[ns]")[None, :]
     support = (date_v >= listed_v) & (
         np.isnat(delisted_v) | (date_v <= delisted_v)
     )
-    has_bar = (close[candidates].notna().to_numpy() & support).any(axis=0)
+    has_bar = (close[pool].notna().to_numpy() & support).any(axis=0)
 
-    pool = [sym for sym, keep in zip(candidates, has_bar) if keep]
-    dropped_empty = [sym for sym, keep in zip(candidates, has_bar) if not keep]
     audit = {
         "identity_axis_total": int(ident.size),
         "identity_confirmed": len(confirmed),
         "identity_explicit_zero": int(ident.eq(0.0).sum()),
         "identity_unknown": int(ident.isna().sum()),
         "has_listed_date": len(dated),
-        "candidates": len(candidates),
-        "dropped_no_bar_in_support": len(dropped_empty),
+        "has_clean_price_anywhere": len(priced),
         "pool_symbols": len(pool),
+        "all_nan_after_support": int((~has_bar).sum()),
     }
     if len(pool) < MIN_POOL_SYMBOLS:
         raise MatrixBuildError(f"可建模池过小: {audit}")
@@ -246,11 +251,13 @@ class FmpUsSecurityStaticIsModelableMatrix(BaseMatrix):
     frequency = "static"
     known_limitations = (
         "NON_PIT 当前快照, 不得回填为历史可投资域。",
-        "池 = 身份轴==1 ∩ 有 listedDate ∩ 支持区间内至少一根清洗价格 bar; 三者任一"
-        "未知即判 0 (fail-closed), 因此池是**偏保守**的下界。",
-        "第三个条件按**支持区间内**判定而非全轴: 21 只标的的价格 bar 全部落在退市日"
-        "之后 (JW-A 退市 2022-04-01 却在 2025-04-24 有一根 bar, RDS-A 同日 —— provider "
-        "批量幻影报价), 松口径会把它们放进池却在施加支持区间后变成全 NaN 列。",
+        "池 = 身份轴==1 ∩ 有 listedDate ∩ 全轴任意处有清洗价格; 三者任一未知即判 0 "
+        "(fail-closed), 因此池是**偏保守**的下界。",
+        "第三个条件按**全轴任意处**判定 (用户 2026-09-03 裁定): matrix 是团队共享资产, "
+        "消费方的时间周期可能与某个项目的轴不一致, 池成员资格不应被单条轴上的取值决定; "
+        "逐消费周期的 PIT 列切割由 MatrixAdapter 负责。代价是本项目轴上有 21 只施加支持"
+        "区间后成为全 NaN 列 (价格 bar 全部落在退市日之后, provider 幻影报价), "
+        "审计字段 all_nan_after_support 记录该数量。",
         "身份轴自身的已知缺陷会传导到池: provider 漏标的 ADR 需退市日印证才采信, "
         "个别 ADR (如 CEO/中海油) 仍可能漏在池内。",
     )
@@ -311,7 +318,7 @@ class FmpUsAcsEodMdlMatrix(BaseMatrix):
         "{is_primary_common_non_adr_clean,listed_date,delisted_date}, 再 build 任一"
         "声明产出名; 六个产出同源同掩码, 必须一起重建"
     )
-    scope = "FMP 美股可建模池 (当前 6,053 只); **下游唯一消费入口**"
+    scope = "FMP 美股可建模池 (当前 6,074 只); **下游唯一消费入口**"
     adjusted = (
         "未复权 (as-traded)。复权在消费层做: `名义价 x "
         "fmp_us_acs_eod_mdl_1d_total_return_adj_factor`"

@@ -150,6 +150,27 @@ ADR_NAME_PATTERN = (
 # 5 位且以 F/Y 结尾是 OTC 外国股/未保荐 ADR 的代码惯例 (AWEVF/CBSTF/FSLUF/JCTCF),
 # 尽管 provider 把它们标在 NASDAQ/NYSE/AMEX 上。
 OTC_FOREIGN_SUFFIX_PATTERN = r"^[A-Z]{4}[FY]$"
+# ── Nasdaq 第五位字母约定 (交易所官方标识规则, 非启发式) ────────────
+# L=杂项(含优先股/baby bond) · M=第四优先股 · N=第三 · O=第二 · P=第一优先股
+# 判定分两档, 共用前两个事实轴:
+#   ① 后缀落在约定字母内且 ticker >= 5 位
+#   ② 去掉后缀的 root ticker 存在且 companyName 规范化后与本证券完全相同
+#      (同一发行人; 这正是既有 same_name_suffix_non_common 规则对 U/W/R 的做法)
+# 档一 —— 后缀 ∈ {M,N,O,P}: ①② 即判定。这四个是专指优先股的码, 实测其全部候选
+#         (M 12 / N 11 / O 23 / P 73) 中median价越过面值上限的为 0 只。
+# 档二 —— 后缀 = L (杂项码, 优先股/baby bond 与个别普通股共用): 追加
+#         ③ 清洗名义价中位 <= PAR_CEILING。优先股/baby bond 按 $25 面值发行且被赎回
+#         价压住, 只能自面值向下走; 正股可在任意价位。实测 16 只 L 候选里恰好只有
+#         ALPHABET 的 GOOGL (root=GOOG 同名) 越过上限 —— 它正是唯一的真正股。
+#         价格证据不足 (< MIN_PAR_BARS) 时**不判定**。
+# M/N/O/P 是**专指优先股**的码 (第四/第三/第二/第一优先股), 后缀 + 同发行人两个
+# 事实即足以判定; 实测这四个后缀的全部候选中, 中位价越过面值上限的为 0 只。
+NASDAQ_PREFERRED_SUFFIXES = ("M", "N", "O", "P")
+# L 是"杂项"码 —— 既用于优先股/baby bond, 也被个别普通股占用 (ALPHABET 的 GOOGL)。
+# 因此 L 必须additionally 通过面值上限, 且价格证据不足时不判定。
+NASDAQ_MISC_SUFFIX = "L"
+PAR_CEILING = 28.0            # $25 面值 + 12% 溢价上限
+MIN_PAR_BARS = 20             # 少于此 bar 数不做 L 的价格轴判定 (证据不足)
 DELIST_MATCH_TOLERANCE_DAYS = 20
 
 # ── 数据质量门: 既薄又常常无成交的证券 (2026-09-02 用户裁定, 方案 1) ──
@@ -196,6 +217,78 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrMatrix(BaseMatrix):
             "fmp_us_security_profile_static_is_adr",
         )
         return build_primary_common_non_adr_view(common, adr)
+
+
+def _normalize_company_name(value: object) -> str:
+    """公司名规范化: 大写 + 去非字母数字 + 压缩空白 (与 fmp fetcher 的口径一致)。"""
+    text = "" if value is None else str(value)
+    if text.strip().lower() in {"", "nan", "none", "<na>"}:
+        return ""
+    out = []
+    for ch in text.upper():
+        out.append(ch if ch.isalnum() else " ")
+    return " ".join("".join(out).split())
+
+
+def _nasdaq_fifth_letter_preferred(
+    symbols: list[str],
+    name_series: pd.Series,
+    cik_series: pd.Series,
+    clean_close: pd.DataFrame,
+) -> set[str]:
+    """按 Nasdaq 第五位字母约定识别优先股 / baby bond (三轴同时成立)。
+
+    用户 2026-09-03: "OXLCM 不是普通股, 它是 Oxford Lane Capital Corp 发行的定期
+    优先股。基于此规则从 universe 中剔除类似的定期优先股"。
+
+    这不是价格启发式 —— ①② 是交易所标识规则与发行人同一性两个事实, ③ 只作为把
+    "多类别普通股"与"优先股"分开的必要判别 (见 PAR_CEILING 注释的 GOOGL 反例)。
+    证据不足时 (价格 bar < MIN_PAR_BARS) **不判定**, 宁可漏收不可错收。
+    """
+    # 发行人键优先用 CIK (SEC 官方发行人标识符), 缺失时回退公司名规范化。
+    # 名称匹配太脆: GAINL 是 "GLADSTONE INVESTMENT CORPORATION" 而 root GAIN 是
+    # "...CORP"; NEWTL 保留旧名 "NEWTEK BUSINESS SERVICES CORP" 而 NEWT 已改名
+    # "NEWTEKONE INC" —— 两者用名称都匹配不上, 用 CIK 都能联结。
+    def issuer_key(symbol: str) -> str:
+        raw = cik_series.get(symbol)
+        text = "" if raw is None else str(raw).strip()
+        if text and text.lower() not in {"nan", "none", "<na>"}:
+            return f"cik:{text.zfill(10)}"
+        name = _normalize_company_name(name_series.get(symbol))
+        return f"name:{name}" if name else ""
+
+    normalized = {str(symbol): issuer_key(str(symbol)) for symbol in symbols}
+    frame = clean_close
+    if isinstance(frame.index, pd.MultiIndex):
+        levels = [lv for lv in frame.index.names if lv != "biz_date"]
+        frame = frame.droplevel(levels) if levels else frame
+    median = frame.median(axis=0, numeric_only=True)
+    counts = frame.notna().sum(axis=0)
+
+    hits: set[str] = set()
+    for symbol in symbols:
+        if len(symbol) < 5:
+            continue
+        is_preferred_code = symbol.endswith(NASDAQ_PREFERRED_SUFFIXES)
+        is_misc_code = symbol.endswith(NASDAQ_MISC_SUFFIX)
+        if not (is_preferred_code or is_misc_code):
+            continue
+        own = normalized.get(symbol, "")
+        root = symbol[:-1]
+        if not own or normalized.get(root, "") != own:
+            continue                      # 非同一发行人 (CIK 或名称) -> 不判定
+        if is_preferred_code:
+            hits.add(symbol)              # 档一: M/N/O/P 专指优先股, 两轴即判
+            continue
+        # 档二: L 是杂项码, 必须过面值上限才判 (否则会误杀 GOOGL)
+        bars = int(counts.get(symbol, 0) or 0)
+        if bars < MIN_PAR_BARS:
+            continue                      # 价格证据不足 -> 不判定
+        level = median.get(symbol)
+        if pd.isna(level) or float(level) > PAR_CEILING:
+            continue                      # 中位价高于面值上限 -> 判为普通股 (GOOGL)
+        hits.add(symbol)
+    return hits
 
 
 class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
@@ -245,6 +338,19 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
         "删掉, 系统性高估策略收益。",
         "价格与市值的数量级污染不在本矩阵处理: 见 fmp_us_acs_eod_clean_1d_close "
         "与 fmp_us_acs_mkt_cap_clean_1d_market_cap 的 bar 级清洗。",
+        "★ 按 Nasdaq 第五位字母约定剔除优先股 / baby bond (用户 2026-09-03: OXLCM 是 "
+        "Oxford Lane 的定期优先股, 不是普通股)。三轴同时成立才判: 后缀 ∈ {L,M,N,O,P} "
+        "且 >=5 位 · 去后缀 root 存在且 companyName 规范化后完全相同 (同一发行人) · "
+        "清洗名义价中位 <= $28 (优先股按 $25 面值发行且被赎回价压住, 只能自面值向下走)。"
+        "第三轴不可省 —— 只用前两轴会把 ALPHABET 的 GOOGL (root=GOOG 同名) 误判为优先股; "
+        "实测 23 只有价格的候选里恰好只有 GOOGL 中位价越过上限, 而它正是唯一的真正股。",
+        "★ 该判据的**已知漏收**: ① NYSE 系优先股用连字符或其他后缀 (BPOPN/QRTEP/WTREP/"
+        "GFNCP/AMTBB 等), 不落在 {L,M,N,O,P} ∩ root 同名的形态里; ② companyName 与 root "
+        "不完全相同者 (provider 给的名字含票息/期限, 如 'Qwest Corp. NT 7% 25') 由 fetcher "
+        "的 name_debt / name_preferred_security 名称规则承担; ③ 价格 bar < 20 的不判定。"
+        "宁可漏收不可错收 —— 误剔真正股的代价远高于留几只优先股。",
+        "★ 不能用「窄幅 + 贴 $25」这类纯价格判据: 实测会误伤次新股正股 (ALH/SARO/AVBH/IMS "
+        "上市时间短、价格未展开, 看起来同样像面值锚定), 属与 8-A12B 同类的以统计替代事实。",
     )
     dependencies = (
         MatrixDependency(
@@ -278,11 +384,28 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
             fields=("zero_volume_fraction",),
         ),
         MatrixDependency(
+            ref="fmp_us_acs_eod_clean_1d_close",
+            ref_type="matrix",
+            fields=("close",),
+        ),
+        MatrixDependency(
+            ref="fmp_us_security_profile_static_cik",
+            ref_type="matrix",
+            fields=("cik",),
+        ),
+        MatrixDependency(
             ref=".data/raw/fmp/global_symbol_change_event",
             ref_type="raw",
             fields=("date", "companyName", "oldSymbol", "newSymbol"),
         ),
     )
+
+    def _raw_dependency(self, ref: str) -> MatrixDependency:
+        """按 ref 取依赖, 不用下标 —— 依赖顺序变动过一次就会静默错位。"""
+        for dep in self.dependencies:
+            if dep.ref == ref:
+                return dep
+        raise MatrixBuildError(f"未声明 {ref} 依赖")
 
     def build(self, ctx):
         view = ctx.load_matrix(
@@ -309,7 +432,11 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
             if pd.Series([str(col)]).str.match(OTC_FOREIGN_SUFFIX_PATTERN).iat[0]
         )
 
-        changes = ctx.load_raw(self.dependencies[-1], loader=_SYMBOL_CHANGE_LOADER, date_col="date")
+        changes = ctx.load_raw(
+            self._raw_dependency(".data/raw/fmp/global_symbol_change_event"),
+            loader=_SYMBOL_CHANGE_LOADER,
+            date_col="date",
+        )
         chg = changes.loc[:, ["date", "companyName", "oldSymbol"]].copy()
         chg["date"] = pd.to_datetime(chg["date"], errors="coerce").dt.normalize()
         chg["oldSymbol"] = chg["oldSymbol"].astype("string").str.strip().str.upper()
@@ -338,7 +465,15 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
             turnover_series.index[thin.fillna(False) & rarely_traded.fillna(False)].astype(str)
         )
 
-        excluded = shells | adr | otc_foreign | renamed_adr | illiquid
+        cik_frame = ctx.load_matrix("fmp_us_security_profile_static_cik")
+        preferred = _nasdaq_fifth_letter_preferred(
+            [str(c) for c in view.columns],
+            name_series,
+            cik_frame.iloc[-1].astype("string") if not cik_frame.empty else pd.Series(dtype="string"),
+            ctx.load_matrix("fmp_us_acs_eod_clean_1d_close", keep_ann=True),
+        )
+
+        excluded = shells | adr | otc_foreign | renamed_adr | illiquid | preferred
         hit = [c for c in view.columns if str(c) in excluded]
         if hit:
             view.loc[:, hit] = 0.0

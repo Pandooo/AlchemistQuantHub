@@ -197,6 +197,14 @@ eod_nominal (清洗前名义价)
                                                     eod_mdl_1d_* ┘  ← 下游入口
 ```
 
+> **身份层剔除四类**: 未并购 SPAC (`industry == "Shell Companies"`) · provider 漏标的
+> ADR / OTC 外国股 · 既薄又常无成交 · **优先股与 baby bond**。最后一类按 Nasdaq 第五位
+> 字母约定判定 (`M`=第四优先股 / `N`=第三 / `O`=第二 / `P`=第一优先股 / `L`=杂项),
+> 要求「后缀 + 同 CIK 发行人」两个事实; `L` 是歧义码 (ALPHABET 的 GOOGL 占用了它),
+> 追加「清洗名义价中位 ≤ $28」面值上限才判 —— 优先股按 $25 面值发行且被赎回价压住,
+> 只能自面值向下走。**不可用「窄幅 + 贴 $25」纯价格判据**: 实测会误伤次新股正股
+> (ALH/SARO/AVBH 上市短、价格未展开, 看着同样像面值锚定)。
+
 - `..._eod_nominal_1d_*` 清洗前名义价 · `..._eod_clean_1d_*` 清洗后全轴名义价与 split 因子
 - `..._distribution_1d_cash_dividend` 名义现金分红 · `..._liquidity_static_*` 流动性判据
 - `..._mkt_cap_1d_market_cap{,_repaired}` → `..._mkt_cap_clean_1d_market_cap` 市值链
