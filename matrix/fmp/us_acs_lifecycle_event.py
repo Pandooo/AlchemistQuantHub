@@ -182,7 +182,9 @@ def _normalize_lifecycle_raw(raw: pd.DataFrame) -> pd.DataFrame:
         raise MatrixBuildError(f"FMP lifecycle raw 含未知 event_type: {unknown}")
     invalid_status_combo = (
         out["event_type"].eq(_PRIMARY_EVENT)
-        & ~out["extraction_status"].isin({"exit_candidate", "no_exit"})
+        & ~out["extraction_status"].isin(
+            {"exit_candidate", "no_exit", "pit_warning"}
+        )
     ) | (
         out["event_type"].eq(_NON_COMMON_EVENT)
         & ~out["extraction_status"].eq("non_common")
@@ -202,6 +204,11 @@ def _normalize_lifecycle_raw(raw: pd.DataFrame) -> pd.DataFrame:
         raise MatrixBuildError("primary_listing_suspension 缺明确 effective_suspend_date")
     if out.loc[primary, "effective_suspend_date"].lt(out.loc[primary, "ann_date"]).any():
         raise MatrixBuildError("停牌/摘牌生效日早于公开公告日")
+    warning = out["event_type"].eq(_PRIMARY_EVENT) & out[
+        "extraction_status"
+    ].eq("pit_warning")
+    if out.loc[warning, "effective_suspend_date"].notna().any():
+        raise MatrixBuildError("pit_warning 不得携带 effective_suspend_date")
     non_common = out["event_type"].eq(_NON_COMMON_EVENT) & out[
         "extraction_status"
     ].eq("non_common")
@@ -216,13 +223,38 @@ def build_lifecycle_views(
     raw: pd.DataFrame,
     calendar: pd.DataFrame,
 ) -> dict[str, pd.DataFrame]:
-    """矢量化生成退出命令、非主板状态与非普通股状态。"""
+    """矢量化生成风险警告、退出命令、非主板状态与非普通股状态。"""
 
     events = _normalize_lifecycle_raw(raw)
     sessions = _calendar_sessions(calendar)
     session_values = sessions.to_numpy(dtype="datetime64[ns]")
     index = pd.MultiIndex.from_arrays(
         [sessions, sessions], names=["ann_date", "biz_date"]
+    )
+
+    warning_events = events.loc[
+        events["event_type"].eq(_PRIMARY_EVENT)
+        & events["extraction_status"].eq("pit_warning")
+    ].copy()
+    warning_starts = warning_events.groupby("symbol", sort=True)["ann_date"].min()
+    warning_columns = pd.Index(warning_starts.index.astype(str), name="symbol")
+    warning_values = np.full(
+        (len(sessions), len(warning_columns)), np.nan, dtype="float32"
+    )
+    if len(warning_columns):
+        warning_positions = np.searchsorted(
+            session_values,
+            warning_starts.to_numpy(dtype="datetime64[ns]"),
+            side="right",
+        )
+        for column_position, row_position in enumerate(warning_positions):
+            if row_position < len(sessions):
+                warning_values[row_position:, column_position] = np.float32(1.0)
+    warning = pd.DataFrame(
+        warning_values,
+        index=index,
+        columns=warning_columns,
+        dtype="float32",
     )
 
     primary = events.loc[
@@ -298,6 +330,7 @@ def build_lifecycle_views(
         dtype="float32",
     )
     return {
+        "fmp_us_acs_lifecycle_1d_warning": warning,
         "fmp_us_acs_lifecycle_1d_exit_signal": exit_signal,
         "fmp_us_acs_lifecycle_1d_non_primary": non_primary,
         "fmp_us_acs_security_1d_non_common": non_common,
@@ -305,7 +338,7 @@ def build_lifecycle_views(
 
 
 class FmpUsAcsLifecycleMatrix(BaseMatrix):
-    """一次装载官方事件并生成三张同日历、稀疏状态 matrix。"""
+    """一次装载官方事件并生成四张同日历、稀疏状态 matrix。"""
 
     matrix_name = "fmp_us_acs_lifecycle_1d_exit_signal"
     source = "fmp"
@@ -314,7 +347,7 @@ class FmpUsAcsLifecycleMatrix(BaseMatrix):
     raw_cache_dir = "fmp/us_acs_lifecycle_event"
     matrix_source = "FMP SEC filing index + exact SEC accession document"
     transform_desc = (
-        "filingDate as public PIT date; strict next official US session exit; "
+        "filingDate as public PIT date; strict next official US session warning/exit; "
         "effective-date non-primary state; official-title non-common state"
     )
     derivation = "source_normalized"
@@ -328,6 +361,8 @@ class FmpUsAcsLifecycleMatrix(BaseMatrix):
     frequency = "1d / PIT event state"
     known_limitations = (
         "SEC acceptedDate 不是公开可见日；本 matrix 使用 filingDate，晚间接受不会前移公告。",
+        "pit_warning 只表达可信但无精确生效日的风险，并从 filingDate 严格下一官方 session 起生效；"
+        "它不生成停牌生效日、non_primary 或可执行退出。",
         "没有明确生效日或没有 T+1 合法窗口的公告不会生成退出命令。",
         "缺事件保持 NaN，绝不解释为仍上市或普通股，也不使用静态 FMP delistedDate。",
         "非普通股只接受 SEC 原文证券名称的确定性分类，不按 ticker 后缀或价格猜测。",
@@ -335,6 +370,11 @@ class FmpUsAcsLifecycleMatrix(BaseMatrix):
     )
     loader = _LOADER
     outputs = (
+        _output(
+            "fmp_us_acs_lifecycle_1d_warning",
+            "pit_warning",
+            "value=1 persistently from strict next official US session after a manually reviewed public filing with credible risk but no exact effective date; never an executable exit",
+        ),
         _output(
             "fmp_us_acs_lifecycle_1d_exit_signal",
             "exit_signal",

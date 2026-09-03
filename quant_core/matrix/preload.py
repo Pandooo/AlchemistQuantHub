@@ -44,7 +44,10 @@ import uuid
 import warnings
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
+
+# Python 3.10 兼容: datetime.UTC 是 3.11+ 别名, 远端 GPU Pod 仍是 3.10。
+UTC = timezone.utc
 from pathlib import Path
 from typing import Any, Final
 

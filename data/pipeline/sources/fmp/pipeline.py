@@ -86,11 +86,17 @@ class FmpPipeline:
         """运行单个数据集的管道。"""
         ds_cfg = self.resolve_dataset_config(name)
         mode = ds_cfg.get("mode", "snapshot")
-        snapshot_modes = {"snapshot", "asset_list_snapshot"}
-        manifest_modes = {"symbol_eod", "symbol_event", "sec_lifecycle"}
+        snapshot_modes = {
+            "snapshot",
+            "reference_snapshot",
+            "security_master_snapshot",
+            "asset_list_snapshot",
+            "profile_bulk_snapshot",
+        }
+        manifest_modes = {"symbol_eod", "symbol_event", "calendar_event", "sec_lifecycle"}
         dedup_keys = ds_cfg.get("dedup_keys")
         date_col = ds_cfg.get("date_col", "date")
-        if mode == "asset_list_snapshot":
+        if mode in {"security_master_snapshot", "asset_list_snapshot", "profile_bulk_snapshot"}:
             replace = True
         write_mode = "replace" if replace else "merge"
 
@@ -622,7 +628,7 @@ class FmpPipeline:
         ds_cfg = self.resolve_dataset_config(name)
         mode = ds_cfg.get("mode", "snapshot")
 
-        if mode == "asset_list_snapshot":
+        if mode in {"security_master_snapshot", "asset_list_snapshot", "profile_bulk_snapshot"}:
             return self.run_dataset(name, force=True, replace=True)
         if mode == "snapshot":
             return self.run_dataset(name, force=True)
@@ -636,7 +642,12 @@ class FmpPipeline:
 
         if mode == "symbol_eod" and ds_cfg.get("per_symbol_incremental"):
             date_col = ds_cfg.get("date_col", "date")
-            overlap_days = int(self.cfg.get("update", {}).get("overlap_days", 5))
+            overlap_days = int(
+                ds_cfg.get(
+                    "update_overlap_days",
+                    self.cfg.get("update", {}).get("overlap_days", 5),
+                )
+            )
             last_dates = self.storage.get_symbol_last_dates(name, date_col)
             if not last_dates:
                 logger.info("%s: 无逐标的缓存水位, 执行全量拉取", name)
@@ -678,7 +689,12 @@ class FmpPipeline:
         incremental_start = None
         last_date = self.storage.get_last_date(name, date_col) if date_col else None
         if last_date:
-            overlap_days = int(self.cfg.get("update", {}).get("overlap_days", 5))
+            overlap_days = int(
+                ds_cfg.get(
+                    "update_overlap_days",
+                    self.cfg.get("update", {}).get("overlap_days", 5),
+                )
+            )
             incremental_start = str((pd.Timestamp(last_date) - timedelta(days=overlap_days)).date())
             logger.info("%s: 增量从 %s 起步 (%d 自然日回看, last_date=%s)",
                         name, incremental_start, overlap_days, last_date)
@@ -1246,6 +1262,7 @@ class FmpPipeline:
         expected_statuses = {
             "exit_candidate",
             "no_exit",
+            "pit_warning",
             "review_required",
             "non_common",
         }
@@ -1690,6 +1707,13 @@ class FmpPipeline:
             gate_errors.append(
                 f"exit_candidate missing effective date rows={exit_without_effective}"
             )
+        warning_with_effective = int(
+            ((statuses == "pit_warning") & effective.notna()).sum()
+        )
+        if warning_with_effective:
+            gate_errors.append(
+                f"pit_warning must not have effective date rows={warning_with_effective}"
+            )
         event_types = events.get("event_type", pd.Series(dtype="string")).fillna("").astype(str)
         unexpected_event_types = sorted(
             set(event_types) - {"primary_listing_suspension", "security_classification"}
@@ -1707,7 +1731,12 @@ class FmpPipeline:
         classification_event = event_types.eq("security_classification")
         invalid_status_combo = int(
             (
-                (primary_event & ~statuses.isin({"exit_candidate", "no_exit", "review_required"}))
+                (
+                    primary_event
+                    & ~statuses.isin(
+                        {"exit_candidate", "no_exit", "pit_warning", "review_required"}
+                    )
+                )
                 | (classification_event & ~statuses.isin({"non_common", "review_required"}))
             ).sum()
         )
@@ -1961,6 +1990,7 @@ class FmpPipeline:
             "eventStatusCounts": status_counts,
             "exitCandidateCount": status_counts["exit_candidate"],
             "noExitCount": status_counts["no_exit"],
+            "pitWarningCount": status_counts["pit_warning"],
             "reviewRequiredCount": status_counts["review_required"],
             "parserReviewRequiredCount": int(parser_review.sum()),
             "reviewResolvedCount": int(resolved_review.sum()),
@@ -2013,7 +2043,12 @@ class FmpPipeline:
         dedup = list(ds_cfg.get("dedup_keys") or ())
         asset_col = next((k for k in dedup if k != date_col), "")
         mode = ds_cfg.get("mode", "snapshot")
-        snapshot_mode = mode in {"snapshot", "asset_list_snapshot"}
+        snapshot_mode = mode in {
+            "snapshot",
+            "security_master_snapshot",
+            "asset_list_snapshot",
+            "profile_bulk_snapshot",
+        }
         partition_pattern = "snapshot.parquet" if snapshot_mode else "{year}.parquet"
         spec = {
             "source": "fmp",

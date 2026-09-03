@@ -1,19 +1,22 @@
-"""FMP 数据拉取引擎 — 7 种 fetch 模式。
+"""FMP 数据拉取引擎 — 9 种 fetch 模式。
 
 模式:
   snapshot      — 全量快照 (us_acs_info: company-screener + delisted-companies)
   asset_list_snapshot — 资产目录快照 (global_index_info: index-list)
+  reference_snapshot — 历史参考事件快照 (global_symbol_change_event)
   sec_lifecycle — SEC 原文驱动的 PIT 生命周期事件 (us_acs_lifecycle_event)
   exchange_calendar — 交易所休市/早收市事实 (us_exchange_calendar)
   symbol_eod    — 逐标的 EOD 行情 (us_acs_eod: historical-price-eod/full, 窗口分片)
   symbol_mkt_cap — 逐标的市值 (us_acs_mkt_cap: historical-market-capitalization)
-  symbol_event  — 逐标的稀疏事件 (us_acs_dividend_event: dividends)
+  symbol_event  — 逐标的稀疏事件（兼容旧数据集）
+  calendar_event — 全市场日期窗事件（splits-calendar / dividends-calendar）
 """
 
 from __future__ import annotations
 
 import hashlib
 import http.client
+import io
 import json
 import logging
 import os
@@ -40,7 +43,7 @@ logger = logging.getLogger(__name__)
 _CACHE_ROOT = Path(__file__).resolve().parents[4] / ".data" / "raw" / "fmp"
 
 EOD_NUMERIC_COLUMNS = ("open", "high", "low", "close", "volume", "change", "changePercent", "vwap")
-US_ACS_COMMON_FILTER_VERSION = "2026-07-14.v2"
+US_ACS_COMMON_FILTER_VERSION = "2026-08-31.v3"
 _SEC_ACCESSION_RE = re.compile(r"(?<!\d)(\d{10})-?(\d{2})-?(\d{6})(?!\d)")
 _SEC_DISCOVERY_NAME_RE = re.compile(
     r"\b(?:WARRANTS?|RIGHTS?|UNITS?|PREFERRED|PREFERENCE|NOTES?|BONDS?|"
@@ -116,9 +119,52 @@ def _json_sha256(payload: object) -> str:
 def _is_sec_https_url(value: str) -> bool:
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and (
-        host == "sec.gov" or host.endswith(".sec.gov")
+    return parsed.scheme == "https" and (host == "sec.gov" or host.endswith(".sec.gov"))
+
+
+def _canonical_sec_primary_url(value: str) -> str:
+    """把 SEC 官方 ix wrapper 收敛为同 host 的 exact Archive 文档 URL。"""
+    source_url = str(value).strip()
+    parsed = urlparse(source_url)
+    if parsed.path != "/ix":
+        return source_url
+    if (
+        not _is_sec_https_url(source_url)
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in {None, 443}
+        or parsed.params
+    ):
+        raise RuntimeError(f"SEC ix wrapper URL 非法: {value!r}")
+    try:
+        query = parse_qs(
+            parsed.query,
+            keep_blank_values=True,
+            strict_parsing=True,
+        )
+    except ValueError:
+        raise RuntimeError(f"SEC ix wrapper query 非法: {value!r}") from None
+    if set(query) != {"doc"} or len(query["doc"]) != 1 or not query["doc"][0]:
+        raise RuntimeError(f"SEC ix wrapper 缺唯一 exact doc 参数: {value!r}")
+    doc_value = query["doc"][0]
+    parsed_doc = urlparse(doc_value)
+    if (
+        parsed_doc.scheme
+        or parsed_doc.netloc
+        or parsed_doc.params
+        or parsed_doc.query
+        or parsed_doc.fragment
+        or not parsed_doc.path.startswith("/")
+        or unquote(parsed_doc.path) != parsed_doc.path
+    ):
+        raise RuntimeError(f"SEC ix wrapper doc 参数越权: {value!r}")
+    canonical = urljoin(
+        f"{parsed.scheme}://{parsed.netloc}/",
+        parsed_doc.path,
     )
+    # 复用 direct Archive 的完整 accession/path 安全门；页面 fragment 不进入文档身份。
+    _sec_archive_document_identity(canonical)
+    return canonical
 
 
 def _sec_archive_document_identity(value: str) -> tuple[str, str, str, str]:
@@ -145,10 +191,7 @@ def _sec_archive_document_identity(value: str) -> tuple[str, str, str, str]:
         or not re.fullmatch(r"\d{18}", compact_accession)
         or not relative_parts
         or any(
-            not part
-            or part in {".", ".."}
-            or "\\" in part
-            or any(ord(char) < 0x20 for char in part)
+            not part or part in {".", ".."} or "\\" in part or any(ord(char) < 0x20 for char in part)
             for part in relative_parts
         )
     ):
@@ -163,21 +206,14 @@ def _sec_archive_document_identity(value: str) -> tuple[str, str, str, str]:
 
 def _assert_same_sec_archive_root(source_url: str, final_url: str) -> None:
     """拒绝 SEC redirect 离开原 host 或 accession 根。"""
-    source_host, source_cik, source_accession, _ = (
-        _sec_archive_document_identity(source_url)
-    )
-    final_host, final_cik, final_accession, _ = (
-        _sec_archive_document_identity(final_url)
-    )
+    source_host, source_cik, source_accession, _ = _sec_archive_document_identity(source_url)
+    final_host, final_cik, final_accession, _ = _sec_archive_document_identity(final_url)
     if (final_host, final_cik, final_accession) != (
         source_host,
         source_cik,
         source_accession,
     ):
-        raise RuntimeError(
-            "SEC redirect 跨 host/archive CIK/accession 根: "
-            f"{source_url!r} -> {final_url!r}"
-        )
+        raise RuntimeError(f"SEC redirect 跨 host/archive CIK/accession 根: {source_url!r} -> {final_url!r}")
 
 
 def _normalized_html_text(parts: Collection[str]) -> str:
@@ -285,8 +321,7 @@ def _single_index_value(
     normalized = {str(value).strip() for value in values if str(value).strip()}
     if normalized != {expected}:
         raise RuntimeError(
-            f"SEC filing index {label} 不唯一或不匹配: "
-            f"expected={expected!r} actual={sorted(normalized)!r}"
+            f"SEC filing index {label} 不唯一或不匹配: expected={expected!r} actual={sorted(normalized)!r}"
         )
     return expected
 
@@ -337,44 +372,28 @@ def _resolve_sec_primary_document_from_index(
         or parsed_index.fragment
     ):
         raise RuntimeError(f"SEC filing index URL 非法: {index_url!r}")
-    expected_directory = (
-        f"/Archives/edgar/data/{cik_path}/{compact_accession}"
-    )
+    expected_directory = f"/Archives/edgar/data/{cik_path}/{compact_accession}"
     if posixpath.dirname(parsed_index.path) != expected_directory:
-        raise RuntimeError(
-            "SEC filing index URL CIK/accession 目录不匹配: "
-            f"{parsed_index.path!r}"
-        )
+        raise RuntimeError(f"SEC filing index URL CIK/accession 目录不匹配: {parsed_index.path!r}")
     allowed_index_names = {
         f"{accession}-index.htm",
         f"{accession}-index.html",
     }
     if posixpath.basename(parsed_index.path) not in allowed_index_names:
-        raise RuntimeError(
-            f"SEC filing index URL basename 非 exact accession index: {parsed_index.path!r}"
-        )
+        raise RuntimeError(f"SEC filing index URL basename 非 exact accession index: {parsed_index.path!r}")
 
     parser = _SecFilingIndexHtmlParser()
     try:
         parser.feed(index_bytes.decode("utf-8", errors="strict"))
         parser.close()
     except (UnicodeDecodeError, ValueError) as exc:
-        raise RuntimeError(
-            f"SEC filing index HTML 不可严格解析: {type(exc).__name__}"
-        ) from None
+        raise RuntimeError(f"SEC filing index HTML 不可严格解析: {type(exc).__name__}") from None
     if parser.errors:
-        raise RuntimeError(
-            f"SEC filing index HTML 结构错误: {sorted(set(parser.errors))}"
-        )
+        raise RuntimeError(f"SEC filing index HTML 结构错误: {sorted(set(parser.errors))}")
     visible_text = _normalized_html_text(parser.visible_text_parts)
-    official_accessions = {
-        "-".join(match)
-        for match in _SEC_ACCESSION_RE.findall(visible_text)
-    }
+    official_accessions = {"-".join(match) for match in _SEC_ACCESSION_RE.findall(visible_text)}
     official_ciks = {
-        f"{int(value):010d}"
-        for value in re.findall(r"\bCIK\s*:\s*(\d{1,10})\b", visible_text)
-        if int(value) > 0
+        f"{int(value):010d}" for value in re.findall(r"\bCIK\s*:\s*(\d{1,10})\b", visible_text) if int(value) > 0
     }
     official_forms = {
         value.strip().upper()
@@ -383,9 +402,7 @@ def _resolve_sec_primary_document_from_index(
             visible_text,
         )
     }
-    official_filing_dates = set(
-        re.findall(r"\bFiling\s+Date\s+(\d{4}-\d{2}-\d{2})\b", visible_text)
-    )
+    official_filing_dates = set(re.findall(r"\bFiling\s+Date\s+(\d{4}-\d{2}-\d{2})\b", visible_text))
     _single_index_value(
         official_accessions,
         expected=accession,
@@ -399,29 +416,20 @@ def _resolve_sec_primary_document_from_index(
         label="filingDate",
     )
 
-    seq_one_rows = [
-        row
-        for row in parser.rows
-        if row and str(row[0].get("text") or "").strip() == "1"
-    ]
+    seq_one_rows = [row for row in parser.rows if row and str(row[0].get("text") or "").strip() == "1"]
     if len(seq_one_rows) != 1:
-        raise RuntimeError(
-            f"SEC filing index Seq=1 行不唯一: count={len(seq_one_rows)}"
-        )
+        raise RuntimeError(f"SEC filing index Seq=1 行不唯一: count={len(seq_one_rows)}")
     row = seq_one_rows[0]
     if len(row) < 4:
         raise RuntimeError("SEC filing index Seq=1 行列数不足")
     official_type = str(row[3].get("text") or "").strip().upper()
     if official_type != expected_form:
         raise RuntimeError(
-            "SEC filing index Seq=1 Type 与 provider form 不匹配: "
-            f"{official_type!r} != {expected_form!r}"
+            f"SEC filing index Seq=1 Type 与 provider form 不匹配: {official_type!r} != {expected_form!r}"
         )
     anchors = list(row[2].get("anchors") or [])
     if len(anchors) != 1:
-        raise RuntimeError(
-            f"SEC filing index Seq=1 document href 不唯一: count={len(anchors)}"
-        )
+        raise RuntimeError(f"SEC filing index Seq=1 document href 不唯一: count={len(anchors)}")
     href = str(anchors[0].get("href") or "").strip()
     document_name = str(anchors[0].get("text") or "").strip()
     if not href or not document_name or "/" in document_name:
@@ -441,12 +449,7 @@ def _resolve_sec_primary_document_from_index(
             raise RuntimeError("SEC filing index /ix href 缺唯一 exact doc 参数")
         doc_value = query["doc"][0]
         parsed_doc = urlparse(doc_value)
-        if (
-            parsed_doc.scheme
-            or parsed_doc.netloc
-            or parsed_doc.query
-            or parsed_doc.fragment
-        ):
+        if parsed_doc.scheme or parsed_doc.netloc or parsed_doc.query or parsed_doc.fragment:
             raise RuntimeError("SEC filing index /ix doc 参数越权")
         resolved_url = urljoin(index_url, doc_value)
     else:
@@ -465,10 +468,7 @@ def _resolve_sec_primary_document_from_index(
     ):
         raise RuntimeError(f"SEC resolved primary URL 非法: {resolved_url!r}")
     if posixpath.dirname(parsed_resolved.path) != expected_directory:
-        raise RuntimeError(
-            "SEC resolved primary URL 跨 CIK/accession 目录: "
-            f"{parsed_resolved.path!r}"
-        )
+        raise RuntimeError(f"SEC resolved primary URL 跨 CIK/accession 目录: {parsed_resolved.path!r}")
     if posixpath.basename(parsed_resolved.path) != document_name:
         raise RuntimeError(
             "SEC resolved primary basename 与 index document 不一致: "
@@ -511,19 +511,17 @@ def _audit_direct_sec_document(
     filing_date = pd.to_datetime(filing.get("filingDate"), errors="coerce")
     if pd.isna(filing_date):
         raise RuntimeError("SEC direct finalLink provider row 缺合法 filingDate")
-    official_filing_date = (
-        pd.Timestamp(filing_date).normalize().date().isoformat()
-    )
+    official_filing_date = pd.Timestamp(filing_date).normalize().date().isoformat()
     official_form = str(filing.get("formType") or "").strip().upper()
     if not official_form:
         raise RuntimeError("SEC direct finalLink provider row 缺 formType")
-    _, archive_cik, archive_accession, relative_document_path = (
-        _sec_archive_document_identity(final_link)
+    canonical_link = _canonical_sec_primary_url(final_link)
+    _, archive_cik, archive_accession, relative_document_path = _sec_archive_document_identity(
+        canonical_link
     )
     if archive_accession != accession.replace("-", ""):
         raise RuntimeError(
-            "SEC direct finalLink accession 目录不匹配: "
-            f"{archive_accession!r} != {accession.replace('-', '')!r}"
+            f"SEC direct finalLink accession 目录不匹配: {archive_accession!r} != {accession.replace('-', '')!r}"
         )
     document_name = posixpath.basename(relative_document_path)
     return {
@@ -534,7 +532,7 @@ def _audit_direct_sec_document(
         "seq": None,
         "type": official_form,
         "documentName": document_name,
-        "resolvedPrimaryUrl": final_link,
+        "resolvedPrimaryUrl": canonical_link,
     }
 
 
@@ -592,37 +590,25 @@ def fetch_sec_submission_bytes(
         )
         try:
             with urllib.request.urlopen(request_obj, timeout=timeout) as response:
-                final_url = (
-                    str(response.geturl())
-                    if hasattr(response, "geturl")
-                    else source_url
-                )
+                final_url = str(response.geturl()) if hasattr(response, "geturl") else source_url
                 if not _is_sec_https_url(final_url):
-                    raise RuntimeError(
-                        f"SEC finalLink 被重定向到非 SEC HTTPS 地址: {final_url!r}"
-                    )
+                    raise RuntimeError(f"SEC finalLink 被重定向到非 SEC HTTPS 地址: {final_url!r}")
                 if archive_root_url:
                     _assert_same_sec_archive_root(archive_root_url, final_url)
                 body = response.read(max_bytes + 1)
             if len(body) > max_bytes:
-                raise RuntimeError(
-                    f"SEC 原文超过 sec_max_bytes={max_bytes}: {source_url!r}"
-                )
+                raise RuntimeError(f"SEC 原文超过 sec_max_bytes={max_bytes}: {source_url!r}")
             if not body:
                 raise RuntimeError(f"SEC 原文为空: {source_url!r}")
             return body
         except urllib.error.HTTPError as exc:
             last_error = exc
             if exc.code not in {429, 500, 502, 503, 504} or attempt >= max_retries:
-                raise RuntimeError(
-                    f"SEC HTTP {exc.code}: {source_url!r}"
-                ) from None
+                raise RuntimeError(f"SEC HTTP {exc.code}: {source_url!r}") from None
         except retryable as exc:
             last_error = exc
             if attempt >= max_retries:
-                raise RuntimeError(
-                    f"SEC 网络错误 {type(exc).__name__}: {source_url!r}"
-                ) from None
+                raise RuntimeError(f"SEC 网络错误 {type(exc).__name__}: {source_url!r}") from None
         if attempt < max_retries:
             time.sleep(min(2 ** (attempt + 1), 30))
     raise RuntimeError(f"SEC 原文下载失败: {source_url!r}: {last_error}")
@@ -694,6 +680,7 @@ def filter_us_acs_common_stocks(
 
     mark(_bool_col(out, "isEtf"), "isEtf")
     mark(_bool_col(out, "isFund"), "isFund")
+    mark(_bool_col(out, "isAdr"), "isAdr")
     mark(symbol.isin(reference_symbols) | composite_reference_match, "fmp_etf_list")
     mark(symbol.str.contains(r"-(?:P[A-Z0-9]*|PR[A-Z0-9]*|UN|U|WT|WS|W|RT|R)$", regex=True), "symbol_suffix_non_common")
     # NASDAQ 第五字符 W 是权证标记；必须限定为恰好 5 个字母，避免误杀 ACIW/DOW 等普通股。
@@ -717,10 +704,18 @@ def filter_us_acs_common_stocks(
     mark(
         name.str.contains(
             r"\b(?:SENIOR|SUBORDINATED)?\s*NOTES?\b|\bDEBENTURES?\b|\bBONDS?\b"
-            r"|\b(?:SR|SUB|JR)\s+(?:NT|NTS|DB|DEB)\b|\b(?:NT|NTS)\s+(?:DUE|DE)\b",
+            r"|\b(?:SR|SUB|JR)\s+(?:NT|NTS|DB|DEB)\b|\b(?:NT|NTS)\s+(?:DUE|DE)\b"
+            r"|\b(?:NT|NTS)\s+\d{2,4}\b|\b\d+(?:\.\d+)?%\s+.*\b(?:19|20)\d{2}\b",
             regex=True,
         ),
         "name_debt",
+    )
+    mark(
+        name.str.contains(
+            r"\b(?:AMERICAN\s+)?DEPOSITARY\s+(?:SHARES?|RECEIPTS?)\b",
+            regex=True,
+        ),
+        "name_depositary_security",
     )
     mark(name.str.contains(r"\bFUND\b|\bETF\b|EXCHANGE TRADED FUND", regex=True), "name_fund")
     mark(
@@ -768,6 +763,40 @@ def filter_us_acs_common_stocks(
     return filtered, audit
 
 
+def annotate_us_acs_security_classification(
+    info: pd.DataFrame,
+    *,
+    known_non_common_reference: Mapping[str, Collection[str]] | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """在宽证券快照上保留同一过滤器的理由，并对无法判定的退市证券输出未知。"""
+    out = info.copy()
+    _, audit = filter_us_acs_common_stocks(
+        out,
+        known_non_common_reference=known_non_common_reference,
+    )
+    reason_by_symbol = {
+        str(record["symbol"]).strip().upper(): str(record["reason"])
+        for record in audit["excluded_records"]
+    }
+    symbols = _text_col(out, "symbol").str.upper()
+    reasons = symbols.map(reason_by_symbol).fillna("").astype("string")
+    candidate = reasons.eq("").astype("boolean")
+    delisted_only = _text_col(out, "universe_source").eq("delisted-companies")
+    provider_type_unknown = (
+        ~_bool_col(out, "isEtf")
+        & ~_bool_col(out, "isAdr")
+        & ~_bool_col(out, "isFund")
+        & out.get("isEtf", pd.Series(pd.NA, index=out.index)).isna()
+        & out.get("isAdr", pd.Series(pd.NA, index=out.index)).isna()
+        & out.get("isFund", pd.Series(pd.NA, index=out.index)).isna()
+    )
+    candidate = candidate.mask(delisted_only & provider_type_unknown & reasons.eq(""), pd.NA)
+    out["common_stock_filter_reason"] = reasons
+    out["isCommonStockCandidate"] = candidate
+    out["common_stock_filter_version"] = US_ACS_COMMON_FILTER_VERSION
+    return out, audit
+
+
 def normalize_eod_frame(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     if "date" in out.columns:
@@ -789,6 +818,23 @@ def _iter_date_windows(start: str, end: str, *, window_years: int) -> list[tuple
     cursor = start_ts
     while cursor <= end_ts:
         window_end = min(cursor + pd.DateOffset(years=window_years) - pd.Timedelta(days=1), end_ts)
+        windows.append((cursor.date().isoformat(), window_end.date().isoformat()))
+        cursor = window_end + pd.Timedelta(days=1)
+    return windows
+
+
+def _iter_day_windows(start: str, end: str, *, window_days: int) -> list[tuple[str, str]]:
+    """把闭区间切成连续、互不重叠的自然日窗口。"""
+    if window_days <= 0:
+        raise ValueError("window_days 必须为正整数")
+    start_ts = pd.Timestamp(start).normalize()
+    end_ts = pd.Timestamp(end).normalize()
+    if start_ts > end_ts:
+        raise ValueError(f"开始日期晚于结束日期: {start} > {end}")
+    windows: list[tuple[str, str]] = []
+    cursor = start_ts
+    while cursor <= end_ts:
+        window_end = min(cursor + pd.Timedelta(days=window_days - 1), end_ts)
         windows.append((cursor.date().isoformat(), window_end.date().isoformat()))
         cursor = window_end + pd.Timedelta(days=1)
     return windows
@@ -839,14 +885,19 @@ def merge_us_acs_info_sources(
     delisted: pd.DataFrame,
     *,
     as_of_date: pd.Timestamp | date | str,
+    fill_delisted_boolean_false: bool = True,
+    current_source: str = "company-screener",
 ) -> pd.DataFrame:
-    """按字段合并 FMP screener 与 delisted endpoint，并保留字段来源。
+    """按字段合并 FMP 当前证券目录与 delisted endpoint，并保留字段来源。
 
     重叠 symbol 的身份/分类字段以 company-screener 为准；``ipoDate`` 与
     ``delistedDate`` 优先采用 delisted-companies 的非空值。这里记录的日期仅代表
     FMP provider-reported 状态，不等同于交易所正式停牌/退市生效日。
     """
-    screener_rows = _stable_source_rows(screener, source="company-screener")
+    current_source = str(current_source).strip()
+    if not current_source:
+        raise ValueError("current_source 不得为空")
+    screener_rows = _stable_source_rows(screener, source=current_source)
     delisted_rows = _stable_source_rows(delisted, source="delisted-companies")
     as_of = pd.Timestamp(as_of_date).normalize()
 
@@ -883,8 +934,8 @@ def merge_us_acs_info_sources(
         else:
             result[column] = screener_values.where(has_screener, delisted_values)
 
-    result["universe_source"] = "company-screener+delisted-companies"
-    result.loc[has_screener & ~has_delisted, "universe_source"] = "company-screener"
+    result["universe_source"] = f"{current_source}+delisted-companies"
+    result.loc[has_screener & ~has_delisted, "universe_source"] = current_source
     result.loc[has_delisted & ~has_screener, "universe_source"] = "delisted-companies"
 
     for column in ("ipoDate", "delistedDate"):
@@ -903,7 +954,7 @@ def merge_us_acs_info_sources(
             else pd.Series(pd.NA, index=joined.index, dtype=object)
         )
         source_values = pd.Series(pd.NA, index=joined.index, dtype="string")
-        source_values.loc[has_screener & screener_values.notna()] = "fmp:company-screener"
+        source_values.loc[has_screener & screener_values.notna()] = f"fmp:{current_source}"
         source_values.loc[has_delisted & delisted_values.notna()] = "fmp:delisted-companies"
         result[f"{column}_source"] = source_values
 
@@ -919,7 +970,8 @@ def merge_us_acs_info_sources(
     for column in ("isEtf", "isFund", "isActivelyTrading"):
         if column not in result.columns:
             result[column] = pd.NA
-        result.loc[delisted_only & result[column].isna(), column] = False
+        if fill_delisted_boolean_false:
+            result.loc[delisted_only & result[column].isna(), column] = False
 
     result["as_of_date"] = as_of
     return result.sort_values("symbol", kind="mergesort").reset_index(drop=True)
@@ -944,14 +996,12 @@ def _canonical_day_datetime(values: pd.Series, *, column: str) -> pd.Series:
                 )
             except ValueError as exc:
                 raise ValueError(
-                    f"us_acs_info universe freeze {column} 含非 ISO 日期: "
-                    f"index={index!r} value={value!r}"
+                    f"us_acs_info universe freeze {column} 含非 ISO 日期: index={index!r} value={value!r}"
                 ) from exc
             day = parsed_value.date()
         elif isinstance(value, Number) and not isinstance(value, (bool, np.bool_)):
             raise ValueError(
-                f"us_acs_info universe freeze {column} 含数值日期，"
-                f"拒绝猜测 epoch: index={index!r} value={value!r}"
+                f"us_acs_info universe freeze {column} 含数值日期，拒绝猜测 epoch: index={index!r} value={value!r}"
             )
         elif isinstance(value, pd.Timestamp):
             day = value.date()
@@ -971,9 +1021,7 @@ def _canonical_day_datetime(values: pd.Series, *, column: str) -> pd.Series:
     try:
         return pd.Series(parsed, index=values.index, dtype="datetime64[ns]")
     except (OverflowError, TypeError, ValueError) as exc:
-        raise ValueError(
-            f"us_acs_info universe freeze {column} 无法规范化为 datetime64[ns]"
-        ) from exc
+        raise ValueError(f"us_acs_info universe freeze {column} 无法规范化为 datetime64[ns]") from exc
 
 
 def restrict_us_acs_info_to_existing_symbols(
@@ -1022,34 +1070,22 @@ def restrict_us_acs_info_to_existing_symbols(
     current_filtered_symbols = sorted(old_set & filtered_set)
     current_unfiltered_preserved_symbols = sorted((old_set & unfiltered_set) - filtered_set)
     existing_snapshot_carry_forward_symbols = sorted(old_set - unfiltered_set)
-    existing_symbols_sha256 = hashlib.sha256(
-        "\n".join(sorted(old_set)).encode("utf-8")
-    ).hexdigest()
+    existing_symbols_sha256 = hashlib.sha256("\n".join(sorted(old_set)).encode("utf-8")).hexdigest()
 
     filtered_by_symbol = current_filtered.set_index("symbol", drop=False)
     unfiltered_by_symbol = current_all.set_index("symbol", drop=False)
     existing_by_symbol = existing.set_index("symbol", drop=False)
-    output_columns = list(
-        dict.fromkeys(
-            [*current_all.columns, *current_filtered.columns, *existing.columns]
-        )
-    )
+    output_columns = list(dict.fromkeys([*current_all.columns, *current_filtered.columns, *existing.columns]))
     selected_frames = []
     if current_filtered_symbols:
-        selected_frames.append(
-            filtered_by_symbol.loc[current_filtered_symbols].reindex(columns=output_columns)
-        )
+        selected_frames.append(filtered_by_symbol.loc[current_filtered_symbols].reindex(columns=output_columns))
     if current_unfiltered_preserved_symbols:
         selected_frames.append(
-            unfiltered_by_symbol.loc[current_unfiltered_preserved_symbols].reindex(
-                columns=output_columns
-            )
+            unfiltered_by_symbol.loc[current_unfiltered_preserved_symbols].reindex(columns=output_columns)
         )
     if existing_snapshot_carry_forward_symbols:
         selected_frames.append(
-            existing_by_symbol.loc[existing_snapshot_carry_forward_symbols].reindex(
-                columns=output_columns
-            )
+            existing_by_symbol.loc[existing_snapshot_carry_forward_symbols].reindex(columns=output_columns)
         )
     restricted = pd.concat(selected_frames, ignore_index=True, sort=False)
     restricted = restricted.sort_values("symbol", kind="mergesort").reset_index(drop=True)
@@ -1070,15 +1106,11 @@ def restrict_us_acs_info_to_existing_symbols(
             if date_field not in existing.columns:
                 continue
             date_value = row[date_field]
-            date_missing = pd.isna(date_value) or (
-                isinstance(date_value, str) and not date_value.strip()
-            )
+            date_missing = pd.isna(date_value) or (isinstance(date_value, str) and not date_value.strip())
             if date_missing:
                 continue
             source_value = row[source_field] if source_field in existing.columns else pd.NA
-            source_missing = pd.isna(source_value) or (
-                isinstance(source_value, str) and not source_value.strip()
-            )
+            source_missing = pd.isna(source_value) or (isinstance(source_value, str) and not source_value.strip())
             if source_missing:
                 legacy_provenance_gaps.append(
                     {
@@ -1088,9 +1120,7 @@ def restrict_us_acs_info_to_existing_symbols(
                         "reason": "pre_provenance_snapshot",
                     }
                 )
-    legacy_provenance_gaps.sort(
-        key=lambda item: (item["symbol"], item["date_field"], item["source_field"])
-    )
+    legacy_provenance_gaps.sort(key=lambda item: (item["symbol"], item["date_field"], item["source_field"]))
 
     dropped_new = sorted(filtered_set - old_set)
     return restricted, {
@@ -1173,8 +1203,18 @@ class FmpFetcher:
         mode = ds_cfg.get("mode", "snapshot")
         if mode == "snapshot":
             yield from self._fetch_snapshot(name, ds_cfg)
+        elif mode == "reference_snapshot":
+            yield from self._fetch_reference_snapshot(name, ds_cfg)
+        elif mode == "paginated_reference_snapshot":
+            yield from self._fetch_paginated_reference_snapshot(name, ds_cfg)
+        elif mode == "sec_registration_class":
+            yield from self._fetch_sec_registration_class(name, ds_cfg)
+        elif mode == "security_master_snapshot":
+            yield from self._fetch_security_master_snapshot(name, ds_cfg)
         elif mode == "asset_list_snapshot":
             yield from self._fetch_asset_list_snapshot(name, ds_cfg)
+        elif mode == "profile_bulk_snapshot":
+            yield from self._fetch_profile_bulk_snapshot(name, ds_cfg)
         elif mode == "sec_lifecycle":
             yield from self._fetch_sec_lifecycle(name, ds_cfg, skip_check)
         elif mode == "exchange_calendar":
@@ -1197,8 +1237,124 @@ class FmpFetcher:
                 skip_check,
                 incremental_start,
             )
+        elif mode == "calendar_event":
+            yield from self._fetch_calendar_event(
+                name,
+                ds_cfg,
+                incremental_start,
+            )
         else:
             raise ValueError(f"未知 mode: {mode}")
+
+
+    # ── sec_registration_class: 8-A12B 注册证券类别 (从 SEC 正文提取) ──────
+
+    def _fetch_sec_registration_class(
+        self,
+        name: str,
+        ds_cfg: dict,
+    ) -> Iterator[FetchResult]:
+        """抓取 8-A12B 申报正文, 提取"注册的证券类别"与"上市交易所"。
+
+        为什么必须读正文: FMP 的 SEC 索引只给 symbol/cik/filingDate/formType/link,
+        没有证券类别。而 8-A12B 是**按证券类别**注册的 —— AAPL 2014-11-12 那份注册的是
+        "1.000% Notes due 2022 / 1.625% Notes due 2026" (债券), APEN 2012-10-18 那份注册的
+        是 "Class A Common Stock, $0.001 par value" (股权)。不读正文就只能靠启发式
+        ("该证券是否只有一份申报"/"申报前是否仙股价"), 两者都有误判。
+
+        raw 只存提取到的原文片段, 不做"是否股权"的判定 —— 那是 matrix 层的派生。
+        """
+        source_dir = str(ds_cfg.get("source_raw_dir", "")).strip()
+        if not source_dir:
+            raise ValueError("sec_registration_class 缺 source_raw_dir")
+        root = self.cache_root / source_dir
+        files = sorted(root.rglob("*.parquet"))
+        if not files:
+            raise RuntimeError(f"{source_dir} 无 parquet, 请先拉取 8-A12B 索引")
+        index = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+        base_form = str(ds_cfg.get("base_form", "8-A12B")).strip().upper()
+        index = index[index["formType"].astype("string").str.strip().str.upper().eq(base_form)]
+        universe = set(self._load_universe(ds_cfg)) if bool(ds_cfg.get("filter_to_universe", True)) else None
+        if universe is not None:
+            index = index[index["symbol"].astype("string").str.strip().str.upper().isin(universe)]
+        index = index.dropna(subset=["link"]).drop_duplicates(subset=["link"])
+        if index.empty:
+            raise RuntimeError(f"{name}: 过滤后无待抓取申报")
+        agent = str(ds_cfg.get("sec_user_agent", "")).strip()
+        if not agent:
+            raise ValueError("sec_registration_class 必须声明 sec_user_agent (SEC 要求)")
+        min_interval = float(ds_cfg.get("sec_min_interval_seconds", 0.2))
+        max_failures = int(ds_cfg.get("max_document_failures", 200))
+        total = len(index)
+        logger.info("%s: 待抓取 8-A12B 申报 %d 份", name, total)
+
+        records: list[dict[str, Any]] = []
+        failures = 0
+        last_call = 0.0
+        for position, row in enumerate(index.itertuples(index=False), start=1):
+            for _ in range(2):
+                wait = min_interval - (time.monotonic() - last_call)
+                if wait > 0:
+                    time.sleep(wait)
+                last_call = time.monotonic()
+                break
+            try:
+                document_url = _sec_primary_document(str(row.link), agent)
+                wait = min_interval - (time.monotonic() - last_call)
+                if wait > 0:
+                    time.sleep(wait)
+                last_call = time.monotonic()
+                class_text, exchange_text = _sec_registration_fields(document_url, agent)
+            except Exception as exc:                      # noqa: BLE001
+                failures += 1
+                if failures > max_failures:
+                    raise RuntimeError(
+                        f"{name}: 文档抓取失败累计 {failures} 份, 超过上限 {max_failures}"
+                    ) from exc
+                logger.warning("%s: %s 抓取失败 (%s)", name, row.link, str(exc)[:120])
+                continue
+            records.append(
+                {
+                    "symbol": str(row.symbol),
+                    "cik": str(row.cik),
+                    "filingDate": pd.Timestamp(row.filingDate).normalize(),
+                    "formType": str(row.formType),
+                    "link": str(row.link),
+                    "documentUrl": document_url or "",
+                    "registeredClassText": class_text or "",
+                    "exchangeText": exchange_text or "",
+                }
+            )
+            if position % 250 == 0:
+                logger.info("%s: 进度 %d/%d (失败 %d)", name, position, total, failures)
+
+        if not records:
+            raise RuntimeError(f"{name}: 未取到任何申报正文")
+        frame = pd.DataFrame.from_records(records)
+        empty_class = int(frame["registeredClassText"].eq("").sum())
+        logger.info(
+            "%s: 完成 %d 份, 抓取失败 %d 份, 类别为空 %d 份",
+            name, len(frame), failures, empty_class,
+        )
+        meta = {
+            "dataset": name,
+            "source": "sec",
+            "requestedFilings": int(total),
+            "fetchedFilings": int(len(frame)),
+            "documentFailures": int(failures),
+            "emptyClassText": empty_class,
+            "asOfDate": date.today().isoformat(),
+            "providerScope": (
+                "SEC EDGAR 8-A12B primary document; registered class text is verbatim, "
+                "equity/non-equity classification is a matrix-layer derivation"
+            ),
+        }
+        yield FetchResult(
+            frame,
+            year=None,
+            dataset=name,
+            metadata={"snapshot": True, "sidecars": {"snapshot_meta.json": meta}},
+        )
 
     # ── snapshot: us_acs_info ──────────────────────────────
 
@@ -1219,6 +1375,7 @@ class FmpFetcher:
             include_fund=include_fund,
             limit=screener_limit,
             sleep=sleep,
+            fail_on_limit=bool(ds_cfg.get("fail_on_screener_limit", False)),
         )
         if screener.empty:
             raise RuntimeError("company-screener universe 为空")
@@ -1229,13 +1386,29 @@ class FmpFetcher:
                 max_pages=delisted_max_pages,
                 page_limit=delisted_page_limit,
                 sleep=sleep,
+                fail_on_page_cap=bool(ds_cfg.get("fail_on_delisted_page_cap", False)),
             )
         current_unfiltered = merge_us_acs_info_sources(
             screener,
             delisted,
             as_of_date=pd.Timestamp(date.today()),
+            fill_delisted_boolean_false=bool(
+                ds_cfg.get("fill_delisted_boolean_false", True)
+            ),
         )
         info = current_unfiltered
+        classification_audit = None
+
+        if ds_cfg.get("emit_classification_labels", False):
+            classification_reference = (
+                fetch_fmp_etf_reference()
+                if ds_cfg.get("exclude_fmp_etf_list", True)
+                else {}
+            )
+            info, classification_audit = annotate_us_acs_security_classification(
+                info,
+                known_non_common_reference=classification_reference,
+            )
 
         if not include_non_common:
             reference = fetch_fmp_etf_reference() if ds_cfg.get("exclude_fmp_etf_list", True) else {}
@@ -1264,6 +1437,7 @@ class FmpFetcher:
             "mergeContract": "company-screener identity + delisted date-field priority",
             "providerDateSemantics": "provider-reported; not official exchange/SEC status",
             "filterAudit": audit if not include_non_common else None,
+            "classificationAudit": classification_audit,
             "universeFreeze": universe_freeze,
         }
         yield FetchResult(
@@ -1273,12 +1447,169 @@ class FmpFetcher:
             metadata={
                 "snapshot": True,
                 "filter_audit": audit if not include_non_common else None,
+                "classification_audit": classification_audit,
                 "universe_freeze": universe_freeze,
                 "sidecars": {"snapshot_meta.json": snapshot_meta},
             },
         )
 
     # ── asset_list_snapshot: global_index_info ─────────────
+
+    def _fetch_reference_snapshot(
+        self,
+        name: str,
+        ds_cfg: dict,
+        payload: list | None = None,
+    ) -> Iterator[FetchResult]:
+        """获取有历史事件日期、但由 provider 整体返回的参考快照。"""
+        endpoint = str(ds_cfg.get("endpoint", "")).strip()
+        if not endpoint:
+            raise ValueError("reference_snapshot 缺 endpoint")
+        params = dict(ds_cfg.get("params", {}))
+        payload_was_paginated = payload is not None
+        if payload is None:
+            payload = request(endpoint, params, max_retries=8, timeout=90)
+        if not isinstance(payload, list):
+            raise RuntimeError(
+                f"{endpoint} 必须返回 list，实际 {type(payload).__name__}"
+            )
+        if not payload:
+            raise RuntimeError(f"{endpoint} 返回空快照")
+        if any(not isinstance(row, Mapping) for row in payload):
+            raise RuntimeError(f"{endpoint} 含非对象记录")
+        configured_limit = int(params.get("limit", 0) or 0)
+        if (
+            payload_was_paginated is False
+            and configured_limit > 0
+            and bool(ds_cfg.get("fail_on_limit", False))
+            and len(payload) >= configured_limit
+        ):
+            raise RuntimeError(
+                f"{endpoint} 返回 {len(payload)} 行，触及 limit={configured_limit}，"
+                "无法证明历史完整"
+            )
+
+        frame = pd.json_normalize(payload)
+        required_fields = tuple(
+            str(field)
+            for field in ds_cfg.get("required_raw_fields", ())
+        )
+        missing = sorted(set(required_fields).difference(frame.columns))
+        if missing:
+            raise RuntimeError(f"{endpoint} 缺必要字段: {missing}")
+        for column in ds_cfg.get("symbol_fields", ()):
+            if column not in frame.columns:
+                raise RuntimeError(f"{endpoint} 缺 symbol 字段: {column}")
+            frame[column] = (
+                frame[column].astype("string").str.strip().str.upper()
+            )
+            if frame[column].isna().any() or frame[column].eq("").any():
+                raise RuntimeError(f"{endpoint} 含空 {column}")
+        for column in ds_cfg.get("date_fields", ()):
+            if column not in frame.columns:
+                raise RuntimeError(f"{endpoint} 缺日期字段: {column}")
+            parsed = pd.to_datetime(frame[column], errors="coerce").dt.normalize()
+            if parsed.isna().any():
+                raise RuntimeError(f"{endpoint} 含非法 {column}")
+            frame[column] = parsed
+
+        dedup_keys = tuple(str(key) for key in ds_cfg.get("dedup_keys", ()))
+        if dedup_keys:
+            missing_keys = sorted(set(dedup_keys).difference(frame.columns))
+            if missing_keys:
+                raise RuntimeError(f"{endpoint} 缺去重键字段: {missing_keys}")
+            duplicate = frame.duplicated(list(dedup_keys), keep=False)
+            if duplicate.any():
+                sample = frame.loc[duplicate, list(dedup_keys)].head(20)
+                raise RuntimeError(
+                    f"{endpoint} 事件键重复: {sample.to_dict(orient='records')}"
+                )
+
+        frame["source_endpoint"] = f"fmp:stable/{endpoint}"
+        frame["snapshot_as_of_date"] = pd.Timestamp(date.today())
+        sort_keys = [
+            key
+            for key in ("date", "oldSymbol", "newSymbol", "companyName")
+            if key in frame.columns
+        ]
+        if sort_keys:
+            frame = frame.sort_values(sort_keys, kind="mergesort")
+        frame = frame.reset_index(drop=True)
+        event_date = frame["date"] if "date" in frame.columns else None
+        meta = {
+            "dataset": name,
+            "source": "fmp",
+            "endpoint": endpoint,
+            "params": params,
+            "asOfDate": date.today().isoformat(),
+            "rows": int(len(frame)),
+            "eventDateMin": (
+                pd.Timestamp(event_date.min()).strftime("%Y-%m-%d")
+                if event_date is not None
+                else None
+            ),
+            "eventDateMax": (
+                pd.Timestamp(event_date.max()).strftime("%Y-%m-%d")
+                if event_date is not None
+                else None
+            ),
+            "providerScope": (
+                "current full-history reference snapshot; event date is historical, "
+                "snapshot itself is not versioned PIT"
+            ),
+        }
+        yield FetchResult(
+            frame,
+            year=None,
+            dataset=name,
+            metadata={
+                "snapshot": True,
+                "sidecars": {"snapshot_meta.json": meta},
+            },
+        )
+
+    def _fetch_paginated_reference_snapshot(
+        self,
+        name: str,
+        ds_cfg: dict,
+    ) -> Iterator[FetchResult]:
+        """分页拉取整体参考快照 (provider 按 page/limit 切分, 无日期窗口)。
+
+        fail-closed: 必须读到一页短于 page_limit 才认定历史完整; 触及 max_pages
+        仍是满页则报错, 不接受可能被截断的快照。
+        """
+        endpoint = str(ds_cfg.get("endpoint", "")).strip()
+        if not endpoint:
+            raise ValueError("paginated_reference_snapshot 缺 endpoint")
+        page_limit = int(ds_cfg.get("page_limit", 1000) or 1000)
+        max_pages = int(ds_cfg.get("max_pages", 100) or 100)
+        base_params = dict(ds_cfg.get("params", {}))
+        rows: list[Mapping] = []
+        pages = 0
+        complete = False
+        for page in range(max_pages):
+            params = dict(base_params)
+            params["page"] = page
+            params["limit"] = page_limit
+            chunk = request(endpoint, params, max_retries=8, timeout=90)
+            if not isinstance(chunk, list):
+                raise RuntimeError(
+                    f"{endpoint} page={page} 必须返回 list，"
+                    f"实际 {type(chunk).__name__}"
+                )
+            pages += 1
+            rows.extend(chunk)
+            if len(chunk) < page_limit:
+                complete = True
+                break
+        if not complete:
+            raise RuntimeError(
+                f"{endpoint} 连续 {pages} 页均为满页 (page_limit={page_limit})，"
+                f"触及 max_pages={max_pages}，无法证明历史完整"
+            )
+        if not rows:
+            raise RuntimeError(f"{endpoint} 返回空快照")
+        yield from self._fetch_reference_snapshot(name, ds_cfg, payload=rows)
 
     def _fetch_asset_list_snapshot(
         self,
@@ -1290,9 +1621,7 @@ class FmpFetcher:
             raise ValueError("asset_list_snapshot 缺 endpoint")
         payload = request(endpoint, {}, max_retries=8, timeout=90)
         if not isinstance(payload, list):
-            raise RuntimeError(
-                f"{endpoint} 必须返回 list，实际 {type(payload).__name__}"
-            )
+            raise RuntimeError(f"{endpoint} 必须返回 list，实际 {type(payload).__name__}")
         if not payload:
             raise RuntimeError(f"{endpoint} 返回空目录")
         if any(not isinstance(row, Mapping) for row in payload):
@@ -1304,13 +1633,9 @@ class FmpFetcher:
         frame["symbol"] = frame["symbol"].astype("string").str.strip().str.upper()
         if frame["symbol"].isna().any() or frame["symbol"].eq("").any():
             raise RuntimeError(f"{endpoint} 含空 symbol")
-        duplicates = frame.loc[
-            frame["symbol"].duplicated(keep=False), "symbol"
-        ].astype(str)
+        duplicates = frame.loc[frame["symbol"].duplicated(keep=False), "symbol"].astype(str)
         if not duplicates.empty:
-            raise RuntimeError(
-                f"{endpoint} symbol 重复: {sorted(duplicates.unique())[:20]}"
-            )
+            raise RuntimeError(f"{endpoint} symbol 重复: {sorted(duplicates.unique())[:20]}")
         asset_type = str(ds_cfg.get("asset_type", "")).strip()
         if asset_type:
             frame["asset_type"] = asset_type
@@ -1342,6 +1667,203 @@ class FmpFetcher:
             },
         )
 
+    def _fetch_profile_bulk_parts(
+        self,
+        endpoint: str,
+        parts: list[int],
+    ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+        frames: list[pd.DataFrame] = []
+        part_stats: list[dict[str, Any]] = []
+        for part in parts:
+            payload = request(endpoint, {"part": part}, max_retries=8, timeout=180)
+            if not isinstance(payload, str):
+                raise RuntimeError(
+                    f"{endpoint} part={part} 必须返回 CSV 文本，实际 {type(payload).__name__}"
+                )
+            frame = pd.read_csv(
+                io.StringIO(payload),
+                low_memory=False,
+                dtype={
+                    "symbol": "string",
+                    "cik": "string",
+                    "isin": "string",
+                    "cusip": "string",
+                },
+            )
+            if "symbol" not in frame.columns:
+                raise RuntimeError(f"{endpoint} part={part} 缺 symbol 字段")
+            frames.append(frame)
+            part_stats.append({"part": part, "rows": int(len(frame))})
+        return pd.concat(frames, ignore_index=True, sort=False), part_stats
+
+    def _fetch_profile_bulk_snapshot(
+        self,
+        name: str,
+        ds_cfg: dict,
+    ) -> Iterator[FetchResult]:
+        """落地 Profile 身份快照；可复用已抓取的全证券主表避免重复下载。"""
+        endpoint = str(ds_cfg.get("endpoint", "profile-bulk")).strip()
+        parts = [int(value) for value in ds_cfg.get("parts", [0, 1, 2, 3])]
+        if not parts or len(parts) != len(set(parts)) or min(parts) < 0:
+            raise ValueError("profile_bulk_snapshot parts 必须是非负且不重复的整数列表")
+        source_dataset = str(ds_cfg.get("source_dataset", "")).strip()
+        if source_dataset:
+            source_filename = str(ds_cfg.get("source_filename", "snapshot.parquet"))
+            source_path = self.cache_root / source_dataset / source_filename
+            if not source_path.is_file():
+                raise RuntimeError(f"profile bulk source dataset 不存在: {source_path}")
+            profile = pd.read_parquet(source_path)
+            part_stats: list[dict[str, Any]] = []
+            source_stats: dict[str, Any] | None = {
+                "dataset": source_dataset,
+                "file": source_filename,
+                "rows": int(len(profile)),
+            }
+        else:
+            profile, part_stats = self._fetch_profile_bulk_parts(endpoint, parts)
+            source_stats = None
+        profile = _stable_source_rows(profile, source="profile-bulk")
+        required_fields = tuple(
+            str(field) for field in ds_cfg.get(
+                "required_raw_fields",
+                ("symbol", "cik", "isin", "cusip", "isEtf", "isAdr", "isFund"),
+            )
+        )
+        missing = [field for field in required_fields if field not in profile.columns]
+        if missing:
+            raise RuntimeError(f"{endpoint} 缺必要字段: {missing}")
+        profile["symbol"] = profile["symbol"].astype("string").str.strip().str.upper()
+        for column in ("isEtf", "isAdr", "isFund"):
+            if column in profile.columns:
+                profile[column] = _nullable_boolean(profile[column], column=column)
+
+        universe_dataset = str(ds_cfg.get("universe_dataset", "")).strip()
+        if universe_dataset:
+            universe_filename = str(ds_cfg.get("universe_filename", "snapshot.parquet"))
+            universe_path = self.cache_root / universe_dataset / universe_filename
+            if not universe_path.is_file():
+                raise RuntimeError(f"profile bulk universe 不存在: {universe_path}")
+            universe = pd.read_parquet(universe_path, columns=["symbol"])
+            allowed = set(
+                universe["symbol"].dropna().astype(str).str.strip().str.upper()
+            )
+            before = len(profile)
+            profile = profile.loc[profile["symbol"].isin(allowed)].copy()
+            universe_stats = {
+                "dataset": universe_dataset,
+                "symbols": len(allowed),
+                "profileRowsBeforeFilter": before,
+                "profileRowsAfterFilter": int(len(profile)),
+                "missingProfileSymbols": int(len(allowed - set(profile["symbol"].astype(str)))),
+            }
+        else:
+            universe_stats = None
+        if "source_endpoint" not in profile.columns:
+            profile["source_endpoint"] = f"fmp:stable/{endpoint}"
+        else:
+            profile["source_endpoint"] = profile["source_endpoint"].fillna(
+                f"fmp:stable/{endpoint}"
+            )
+        profile["as_of_date"] = pd.Timestamp(date.today())
+        profile = profile.sort_values("symbol", kind="mergesort").reset_index(drop=True)
+        meta = {
+            "dataset": name,
+            "source": "fmp",
+            "endpoint": endpoint,
+            "parts": part_stats,
+            "asOfDate": date.today().isoformat(),
+            "rows": int(len(profile)),
+            "symbols": int(profile["symbol"].nunique()),
+            "universe": universe_stats,
+            "sourceDataset": source_stats,
+            "providerScope": "current profile bulk snapshot; not historical security identity",
+        }
+        yield FetchResult(
+            profile,
+            year=None,
+            dataset=name,
+            metadata={
+                "snapshot": True,
+                "sidecars": {"snapshot_meta.json": meta},
+            },
+        )
+
+    def _fetch_security_master_snapshot(
+        self,
+        name: str,
+        ds_cfg: dict,
+    ) -> Iterator[FetchResult]:
+        """以完整 Profile Bulk 当前目录加 delisted-companies 构建宽证券主表。"""
+        endpoint = str(ds_cfg.get("endpoint", "profile-bulk")).strip()
+        parts = [int(value) for value in ds_cfg.get("parts", [0, 1, 2, 3])]
+        if not parts or len(parts) != len(set(parts)) or min(parts) < 0:
+            raise ValueError("security_master_snapshot parts 必须是非负且不重复的整数列表")
+        profile, part_stats = self._fetch_profile_bulk_parts(endpoint, parts)
+        profile = _stable_source_rows(profile, source="profile-bulk")
+        required = {"symbol", "exchange", "isEtf", "isAdr", "isFund", "isActivelyTrading"}
+        missing = sorted(required - set(profile.columns))
+        if missing:
+            raise RuntimeError(f"{endpoint} 构建证券主表缺字段: {missing}")
+        profile["symbol"] = profile["symbol"].astype("string").str.strip().str.upper()
+        profile["exchange"] = profile["exchange"].astype("string").str.strip().str.upper()
+        for column in ("isEtf", "isAdr", "isFund", "isActivelyTrading"):
+            profile[column] = _nullable_boolean(profile[column], column=column)
+        exchanges = {
+            str(value).strip().upper()
+            for value in ds_cfg.get("exchanges", ["NASDAQ", "NYSE", "AMEX"])
+        }
+        if not exchanges:
+            raise ValueError("security_master_snapshot exchanges 不得为空")
+        current = profile.loc[profile["exchange"].isin(exchanges)].copy()
+        if current.empty:
+            raise RuntimeError(f"{endpoint} 在目标交易所 {sorted(exchanges)} 上无证券")
+        current["exchangeShortName"] = current["exchange"]
+        current["source_endpoint"] = f"fmp:stable/{endpoint}"
+
+        delisted = self._fetch_delisted_universe(
+            exchanges,
+            max_pages=int(ds_cfg.get("delisted_max_pages", 1000)),
+            page_limit=int(ds_cfg.get("delisted_page_limit", 100)),
+            sleep=float(ds_cfg.get("sleep", 0.15)),
+            fail_on_page_cap=bool(ds_cfg.get("fail_on_delisted_page_cap", False)),
+        )
+        info = merge_us_acs_info_sources(
+            current,
+            delisted,
+            as_of_date=pd.Timestamp(date.today()),
+            fill_delisted_boolean_false=False,
+            current_source="profile-bulk",
+        )
+        reference = (
+            fetch_fmp_etf_reference()
+            if ds_cfg.get("exclude_fmp_etf_list", True)
+            else {}
+        )
+        info, classification_audit = annotate_us_acs_security_classification(
+            info,
+            known_non_common_reference=reference,
+        )
+        meta = {
+            "dataset": name,
+            "source": "fmp",
+            "endpoint": endpoint,
+            "parts": part_stats,
+            "asOfDate": date.today().isoformat(),
+            "rows": int(len(info)),
+            "symbols": int(info["symbol"].nunique()),
+            "currentRowsOnTargetExchanges": int(len(current)),
+            "delistedRowsOnTargetExchanges": int(len(delisted)),
+            "mergeContract": "profile-bulk current identity + delisted date-field priority",
+            "classificationAudit": classification_audit,
+            "providerScope": "current profile identity plus provider delisted history; NON_PIT",
+        }
+        yield FetchResult(
+            info,
+            year=None,
+            dataset=name,
+            metadata={"snapshot": True, "sidecars": {"snapshot_meta.json": meta}},
+        )
+
     # ── exchange_calendar: us_exchange_calendar ───────────
 
     def _fetch_exchange_calendar(self, name: str, ds_cfg: dict) -> Iterator[FetchResult]:
@@ -1349,7 +1871,13 @@ class FmpFetcher:
         if not exchanges or len(exchanges) != len(set(exchanges)):
             raise ValueError("exchange_calendar exchanges 必须是非空且不重复的列表")
         date_from = str(ds_cfg.get("start_date", "2005-01-01"))
-        date_to = str(ds_cfg.get("end_date") or date.today().isoformat())
+        future_days = int(ds_cfg.get("future_days", 0))
+        if future_days < 0:
+            raise ValueError("exchange_calendar future_days 不得为负")
+        default_end = (
+            pd.Timestamp(date.today()) + pd.Timedelta(days=future_days)
+        ).date().isoformat()
+        date_to = str(ds_cfg.get("end_date") or default_end)
         start_ts = pd.Timestamp(date_from).normalize()
         end_ts = pd.Timestamp(date_to).normalize()
         if start_ts > end_ts:
@@ -1509,6 +2037,7 @@ class FmpFetcher:
         include_fund: bool,
         limit: int,
         sleep: float,
+        fail_on_limit: bool = False,
     ) -> pd.DataFrame:
         rows: list[dict[str, Any]] = []
         for i, exchange in enumerate(exchanges):
@@ -1522,6 +2051,10 @@ class FmpFetcher:
                 raise RuntimeError(f"company-screener 返回非 list: {type(data).__name__}")
             rows.extend(data)
             logger.info("screener %s: %d rows", exchange, len(data))
+            if fail_on_limit and len(data) >= limit:
+                raise RuntimeError(
+                    f"company-screener {exchange} 命中 limit={limit}，拒绝发布可能截断的 universe"
+                )
             if sleep and i < len(exchanges) - 1:
                 time.sleep(sleep)
         return pd.json_normalize(rows) if rows else pd.DataFrame()
@@ -1533,13 +2066,16 @@ class FmpFetcher:
         max_pages: int,
         page_limit: int,
         sleep: float,
+        fail_on_page_cap: bool = False,
     ) -> pd.DataFrame:
         rows: list[dict[str, Any]] = []
+        exhausted = False
         for page in range(max_pages):
             data = request("delisted-companies", {"page": page, "limit": page_limit}, max_retries=8)
             if not isinstance(data, list):
                 raise RuntimeError(f"delisted-companies 返回非 list: {type(data).__name__}")
             if not data:
+                exhausted = True
                 break
             page_df = pd.json_normalize(data)
             if "delistedDate" in page_df.columns:
@@ -1549,6 +2085,10 @@ class FmpFetcher:
                 rows.extend(filtered.to_dict("records"))
             if sleep:
                 time.sleep(sleep)
+        if fail_on_page_cap and not exhausted:
+            raise RuntimeError(
+                f"delisted-companies 命中 max_pages={max_pages}，拒绝发布可能截断的 universe"
+            )
         return pd.json_normalize(rows) if rows else pd.DataFrame()
 
     # ── sec_lifecycle: us_acs_lifecycle_event ───────────────
@@ -1575,9 +2115,7 @@ class FmpFetcher:
         universe_filename = str(ds_cfg.get("universe_filename", "snapshot.parquet")).strip()
         universe_path = self.cache_root / universe_dataset / universe_filename
         if not universe_path.is_file():
-            raise RuntimeError(
-                f"SEC lifecycle universe 不存在: {universe_path}，请先运行 {universe_dataset}"
-            )
+            raise RuntimeError(f"SEC lifecycle universe 不存在: {universe_path}，请先运行 {universe_dataset}")
         info = pd.read_parquet(universe_path)
         if "symbol" not in info.columns:
             raise RuntimeError(f"SEC lifecycle universe 缺 symbol: {universe_path}")
@@ -1666,9 +2204,7 @@ class FmpFetcher:
             "sourceUniverseSha256": _symbol_set_sha256(source_symbols),
             "candidateCount": len(candidates),
             "candidateSha256": _symbol_set_sha256(candidates),
-            "candidateReasons": {
-                symbol: sorted(values) for symbol, values in sorted(reasons.items())
-            },
+            "candidateReasons": {symbol: sorted(values) for symbol, values in sorted(reasons.items())},
             "candidateDiscoveryHints": candidate_hints,
             "candidateReasonCounts": dict(sorted(reason_counts.items())),
             "discoveryOnlyFields": [
@@ -1733,18 +2269,12 @@ class FmpFetcher:
         }
         required_accessions = {
             str(symbol).strip().upper(): sorted(
-                {
-                    str(value).strip()
-                    for value in accession_values
-                    if str(value).strip()
-                }
+                {str(value).strip() for value in accession_values if str(value).strip()}
             )
             for symbol, accession_values in (ds_cfg.get("required_accessions", {}) or {}).items()
         }
         external_by_symbol = ds_cfg.get("required_external_sec_filings", {}) or {}
-        required_symbols = self._configured_symbols(ds_cfg.get("required_symbols", ())) | set(
-            statuses
-        )
+        required_symbols = self._configured_symbols(ds_cfg.get("required_symbols", ())) | set(statuses)
 
         def parse_discovery_date(value: Any, *, label: str) -> pd.Timestamp | None:
             if value is None or str(value).strip() in {"", "None", "NaT"}:
@@ -1790,23 +2320,18 @@ class FmpFetcher:
                 if delisted is not None
                 else None
             )
-            needs_identity = (
-                statuses.get(symbol) == "non_common"
-                or any(
-                    value in symbol_reasons
-                    for value in (
-                        "provider_name_document_discovery_only",
-                        "symbol_shape_document_discovery_only",
-                    )
+            needs_identity = statuses.get(symbol) == "non_common" or any(
+                value in symbol_reasons
+                for value in (
+                    "provider_name_document_discovery_only",
+                    "symbol_shape_document_discovery_only",
                 )
             )
 
             external_rows: list[dict[str, Any]] = []
             for configured in external_by_symbol.get(symbol, ()):
                 if symbol not in required_symbols:
-                    raise ValueError(
-                        f"{symbol} 非 required symbol，不允许 required_external_sec_filings"
-                    )
+                    raise ValueError(f"{symbol} 非 required symbol，不允许 required_external_sec_filings")
                 row = dict(configured)
                 row_symbol = str(row.get("symbol") or symbol).strip().upper()
                 if row_symbol != symbol:
@@ -1846,17 +2371,13 @@ class FmpFetcher:
                 )
                 if window is not None:
                     left, right = window
-                    queries.append(
-                        {"purpose": "lifecycle_anchor", "from": left, "to": right}
-                    )
+                    queries.append({"purpose": "lifecycle_anchor", "from": left, "to": right})
             if needs_identity and not external_rows:
                 if ipo is not None:
                     window = bounded_window(ipo, 366, 366)
                     if window is not None:
                         left, right = window
-                        queries.append(
-                            {"purpose": "identity_ipo", "from": left, "to": right}
-                        )
+                        queries.append({"purpose": "identity_ipo", "from": left, "to": right})
                 identity_to = min(end, anchor) if anchor is not None else end
                 identity_from = max(
                     start,
@@ -1871,12 +2392,8 @@ class FmpFetcher:
                         }
                     )
             if not queries and not external_rows:
-                raise RuntimeError(
-                    f"{symbol} 无 bounded query plan；显式候选必须提供 discovery anchor"
-                )
-            unique_queries = {
-                (item["purpose"], item["from"], item["to"]): item for item in queries
-            }
+                raise RuntimeError(f"{symbol} 无 bounded query plan；显式候选必须提供 discovery anchor")
+            unique_queries = {(item["purpose"], item["from"], item["to"]): item for item in queries}
             plan = {
                 "symbol": symbol,
                 "route": (
@@ -1890,15 +2407,9 @@ class FmpFetcher:
                 "requiredStatus": statuses.get(symbol),
                 "requiredAccessions": required_accessions.get(symbol, []),
                 "anchorSource": anchor_source,
-                "anchorDateDiscoveryOnly": (
-                    anchor.date().isoformat() if anchor is not None else None
-                ),
-                "providerDelistedDateDiscoveryOnly": (
-                    delisted.date().isoformat() if delisted is not None else None
-                ),
-                "providerIpoDateDiscoveryOnly": (
-                    ipo.date().isoformat() if ipo is not None else None
-                ),
+                "anchorDateDiscoveryOnly": (anchor.date().isoformat() if anchor is not None else None),
+                "providerDelistedDateDiscoveryOnly": (delisted.date().isoformat() if delisted is not None else None),
+                "providerIpoDateDiscoveryOnly": (ipo.date().isoformat() if ipo is not None else None),
                 "needsIdentityEvidence": needs_identity,
                 "indexQueries": [unique_queries[key] for key in sorted(unique_queries)],
                 "requiredExternalSecFilings": sorted(
@@ -1950,10 +2461,7 @@ class FmpFetcher:
             )
             request_count += 1
             if not isinstance(payload, list):
-                raise RuntimeError(
-                    f"{symbol} {endpoint} page={page} 必须返回 list，实际 "
-                    f"{type(payload).__name__}"
-                )
+                raise RuntimeError(f"{symbol} {endpoint} page={page} 必须返回 list，实际 {type(payload).__name__}")
             if not payload:
                 exhausted = True
                 break
@@ -1962,21 +2470,13 @@ class FmpFetcher:
             page_rows = [dict(row) for row in payload]
             page_sha = _json_sha256(page_rows)
             if page_sha in seen_page_shas:
-                raise RuntimeError(
-                    f"{symbol} {endpoint} page={page} 与历史页完全重复，拒绝错误分页"
-                )
+                raise RuntimeError(f"{symbol} {endpoint} page={page} 与历史页完全重复，拒绝错误分页")
             seen_page_shas.add(page_sha)
             for row in page_rows:
-                provider_row = {
-                    key: value
-                    for key, value in row.items()
-                    if not key.startswith("_")
-                }
+                provider_row = {key: value for key, value in row.items() if not key.startswith("_")}
                 provider_symbol = str(row.get("symbol") or symbol).strip().upper()
                 if provider_symbol != symbol:
-                    raise RuntimeError(
-                        f"{symbol} SEC filing provider symbol 不匹配: {provider_symbol}"
-                    )
+                    raise RuntimeError(f"{symbol} SEC filing provider symbol 不匹配: {provider_symbol}")
                 row["symbol"] = symbol
                 filing_date = pd.to_datetime(row.get("filingDate"), errors="coerce")
                 if pd.isna(filing_date):
@@ -1994,9 +2494,7 @@ class FmpFetcher:
             if sleep:
                 time.sleep(sleep)
         if not exhausted:
-            raise RuntimeError(
-                f"{symbol} {endpoint} 达到 filing_max_pages={max_pages} 仍未结束"
-            )
+            raise RuntimeError(f"{symbol} {endpoint} 达到 filing_max_pages={max_pages} 仍未结束")
         canonical_out_of_window_rows = sorted(
             out_of_window_rows,
             key=lambda row: json.dumps(
@@ -2017,19 +2515,9 @@ class FmpFetcher:
                 [{key: value for key, value in row.items() if not key.startswith("_")} for row in all_rows]
             ),
             "outOfWindowRowCount": len(canonical_out_of_window_rows),
-            "outOfWindowMinDate": (
-                min(out_of_window_dates).date().isoformat()
-                if out_of_window_dates
-                else None
-            ),
-            "outOfWindowMaxDate": (
-                max(out_of_window_dates).date().isoformat()
-                if out_of_window_dates
-                else None
-            ),
-            "outOfWindowRowsSha256": _json_sha256(
-                canonical_out_of_window_rows
-            ),
+            "outOfWindowMinDate": (min(out_of_window_dates).date().isoformat() if out_of_window_dates else None),
+            "outOfWindowMaxDate": (max(out_of_window_dates).date().isoformat() if out_of_window_dates else None),
+            "outOfWindowRowsSha256": _json_sha256(canonical_out_of_window_rows),
         }
         return all_rows, audit
 
@@ -2069,37 +2557,21 @@ class FmpFetcher:
             if not key:
                 key = _json_sha256(row)
             previous = deduped.get(key)
-            purposes = {
-                str(value)
-                for value in row.get("_discoveryPurposes", ())
-                if str(value)
-            }
+            purposes = {str(value) for value in row.get("_discoveryPurposes", ()) if str(value)}
             if row.get("_discoveryPurpose"):
                 purposes.add(str(row["_discoveryPurpose"]))
             if previous is not None:
-                purposes.update(
-                    str(value)
-                    for value in previous.get("_discoveryPurposes", ())
-                    if str(value)
-                )
+                purposes.update(str(value) for value in previous.get("_discoveryPurposes", ()) if str(value))
                 if previous.get("_discoveryPurpose"):
                     purposes.add(str(previous["_discoveryPurpose"]))
-            provider_row = {
-                name: value for name, value in row.items() if not name.startswith("_")
-            }
+            provider_row = {name: value for name, value in row.items() if not name.startswith("_")}
             previous_provider = (
-                {
-                    name: value
-                    for name, value in previous.items()
-                    if not name.startswith("_")
-                }
+                {name: value for name, value in previous.items() if not name.startswith("_")}
                 if previous is not None
                 else None
             )
             if previous_provider is not None and provider_row != previous_provider:
-                raise RuntimeError(
-                    f"{symbol} same accession provider metadata conflict: {key}"
-                )
+                raise RuntimeError(f"{symbol} same accession provider metadata conflict: {key}")
             chosen = row if previous_provider is None else dict(previous)
             chosen.pop("_discoveryPurpose", None)
             chosen["_discoveryPurposes"] = sorted(purposes)
@@ -2107,11 +2579,14 @@ class FmpFetcher:
         for external in plan.get("requiredExternalSecFilings", ()):
             row = dict(external)
             external_purposes = {"required_external_sec_filing"}
-            if (
-                str(row.get("formType") or "").strip().upper()
-                in {"25", "25-NSE", "8-K", "8-K/A", "6-K", "6-K/A"}
-                and plan.get("anchorDateDiscoveryOnly")
-            ):
+            if str(row.get("formType") or "").strip().upper() in {
+                "25",
+                "25-NSE",
+                "8-K",
+                "8-K/A",
+                "6-K",
+                "6-K/A",
+            } and plan.get("anchorDateDiscoveryOnly"):
                 external_purposes.add("lifecycle_anchor")
             row["_discoveryPurposes"] = sorted(external_purposes)
             row["_externalFallback"] = True
@@ -2137,11 +2612,7 @@ class FmpFetcher:
             return str(row.get("formType") or "").strip().upper()
 
         def purposes(row: Mapping[str, Any]) -> set[str]:
-            return {
-                str(value)
-                for value in row.get("_discoveryPurposes", ())
-                if str(value)
-            }
+            return {str(value) for value in row.get("_discoveryPurposes", ()) if str(value)}
 
         def prefer_base(candidates: Collection[dict[str, Any]]) -> list[dict[str, Any]]:
             by_family: dict[str, list[dict[str, Any]]] = {}
@@ -2155,9 +2626,7 @@ class FmpFetcher:
             return selected
 
         all_rows = list(deduped.values())
-        primary_anchor = pd.to_datetime(
-            plan.get("anchorDateDiscoveryOnly"), errors="coerce"
-        )
+        primary_anchor = pd.to_datetime(plan.get("anchorDateDiscoveryOnly"), errors="coerce")
         anchor_ts = None if pd.isna(primary_anchor) else pd.Timestamp(primary_anchor).normalize()
         required_accessions = set(plan.get("requiredAccessions", ()))
         available_by_accession = {accession(row): row for row in all_rows}
@@ -2166,10 +2635,7 @@ class FmpFetcher:
             raise RuntimeError(f"{symbol} required SEC accessions 缺失: {missing_required}")
 
         status_candidates = [
-            row
-            for row in all_rows
-            if form(row) in {"25", "25-NSE"}
-            and "lifecycle_anchor" in purposes(row)
+            row for row in all_rows if form(row) in {"25", "25-NSE"} and "lifecycle_anchor" in purposes(row)
         ]
         if anchor_ts is not None:
             status_candidates.sort(
@@ -2189,23 +2655,13 @@ class FmpFetcher:
         ]
         required_status_accessions = {accession(row) for row in required_status_rows}
         if len(required_status_accessions) > status_max:
-            raise RuntimeError(
-                f"{symbol} required status filings 超过 status_filings_max={status_max}"
-            )
+            raise RuntimeError(f"{symbol} required status filings 超过 status_filings_max={status_max}")
         status_selected = [*required_status_rows]
-        status_selected.extend(
-            row
-            for row in status_candidates
-            if accession(row) not in required_status_accessions
-        )
+        status_selected.extend(row for row in status_candidates if accession(row) not in required_status_accessions)
         status_selected = status_selected[:status_max]
 
         k_forms = {"8-K", "8-K/A", "6-K", "6-K/A"}
-        k_candidates = [
-            row
-            for row in all_rows
-            if form(row) in k_forms and "lifecycle_anchor" in purposes(row)
-        ]
+        k_candidates = [row for row in all_rows if form(row) in k_forms and "lifecycle_anchor" in purposes(row)]
         anchors: list[pd.Timestamp] = []
         if anchor_ts is not None:
             anchors.append(anchor_ts)
@@ -2214,11 +2670,7 @@ class FmpFetcher:
         k_planned: dict[str, dict[str, Any]] = {}
         for anchor in anchors:
             before = prefer_base(
-                [
-                    row
-                    for row in k_candidates
-                    if anchor - pd.Timedelta(days=pre_days) <= filing_day(row) <= anchor
-                ]
+                [row for row in k_candidates if anchor - pd.Timedelta(days=pre_days) <= filing_day(row) <= anchor]
             )
             before.sort(
                 key=lambda row: (
@@ -2228,11 +2680,7 @@ class FmpFetcher:
                 )
             )
             after = prefer_base(
-                [
-                    row
-                    for row in k_candidates
-                    if anchor < filing_day(row) <= anchor + pd.Timedelta(days=post_days)
-                ]
+                [row for row in k_candidates if anchor < filing_day(row) <= anchor + pd.Timedelta(days=post_days)]
             )
             after.sort(key=lambda row: (filing_day(row), accession(row)))
             for row in [*before[:pre_per_anchor], *after[:post_per_anchor]]:
@@ -2266,27 +2714,20 @@ class FmpFetcher:
 
         identity_selected: list[dict[str, Any]] = []
         if bool(plan.get("needsIdentityEvidence")):
-            external_rows = [
-                row
-                for row in all_rows
-                if "required_external_sec_filing" in purposes(row)
-            ]
+            external_rows = [row for row in all_rows if "required_external_sec_filing" in purposes(row)]
             external_rows.sort(key=lambda row: (filing_day(row), accession(row)))
             if external_rows and plan.get("requiredStatus") == "non_common":
                 identity_selected = external_rows[:identity_max]
             else:
                 identity_forms = {
-                    str(value).strip().upper()
-                    for value in ds_cfg.get("identity_forms", ())
-                    if str(value).strip()
+                    str(value).strip().upper() for value in ds_cfg.get("identity_forms", ()) if str(value).strip()
                 }
                 identity_candidates = prefer_base(
                     [
                         row
                         for row in all_rows
                         if form(row) in identity_forms
-                        and purposes(row)
-                        & {"identity_ipo", "identity_recent", "required_external_sec_filing"}
+                        and purposes(row) & {"identity_ipo", "identity_recent", "required_external_sec_filing"}
                     ]
                 )
                 registration_forms = {"S-1", "F-1", "424B4"}
@@ -2295,12 +2736,9 @@ class FmpFetcher:
                 registration = [
                     row
                     for row in identity_candidates
-                    if form(row).removesuffix("/A") in registration_forms
-                    and "identity_ipo" in purposes(row)
+                    if form(row).removesuffix("/A") in registration_forms and "identity_ipo" in purposes(row)
                 ]
-                ipo = pd.to_datetime(
-                    plan.get("providerIpoDateDiscoveryOnly"), errors="coerce"
-                )
+                ipo = pd.to_datetime(plan.get("providerIpoDateDiscoveryOnly"), errors="coerce")
                 if pd.isna(ipo):
                     registration.sort(key=lambda row: (filing_day(row), accession(row)))
                 else:
@@ -2315,8 +2753,7 @@ class FmpFetcher:
                 annual = [
                     row
                     for row in identity_candidates
-                    if form(row).removesuffix("/A") in annual_forms
-                    and "identity_recent" in purposes(row)
+                    if form(row).removesuffix("/A") in annual_forms and "identity_recent" in purposes(row)
                 ]
                 annual.sort(key=lambda row: (filing_day(row), accession(row)), reverse=True)
                 identity_selected = [*external_rows, *registration[:1], *annual[:1]]
@@ -2324,8 +2761,7 @@ class FmpFetcher:
                     fallback = [
                         row
                         for row in identity_candidates
-                        if form(row).removesuffix("/A") in fallback_forms
-                        and "identity_recent" in purposes(row)
+                        if form(row).removesuffix("/A") in fallback_forms and "identity_recent" in purposes(row)
                     ]
                     fallback.sort(key=lambda row: (filing_day(row), accession(row)), reverse=True)
                     identity_selected.extend(fallback[:1])
@@ -2365,14 +2801,8 @@ class FmpFetcher:
         selected_accessions = {accession(row) for row in selected}
         missing_required_selected = sorted(required_accessions - selected_accessions)
         if missing_required_selected:
-            raise RuntimeError(
-                f"{symbol} required SEC accessions 未被 selector 选中: {missing_required_selected}"
-            )
-        fmp_index_rows = [
-            row
-            for row in all_rows
-            if not bool(row.get("_externalFallback"))
-        ]
+            raise RuntimeError(f"{symbol} required SEC accessions 未被 selector 选中: {missing_required_selected}")
+        fmp_index_rows = [row for row in all_rows if not bool(row.get("_externalFallback"))]
         form_counts: dict[str, int] = {}
         for row in fmp_index_rows:
             form_counts[form(row)] = form_counts.get(form(row), 0) + 1
@@ -2430,12 +2860,8 @@ class FmpFetcher:
             ds_cfg,
         )
         selection_audit["indexQueries"] = index_audits
-        selection_audit["indexRequestCount"] = sum(
-            int(value.get("indexRequestCount", 0)) for value in index_audits
-        )
-        selection_audit["indexRowCount"] = sum(
-            int(value.get("indexRowCount", 0)) for value in index_audits
-        )
+        selection_audit["indexRequestCount"] = sum(int(value.get("indexRequestCount", 0)) for value in index_audits)
+        selection_audit["indexRowCount"] = sum(int(value.get("indexRowCount", 0)) for value in index_audits)
         selection_audit["downloadedAccessions"] = []
         selection_audit["downloadedSourceSha256"] = {}
         selection_audit["downloadedFilingMetadataSha256"] = {}
@@ -2463,9 +2889,7 @@ class FmpFetcher:
             raise RuntimeError("SEC document_url_resolver_version 为空")
         fetched_at = datetime.now(UTC).isoformat()
         for index, filing in enumerate(filings):
-            provider_metadata = {
-                key: value for key, value in filing.items() if not key.startswith("_")
-            }
+            provider_metadata = {key: value for key, value in filing.items() if not key.startswith("_")}
             metadata_sha = _json_sha256(provider_metadata)
             filing_accession = self._filing_accession(filing)
             if filing_accession is None:
@@ -2486,9 +2910,7 @@ class FmpFetcher:
                     )
                 resolver_index_bytes = fetch_sec_submission_bytes(
                     provider_index_url,
-                    user_agent_env=str(
-                        ds_cfg.get("sec_user_agent_env", "SEC_USER_AGENT")
-                    ),
+                    user_agent_env=str(ds_cfg.get("sec_user_agent_env", "SEC_USER_AGENT")),
                     max_retries=int(ds_cfg.get("sec_max_retries", 6)),
                     timeout=int(ds_cfg.get("sec_timeout", 90)),
                     max_bytes=int(ds_cfg.get("sec_max_bytes", 64 * 1024 * 1024)),
@@ -2502,9 +2924,7 @@ class FmpFetcher:
                     provider_index_url,
                     resolver_index_bytes,
                 )
-                resolver_index_sha = hashlib.sha256(
-                    resolver_index_bytes
-                ).hexdigest()
+                resolver_index_sha = hashlib.sha256(resolver_index_bytes).hexdigest()
                 source_bytes[resolver_index_sha] = resolver_index_bytes
                 final_link = str(resolved["resolvedPrimaryUrl"])
                 resolution_audit = {
@@ -2513,19 +2933,17 @@ class FmpFetcher:
                     "providerIndexUrl": provider_index_url,
                     "providerMetadataSha256": metadata_sha,
                     "resolverIndexSha256": resolver_index_sha,
-                    "resolverIndexBytesRelpath": (
-                        f"{source_bytes_dir}/{resolver_index_sha}.txt"
-                    ),
+                    "resolverIndexBytesRelpath": (f"{source_bytes_dir}/{resolver_index_sha}.txt"),
                     "resolverIndexByteCount": len(resolver_index_bytes),
                     **resolved,
                 }
             else:
                 direct_audit = _audit_direct_sec_document(filing, final_link)
+                final_link = str(direct_audit["resolvedPrimaryUrl"])
                 resolution_audit = {
                     "resolutionMethod": "fmp_final_link",
                     "documentUrlResolverVersion": resolver_version,
-                    "providerIndexUrl": str(filing.get("link") or "").strip()
-                    or None,
+                    "providerIndexUrl": str(filing.get("link") or "").strip() or None,
                     "providerMetadataSha256": metadata_sha,
                     "resolverIndexSha256": None,
                     "resolverIndexBytesRelpath": None,
@@ -2549,43 +2967,27 @@ class FmpFetcher:
             parsed = parse_sec_lifecycle_events(filing_for_parser, submission)
             selection_tier = str(filing.get("_selectionTier") or "")
             if selection_tier == "identity":
-                parsed = [
-                    event
-                    for event in parsed
-                    if event.event_type == "security_classification"
-                ]
+                parsed = [event for event in parsed if event.event_type == "security_classification"]
             elif not parsed:
-                raise RuntimeError(
-                    f"{symbol} filing {self._filing_accession(filing)} parser 返回空"
-                )
+                raise RuntimeError(f"{symbol} filing {self._filing_accession(filing)} parser 返回空")
             evidence_sha = hashlib.sha256(submission).hexdigest()
             source_bytes[evidence_sha] = submission
             resolution_audit.update(
                 {
                     "primarySha256": evidence_sha,
-                    "primaryBytesRelpath": (
-                        f"{source_bytes_dir}/{evidence_sha}.txt"
-                    ),
+                    "primaryBytesRelpath": (f"{source_bytes_dir}/{evidence_sha}.txt"),
                     "primaryByteCount": len(submission),
                 }
             )
             selection_audit["downloadedAccessions"].append(filing_accession)
             selection_audit["downloadedSourceSha256"][filing_accession] = evidence_sha
-            selection_audit["downloadedFilingMetadataSha256"][filing_accession] = (
-                metadata_sha
-            )
-            selection_audit["documentResolutionAudit"][filing_accession] = (
-                resolution_audit
-            )
+            selection_audit["downloadedFilingMetadataSha256"][filing_accession] = metadata_sha
+            selection_audit["documentResolutionAudit"][filing_accession] = resolution_audit
             for event in parsed:
                 record = event.to_record()
                 if record.get("source_sha256") != evidence_sha:
-                    raise RuntimeError(
-                        f"{symbol} filing {self._filing_accession(filing)} parser SHA 不一致"
-                    )
-                record["source_bytes_relpath"] = (
-                    f"{source_bytes_dir}/{evidence_sha}.txt"
-                )
+                    raise RuntimeError(f"{symbol} filing {self._filing_accession(filing)} parser SHA 不一致")
+                record["source_bytes_relpath"] = f"{source_bytes_dir}/{evidence_sha}.txt"
                 record["filing_metadata_sha256"] = metadata_sha
                 record["source_fetched_at_utc"] = fetched_at
                 record["document_selection_rule_version"] = str(
@@ -2604,11 +3006,7 @@ class FmpFetcher:
         if frame.empty:
             selection_audit["stopReason"] = "parser_empty"
             return frame, source_bytes, selection_audit
-        required = {
-            str(value).strip()
-            for value in ds_cfg.get("required_raw_fields", ())
-            if str(value).strip()
-        }
+        required = {str(value).strip() for value in ds_cfg.get("required_raw_fields", ()) if str(value).strip()}
         missing = sorted(required - set(frame.columns))
         if missing:
             raise RuntimeError(f"{symbol} SEC lifecycle parser 缺字段: {missing}")
@@ -2630,9 +3028,7 @@ class FmpFetcher:
                 "source_accession": str(row.source_accession),
                 "event_type": str(row.event_type),
             }
-            for row in frame[dedup_keys]
-            .sort_values(dedup_keys, kind="mergesort")
-            .itertuples(index=False)
+            for row in frame[dedup_keys].sort_values(dedup_keys, kind="mergesort").itertuples(index=False)
         ]
         selection_audit["stopReason"] = "selected_documents_complete"
         selection_audit["rawRecordCount"] = len(frame)
@@ -2648,9 +3044,7 @@ class FmpFetcher:
 
         user_agent_env = str(ds_cfg.get("sec_user_agent_env", "SEC_USER_AGENT")).strip()
         if not os.environ.get(user_agent_env, "").strip():
-            raise RuntimeError(
-                f"SEC lifecycle 要求环境变量 {user_agent_env} 提供 User-Agent"
-            )
+            raise RuntimeError(f"SEC lifecycle 要求环境变量 {user_agent_env} 提供 User-Agent")
         workers = int(ds_cfg.get("symbol_workers", 1))
         if not 1 <= workers <= 4:
             raise ValueError("SEC lifecycle symbol_workers 必须在 1..4")
@@ -2670,10 +3064,7 @@ class FmpFetcher:
             str(symbol).strip().upper(): str(status).strip()
             for symbol, status in (ds_cfg.get("required_candidate_statuses", {}) or {}).items()
         }
-        required_symbols = sorted(
-            self._configured_symbols(ds_cfg.get("required_symbols", ()))
-            | set(required_statuses)
-        )
+        required_symbols = sorted(self._configured_symbols(ds_cfg.get("required_symbols", ())) | set(required_statuses))
         selector_keys = (
             "selector_version",
             "document_url_resolver_version",
@@ -2717,29 +3108,19 @@ class FmpFetcher:
             "universeSha256": _symbol_set_sha256(candidates),
             "candidateCount": candidate_audit["candidateCount"],
             "candidateSha256": candidate_audit["candidateSha256"],
-            "sourceUniverseSymbolCount": candidate_audit[
-                "sourceUniverseSymbolCount"
-            ],
+            "sourceUniverseSymbolCount": candidate_audit["sourceUniverseSymbolCount"],
             "sourceUniverseSha256": candidate_audit["sourceUniverseSha256"],
             "candidateDiscovery": candidate_audit,
             "requiredSymbols": required_symbols,
             "requiredCandidateStatuses": required_statuses,
             "requiredRawFields": [
-                str(value).strip()
-                for value in ds_cfg.get("required_raw_fields", ())
-                if str(value).strip()
+                str(value).strip() for value in ds_cfg.get("required_raw_fields", ()) if str(value).strip()
             ],
-            "lifecycleForms": sorted(
-                {str(value).strip().upper() for value in ds_cfg.get("lifecycle_forms", ())}
-            ),
-            "identityForms": sorted(
-                {str(value).strip().upper() for value in ds_cfg.get("identity_forms", ())}
-            ),
+            "lifecycleForms": sorted({str(value).strip().upper() for value in ds_cfg.get("lifecycle_forms", ())}),
+            "identityForms": sorted({str(value).strip().upper() for value in ds_cfg.get("identity_forms", ())}),
             "identityFilingsPerForm": int(ds_cfg.get("identity_filings_per_form", 1)),
             "extractionRuleVersion": EXTRACTION_RULE_VERSION,
-            "selectorVersion": str(
-                ds_cfg.get("selector_version", "sec-lifecycle-selector-v2")
-            ),
+            "selectorVersion": str(ds_cfg.get("selector_version", "sec-lifecycle-selector-v2")),
             "documentUrlResolverVersion": str(
                 ds_cfg.get(
                     "document_url_resolver_version",
@@ -2776,9 +3157,7 @@ class FmpFetcher:
                     continue
                 frame = pd.read_parquet(path, columns=["symbol"])
                 existing_symbols.update(
-                    str(value).strip().upper()
-                    for value in frame["symbol"].dropna()
-                    if str(value).strip()
+                    str(value).strip().upper() for value in frame["symbol"].dropna() if str(value).strip()
                 )
         logger.info(
             "%s: candidates=%d todo=%d workers=%d from=%s to=%s",
@@ -2847,9 +3226,7 @@ class FmpFetcher:
         existing_symbols: Collection[str] = (),
     ) -> Iterator[FetchResult]:
         symbols = self._load_universe(ds_cfg)
-        endpoint = str(
-            ds_cfg.get("endpoint", "historical-price-eod/full")
-        ).strip()
+        endpoint = str(ds_cfg.get("endpoint", "historical-price-eod/full")).strip()
         if not endpoint:
             raise ValueError("symbol_eod 缺 endpoint")
         window_years = ds_cfg.get("symbol_window_years", 12)
@@ -2857,17 +3234,11 @@ class FmpFetcher:
         sleep = ds_cfg.get("sleep", 0.15)
         date_from, date_to = self._resolve_date_range(ds_cfg, incremental_start)
         required_raw_fields = tuple(
-            dict.fromkeys(
-                str(field).strip()
-                for field in ds_cfg.get("required_raw_fields", [])
-                if str(field).strip()
-            )
+            dict.fromkeys(str(field).strip() for field in ds_cfg.get("required_raw_fields", []) if str(field).strip())
         )
         required_finite_fields = tuple(
             dict.fromkeys(
-                str(field).strip()
-                for field in ds_cfg.get("required_finite_fields", [])
-                if str(field).strip()
+                str(field).strip() for field in ds_cfg.get("required_finite_fields", []) if str(field).strip()
             )
         )
 
@@ -2889,19 +3260,13 @@ class FmpFetcher:
             "universeSymbolCount": int(len(symbols)),
             "universeSha256": _symbol_set_sha256(symbols),
             "explicitUniverse": explicit_universe,
-            "requiredSymbols": [
-                str(symbol).strip().upper()
-                for symbol in ds_cfg.get("required_symbols", [])
-            ],
+            "requiredSymbols": [str(symbol).strip().upper() for symbol in ds_cfg.get("required_symbols", [])],
             "requiredRawFields": list(required_raw_fields),
             "requiredFiniteFields": list(required_finite_fields),
             "startedAt": datetime.now(UTC).isoformat(),
             "symbolWindowYears": int(window_years),
             "perSymbolIncremental": bool(symbol_starts),
-            "symbolQueryFrom": {
-                symbol: symbol_starts.get(symbol, date_from)
-                for symbol in symbols
-            },
+            "symbolQueryFrom": {symbol: symbol_starts.get(symbol, date_from) for symbol in symbols},
         }
         if ds_cfg.get("emit_fetch_manifest") or ds_cfg.get("require_complete_universe"):
             yield FetchResult(
@@ -2955,9 +3320,7 @@ class FmpFetcher:
                 timeout=90,
             )
             if not isinstance(data, list):
-                raise RuntimeError(
-                    f"{request_symbol} {endpoint} 必须返回 list，实际 {type(data).__name__}"
-                )
+                raise RuntimeError(f"{request_symbol} {endpoint} 必须返回 list，实际 {type(data).__name__}")
             rows = data
             if not rows:
                 continue
@@ -2972,13 +3335,10 @@ class FmpFetcher:
             missing_required = sorted(set(required_fields) - set(chunk.columns))
             if missing_required:
                 raise RuntimeError(
-                    f"{request_symbol} {endpoint} {window_start}..{window_end} "
-                    f"缺必需 raw 字段: {missing_required}"
+                    f"{request_symbol} {endpoint} {window_start}..{window_end} 缺必需 raw 字段: {missing_required}"
                 )
             if "date" not in chunk.columns:
-                raise RuntimeError(
-                    f"{request_symbol} {endpoint} {window_start}..{window_end} 缺 date"
-                )
+                raise RuntimeError(f"{request_symbol} {endpoint} {window_start}..{window_end} 缺 date")
             parsed_dates = pd.to_datetime(chunk["date"], errors="raise").dt.normalize()
             outside = ~parsed_dates.between(
                 pd.Timestamp(window_start),
@@ -2986,18 +3346,14 @@ class FmpFetcher:
             )
             if outside.any():
                 bad_dates = parsed_dates.loc[outside].dt.date.astype(str).head(20).tolist()
-                raise RuntimeError(
-                    f"{request_symbol} {endpoint} provider 日期越界: {bad_dates}"
-                )
+                raise RuntimeError(f"{request_symbol} {endpoint} provider 日期越界: {bad_dates}")
             chunk["date"] = parsed_dates
             if "symbol" not in chunk.columns:
                 chunk["symbol"] = request_symbol
             provider_symbols = chunk["symbol"].astype("string").str.strip().str.upper()
             if provider_symbols.isna().any() or provider_symbols.ne(request_symbol).any():
                 bad = sorted(provider_symbols.dropna().astype(str).unique())[:20]
-                raise RuntimeError(
-                    f"{request_symbol} {endpoint} provider symbol 不匹配: {bad}"
-                )
+                raise RuntimeError(f"{request_symbol} {endpoint} provider symbol 不匹配: {bad}")
             chunk["symbol"] = request_symbol
             frames.append(chunk)
 
@@ -3050,6 +3406,250 @@ class FmpFetcher:
 
     # ── symbol_event: us_acs_dividend_event ────────────────
 
+    def _fetch_calendar_event(
+        self,
+        name: str,
+        ds_cfg: dict,
+        incremental_start: str | None,
+    ) -> Iterator[FetchResult]:
+        """按短日期窗拉取全市场稀疏事件，避免 provider 长区间静默截断。"""
+        endpoint = str(ds_cfg.get("endpoint", "")).strip()
+        if not endpoint:
+            raise ValueError("calendar_event 缺 endpoint")
+        date_from, date_to = self._resolve_date_range(ds_cfg, incremental_start)
+        window_days = int(ds_cfg.get("calendar_window_days", 30))
+        row_cap = int(ds_cfg.get("calendar_window_row_cap", 950))
+        if row_cap <= 0:
+            raise ValueError("calendar_window_row_cap 必须为正整数")
+        windows = _iter_day_windows(date_from, date_to, window_days=window_days)
+        required_fields = tuple(
+            dict.fromkeys(str(field).strip() for field in ds_cfg.get("required_raw_fields", ()) if str(field).strip())
+        )
+        date_col = str(ds_cfg.get("date_col", "date")).strip()
+        date_fields = tuple(
+            dict.fromkeys(str(field).strip() for field in ds_cfg.get("date_fields", (date_col,)) if str(field).strip())
+        )
+        numeric_fields = tuple(
+            dict.fromkeys(str(field).strip() for field in ds_cfg.get("numeric_fields", ()) if str(field).strip())
+        )
+        filter_to_universe = bool(ds_cfg.get("filter_to_universe", False))
+        universe_symbols = set(self._load_universe(ds_cfg)) if filter_to_universe else set()
+
+        workers = int(ds_cfg.get("calendar_workers", 1))
+        if workers <= 0 or workers > 8:
+            raise ValueError("calendar_workers 必须在 1..8")
+
+        extra_params = dict(ds_cfg.get("extra_params", {}))
+
+        window_max_pages = int(ds_cfg.get("calendar_window_max_pages", 0))
+
+        def fetch_window(window: tuple[str, str]) -> tuple[pd.DataFrame, dict[str, object]]:
+            window_from, window_to = window
+            base_window_params = dict(extra_params)
+            base_window_params["from"] = window_from
+            base_window_params["to"] = window_to
+            if window_max_pages <= 0:
+                rows = request(
+                    endpoint,
+                    base_window_params,
+                    max_retries=8,
+                    timeout=90,
+                )
+                if not isinstance(rows, list):
+                    raise RuntimeError(f"{endpoint} {window_from}..{window_to} 必须返回 list，实际 {type(rows).__name__}")
+                if len(rows) >= row_cap:
+                    raise RuntimeError(
+                        f"{endpoint} {window_from}..{window_to} 返回 {len(rows)} 行，"
+                        f"达到安全上限 {row_cap}，拒绝可能被截断的窗口"
+                    )
+            else:
+                # 窗内分页: 单窗容量可能超过 provider 的 limit 上限 (实测某些日期
+                # 单日 8-A12B 就超 1000 份), 必须翻到短页才能证明该窗完整。
+                page_size = int(base_window_params.get("limit", row_cap) or row_cap)
+                rows = []
+                page_complete = False
+                for page_index in range(window_max_pages):
+                    page_params = dict(base_window_params)
+                    page_params["page"] = page_index
+                    chunk = request(
+                        endpoint,
+                        page_params,
+                        max_retries=8,
+                        timeout=90,
+                    )
+                    if not isinstance(chunk, list):
+                        raise RuntimeError(
+                            f"{endpoint} {window_from}..{window_to} page={page_index} "
+                            f"必须返回 list，实际 {type(chunk).__name__}"
+                        )
+                    rows.extend(chunk)
+                    if len(chunk) < page_size:
+                        page_complete = True
+                        break
+                if not page_complete:
+                    raise RuntimeError(
+                        f"{endpoint} {window_from}..{window_to} 连续 {window_max_pages} 页"
+                        f"均为满页 (page_size={page_size})，无法证明该窗完整"
+                    )
+            if any(not isinstance(row, Mapping) for row in rows):
+                raise RuntimeError(f"{endpoint} {window_from}..{window_to} 含非对象记录")
+            stats: dict[str, object] = {
+                "from": window_from,
+                "to": window_to,
+                "rows": len(rows),
+                "providerRows": len(rows),
+            }
+            if not rows:
+                stats.update({"universeRows": 0, "excludedRows": 0})
+                return pd.DataFrame(columns=list(required_fields)), stats
+            frame = pd.json_normalize(rows)
+            missing = sorted(set(required_fields) - set(frame.columns))
+            if missing:
+                raise RuntimeError(f"{endpoint} {window_from}..{window_to} 缺必需 raw 字段: {missing}")
+            if date_col not in frame.columns:
+                raise RuntimeError(f"{endpoint} {window_from}..{window_to} 缺 date_col={date_col}")
+            for field_name in date_fields:
+                if field_name not in frame.columns:
+                    continue
+                source = frame[field_name]
+                nonblank = source.notna() & source.astype("string").str.strip().ne("")
+                parsed = pd.to_datetime(source.where(nonblank), errors="coerce").dt.normalize()
+                invalid_nonblank = nonblank & parsed.isna()
+                missing_required = parsed.isna() if field_name == date_col else pd.Series(False, index=source.index)
+                if invalid_nonblank.any() or missing_required.any():
+                    examples = source.loc[invalid_nonblank | missing_required].astype(str).head(20).tolist()
+                    raise RuntimeError(f"{endpoint} {window_from}..{window_to} {field_name} 含无效/空日期: {examples}")
+                frame[field_name] = parsed
+            # provider 的 to 边界行为分两种: 窗内有记录时 to 生效但有 +1 日溢出;
+            # 窗内无记录时该 endpoint 不返回空, 而是返回其后首批可用记录 (溢出无界)。
+            # window_filter_out_of_range 显式声明后按窗口裁剪 —— 窗口连续 + 主键去重
+            # 使裁剪无损 (被裁掉的记录必然落在它自己的窗口内), 且行数上限守卫仍然
+            # 保护"窗内记录被 limit 截断"这一真正的完整性风险。
+            slack = int(ds_cfg.get("window_overflow_tolerance_days", 0))
+            if slack < 0:
+                raise ValueError("window_overflow_tolerance_days 不得为负")
+            outside = ~frame[date_col].between(
+                pd.Timestamp(window_from),
+                pd.Timestamp(window_to) + pd.Timedelta(days=slack),
+            )
+            if outside.any():
+                if bool(ds_cfg.get("window_filter_out_of_range", False)):
+                    stats["outOfWindowRowsDropped"] = int(outside.sum())
+                    frame = frame.loc[~outside].copy()
+                else:
+                    examples = frame.loc[outside, date_col].dt.date.astype(str).head(20).tolist()
+                    raise RuntimeError(f"{endpoint} provider 日期越界: {examples}")
+            if "symbol" in frame.columns:
+                frame["symbol"] = frame["symbol"].astype("string").str.strip().str.upper()
+                if frame["symbol"].isna().any() or frame["symbol"].eq("").any():
+                    raise RuntimeError(f"{endpoint} 含空 symbol")
+            elif filter_to_universe:
+                raise RuntimeError(f"{endpoint} 开启 filter_to_universe 但缺 symbol")
+            if filter_to_universe:
+                frame = frame.loc[frame["symbol"].isin(universe_symbols)].copy()
+            stats["universeRows"] = int(len(frame))
+            stats["excludedRows"] = int(len(rows) - len(frame))
+            for field_name in numeric_fields:
+                if field_name not in frame.columns:
+                    continue
+                source = frame[field_name]
+                nonblank = source.notna() & source.astype("string").str.strip().ne("")
+                numeric = pd.to_numeric(source, errors="coerce")
+                if numeric.loc[nonblank].isna().any() or numeric.isna().any():
+                    examples = source.loc[numeric.isna()].astype(str).head(20).tolist()
+                    raise RuntimeError(f"{endpoint} {field_name} 含非数值/空值: {examples}")
+                frame[field_name] = numeric.astype("float64")
+            return frame, stats
+
+        if workers == 1:
+            fetched = map(fetch_window, windows)
+            pool = None
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+
+            pool = ThreadPoolExecutor(max_workers=workers)
+            fetched = pool.map(fetch_window, windows)
+        frames: list[pd.DataFrame] = []
+        window_stats: list[dict[str, object]] = []
+        try:
+            for index, (frame, stats) in enumerate(fetched, start=1):
+                window_stats.append(stats)
+                if not frame.empty:
+                    frames.append(frame)
+                logger.info(
+                    "%s: window %d/%d %s..%s rows=%d",
+                    name,
+                    index,
+                    len(windows),
+                    stats["from"],
+                    stats["to"],
+                    stats["rows"],
+                )
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
+
+        if frames:
+            combined = pd.concat(frames, ignore_index=True, sort=False)
+        else:
+            combined = pd.DataFrame(columns=list(required_fields))
+        dedup_keys = list(ds_cfg.get("dedup_keys") or ())
+        if bool(ds_cfg.get("drop_exact_duplicates", False)):
+            # 窗内分页会让同一条记录跨页重复返回 (provider 排序不稳定)。整行完全
+            # 相同即同一事实, 去重无损; 键相同但其他字段不同的仍然 fail-closed。
+            before_exact = len(combined)
+            combined = combined.drop_duplicates(ignore_index=True)
+            dropped_exact_rows = before_exact - len(combined)
+            if dropped_exact_rows:
+                logger.info(
+                    "%s: 丢弃跨页完全重复行 %d 条",
+                    name,
+                    dropped_exact_rows,
+                )
+        if dedup_keys and combined.duplicated(dedup_keys).any():
+            sample = combined.loc[combined.duplicated(dedup_keys, keep=False), dedup_keys].head(20)
+            raise RuntimeError(f"{endpoint} 跨窗口事件键重复: {sample.to_dict('records')}")
+        if bool(ds_cfg.get("require_nonempty", False)) and combined.empty:
+            raise RuntimeError(f"{endpoint} {date_from}..{date_to} 返回空历史")
+        symbol_count = int(combined["symbol"].nunique()) if "symbol" in combined.columns else 0
+        type_counts = {
+            str(key): int(value)
+            for key, value in combined.get("splitType", pd.Series(dtype="string")).value_counts().sort_index().items()
+        }
+        manifest = {
+            "status": "PASS",
+            "qualityStatus": "PASS",
+            "dataset": name,
+            "source": "fmp",
+            "endpoint": endpoint,
+            "queryFrom": date_from,
+            "queryTo": date_to,
+            "requestShape": "contiguous non-overlapping calendar windows",
+            "calendarWindowDays": window_days,
+            "calendarWindowRowCap": row_cap,
+            "calendarWorkers": workers,
+            "windowCount": len(windows),
+            "windowStats": window_stats,
+            "providerRecordCount": int(sum(int(item["providerRows"]) for item in window_stats)),
+            "rawRecordCount": int(len(combined)),
+            "rawSymbolCount": symbol_count,
+            "filterToUniverse": filter_to_universe,
+            "universeCount": len(universe_symbols) if filter_to_universe else None,
+            "universeSha256": _symbol_set_sha256(universe_symbols) if filter_to_universe else None,
+            "excludedRecordCount": int(sum(int(item["excludedRows"]) for item in window_stats)),
+            "eventTypeCounts": type_counts,
+            "completedAt": datetime.now(UTC).isoformat(),
+        }
+        sort_columns = [column for column in (date_col, "symbol") if column in combined.columns]
+        if sort_columns:
+            combined = combined.sort_values(sort_columns).reset_index(drop=True)
+        yield FetchResult(
+            combined,
+            year=None,
+            dataset=name,
+            metadata={"sidecars": {"fetch_manifest.json": manifest}},
+        )
+
     def _fetch_symbol_event(
         self,
         name: str,
@@ -3065,11 +3665,7 @@ class FmpFetcher:
         sleep = float(ds_cfg.get("sleep", 0.15))
         date_from, date_to = self._resolve_date_range(ds_cfg, incremental_start)
         required_raw_fields = tuple(
-            dict.fromkeys(
-                str(field).strip()
-                for field in ds_cfg.get("required_raw_fields", ())
-                if str(field).strip()
-            )
+            dict.fromkeys(str(field).strip() for field in ds_cfg.get("required_raw_fields", ()) if str(field).strip())
         )
         date_fields = tuple(
             dict.fromkeys(
@@ -3079,11 +3675,7 @@ class FmpFetcher:
             )
         )
         numeric_fields = tuple(
-            dict.fromkeys(
-                str(field).strip()
-                for field in ds_cfg.get("numeric_fields", ())
-                if str(field).strip()
-            )
+            dict.fromkeys(str(field).strip() for field in ds_cfg.get("numeric_fields", ()) if str(field).strip())
         )
         manifest = {
             "status": "RUNNING",
@@ -3096,15 +3688,10 @@ class FmpFetcher:
             "universeSymbols": symbols,
             "universeSymbolCount": int(len(symbols)),
             "universeSha256": _symbol_set_sha256(symbols),
-            "requiredSymbols": [
-                str(symbol).strip().upper()
-                for symbol in ds_cfg.get("required_symbols", ())
-            ],
+            "requiredSymbols": [str(symbol).strip().upper() for symbol in ds_cfg.get("required_symbols", ())],
             "requiredRawFields": list(required_raw_fields),
             "requiredFiniteFields": [
-                str(field).strip()
-                for field in ds_cfg.get("required_finite_fields", ())
-                if str(field).strip()
+                str(field).strip() for field in ds_cfg.get("required_finite_fields", ()) if str(field).strip()
             ],
             "dateFields": list(date_fields),
             "numericFields": list(numeric_fields),
@@ -3171,9 +3758,7 @@ class FmpFetcher:
             timeout=90,
         )
         if not isinstance(rows, list):
-            raise RuntimeError(
-                f"{request_symbol} {endpoint} 必须返回 list，实际 {type(rows).__name__}"
-            )
+            raise RuntimeError(f"{request_symbol} {endpoint} 必须返回 list，实际 {type(rows).__name__}")
         if not rows:
             return pd.DataFrame()
         if any(not isinstance(row, Mapping) for row in rows):
@@ -3184,15 +3769,11 @@ class FmpFetcher:
         provider_symbols = frame["symbol"].astype("string").str.strip().str.upper()
         if provider_symbols.isna().any() or provider_symbols.ne(request_symbol).any():
             bad = sorted(provider_symbols.dropna().astype(str).unique())[:20]
-            raise RuntimeError(
-                f"{request_symbol} {endpoint} provider symbol 不匹配: {bad}"
-            )
+            raise RuntimeError(f"{request_symbol} {endpoint} provider symbol 不匹配: {bad}")
         frame["symbol"] = request_symbol
         missing = sorted(set(required_fields) - set(frame.columns))
         if missing:
-            raise RuntimeError(
-                f"{request_symbol} {endpoint} 缺必需 raw 字段: {missing}"
-            )
+            raise RuntimeError(f"{request_symbol} {endpoint} 缺必需 raw 字段: {missing}")
         if date_col not in frame.columns:
             raise RuntimeError(f"{request_symbol} {endpoint} 缺 date_col={date_col}")
 
@@ -3204,16 +3785,12 @@ class FmpFetcher:
             if field_name != date_col:
                 # FMP 用 year=1/全零日期表达可选日期“未知”。它们不是公告、
                 # 登记或支付事实，raw 统一规范化为缺失；主事件日期仍严格拒绝。
-                provider_missing = source.astype("string").str.strip().isin(
-                    {"0001-01-01", "0000-00-00"}
-                )
+                provider_missing = source.astype("string").str.strip().isin({"0001-01-01", "0000-00-00"})
                 nonblank &= ~provider_missing
             parsed = pd.to_datetime(source.where(nonblank), errors="coerce").dt.normalize()
             if parsed.loc[nonblank].isna().any():
                 examples = source.loc[nonblank & parsed.isna()].astype(str).head(20).tolist()
-                raise RuntimeError(
-                    f"{request_symbol} {endpoint} {field_name} 含无效日期: {examples}"
-                )
+                raise RuntimeError(f"{request_symbol} {endpoint} {field_name} 含无效日期: {examples}")
             frame[field_name] = parsed
         event_dates = frame[date_col]
         if event_dates.isna().any():
@@ -3234,9 +3811,7 @@ class FmpFetcher:
             numeric = pd.to_numeric(source, errors="coerce")
             if numeric.loc[nonblank].isna().any():
                 examples = source.loc[nonblank & numeric.isna()].astype(str).head(20).tolist()
-                raise RuntimeError(
-                    f"{request_symbol} {endpoint} {field_name} 含非数值: {examples}"
-                )
+                raise RuntimeError(f"{request_symbol} {endpoint} {field_name} 含非数值: {examples}")
             frame[field_name] = numeric.astype("float64")
         return frame.sort_values([date_col, "symbol"]).reset_index(drop=True)
 
@@ -3250,13 +3825,7 @@ class FmpFetcher:
                 symbol = str(value.get("symbol", "")).strip().upper()
                 if not symbol:
                     raise ValueError("explicit_universe 含空 symbol")
-                records.append(
-                    {
-                        str(key): str(item)
-                        for key, item in value.items()
-                        if item is not None
-                    }
-                )
+                records.append({str(key): str(item) for key, item in value.items() if item is not None})
                 records[-1]["symbol"] = symbol
             else:
                 symbol = str(value).strip().upper()
@@ -3267,38 +3836,24 @@ class FmpFetcher:
 
     def _load_universe(self, ds_cfg: dict | None = None) -> list[str]:
         ds_cfg = ds_cfg or {}
-        explicit_symbols = {
-            record["symbol"] for record in self._explicit_universe(ds_cfg)
-        }
+        explicit_symbols = {record["symbol"] for record in self._explicit_universe(ds_cfg)}
         configured_symbols = {
-            str(symbol).strip().upper()
-            for symbol in ds_cfg.get("symbols", [])
-            if str(symbol).strip()
+            str(symbol).strip().upper() for symbol in ds_cfg.get("symbols", []) if str(symbol).strip()
         }
         if configured_symbols:
             symbols = configured_symbols | explicit_symbols
             return sorted(symbols)
 
-        universe_dataset = str(
-            ds_cfg.get("universe_dataset", "us_acs_info")
-        ).strip()
-        universe_filename = str(
-            ds_cfg.get("universe_filename", "snapshot.parquet")
-        ).strip()
+        universe_dataset = str(ds_cfg.get("universe_dataset", "us_acs_info")).strip()
+        universe_filename = str(ds_cfg.get("universe_filename", "snapshot.parquet")).strip()
         symbol_col = str(ds_cfg.get("universe_symbol_col", "symbol")).strip()
         info_path = self.cache_root / universe_dataset / universe_filename
         if not info_path.exists():
-            raise RuntimeError(
-                f"universe 文件不存在: {info_path}，请先运行 {universe_dataset}"
-            )
+            raise RuntimeError(f"universe 文件不存在: {info_path}，请先运行 {universe_dataset}")
         df = pd.read_parquet(info_path)
         if symbol_col not in df.columns:
             raise RuntimeError(f"universe 文件缺 {symbol_col}: {info_path}")
-        symbols = {
-            str(symbol).strip().upper()
-            for symbol in df[symbol_col].dropna()
-            if str(symbol).strip()
-        }
+        symbols = {str(symbol).strip().upper() for symbol in df[symbol_col].dropna() if str(symbol).strip()}
         symbols.update(explicit_symbols)
         if not symbols:
             raise RuntimeError(f"universe 为空: {info_path}")
@@ -3329,11 +3884,7 @@ class FmpFetcher:
     ) -> Iterator[FetchResult]:
         if not todo:
             return
-        existing = {
-            str(symbol).strip().upper()
-            for symbol in existing_symbols
-            if str(symbol).strip()
-        }
+        existing = {str(symbol).strip().upper() for symbol in existing_symbols if str(symbol).strip()}
         if workers > 1:
             from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -3386,3 +3937,97 @@ class FmpFetcher:
                     )
                 if sleep and i < len(todo) - 1:
                     time.sleep(sleep)
+
+
+_SEC_HEADERS_BASE = {
+    "Accept": "text/html,application/xhtml+xml",
+    "Accept-Encoding": "gzip, deflate",
+}
+
+
+def _sec_http_text(url: str, agent: str, timeout: int = 45, tries: int = 4) -> str:
+    """SEC 文档抓取; 对 503/403/429 退避重试 (实测无重试时 503 率达 33%)。"""
+    headers = dict(_SEC_HEADERS_BASE)
+    headers["User-Agent"] = agent
+    last: Exception | None = None
+    for attempt in range(tries):
+        try:
+            request_obj = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+                raw = response.read()
+                if response.headers.get("Content-Encoding") == "gzip":
+                    import gzip
+
+                    raw = gzip.decompress(raw)
+                return raw.decode("utf-8", "ignore")
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code in (503, 403, 429):
+                time.sleep(1.2 * (attempt + 1))
+                continue
+            raise
+        except Exception as exc:                          # noqa: BLE001
+            last = exc
+            time.sleep(0.8 * (attempt + 1))
+    raise last if last else RuntimeError(f"SEC 抓取失败: {url}")
+
+
+def _sec_primary_document(index_url: str, agent: str) -> str | None:
+    """从 SEC 申报索引页定位主文档 URL。"""
+    html = _sec_http_text(index_url, agent)
+    candidates = [
+        href
+        for href in re.findall(r'href="(/Archives/[^"]+?\.(?:htm|txt))"', html, re.I)
+        if "-index" not in href.lower()
+    ]
+    return "https://www.sec.gov" + candidates[0] if candidates else None
+
+
+def _sec_registration_fields(
+    document_url: str | None, agent: str
+) -> tuple[str | None, str | None]:
+    """提取 8-A12B 正文 "Title of each class to be so registered" 栏的原文。
+
+    8-A12B 是**按证券类别**注册的法律文件, 该栏写明注册标的是普通股还是债券/优先股/
+    权证。实测同一家公司会为不同证券类别多次申报 —— AAPL 有 6 份 (全是 Notes)、
+    KO 有 10 份, 而 APEN 借 Lpath 壳转板那份写的是 "Class A Common Stock"。
+    只有该栏为 common/ordinary shares 的申报才是股权上市事件。
+
+    版式差异较大 (两栏表头会交错出现), 所以先定位 "Title of each class", 再剥掉
+    紧随的表头短语与另一栏标题, 最后在 "If this form relates" 处截断。
+    """
+    if not document_url:
+        return None, None
+    text = _sec_http_text(document_url, agent)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"&(?:nbsp|#160);", " ", text)
+    text = re.sub(r"&amp;", "&", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    anchor = re.search(r"Title of\s+each\s+class", text, re.I)
+    if not anchor:
+        return None, None
+    segment = text[anchor.end() : anchor.end() + 700]
+    segment = re.sub(r"^[\s\W]*(?:to be so registered)?[\s\W]*", "", segment, flags=re.I)
+    exchange = None
+    exchange_match = re.search(
+        r"Name of each exchange[^A-Za-z]{0,120}(?:each class is )?(?:to be registered\)?)?(.{0,200})",
+        segment,
+        re.I,
+    )
+    if exchange_match:
+        exchange = re.sub(r"\s+", " ", exchange_match.group(1)).strip()[:200] or None
+    segment = re.sub(
+        r"Name of each exchange[^A-Za-z]{0,120}(?:each class is )?(?:to be registered\)?)?",
+        "|",
+        segment,
+        flags=re.I,
+    )
+    segment = re.sub(r"^\s*\|\s*", "", segment)
+    segment = re.split(
+        r"If this form relates|Securities Act registration|"
+        r"Securities to be registered pursuant",
+        segment,
+        flags=re.I,
+    )[0]
+    segment = re.sub(r"\s+", " ", segment).strip()[:400]
+    return (segment or None), exchange

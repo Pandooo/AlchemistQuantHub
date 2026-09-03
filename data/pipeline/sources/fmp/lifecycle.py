@@ -18,12 +18,18 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-EXTRACTION_RULE_VERSION = "sec_lifecycle.2026-07-16.v1"
+EXTRACTION_RULE_VERSION = "sec_lifecycle.2026-08-26.v2"
 REVIEW_LEDGER_VERSION = "sec_lifecycle_review.2026-07-16.v1"
 
-ExtractionStatus = Literal["exit_candidate", "no_exit", "review_required", "non_common"]
+ExtractionStatus = Literal[
+    "exit_candidate",
+    "no_exit",
+    "pit_warning",
+    "review_required",
+    "non_common",
+]
 EventType = Literal["primary_listing_suspension", "security_classification"]
-ReviewDecision = Literal["exit_candidate", "no_exit", "non_common"]
+ReviewDecision = Literal["exit_candidate", "no_exit", "pit_warning", "non_common"]
 
 PARSER_AUDIT_FIELDS: tuple[str, ...] = (
     "parser_extraction_status",
@@ -312,7 +318,7 @@ def _normalize_review_entry(
     symbol, accession, event_type, source_sha = _normalize_review_key(entry)
     decision = _nullable_text(entry.get("decision")) or ""
     allowed = {
-        "primary_listing_suspension": {"exit_candidate", "no_exit"},
+        "primary_listing_suspension": {"exit_candidate", "no_exit", "pit_warning"},
         "security_classification": {"non_common"},
     }[event_type]
     if decision not in allowed:
@@ -339,7 +345,9 @@ def _normalize_review_entry(
         if security_title is None or security_type is None:
             raise ValueError("non_common 人工裁定必须给出 security_title/security_type")
     elif effective is not None or security_title is not None or security_type is not None:
-        raise ValueError("no_exit 人工裁定不得携带事件字段覆盖")
+        raise ValueError(
+            f"{decision} 人工裁定不得携带生效日或 security title/type 覆盖"
+        )
 
     parser_status = _nullable_text(entry.get("parser_extraction_status"))
     parser_reason = _nullable_text(entry.get("parser_extraction_reason"))
@@ -636,6 +644,16 @@ def _extract_effective_mentions(text: str) -> tuple[_EffectiveMention, ...]:
         if not candidates:
             continue
         first = min(candidates, key=lambda match: match.start())
+        # “将因以下原因退市：(i) 某日申请破产……”中的原因日期不是
+        # 停牌/摘牌生效日。继续扫描同一文件中后续真正的 suspension
+        # 语句，避免把 Chapter 7 申请日误当作交易终止日。
+        prefix = tail[: first.start()]
+        if re.search(
+            r"\bbased\s+on\b|\bfollowing\s+(?:factors?|reasons?)\b",
+            prefix,
+            re.IGNORECASE,
+        ):
+            continue
         parsed = _date_from_match(first)
         if parsed is not None:
             mentions.append(
@@ -797,7 +815,20 @@ def parse_sec_lifecycle_events(
         reason = "conflicting_effective_suspension_dates"
     elif len(effective_dates) == 1:
         form_type = (source["source_form_type"] or "").upper()
-        if unresolved_appeal:
+        candidate_effective_date = effective_dates[0]
+        filing_date = (
+            date.fromisoformat(source["source_filing_date"])
+            if source["source_filing_date"] is not None
+            else None
+        )
+        if filing_date is not None and candidate_effective_date < filing_date:
+            # SEC issuer filing itself偶有月份笔误。不得让明显逆序日期进入
+            # exit_candidate，也不得静默夹到公告日；保留 parser 原日期，
+            # 交给 exact-SHA 绑定的 append-only 人工账本裁定。
+            status = "review_required"
+            reason = "effective_date_before_filing_date"
+            effective_date = candidate_effective_date.isoformat()
+        elif unresolved_appeal:
             status = "review_required"
             reason = "conditional_appeal_or_hearing_stay"
         elif form_type.startswith("8-K") and not has_item_301:
@@ -809,7 +840,7 @@ def parse_sec_lifecycle_events(
         else:
             status = "exit_candidate"
             reason = "explicit_effective_primary_listing_suspension"
-            effective_date = effective_dates[0].isoformat()
+            effective_date = candidate_effective_date.isoformat()
     elif has_conclusive_signal:
         status = "review_required"
         reason = "conclusive_suspension_without_explicit_effective_date"

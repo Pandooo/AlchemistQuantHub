@@ -82,7 +82,8 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
     raw_cache_dir = "fmp/us_acs_dividend_event"
     matrix_source = "fmp.us_acs_dividend_event - stable/dividends"
     transform_desc = (
-        "事件长表；ex-date 前一官方 US session 作为 book_closure_date，"
+        "事件长表；provider ex-date 非官方 session 时向后映射首个 US session，"
+        "映射后 ex-date 前一官方 session 作为 book_closure_date，"
         "paymentDate 向后对齐首个官方 session；同 symbol/ex-date 事件在同 payable "
         "前提下合并，cash=split-adjusted adjDividend，round_lot=1"
     )
@@ -99,6 +100,12 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
     known_limitations = (
         "当前 provider 历史事件快照只用于真实 ex-date/支付日现金账务，不可作提前信号。",
         "税前 gross dividend；不模拟预扣税或投资者账户税务。",
+        "provider 公告日晚于 ex 时公告输出置空；支付日早于 ex 时支付基准回退 ex；"
+        "原始日期与异常标记保留，不改 raw、事件或金额。",
+        "provider ex-date 落在周末/休市日时向后映射首个官方 US session；"
+        "原始 ex-date 保留在 provider_ex_dividend_dates 并标记 non_session_ex_date。",
+        "同 symbol/原始 ex-date/adjDividend/dividend 的 provider 重复行只计一次现金；"
+        "全部原始行仍进入 hash 和重复计数，多个不同明确支付日继续 fail-closed。",
         "RQAlpha 单应收槽要求同证券分红应收不重叠；构建时 fail-closed。",
         "数据集首个官方 session 缺前置持仓确认日，对应边界事件不输出。",
     )
@@ -155,12 +162,15 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
         paid_before_ex = frame["paymentDate"].notna() & (
             frame["paymentDate"] < frame["date"]
         )
-        if declared_after_ex.any() or paid_before_ex.any():
-            raise MatrixBuildError(
-                "FMP dividend raw 日期逆序: "
-                f"declared_after_ex={int(declared_after_ex.sum())} "
-                f"paid_before_ex={int(paid_before_ex.sum())}"
-            )
+        # Provider 原始日期保持不变并继续进入 raw-event hash。只有现金账务消费字段
+        # 执行用户批准的隔离规则，禁止删事件、改金额或回写 raw。
+        frame["_announcement_date"] = frame["declarationDate"].mask(declared_after_ex)
+        frame["_payment_date"] = frame["paymentDate"].mask(
+            paid_before_ex,
+            frame["date"],
+        )
+        frame["_declared_after_ex"] = declared_after_ex
+        frame["_paid_before_ex"] = paid_before_ex
 
         calendar = ctx.load_matrix(_CALENDAR_MATRIX, keep_ann=True)
         if not isinstance(calendar.index, pd.MultiIndex) or calendar.index.nlevels != 2:
@@ -176,15 +186,17 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
 
         ex_values = frame["date"].to_numpy(dtype="datetime64[ns]")
         ex_positions = np.searchsorted(session_values, ex_values, side="left")
-        exact_ex = (ex_positions < len(session_values)) & (
-            session_values[np.minimum(ex_positions, len(session_values) - 1)] == ex_values
-        )
-        if not exact_ex.all():
-            sample = frame.loc[~exact_ex, ["symbol", "date"]].head(20)
+        if (ex_positions >= len(session_values)).any():
+            sample = frame.loc[
+                ex_positions >= len(session_values), ["symbol", "date"]
+            ].head(20)
             raise MatrixBuildError(
-                "FMP dividend ex-date 非官方 US session: "
+                "FMP dividend ex-date 超出官方 calendar 水位: "
                 f"{sample.to_dict('records')}"
             )
+        mapped_ex_values = session_values[ex_positions]
+        frame["_effective_ex_date"] = pd.to_datetime(mapped_ex_values)
+        frame["_non_session_ex_date"] = mapped_ex_values != ex_values
         has_previous = ex_positions > 0
         frame = frame.loc[has_previous].copy()
         ex_positions = ex_positions[has_previous]
@@ -192,7 +204,9 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
             raise MatrixBuildError("FMP dividend 事件均落在 calendar 左边界")
         frame["book_closure_date"] = sessions.take(ex_positions - 1).to_numpy()
 
-        requested_payable = frame["paymentDate"].fillna(frame["date"])
+        requested_payable = frame["_payment_date"].fillna(
+            frame["_effective_ex_date"]
+        )
         payable_values = requested_payable.to_numpy(dtype="datetime64[ns]")
         payable_positions = np.searchsorted(session_values, payable_values, side="left")
         if (payable_positions >= len(session_values)).any():
@@ -207,13 +221,54 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
         frame["payable_date"] = sessions.take(payable_positions).to_numpy()
 
         grouped_rows: list[dict[str, object]] = []
-        for (symbol, ex_date), group in frame.groupby(["symbol", "date"], sort=True):
-            payable_unique = pd.DatetimeIndex(group["payable_date"].dropna().unique())
+        for (symbol, ex_date), group in frame.groupby(
+            ["symbol", "_effective_ex_date"], sort=True
+        ):
+            economic_cash: list[float] = []
+            economic_dividends: list[float] = []
+            economic_payables: list[pd.Timestamp] = []
+            economic_event_count = 0
+            for _, component in group.groupby(
+                ["date", "adjDividend", "dividend"],
+                sort=True,
+                dropna=False,
+            ):
+                economic_event_count += 1
+                valid_explicit_payment = component["paymentDate"].notna() & ~component[
+                    "_paid_before_ex"
+                ]
+                explicit_payables = pd.DatetimeIndex(
+                    component.loc[
+                        valid_explicit_payment, "payable_date"
+                    ].dropna().unique()
+                )
+                if len(explicit_payables) > 1:
+                    raise MatrixBuildError(
+                        "FMP dividend 同一经济事件存在多个不同明确支付日: "
+                        f"symbol={symbol} ex={ex_date:%Y-%m-%d} "
+                        f"payables={[value.strftime('%Y-%m-%d') for value in explicit_payables]}"
+                    )
+                component_payable = (
+                    pd.Timestamp(explicit_payables[0])
+                    if len(explicit_payables)
+                    else pd.Timestamp(component["payable_date"].iloc[0])
+                )
+                economic_payables.append(component_payable)
+                economic_cash.append(float(component["adjDividend"].iloc[0]))
+                provider_dividend = component["dividend"].dropna()
+                economic_dividends.append(
+                    float(provider_dividend.iloc[0])
+                    if not provider_dividend.empty
+                    else np.nan
+                )
+
+            payable_unique = pd.DatetimeIndex(economic_payables).unique()
             if len(payable_unique) != 1:
                 raise MatrixBuildError(
                     f"FMP dividend {symbol} {ex_date:%Y-%m-%d} 同 ex-date payable 不唯一"
                 )
-            declaration = group["declarationDate"].dropna().min()
+            provider_duplicate_row_count = int(len(group) - economic_event_count)
+            declaration = group["_announcement_date"].dropna().min()
             record_dates = sorted(
                 pd.Timestamp(value).strftime("%Y-%m-%d")
                 for value in group["recordDate"].dropna().unique()
@@ -222,6 +277,26 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
                 pd.Timestamp(value).strftime("%Y-%m-%d")
                 for value in group["paymentDate"].dropna().unique()
             )
+            declaration_dates = sorted(
+                pd.Timestamp(value).strftime("%Y-%m-%d")
+                for value in group["declarationDate"].dropna().unique()
+            )
+            ex_dividend_dates = sorted(
+                pd.Timestamp(value).strftime("%Y-%m-%d")
+                for value in group["date"].dropna().unique()
+            )
+            declared_after_ex_count = int(group["_declared_after_ex"].sum())
+            paid_before_ex_count = int(group["_paid_before_ex"].sum())
+            non_session_ex_date_count = int(group["_non_session_ex_date"].sum())
+            anomaly_flags = []
+            if declared_after_ex_count:
+                anomaly_flags.append("declaration_after_ex")
+            if paid_before_ex_count:
+                anomaly_flags.append("payment_before_ex")
+            if non_session_ex_date_count:
+                anomaly_flags.append("non_session_ex_date")
+            if provider_duplicate_row_count:
+                anomaly_flags.append("provider_economic_duplicate")
             grouped_rows.append(
                 {
                     "order_book_id": str(symbol),
@@ -229,11 +304,21 @@ class FmpUsAcsDividendEventMatrix(BaseMatrix):
                     "ex_dividend_date": pd.Timestamp(ex_date),
                     "book_closure_date": pd.Timestamp(group["book_closure_date"].iloc[0]),
                     "payable_date": pd.Timestamp(payable_unique[0]),
-                    "dividend_cash_before_tax": float(group["adjDividend"].sum()),
+                    "dividend_cash_before_tax": float(sum(economic_cash)),
                     "round_lot": 1,
                     "provider_record_dates": ";".join(record_dates),
                     "provider_payment_dates": ";".join(payment_dates),
-                    "provider_dividend_sum": float(group["dividend"].sum(min_count=1)),
+                    "provider_declaration_dates": ";".join(declaration_dates),
+                    "provider_ex_dividend_dates": ";".join(ex_dividend_dates),
+                    "date_anomaly_flags": ";".join(anomaly_flags),
+                    "declared_after_ex_count": declared_after_ex_count,
+                    "paid_before_ex_count": paid_before_ex_count,
+                    "non_session_ex_date_count": non_session_ex_date_count,
+                    "economic_event_count": economic_event_count,
+                    "provider_duplicate_row_count": provider_duplicate_row_count,
+                    "provider_dividend_sum": float(
+                        pd.Series(economic_dividends, dtype="float64").sum(min_count=1)
+                    ),
                     "raw_event_count": int(len(group)),
                     "raw_event_sha256": _event_sha256(group),
                 }
