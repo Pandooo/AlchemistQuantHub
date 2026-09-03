@@ -1,6 +1,7 @@
 # SPEC — us_abcm_research
 
-> **SPEC 版本**: `0.3.41` (2026-09-03) — **掩码职能完全交给 gild, FMP 只出价格; 多链 ticker 保留全部区间按 PIT 消费** (用户 2026-09-03 两条裁定: "R1 就关掉, FMP 只提供价格, gild 提供掩码" 与 "不要取最长链, 而是一个 ticker 有两套 ipo 和 delist 信息, 在逐 bar 回测和构建 factor 时按照 PIT 信息来取对应信息")。① **清洗规则 R1 (`date < listedDate` → NaN) 关闭** —— 该规则用 FMP 的 `listedDate` 当上市日, 而 FMP 对分拆/改名后的实体只记新实体的挂牌日, 实测过度截断 252,451 bar / 1,137 只: CR (Crane) 被从 [1936-10-26 起] 削到 2023 起, IIVI / SNA / AA 同类。上市边界自此**唯一来自 gild** 的 `[ipo, delist]` 区间 (池层 `is_active` 载体), FMP 只提供四价与事件。R1 的历史证据保留在 `us_acs_quote_clean.py` 注释内, `drop_pre_listed` 恒 False 但结构保留以备回溯。② **多链 ticker 保留全部链, 不取最长** —— gild 的 `1201 代码变更`事件 + `[ipo, delist]` 夹取会把一个 ticker 切成多段 (改名、借壳、退市后 ticker 被无关公司复用)。0.3.40 取最长段, 会整段丢弃另一实体的历史 (ABX 上 Barrick 与 Abacus 相隔 2,554 天, AGC 827 天, ADPT 780 天, GOLD 207 天)。本版全部保留, 新增逐 bar `chain_index` 标识所属链, ipo/delist 也逐 bar 给出**该链自己的**区间端点, 消费端按 PIT 取值。实测 118 只多链 ticker / 30 个两侧都有价格的边界, **最小链间隔 55 交易日**; 间隔内 `is_active==0` 故价格为 NaN, 任何跨链特征窗都会被 `isfinite(window).all()` 门否决 —— 实测 `WEEKLY_LOOKBACK=150` 下跨链样本 **0 个**, 因此不需额外守卫。③ **gild 校验修复层判据定于收益率口径** (三次迭代见 §5)。④ 池规模由 gild 域给出: **7,042 列 × 5,445 交易日** (取代 0.3.38 的 6,053)。模型/特征/标签/损失/optimizer/早停口径/费率全部不变。
+> **SPEC 版本**: `0.3.42` (2026-09-03) — **云训练吞吐优化: 同卡多 seed 并行 + CUDA MPS** (用户 2026-09-03 纠正: "一张卡两个 seed 相当于单位时间内增加了算力…因为钱是按照实际时钟计费, 而不是卡时间")。只动运维口径, **模型/特征/标签/损失/optimizer/早停/费率/universe 一律不变**, 且已验证 MPS 数值中立。① **同卡多 seed 并行必须配 CUDA MPS** —— 不开 MPS 时多进程是时间片轮转、kernel 互相排队, 2 并发 0.92× / 3 并发 0.91× (零增益还倒亏); 开 MPS 后真正共享 SM, 2 并发 **1.336×** / 3 并发 **1.615×**。5090 实测阶梯 (同一份活): 单进程 74 s/ep → 2 并发 110.8 s → 3 并发 137.5 s。4090 独立复现 1.325× (98.5 → 148.7 s/ep)。② **判据只用 ep 耗时, 禁用 `utilization.gpu`** —— util 单进程 74%、2 并发 98%, 但无 MPS 时吞吐完全相同。③ **计费口径是墙钟不是卡时**: 总卡时与并发数无关, 但墙钟压缩即省钱 —— 5 seed 全链从 13.1 h / ¥61 降到 **8.8 h / ¥41 (省 34%)**。④ 算力改用 featurize 双实例 (5090 + 4090) 共享同一 NFS, 零重传零重装; 按卡分配互不相交 seed。⑤ 记录早停实测: 2019 冷启动 **58 ep**, 热启动年 **约 22 ep** (best@2-3), 每 seed 全链 212 个真实 ep; **ep 耗时不随训练日线性增长**。详见 §3.6。
+> **0.3.41 记录**: `0.3.41` (2026-09-03) — **掩码职能完全交给 gild, FMP 只出价格; 多链 ticker 保留全部区间按 PIT 消费** (用户 2026-09-03 两条裁定: "R1 就关掉, FMP 只提供价格, gild 提供掩码" 与 "不要取最长链, 而是一个 ticker 有两套 ipo 和 delist 信息, 在逐 bar 回测和构建 factor 时按照 PIT 信息来取对应信息")。① **清洗规则 R1 (`date < listedDate` → NaN) 关闭** —— 该规则用 FMP 的 `listedDate` 当上市日, 而 FMP 对分拆/改名后的实体只记新实体的挂牌日, 实测过度截断 252,451 bar / 1,137 只: CR (Crane) 被从 [1936-10-26 起] 削到 2023 起, IIVI / SNA / AA 同类。上市边界自此**唯一来自 gild** 的 `[ipo, delist]` 区间 (池层 `is_active` 载体), FMP 只提供四价与事件。R1 的历史证据保留在 `us_acs_quote_clean.py` 注释内, `drop_pre_listed` 恒 False 但结构保留以备回溯。② **多链 ticker 保留全部链, 不取最长** —— gild 的 `1201 代码变更`事件 + `[ipo, delist]` 夹取会把一个 ticker 切成多段 (改名、借壳、退市后 ticker 被无关公司复用)。0.3.40 取最长段, 会整段丢弃另一实体的历史 (ABX 上 Barrick 与 Abacus 相隔 2,554 天, AGC 827 天, ADPT 780 天, GOLD 207 天)。本版全部保留, 新增逐 bar `chain_index` 标识所属链, ipo/delist 也逐 bar 给出**该链自己的**区间端点, 消费端按 PIT 取值。实测 118 只多链 ticker / 30 个两侧都有价格的边界, **最小链间隔 55 交易日**; 间隔内 `is_active==0` 故价格为 NaN, 任何跨链特征窗都会被 `isfinite(window).all()` 门否决 —— 实测 `WEEKLY_LOOKBACK=150` 下跨链样本 **0 个**, 因此不需额外守卫。③ **gild 校验修复层判据定于收益率口径** (三次迭代见 §5)。④ 池规模由 gild 域给出: **7,042 列 × 5,445 交易日** (取代 0.3.38 的 6,053)。模型/特征/标签/损失/optimizer/早停口径/费率全部不变。
 > **0.3.40 记录**: `0.3.40` (2026-09-03) — **引入聚源 (gild) 作辅助工具层清洗 FMP** (用户 2026-09-03 裁定: "使用 gild 作为辅助工具清洗 FMP, 并形成干净的美股日度市场数据 matrix 集")。分工: **gild 出身份与时序** (掩码 / ipo / delist / ticker 转换字典 / 价格校验源), **FMP 出价格与事件** (四价 / 分红 / 股权 → adjfactor)。① universe 判定整体移交 gild —— `secucategory == 74 普通股` ∩ `secumarket ∈ {76,77,78}`; FMP 侧身份轴与 Nasdaq 第五位字母优先股判据**退役** (gild 的 secucategory 是事实字段, 实测 FMP 池曾残留约 200 只非普通股含 127 只优先股, 而后缀判据只抓到 30 只)。ADR 曾于本版短暂纳入后撤回 —— FMP 侧无 ADR 价格 (其 us_acs_info universe 在拉取阶段按 isAdr 过滤掉 670 只, gild ADR 域 1,272 只里 1,107 只在 FMP 无任何行情)。② 支持区间改由 gild 的 ticker 区间解析给出: `1201 证券代码变更`事件切段 + `[ipo, delist]` 夹住 + 同 ISIN 合并 (换交易所) + 真复用取最长段。一次解决 OTC 转板 (PRTG 由 [2002-01-02 起] 收紧为 [2021-02-25 → 2025-09-04])、改名 (CLSN/IMNN 与 MMC/MRSH 按改名日切开)、借壳与 ticker 复用 (STRR 上 Star Equity 与 Hudson Global 分成两个主体)。③ **新增回测用 ipo/delist 静态表** `fmp_us_acs_eod_mdl_static_{ipo,delist}_date`, 与 `is_active` 边界严格一致 (实测不一致数 = 0)。④ 新增 **gild 校验修复层** `fmp_us_acs_eod_repaired_1d_*`, 池层四价改消费修复版。模型/特征/标签/损失/optimizer/早停口径/费率全部不变。
 >
 > **0.3.36 记录**: `0.3.36` (2026-09-03) — **universe 全局统一为可建模池** (用户 2026-09-03 裁定: "全局的 universe 有且只有可建模池的规模")。0.3.35 把 research 层 538 清单退役、排除职能上移 matrix 身份层, 但接入身份轴的代码门是 `_is_market_cap_early_stop_experiment()` —— 它只对 `MARKET_CAP_PACK_IDS` 候选为真, 完整链基线 (`HEAD_ABLATION_ID=None`) 走 else 分支、`identity_support` 恒 True, **身份轴根本不加载**。净效果是下层退役、上层未接, 排除职能整体消失, 实际 universe = 清洗价格全集 7,659 (比声明多 1,558 只未经 SPAC/ADR/不流动筛选的标的)。本版把 universe 门与 market-cap pack 谓词解耦, 身份轴在**所有候选 (含基线)** 无条件生效。
@@ -342,6 +343,13 @@ v0.3.19 的 daily 五 seed 均在 epoch 1 取得最佳验证 R²（`0.0606–0.0
 | `gpu_processes_per_card` | `2`，共 4 个 daily worker lane | [用户 2026-08-31，0.3.22] | GPU0/GPU1 各两个进程；lane 内候选串行，lane 间并行；所有候选只跑 seed `990203` |
 | `current_common_cap_gpu_policy` | `GPU0: 1 process; GPU1: idle` | [用户持续目标，0.3.31] | 只适用于 `common_stock_logcap_r2_v0329/common_logcap_r2` 单候选；启动前仍核验两张 H20 均空闲，不沿用旧四 lane 消融调度 |
 | `local_policy` | 本地只做静态、门禁、selftest 与短 smoke；完整候选训练经 cloud skill 上 H20 | [P14 + 用户 2026-08-31] | v0.3.19/v0.3.21 产物只读保留；新 suite 使用独立 identity |
+| `compute_featurize` | RTX 5090 (¥3/h, 32 GB) 跑 seeds 990203/3407/1729 + RTX 4090 (¥1.87/h, 25 GB) 跑 seeds 1447/42；两实例共享同一 NFS `/home/featurize/work`（`nfs_addr` 相同），matrix / pack / `envs/aqh-5090` venv 开机即用，**零重传零重装** | [用户 2026-09-03] | 阿里云到期后的替代算力。**按卡分配互不相交的 seed** —— `_checkpoint_ownership` 用 `fcntl.flock`，跨 NFS 主机不可靠，不能靠它防两台同跑一个 seed |
+| `cuda_mps` | **必开**。`nvidia-cuda-mps-control -d` + `CUDA_MPS_PIPE_DIRECTORY` / `CUDA_MPS_LOG_DIRECTORY`，须在启动 dag **之前** export（dag 用 `base_env = dict(os.environ, ...)` 传给子进程）。确认生效看 `pgrep -af nvidia-cuda-mps-server` 有输出 —— 只有守护没 server 等于没生效 | [实测 2026-09-03] | **同卡多 seed 并行的前提**。不开 MPS 时多进程是时间片轮转、kernel 互相排队：2 并发 0.92×、3 并发 0.91×（零增益还倒亏）；开 MPS 后真正共享 SM：2 并发 **1.336×**、3 并发 **1.615×** |
+| `seeds_per_card` | 5090 = `3`（MPS）；4090 = `2`（MPS，只分到 2 个 seed） | [实测 2026-09-03] | 5090 实测阶梯（同一份活）: 单进程 74 s/ep → 2 并发 MPS 110.8 s → 3 并发 MPS 137.5 s，吞吐 0.01351 → 0.01805 → **0.02182 ep/s**。4090 独立复现 1.325×（98.5 → 148.7 s/ep），说明增益不是单卡偶然。**显存从不是瓶颈**（单进程占 21%，3 并发 64%），瓶颈是算力调度 |
+| `throughput_metric` | **只用 ep 耗时判据，禁用 `nvidia-smi utilization.gpu`** | [教训 2026-09-03] | util 单进程报 74%、2 并发报 98%，但**无 MPS 时两者吞吐完全相同** —— 那 26% 的"空闲"不是自动可用余量。曾据 3 并发无 MPS 的 3.14× 减速就否掉并行，漏掉 MPS 这个前提，被用户纠正 |
+| `billing_basis` | **墙钟计费，非卡时** | [用户 2026-09-03 裁定] | 总卡时与并发数无关，但墙钟被压缩即直接省钱。5090 三并发 + 4090 二并发把 5 seed 全链从单进程 13.1 h / ¥61 压到 **8.8 h / ¥41（省 34%）**。评估并发方案必须按墙钟算，不能只看"总卡时不变" |
+| `mps_numerical_neutrality` | 已验证中立 | [实测 2026-09-03] | MPS 只改 kernel 调度，不改算法选择与归约顺序；`cudnn.deterministic=True` / `benchmark=False` 已设。实证: seed 990203 的 2022 跨越单进程→2并发→3并发三阶段，`best_R2=0.1733@ep4` 始终不变、patience 单调累积、无断点。且 resume 保存并恢复 **numpy / torch CPU / CUDA 全设备三条 RNG 流**（`train_r1.py:1729-1732`），故中途重启切换并发度不破坏可复现性 |
+| `early_stop_observed` | 2019 冷启动 **58 ep**（best@38）；热启动年 **约 22 ep**（best@2-3） | [实测 2026-09-03] | 热启模型开局即接近最优，只改善 2-3 ep 就把 `EARLY_STOP_PATIENCE=20` 耗尽。每 seed 全链 = 58 + 7×22 = **212 个真实 ep**。★ **ep 耗时不随训练日线性增长**（2019 2,518 日 78 s、2021 3,022 日 77 s、2022 74 s —— 每 ep 是固定采样批数非全量遍历），按 `×days/2518` 折算会高估总时长 |
 
 ## 4 因子定义
 
@@ -715,6 +723,41 @@ abcm 现值: `num_leaves=200, min_data_in_leaf=1000, subsample=0.5, colsample_by
 **对照实验 (照搬 abcm 现成设计)**: abcm `cmd_fit` 有 `--alpha-only` 变体 (只喂 16 alpha 不含 risk)。美股 alpha 增量近乎为零而 risk 主导, 此对照可直接回答"树能否从 risk 头榨出 alpha 之外的信息" —— 若 alpha-only ≈ all-32 则不能, 若 all-32 显著更优则支撑"Stage-1 转 risk 模型 + Stage-2 树"的整体设想。
 
 ## 11 版本记录
+
+- `0.3.42` (2026-09-03): **云训练吞吐优化 — 同卡多 seed 并行 + CUDA MPS**。纯运维改动,
+  **模型 / 特征 / 标签 / 损失 / optimizer / 早停口径 / 费率 / universe 全部不变**。
+  **① 必开 CUDA MPS。** 不开 MPS 时同卡多进程是时间片轮转, 各自 kernel 互相排队, 并行等于零增益:
+  实测 5090 上 2 并发 161 s/ep (0.92×)、3 并发 245 s/ep (0.91×) —— 做 N 倍的活慢 N 倍多一点。
+  开 MPS 后多进程 kernel 进同一 server 上下文、真正共享 SM: 2 并发 110.8 s/ep (**1.336×**)、
+  3 并发 137.5 s/ep (**1.615×**), 三个 seed 的 ep 耗时高度一致 (137.3/137.8/137.8 s) 无饥饿。
+  RTX 4090 独立复现 2 并发 **1.325×** (98.5 → 148.7 s/ep), 增益非单卡偶然。
+  **显存从来不是瓶颈** —— 单进程仅占 6,956 MiB (21%), 3 并发 20,901 MiB (64%); 瓶颈是算力调度。
+  开启方式与"确认生效"判据 (须见 `nvidia-cuda-mps-server`, 只有守护没 server 等于没生效) 见 §3.6。
+  **② 吞吐判据只用 ep 耗时, 禁用 `nvidia-smi utilization.gpu`。** util 在单进程报 74%、2 并发报 98%,
+  但无 MPS 时两者吞吐完全相同 —— 那 26% 的"空闲"不是自动可用的余量。**历史教训**: 曾仅凭
+  "3 并发无 MPS 减速 3.14×"就判定"单进程已喂满卡、并行无意义", 并据此退回单进程; 漏掉的前提是 MPS。
+  由用户指出后重测才发现并行确有增益 —— 与"数据问题不得绕道改参数"同类, 属于**用单一指标下结论**的错误。
+  **③ 计费口径是墙钟, 不是卡时** (用户裁定)。总卡时确与并发数无关, 但墙钟被压缩即直接省钱:
+  5090 三并发 + 4090 二并发把 5 seed 全链从单进程的 13.1 h / ¥61 压到 **8.8 h / ¥41, 省 34%**。
+  此后评估任何并发/分卡方案一律按墙钟算, 不得只看"总卡时不变"。
+  **④ 算力落点**: 阿里云到期后改用 featurize 双实例 —— RTX 5090 (¥3/h) 跑 seeds 990203/3407/1729,
+  RTX 4090 (¥1.87/h) 跑 seeds 1447/42。两实例共享同一 NFS `/home/featurize/work` (`nfs_addr` 相同),
+  matrix (6.05 GB) / pack (1.7 GB) / `envs/aqh-5090` venv 开机即用, **零重传零重装**。
+  **必须按卡分配互不相交的 seed** —— `_checkpoint_ownership` 用 `fcntl.flock`, 跨 NFS 主机不可靠,
+  不能靠它防两台机器同跑一个 (year, seed)。4090 用同一 venv (torch 2.8.0+cu128); 其
+  `get_arch_list()` 不含 4090 的 sm_89, 靠同 major 族 sm_86 cubin 二进制兼容运行, 数值正常。
+  **⑤ MPS 数值中立性已验证**: MPS 只改 kernel 调度, 不改算法选择与归约顺序,
+  `cudnn.deterministic=True` / `benchmark=False` 已设。实证 seed 990203 的 2022 跨越
+  单进程 → 2 并发 → 3 并发三个阶段, `best_R2=0.1733@ep4` 始终不变、patience 单调累积、无断点。
+  且 `train_one` 的 resume 保存并恢复 **numpy / torch CPU / CUDA 全设备三条 RNG 流**
+  (`train_r1.py:1729-1732`), 故中途重启切换并发度不破坏可复现性 (P14 中继保护完备)。
+  **⑥ 早停与 ep 耗时实测基线** (定总时长的量, 此前只能猜): **2019 冷启动 58 ep** (best@38);
+  **热启动年约 22 ep** (best@2-3 —— 热启模型开局即接近最优, 只改善 2-3 ep 就把
+  `EARLY_STOP_PATIENCE=20` 耗尽)。每 seed 全链 = 58 + 7×22 = **212 个真实 ep**。
+  ★ **ep 耗时不随训练日线性增长** (2019 2,518 日 78 s、2021 3,022 日 77 s、2022 74 s ——
+  每 ep 是固定采样批数而非全量遍历), 故按 `×days/2518` 折算总时长会系统性高估。
+  逐年 val_R2 (seed 990203): 2019 0.0680 → 2020 0.0955 → 2021 0.1193 → 2022 0.1733;
+  seed 间方差小 (2019: 990203 0.0680 vs 1447 0.0692; 2020: 0.0955 vs 0.0966)。
 
 - `0.3.41` (2026-09-03): **掩码职能完全交给 gild, FMP 只出价格; 多链 ticker 保留全部区间按 PIT 消费**。
   **① 清洗规则 R1 关闭** (用户裁定 "R1 就关掉, FMP 只提供价格, gild 提供掩码")。R1 = `date < listedDate` → NaN,
