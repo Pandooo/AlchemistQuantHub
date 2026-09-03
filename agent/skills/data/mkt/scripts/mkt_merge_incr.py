@@ -41,6 +41,47 @@ from data.pipeline.base.raw_incremental import (
 )
 
 
+LEGACY_MAC_PREFIX = "mac/"
+RSK_PATH_PREFIX = "cn_eq_barra_cne5/rsk/"
+RSK_MERGE_KEY = ["trade_code", "trade_date", "estu"]
+
+
+def partition_manifest_files(
+    files: list[dict],
+) -> tuple[list[dict], list[dict]]:
+    """隔离旧版 MKT 增量包中混入的 MAC 文件。
+
+    早期导出器曾把 ``mac/`` 分片放进没有 ``package_kind`` 的 MKT
+    增量包。当前 MAC 已有独立 raw 根目录与快照导入合同，继续按 MKT
+    相对路径覆盖会错误写入 ``.data/raw/mkt/mac``。这里仅允许 MKT
+    合并器消费非 MAC 文件；旧 MAC 文件保留在原始传输包中，不落库。
+    """
+    mkt_files: list[dict] = []
+    legacy_mac_files: list[dict] = []
+    for file_info in files:
+        rel_path = str(file_info.get("path", ""))
+        if rel_path.startswith(LEGACY_MAC_PREFIX):
+            legacy_mac_files.append(file_info)
+        else:
+            mkt_files.append(file_info)
+    return mkt_files, legacy_mac_files
+
+
+def normalize_incremental_meta(meta: dict) -> dict:
+    """按已登记 raw 合同修正旧包中的已知主键缺失。
+
+    2026-08-18 之前的 MKT 增量导出清单把 CNE5 rsk 主键写成
+    ``(trade_code, trade_date)``，遗漏源表主键 ``ESTU``。旧包仍可
+    安全重放，但合并时必须补齐该维度，避免把 ESTU=0/1 两条记录
+    错误折叠。
+    """
+    normalized = dict(meta)
+    path_tmpl = str(normalized.get("path_tmpl", ""))
+    if path_tmpl.startswith(RSK_PATH_PREFIX):
+        normalized["merge_key"] = list(RSK_MERGE_KEY)
+    return normalized
+
+
 # =============================================================================
 # 解包工具
 # =============================================================================
@@ -134,6 +175,22 @@ def main():
     is_incr = manifest.get("incremental", False)
     lookback = manifest.get("lookback_days")
     incr_meta = manifest.get("incr_meta", {})
+    manifest_files = manifest.get("files", [])
+    mkt_files, legacy_mac_files = partition_manifest_files(manifest_files)
+
+    if legacy_mac_files:
+        isolated_rows = sum(int(item.get("rows", 0) or 0) for item in legacy_mac_files)
+        print(
+            "\n[旧 MAC 隔离] 检测到旧版混合包中的 "
+            f"{len(legacy_mac_files)} 个 MAC 文件、{isolated_rows:,} 行；"
+            "不写入 .data/raw/mkt。请使用 package_kind=mac 的独立 MAC 包更新。"
+        )
+
+    if not mkt_files:
+        print("ERROR: 包内没有可由 MKT 合并器安装的文件")
+        if temp_dir and temp_dir.exists():
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        sys.exit(1)
 
     print(f"\n{'='*60}")
     print(f"MKT 数据合并")
@@ -141,21 +198,22 @@ def main():
     print(f"  模式: {'增量' if is_incr else '全量'} "
           f"{'(最近 ' + str(lookback) + ' 天)' if lookback else ''}")
     print(f"  缓存: {CACHE_DIR.resolve()}")
-    print(f"  数据集: {len(manifest.get('files', []))} 文件, "
-          f"{manifest.get('total_rows', 0):,} 行")
+    print(f"  MKT 文件: {len(mkt_files)}")
     print(f"{'='*60}")
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     merged_count = 0
     copied_count = 0
+    error_count = 0
 
-    for file_info in manifest.get("files", []):
+    for file_info in mkt_files:
         rel_path = file_info["path"]
         src_path = data_root / rel_path
 
         if not src_path.exists():
-            print(f"\n[SKIP] {rel_path} — 文件不存在")
+            print(f"\n[ERROR] {rel_path} — 文件不存在")
+            error_count += 1
             continue
 
         is_incr_file = False
@@ -165,7 +223,7 @@ def main():
                 base = meta["path_tmpl"].split("{year}")[0].rstrip("/")
                 if rel_path.startswith(base):
                     is_incr_file = True
-                    matched_meta = meta
+                    matched_meta = normalize_incremental_meta(meta)
                     break
 
         ds_display = "/".join(rel_path.split("/")[:2])
@@ -176,6 +234,7 @@ def main():
                 merged_count += 1
             except Exception as e:
                 print(f"    ERROR: {e}")
+                error_count += 1
         else:
             print(f"\n[覆盖] {ds_display}")
             try:
@@ -183,13 +242,20 @@ def main():
                 copied_count += 1
             except Exception as e:
                 print(f"    ERROR: {e}")
+                error_count += 1
 
     if temp_dir and temp_dir.exists():
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     print(f"\n{'='*60}")
     print(f"合并完成: {merged_count} 个增量合并, {copied_count} 个直接覆盖")
+    if legacy_mac_files:
+        print(f"旧 MAC 隔离: {len(legacy_mac_files)} 个文件（未落库）")
+    print(f"错误: {error_count}")
     print(f"缓存目录: {CACHE_DIR.resolve()}")
+
+    if error_count:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

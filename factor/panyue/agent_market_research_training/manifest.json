@@ -1,0 +1,44 @@
+{
+  "align_report_path": null,
+  "data_coverage_audit_path": "factor/panyue/agent_market_research_training/DATA_COVERAGE_AUDIT_v4.0.0.md",
+  "topic_ontology_audit_path": "factor/panyue/agent_market_research_training/TOPIC_ONTOLOGY_AUDIT_v4.0.0.md",
+  "topic_ontology_approval_path": "factor/panyue/agent_market_research_training/approvals/TOPIC_ONTOLOGY_APPROVAL_v4.0.0.json",
+  "author": "panyue",
+  "config_path": "factor/panyue/agent_market_research_training/config_v4.yaml",
+  "config_hash": "be1348c1cfaf46daa97c36bd931d51c61e55e74500569e5fca05fd73872ba56f",
+  "construct_gate": "awaiting_v4_cp5_approval",
+  "doc_id": null,
+  "domain": "factor",
+  "factor_code": "AGENT_MARKET_RESEARCH_TRAINING",
+  "factor_name": "A股市场研究Agent Skill Bundle网络训练",
+  "legacy_spec_path": "factor/panyue/agent_market_research_training/SPEC_v3.1.0.md",
+  "legacy_spec_paths": [
+    "factor/panyue/agent_market_research_training/SPEC_v3.1.0.md",
+    "factor/panyue/agent_market_research_training/SPEC_v3.0.0.md",
+    "factor/panyue/agent_market_research_training/SPEC_v2.1.2.md",
+    "factor/panyue/agent_market_research_training/SPEC_v1.6.1.md",
+    "factor/panyue/agent_market_research_training/SPEC_v0.58.0.md"
+  ],
+  "name": "agent_market_research_training",
+  "notes": "research_only：v4 为 8 Workflow→4 Beta→4 Alpha 的 16 个 Skill Bundle 网络。SPEC 已冻结至 v4.4.5：v4.1.0 四决策（CP1 缺口处置/Topic 投影/训练策略参数/provider 预算）、TEXT_INTEGRITY_DISPOSITION v4.1.3（补 9 剔 227）与 §0 决策 7 控制面全节点 qodercli DeepSeek-V4-Flash 切换、§0 决策 5⑦ UNKNOWN 指纹漂移处置（投影层 rstrip 恢复冻结口径，matrix class v1.2.1；662 经 UNKNOWN_CATALOG_CONTENT_HASH_AMENDMENT v4.1.0 hash-bound 修订工件入 config pin）、§0 决策 5⑧ Topic 闭合前移 + contract_repair 会话内反馈修复循环（不合规 payload 不进成功 ledger，上限 max_attempts=3 含首轮，耗尽 fail closed；real-canary 2 个不合规 ledger 作废隔离）均已批准入 SPEC。主体 Harness：MatrixWindowProvider、8/4/4 分层并行、4+2 Evaluator barrier、16→Target→6 loss→16 backward、逐 Topic/头/Pair loss、逐节点 TensorTool coverage、遥测、年度多 epoch、strict-improvement accepted pointer、patience 回滚、原子 resume、上一年度 accepted 热启动、2022 只读推理。执行进展：word matrix v1.1 已重建（9 篇视觉转录补齐）；v1 staging 迁移+重清洗完成并 finalize（2594 篇）；TopicRegistry 已在 qodercli 1.1.15 / DeepSeek-V4-Flash 新 identity 下重跑冻结（经 lineage 继承，scope_hash 不变）；matrix-projection 已消费 disposition v4.1.3 发布（eligible 1724→1530，demote 227 篇降空行，备案 33 篇闭合）；投影层 rstrip 修复后 915/916 冻结指纹重对齐 + 662 修订放行，三个 v4 matrix 已重建（非空均 1530）；新身份 be1348c1 下 data-coverage / matrix-audit / preflight / architecture-audit / runtime-audit / runtime-canary（1 次批准 LLM 调用）/ fixture（138 次确定性调用）审计链全绿。real-canary 首跑 8/8 Workflow 物理执行（257 turn），6/8 合规、2/8（falsifiability/regime_dynamics）Topic 闭合失败被 fail-closed 拦下，据此定位并修复成功 ledger 持久化缺陷（V4ClosureRuntime 闭合前移 + 修复循环 + 隔离区，runtime.py/node_runtime.py/tensor_tool_cli.py 因 source-hash 冻结未触碰），v4 回归 129 测试通过。当前：real-canary 增量重跑（回放 6 + 新跑 2 session）；其后确定性审计链复跑 → cp5-evidence → CP5 人工批准后首年训练。旧逐年独立聚类 config hash 140da914082cbb09ed6099e5a7699cf43f9260be47bdcec4dbf7622e7a92f737 仅保留失败审计。",
+  "origin": "self_built",
+  "path": "factor/panyue/agent_market_research_training",
+  "pause_reason": null,
+  "pipeline_method": {
+    "entry_command": ".venv/bin/python3 factor/panyue/agent_market_research_training/exploration_v4/run_v4.py --config factor/panyue/agent_market_research_training/config_v4.yaml --stage preflight-through-alignment",
+    "method": "workflow_beta_alpha_skill_bundle_network_v4",
+    "plugin": "auto-factor-replicate",
+    "skills": [
+      "spec",
+      "construct",
+      "align",
+      "experience"
+    ],
+    "workflow_kind": "exploration"
+  },
+  "schema_version": "research_manifest.v1",
+  "source_report": "自研：近十年A股市场回顾、研究专题、季度展望、年度展望等历史报告",
+  "spec_path": "factor/panyue/agent_market_research_training/SPEC.md",
+  "spec_version": "v4.4.5",
+  "status": "v4_real_canary_running"
+}

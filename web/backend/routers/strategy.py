@@ -15,7 +15,7 @@ import shlex
 import subprocess
 import textwrap
 import uuid
-from datetime import datetime, date as dt_date
+from datetime import date as dt_date, datetime
 from pathlib import Path
 from threading import Lock
 from typing import Any, Optional
@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from quant_core.runtime.paths import data_root, strategy_code_root, strategy_result_root
 from web.backend.agent_runtime import (
     AgentEngine,
     detached_cmd,
@@ -32,10 +33,19 @@ from web.backend.agent_runtime import (
     resume_command as _agent_resume_command,
     run_one_shot,
 )
+from web.backend.storage.ai_factor_domain_monitor import (
+    monitor_metric_series,
+    monitor_metric_snapshot,
+    monitor_overview,
+    monitor_rounds,
+    monitor_sleeve_series,
+    monitor_timing_custom_overview,
+    monitor_timing_custom_result,
+    monitor_timing_overview,
+    monitor_timing_result,
+)
 
 router = APIRouter(tags=["strategy"])
-
-from quant_core.runtime.paths import data_root, strategy_code_root, strategy_result_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = strategy_code_root()    # settings paths.strategy.code 派生
@@ -49,6 +59,12 @@ WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
 LITERATURE_CATALOG_ROOT = data_root() / "literature" / "catalog"
 LITERATURE_DOCS_ROOT = data_root() / "literature" / "docs"
+AI_FACTOR_DOMAIN_STRATEGY_DIR = (
+    RESEARCH_DIR / "panyue" / "tool" / "ai_factor_domain_monitor"
+)
+FACTOR_DOMAIN_STRATEGY_DIR = (
+    RESEARCH_DIR / "panyue" / "tool" / "factor_domain_monitor"
+)
 
 ZX1_INDUSTRY_NAMES: dict[str, str] = {
     "10": "石油石化",
@@ -349,6 +365,304 @@ async def detail(strategy_name: str):
         "align": align_content,
         "layer": "research",
     }
+
+
+def _monitor_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, FileNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    return HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/ai-factor-domain-monitor/rounds")
+async def ai_factor_domain_monitor_rounds():
+    try:
+        return monitor_rounds(AI_FACTOR_DOMAIN_STRATEGY_DIR)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/overview")
+async def ai_factor_domain_monitor_overview(round: str = "latest"):
+    try:
+        return monitor_overview(AI_FACTOR_DOMAIN_STRATEGY_DIR, round)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/sleeve")
+async def ai_factor_domain_monitor_sleeve(
+    factor: str,
+    domain: str,
+    frequency: str = "weekly",
+    round: str = "latest",
+):
+    try:
+        return monitor_sleeve_series(
+            AI_FACTOR_DOMAIN_STRATEGY_DIR,
+            factor=factor,
+            domain=domain,
+            rebalance_frequency=frequency,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/metrics")
+async def ai_factor_domain_monitor_metrics(
+    factor: str,
+    domain: str,
+    metric: str,
+    frequency: str = "weekly",
+    round: str = "latest",
+):
+    try:
+        return monitor_metric_series(
+            AI_FACTOR_DOMAIN_STRATEGY_DIR,
+            factor=factor,
+            domain=domain,
+            rebalance_frequency=frequency,
+            metric=metric,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/snapshot")
+async def ai_factor_domain_monitor_snapshot(
+    domain: str,
+    metric: str,
+    horizon: int,
+    date: str,
+    frequency: str = "weekly",
+    round: str = "latest",
+):
+    try:
+        return monitor_metric_snapshot(
+            AI_FACTOR_DOMAIN_STRATEGY_DIR,
+            domain=domain,
+            rebalance_frequency=frequency,
+            metric=metric,
+            horizon=horizon,
+            asof_date=date,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/momentum-timing/overview")
+async def ai_factor_domain_monitor_timing_overview(round: str = "latest"):
+    try:
+        return monitor_timing_overview(AI_FACTOR_DOMAIN_STRATEGY_DIR, round)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/rounds")
+async def factor_domain_monitor_rounds():
+    try:
+        return monitor_rounds(FACTOR_DOMAIN_STRATEGY_DIR)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/overview")
+async def factor_domain_monitor_overview(round: str = "latest"):
+    try:
+        return monitor_overview(FACTOR_DOMAIN_STRATEGY_DIR, round)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/sleeve")
+async def factor_domain_monitor_sleeve(
+    factor: str,
+    domain: str,
+    frequency: str = "weekly",
+    round: str = "latest",
+):
+    try:
+        return monitor_sleeve_series(
+            FACTOR_DOMAIN_STRATEGY_DIR,
+            factor=factor,
+            domain=domain,
+            rebalance_frequency=frequency,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/metrics")
+async def factor_domain_monitor_metrics(
+    factor: str,
+    domain: str,
+    metric: str,
+    frequency: str = "weekly",
+    round: str = "latest",
+):
+    try:
+        return monitor_metric_series(
+            FACTOR_DOMAIN_STRATEGY_DIR,
+            factor=factor,
+            domain=domain,
+            rebalance_frequency=frequency,
+            metric=metric,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/snapshot")
+async def factor_domain_monitor_snapshot(
+    domain: str,
+    metric: str,
+    horizon: int,
+    date: str,
+    frequency: str = "weekly",
+    round: str = "latest",
+):
+    try:
+        return monitor_metric_snapshot(
+            FACTOR_DOMAIN_STRATEGY_DIR,
+            domain=domain,
+            rebalance_frequency=frequency,
+            metric=metric,
+            horizon=horizon,
+            asof_date=date,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+def _split_timing_query(value: str) -> tuple[str, ...]:
+    return tuple(item.strip() for item in value.split(",") if item.strip())
+
+
+@router.get("/factor-domain-monitor/momentum-timing/overview")
+async def factor_domain_monitor_timing_overview(round: str = "latest"):
+    try:
+        return monitor_timing_overview(FACTOR_DOMAIN_STRATEGY_DIR, round)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/momentum-timing/custom-overview")
+async def factor_domain_monitor_timing_custom_overview(
+    aggregate: str = "",
+    exclude: str = "",
+    round: str = "latest",
+):
+    try:
+        return monitor_timing_custom_overview(
+            FACTOR_DOMAIN_STRATEGY_DIR,
+            aggregate_dimensions=_split_timing_query(aggregate),
+            exclusions=_split_timing_query(exclude),
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/momentum-timing/custom-result")
+async def factor_domain_monitor_timing_custom_result(
+    study_id: str,
+    aggregate: str = "",
+    exclude: str = "",
+    round: str = "latest",
+):
+    try:
+        return monitor_timing_custom_result(
+            FACTOR_DOMAIN_STRATEGY_DIR,
+            study_id=study_id,
+            aggregate_dimensions=_split_timing_query(aggregate),
+            exclusions=_split_timing_query(exclude),
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/factor-domain-monitor/momentum-timing/result")
+async def factor_domain_monitor_timing_result(
+    domain: str,
+    metric: str,
+    frequency: str = "weekly",
+    horizon: int | None = None,
+    round: str = "latest",
+):
+    try:
+        return monitor_timing_result(
+            FACTOR_DOMAIN_STRATEGY_DIR,
+            domain=domain,
+            rebalance_frequency=frequency,
+            metric=metric,
+            horizon=horizon,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/momentum-timing/custom-overview")
+async def ai_factor_domain_monitor_timing_custom_overview(
+    aggregate: str = "",
+    exclude: str = "",
+    round: str = "latest",
+):
+    try:
+        return monitor_timing_custom_overview(
+            AI_FACTOR_DOMAIN_STRATEGY_DIR,
+            aggregate_dimensions=_split_timing_query(aggregate),
+            exclusions=_split_timing_query(exclude),
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/momentum-timing/custom-result")
+async def ai_factor_domain_monitor_timing_custom_result(
+    study_id: str,
+    aggregate: str = "",
+    exclude: str = "",
+    round: str = "latest",
+):
+    try:
+        return monitor_timing_custom_result(
+            AI_FACTOR_DOMAIN_STRATEGY_DIR,
+            study_id=study_id,
+            aggregate_dimensions=_split_timing_query(aggregate),
+            exclusions=_split_timing_query(exclude),
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
+
+
+@router.get("/ai-factor-domain-monitor/momentum-timing/result")
+async def ai_factor_domain_monitor_timing_result(
+    domain: str,
+    metric: str,
+    frequency: str = "weekly",
+    horizon: int | None = None,
+    round: str = "latest",
+):
+    try:
+        return monitor_timing_result(
+            AI_FACTOR_DOMAIN_STRATEGY_DIR,
+            domain=domain,
+            rebalance_frequency=frequency,
+            metric=metric,
+            horizon=horizon,
+            requested_round=round,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise _monitor_http_error(exc) from exc
 
 
 def _round_sort_key(path: Path) -> int:

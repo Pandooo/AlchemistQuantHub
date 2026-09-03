@@ -18,6 +18,7 @@ CP3: 完整区间, SPEC §6 声明的目标模式 (verify 约束按数据可得�
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import sys
 import time
@@ -27,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
-from quant_core.utils.round_manager import (
+from quant_core.utils.round_manager import (  # noqa: E402
     next_round_dir,
     save_round_metadata,
     set_latest_round_dir,
@@ -61,30 +62,65 @@ def run_cp(label: str, runner, strategy_cls, **run_kwargs) -> dict:
         }
     except Exception as e:
         return {
-            "label": label, "status": "FAIL",
+            "label": label,
+            "status": "FAIL",
             "elapsed": time.time() - t0,
-            "portfolio_rows": 0, "trades": 0,
-            "nav_end": float("nan"), "total_returns": None,
+            "portfolio_rows": 0,
+            "trades": 0,
+            "nav_end": float("nan"),
+            "total_returns": None,
             "error": f"{type(e).__name__}: {e}",
         }
 
 
-def evaluate(cp1: dict, cp2: dict, cp3: dict) -> tuple[bool, list[str]]:
+def evaluate(
+    cp1: dict,
+    cp2: dict,
+    cp3: dict,
+    *,
+    allow_constraint_trade_expansion: bool = False,
+) -> tuple[bool, list[str]]:
     issues: list[str] = []
-    if cp1["status"] != "PASS" or cp1["portfolio_rows"] < 1:
-        issues.append(f"CP1: {cp1.get('error') or f'portfolio_rows={cp1["portfolio_rows"]}'}")
-    if cp2["status"] != "PASS":
-        issues.append(f"CP2: {cp2.get('error')}")
-    elif cp2["nav_end"] != cp2["nav_end"]:
-        issues.append("CP2: nav 末值 NaN")
-    if cp3["status"] != "PASS":
-        issues.append(f"CP3: {cp3.get('error')}")
+
+    def structural_issue(checkpoint: dict) -> str | None:
+        if checkpoint["status"] != "PASS":
+            return checkpoint.get("error") or f"status={checkpoint['status']}"
+        if checkpoint["portfolio_rows"] < 1:
+            return f"portfolio_rows={checkpoint['portfolio_rows']}"
+        if not math.isfinite(checkpoint["nav_end"]):
+            return f"nav_end={checkpoint['nav_end']}"
+        return None
+
+    cp1_issue = structural_issue(cp1)
+    if cp1_issue:
+        issues.append(f"CP1: {cp1_issue}")
+
+    cp2_issue = structural_issue(cp2)
+    if cp2_issue:
+        issues.append(f"CP2: {cp2_issue}")
+    elif cp2["trades"] < 1:
+        issues.append(f"CP2: trades={cp2['trades']}")
+
+    cp3_issue = structural_issue(cp3)
+    if cp3_issue:
+        issues.append(f"CP3: {cp3_issue}")
+    elif cp3["trades"] < 1:
+        issues.append(f"CP3: trades={cp3['trades']}")
+    elif not allow_constraint_trade_expansion and cp2["status"] == "PASS" and cp3["trades"] > cp2["trades"]:
+        issues.append(f"CP3: trades={cp3['trades']} > CP2 trades={cp2['trades']}")
     return (not issues, issues)
 
 
-def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
-              passed: bool, issues: list[str], strategy_code: str,
-              round_dir: Path | None = None) -> Path:
+def write_log(
+    strategy_dir: Path,
+    cp1: dict,
+    cp2: dict,
+    cp3: dict,
+    passed: bool,
+    issues: list[str],
+    strategy_code: str,
+    round_dir: Path | None = None,
+) -> Path:
     if round_dir is not None:
         rdir = round_dir
         set_latest_round_dir(rdir)
@@ -98,20 +134,24 @@ def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
         f"- 总体: **{'PASS' if passed else 'FAIL'}**",
         "",
     ]
-    for cp, label in ((cp1, "CP1 — 短区间空跑 (数据通)"),
-                      (cp2, "CP2 — 完整区间, optimistic 约束 (代码通)"),
-                      (cp3, "CP3 — 完整区间, SPEC §6 约束 (约束按需启用)")):
-        sections.extend([
-            f"## {label}",
-            f"- status: {cp['status']}",
-            f"- portfolio_rows: {cp['portfolio_rows']}",
-            f"- trades: {cp['trades']}",
-            f"- nav_end: {cp['nav_end']}",
-            f"- total_returns: {cp['total_returns']}",
-            f"- elapsed: {cp['elapsed']:.2f}s",
-            f"- error: {cp['error'] or '—'}",
-            "",
-        ])
+    for cp, label in (
+        (cp1, "CP1 — 短区间空跑 (数据通)"),
+        (cp2, "CP2 — 完整区间, optimistic 约束 (代码通)"),
+        (cp3, "CP3 — 完整区间, SPEC §6 约束 (约束按需启用)"),
+    ):
+        sections.extend(
+            [
+                f"## {label}",
+                f"- status: {cp['status']}",
+                f"- portfolio_rows: {cp['portfolio_rows']}",
+                f"- trades: {cp['trades']}",
+                f"- nav_end: {cp['nav_end']}",
+                f"- total_returns: {cp['total_returns']}",
+                f"- elapsed: {cp['elapsed']:.2f}s",
+                f"- error: {cp['error'] or '—'}",
+                "",
+            ]
+        )
     if issues:
         sections.append("## 失败原因")
         for i in issues:
@@ -130,8 +170,9 @@ def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
 def main() -> int:
     parser = argparse.ArgumentParser(description="跑 construct CP1-3")
     parser.add_argument("strategy_dir", help="strategy/{user}/{cat}/{name}")
-    parser.add_argument("--round", dest="round_name",
-                        help="复用已存在的 r{N} 写 CONSTRUCT_LOG (预计算面板等已占轮场景); 默认开新轮")
+    parser.add_argument(
+        "--round", dest="round_name", help="复用已存在的 r{N} 写 CONSTRUCT_LOG (预计算面板等已占轮场景); 默认开新轮"
+    )
     args = parser.parse_args()
 
     sdir = Path(args.strategy_dir)
@@ -166,6 +207,24 @@ def main() -> int:
         return 2
 
     spec_start, spec_end = extract_spec_window(spec_path)
+    module = sys.modules.get(strat_cls.__module__)
+    window_hook = getattr(module, "resolve_strategy_backtest_windows", None) if module else None
+    if callable(window_hook):
+        try:
+            windows = window_hook(
+                strategy_classes=[strat_cls],
+                spec_path=spec_path,
+            )
+            resolved_window = windows[strat_cls.strategy_code]
+            spec_start = str(resolved_window.get("start_date") or spec_start)
+            spec_end = str(resolved_window["end_date"])
+            strat_cls._resolved_backtest_window = dict(resolved_window)
+        except Exception as exc:
+            print(
+                f"动态回测窗口解析失败: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            return 2
     short_end = short_window(spec_start, days=5)
 
     print(f"=== construct CP — {strat_cls.strategy_code} ===")
@@ -175,29 +234,41 @@ def main() -> int:
     runner = StrategyRunner()
 
     print("CP1: 短区间空跑 ...")
-    cp1 = run_cp("CP1", runner, strat_cls,
-                 spec_md_path=spec_path,
-                 start_date=spec_start, end_date=short_end,
-                 constraints=BacktestConstraints.optimistic())
+    cp1 = run_cp(
+        "CP1",
+        runner,
+        strat_cls,
+        spec_md_path=spec_path,
+        start_date=spec_start,
+        end_date=short_end,
+        constraints=BacktestConstraints.optimistic(),
+    )
     print(f"  {cp1['status']}  portfolio_rows={cp1['portfolio_rows']}  trades={cp1['trades']}  {cp1['elapsed']:.2f}s")
 
     print("CP2: 完整区间 (optimistic) ...")
-    cp2 = run_cp("CP2", runner, strat_cls,
-                 spec_md_path=spec_path,
-                 start_date=spec_start, end_date=spec_end,
-                 constraints=BacktestConstraints.optimistic())
+    cp2 = run_cp(
+        "CP2",
+        runner,
+        strat_cls,
+        spec_md_path=spec_path,
+        start_date=spec_start,
+        end_date=spec_end,
+        constraints=BacktestConstraints.optimistic(),
+    )
     print(f"  {cp2['status']}  portfolio_rows={cp2['portfolio_rows']}  trades={cp2['trades']}  {cp2['elapsed']:.2f}s")
 
     print("CP3: 完整区间 (SPEC §6 约束) ...")
-    cp3 = run_cp("CP3", runner, strat_cls,
-                 spec_md_path=spec_path,
-                 start_date=spec_start, end_date=spec_end)
+    cp3 = run_cp("CP3", runner, strat_cls, spec_md_path=spec_path, start_date=spec_start, end_date=spec_end)
     print(f"  {cp3['status']}  portfolio_rows={cp3['portfolio_rows']}  trades={cp3['trades']}  {cp3['elapsed']:.2f}s")
     print()
 
-    passed, issues = evaluate(cp1, cp2, cp3)
-    log_path = write_log(sdir, cp1, cp2, cp3, passed, issues, strat_cls.strategy_code,
-                         round_dir=round_dir)
+    passed, issues = evaluate(
+        cp1,
+        cp2,
+        cp3,
+        allow_constraint_trade_expansion=bool(getattr(strat_cls, "allow_constraint_trade_expansion", False)),
+    )
+    log_path = write_log(sdir, cp1, cp2, cp3, passed, issues, strat_cls.strategy_code, round_dir=round_dir)
     try:
         print(f"log: {log_path.relative_to(ROOT)}")
     except ValueError:

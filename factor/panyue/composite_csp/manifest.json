@@ -1,0 +1,42 @@
+{
+  "factor_code": "COMPOSITE_CSP",
+  "factor_name": "复合K线形态选股因子",
+  "author": "panyue",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "kline_pattern",
+    "workflow_kind": "replicate",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ],
+    "source": {
+      "type": "pool",
+      "doc_id": "manual_20260328_7757c9",
+      "title": "国盛证券量化专题报告：K线形态信息中的alpha"
+    }
+  },
+  "status": "standard_retracted_realigning",
+  "standard_retraction": {
+    "retracted_at": "2026-06-01T14:24:20+08:00",
+    "reason": "用户确认当前复现与研报原文差距巨大，撤回已入库 standard 结果并重新开始对齐、研究和复现。",
+    "standard_path": "factor/standard/other/composite_csp/v1",
+    "cache_path": ".data/cache/factor/other/composite_csp",
+    "state_index_lifecycle": "withdrawn",
+    "next_round": "factor/research/panyue/composite_csp/rounds/r3"
+  },
+  "created_at": "2026-05-26",
+  "spec_version": "0.2.0",
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "name": "composite_csp",
+  "path": "factor/panyue/composite_csp",
+  "spec_path": "factor/panyue/composite_csp/SPEC.md",
+  "origin": "research_replication",
+  "source_report": "K线形态信息中的alpha（国盛证券）"
+}

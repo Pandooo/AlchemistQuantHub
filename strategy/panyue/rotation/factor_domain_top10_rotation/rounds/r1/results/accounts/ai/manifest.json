@@ -1,0 +1,12 @@
+{
+  "contract_fingerprint": "03faff2987b2fa57625f99b97817c6f3a2796198ba38a818143ca567b3477b8d",
+  "data_contract_fingerprint": "a216fa447bfac8ea7fd85d125d4d722a9393ce0ae02914513ebf393141128996:ai:strict",
+  "effective_end": "2026-06-24",
+  "end_date": "2026-06-24",
+  "executor_version": "rqalpha_direct_full_v1",
+  "holding_plan_fingerprint": "0bb90791dcdf87bcd5404242a6d9cc3da7fa36993a27d724e2e0d3f12f18d837",
+  "last_action": "FULL_REPLAY_DIRECT",
+  "requested_end": "2026-06-24",
+  "schema_version": 1,
+  "start_date": "2019-12-31"
+}

@@ -13,6 +13,8 @@ import DocPreview from '../../components/shared/DocPreview';
 import CodeEditor from '../../components/shared/CodeEditor';
 import FactorDataTopology from './_components/FactorDataTopology';
 import ExperiencePool from './_components/ExperiencePool';
+import AgentMarketResearchTrainingMonitor from './_components/AgentMarketResearchTrainingMonitor';
+import UiErrorBoundary from '../../components/shared/UiErrorBoundary';
 import ResearchProgress from '../../components/shared/ResearchProgress';
 
 const { Text } = Typography;
@@ -152,6 +154,8 @@ const FactorResearch: React.FC = () => {
     (acc[s] ||= []).push(f);
     return acc;
   }, {});
+
+  const hasTrainingMonitorPage = detailData?.name === 'agent_market_research_training';
 
   useEffect(() => {
     if (filtered.length === 0) return;
@@ -321,12 +325,20 @@ const FactorResearch: React.FC = () => {
                   ...(detailData.round_count > 0 ? [{ key: 'rounds', label: `轮次 (${detailData.round_count})` }] : []),
                   { key: 'data-topology', label: '数据拓扑' },
                   { key: 'experience', label: '经验池' },
+                  ...(hasTrainingMonitorPage ? [{ key: 'training-monitor', label: '训练监控' }] : []),
                 ]}
                 style={{ marginBottom: 0 }}
               />
             </div>
             {detailTab === 'rounds' ? (
               <RoundsViewer itemName={selectedKey} apiPrefix="/factor" />
+            ) : detailTab === 'training-monitor' ? (
+              <UiErrorBoundary
+                scope="训练监控专项"
+                resetKey={`${selectedKey}:${detailTab}`}
+              >
+                <AgentMarketResearchTrainingMonitor researchKey={selectedKey} />
+              </UiErrorBoundary>
             ) : detailTab === 'data-topology' ? (
               <FactorDataTopology
                 factorName={detailData.name}

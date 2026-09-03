@@ -6,6 +6,8 @@
 
 `RQAlphaPlusRunner = class-based 策略代码 + 透传数据合约配置, 调 rqalpha.run_func 逐 bar 跑撮合, 输出 NavFrame + 原生 sys_analyser 结果`.
 
+`HoldingPlanBacktestRunner = 目标持仓事件流 + 执行数据水位 + 日终引擎检查点, 自动选择追加续算 / 回滚重放 / 全量迁移, 始终返回完整历史结果`.
+
 `RQAlphaPlusRunner.run(..., callback_exception_types=())` 提供默认关闭的 callback
 异常跨引擎边界通道。RQAlpha 5.x 会捕获策略 callback 的普通 `Exception` 并在异常
 退出时返回 `None`；调用方只有显式列入某个异常类型时，runner 才包装全部已绑定
@@ -44,6 +46,9 @@ MatrixDataSource → quant_core.data.matrix.MatrixAdapter.get_matrix(...)
 |---|---|
 | `strategy_base.py` | `StrategyBase` class — 子类覆盖 `init` / `handle_bar` (必) + `before_trading` / `after_trading` / `open_auction` / `handle_tick` (选). **0 import 数据 / 引擎**. |
 | `rqalpha_runner.py` | `RQAlphaPlusRunner.run(strategy, ...)` 包装 `rqalpha.run_func`, 通过 mod 字符串注入数据合约, 返回 `BacktestResult`. **0 硬编码 matrix 路径**. |
+| `holding_plan.py` | 业务无关的 `HoldingPlan` / `HoldingEvent` 契约；样本名单必须显式经过 `PositionSizer` 转为目标权重或数量。 |
+| `relay.py` | `HoldingPlanBacktestRunner`、续算规划、历史结果原子落盘、回滚与完整序列拼接。 |
+| `relay_mod.py` | RQAlpha 原生组合/经纪状态的逐日版本化保存与白名单恢复。 |
 | `backtest_runner.py` | `BacktestRunner` ABC + re-export. |
 | `nav_frame.py` | 净值序列 + 派生指标 (sharpe / maxdd / calmar). |
 | `charts.py` | 策略回测标准图表入口, 对齐 `quant_core.factor.charts` 视觉规范, 从 `StrategyResult` 或已落盘策略目录生成 `charts/*.png`. |
@@ -92,6 +97,91 @@ print(result.summary["total_returns"], result.nav.sharpe)
 ```
 
 复杂策略走标准 rqalpha API: `from rqalpha.apis import history_bars, order_target_percent, scheduler, get_position, ...`.
+
+## 通用目标持仓中继
+
+中继入口不接收因子、域、指数或打分结果，只接收已经确定执行日和仓位含义的
+`HoldingPlan`。`execution_date` 是实际下单日；如果上游在 T0 生成信号，必须按 P13
+先映射成下一交易日，再把 T+1 收盘执行日写入事件。本层不会猜测信号日，也不会在
+没有新事件时重复计算选股。
+
+```python
+from quant_core.strategy import (
+    BacktestHistory,
+    EqualWeightSizer,
+    HoldingPlan,
+    HoldingPlanBacktestRunner,
+)
+
+# 样本名单没有隐含赋权；这里显式选择 95% 总仓位等权。
+plan = HoldingPlan.from_memberships(
+    {
+        "2026-08-03": ["000001.SZ", "600000.SH"],
+        "2026-08-10": ["000002.SZ", "600036.SH"],
+    },
+    sizer=EqualWeightSizer(gross_weight=0.95),
+    plan_id="example",
+)
+
+runner = HoldingPlanBacktestRunner()
+first = runner.run(
+    holding_plan=plan,
+    result_dir="/path/to/result",
+    start_date="2020-01-01",
+    requested_end="2026-08-10",
+    execution_data_watermark="2026-08-08",
+    initial_cash=1_000_000,
+)
+# 实际只会跑到 min(requested_end, execution_data_watermark) = 2026-08-08。
+
+updated = runner.update(
+    holding_plan=plan,
+    previous_result=BacktestHistory.open("/path/to/result"),
+    requested_end="2026-08-17",
+    execution_data_watermark="2026-08-17",
+    resume_policy="strict",
+)
+complete_nav = updated.nav.nav        # 完整历史，不是新分段
+complete_positions = updated.positions
+```
+
+目标事件是“当日执行一次的完整目标快照”，不是每日恒定权重约束。正常成交后持有
+实际股数直到下一事件；若订单因停牌等原因被拒绝，未完成标的留在通用 pending
+集合中逐交易日重试。期间若出现新事件，旧 pending 会被当前完整目标替换，因此复牌
+后执行的是当时有效的最新目标。`targets={}` 是显式清仓；完全没有新事件则维持原持仓。
+
+续算规划有五种结果：
+
+| 动作 | 条件 | 行为 |
+|---|---|---|
+| `NOOP` | 完整历史已覆盖有效截止日 | 不启动引擎 |
+| `RELAY_APPEND` | 旧目标前缀和回测合约未变，且有有效日终检查点 | 从检查点下一交易日继续 |
+| `ROLLBACK_REPLAY` | 已覆盖区间内的目标事件发生变化 | 回到首次差异之前的最近检查点再算 |
+| `FULL_REPLAY` | 首次运行、合约指纹变化，或旧结果没有检查点 | 从历史起点完整计算；旧格式因此只迁移一次 |
+| `BLOCKED` | 有效截止日早于历史起点等不可执行输入 | 不改历史结果并报错 |
+
+有效截止日固定为 `min(requested_end, execution_data_watermark)`。数据水位的业务推演
+留在上游；本层只消费最终的执行行情水位。`data_contract_fingerprint` 用于声明历史
+数据口径/修订版本：口径未变、仅水位向后增长时保持不变；若历史数据被回修则更换
+指纹，runner 会自动全量重放。
+
+检查点逐日保留 RQAlpha 原生 `portfolio` 和 `broker` 字节状态，覆盖现金、份额/净值
+基准、持仓数量与成本、前收盘、T+1 队列、冻结资金及未完成订单；同时保存当前目标、
+pending 集合和最后事件游标。恢复时明确不载入 `executor`、`sys_analyser` 和旧策略
+上下文，避免重复结算、旧统计混入新分段或新持仓计划被覆盖。检查点和完整历史
+文件都同时写 SHA-256 旁车校验；最新检查点损坏时回退到更早的有效日终点，历史
+净值/持仓文件损坏时则禁止续算。历史目录包含：
+
+```text
+result_dir/
+├── manifest.json
+├── holding_plan.json
+├── artifacts/{nav,portfolio,positions,trades}.parquet
+├── artifacts/summary.json
+└── checkpoints/<contract_fingerprint>/
+    ├── state_versions/{portfolio,broker}/<date>.bin
+    └── strategy_state/<date>.json
+```
 
 ## 回测约束按需启用 (BacktestConstraints)
 

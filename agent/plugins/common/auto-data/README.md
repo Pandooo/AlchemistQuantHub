@@ -2,7 +2,7 @@
 
 ## 用途
 
-数据模块编排插件 — 路由用户意图到 8 源 skill + 4 数据 skill + 5 Gangtise SaaS skill, 编排三步飞轮 (forward → align → backward)。
+数据模块编排插件 — 路由用户意图到 9 源 skill + 4 数据 skill + 5 Gangtise SaaS skill, 编排三步飞轮 (forward → align → backward)。
 
 ## 结构
 
@@ -15,12 +15,13 @@ auto-data/
 └── marketplace.json      Claude/Codex 自动发现 (含 skills 清单 + quant_core 依赖)
 ```
 
-## skill 清单 (17 个)
+## skill 清单 (18 个)
 
-**8 源 skill** (在 `agent/skills/data/<source>/`, 物理迁自 AAQ skills/):
+**9 源 skill** (在 `agent/skills/data/<source>/`, 物理迁自 AAQ skills/):
 - `gild` — 聚源 JYDB 本地落库
 - `ricequant` — 米筐 RQData API
 - `fmp` — Financial Modeling Prep 全球行情 / 财报 / 新闻 / 宏观 REST API 与官方远程 MCP
+- `crsp` — 通过 WRDS PostgreSQL 访问 CRSP CIZ 2.0 美股历史证券、行情、复权、公司行为与退市数据
 - `ifind` — 同花顺 iFinD API
 - `wind` — Wind 资讯
 - `mysteel` — 钢联商品
@@ -53,7 +54,7 @@ auto-data/
 ## 数据三层 + skill 串联 (P3)
 
 ```
-.data/raw/  ← 8 源 skill (forward 拉数据)
+.data/raw/  ← 9 源 skill (forward 拉数据)
    ↓ matrix (raw → matrix 5 形态转换)
 .data/matrix/  ← matrix (检索/提取/更新/反查/视图) + 血缘更新流程 (data-pipeline-update, /data 内联)
    ↓ factor/strategy 调 quant_core 算法
@@ -66,7 +67,7 @@ auto-data/
 
 | 阶段 | skill |
 |---|---|
-| forward | 8 源 skill (拉 raw) + matrix (raw → matrix) + 血缘更新流程 (data-pipeline-update, /data 内联, raw 更新后全链路调度) + factor-standard (standard factor cache/update/backtest) |
+| forward | 9 源 skill (拉 raw) + matrix (raw → matrix) + 血缘更新流程 (data-pipeline-update, /data 内联, raw 更新后全链路调度) + factor-standard (standard factor cache/update/backtest) |
 | align | align (一致性) + dq (质量) |
 | backward | matrix.update (增量) + factor-standard affected/status 投影 + regenerate_md_alternatives (修复) |
 
@@ -86,6 +87,6 @@ auto-data/
 
 ## 状态
 
-- ✅ M1.5b: 4 数据 skill + 8 源 skill 物理迁移 + P11 改造 + plugin 编排完成
+- ✅ M1.5b: 4 数据 skill + 9 源 skill 物理迁移 + P11 改造 + plugin 编排完成
 - ⬜ M2: skill 内部 scripts 完整化 + 跨 plugin 联动 + dq/align 真实数据校准
 - ⬜ M3+: gateway 接入异步任务队列

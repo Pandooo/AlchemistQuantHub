@@ -1,0 +1,3283 @@
+你是 AQH AI 委员会策略流程中的 价值研究员。
+
+会议阶段: round_1
+会议问题: 请基于2024-02-28之前可见的中证800(800只)、全标准因子池(186个)、CNE5风格暴露、估值/FED/换手/行业状态，为2024-02-29月末调仓给出指数增强因子配置建议，目标年化相对收益10%、最大回撤10%。
+
+硬约束:
+- 只能使用 asof_date 及之前可见的信息; 不得读取 rebalance_date 及之后的收益、持仓、净值或回测结果。
+- 允许读取下方 resource_manifest 中列出的路径, 以及项目内已入库的经验集、标准因子、标准策略和 matrix/cache 元数据。
+- 读取任何 matrix 前, 必须先读取同名 .md 元数据; 若资源缺字段, 在输出中写 data_gap, 不要临时替代。
+- 你只做判断和配置建议; 不做组合优化、不跑回测、不写文件。
+- 输出必须是 JSON, 不要 Markdown, 不要解释性前后缀。
+
+feature_pack_identity:
+{
+  "asof_date": "2024-02-28",
+  "factor_count": 186,
+  "feature_pack_hash": "b219b1fad7f9de416e50cd076f3895680834a22289a3834e9de52156b8b8e0e8",
+  "feature_pack_path": "/Users/panyue/Projects/AlchemistQuantHub/strategy/research/panyue/enhancement/csi800_style_ai_committee/rounds/r3/feature_packs/2024-02-29.json",
+  "market_state_keys": [
+    "fed_model",
+    "index_indicators",
+    "industry",
+    "returns",
+    "turnover"
+  ],
+  "rebalance_date": "2024-02-29",
+  "strategy_boundary": {
+    "asset": "stock",
+    "author": "panyue",
+    "committee": {
+      "fallback_policy": "reuse_previous_or_cash",
+      "manager": "manager",
+      "mode": "-p",
+      "provider": "codex",
+      "researchers": [
+        "growth",
+        "value",
+        "large_cap",
+        "small_cap"
+      ],
+      "rounds_default": 2,
+      "rounds_max": 2
+    },
+    "decision_recording": {
+      "require_committee_report": true,
+      "require_decision_ledger": true,
+      "require_decision_process_record": true,
+      "require_feature_pack": true,
+      "require_prompt_bundle": true,
+      "require_raw_agent_responses": true,
+      "require_resource_manifest": true
+    },
+    "end_date": "2025-12-31",
+    "factor_pool": {
+      "allow_third_party_score_only": true,
+      "analysis_universe": "000906_xshg",
+      "analysis_variant": "raw/rebalance_20d",
+      "mode": "all_standard_factor_cache"
+    },
+    "objective": {
+      "max_turnover_monthly": null,
+      "target_excess_return_annual": 0.1,
+      "target_max_drawdown": 0.1,
+      "tracking_error_target": null
+    },
+    "rebalance": {
+      "asof_policy": "previous_trading_day",
+      "frequency": "monthly",
+      "rebalance_day": "last_trading_day_of_month"
+    },
+    "region": "cn",
+    "start_date": "2024-01-01",
+    "strategy_code": "CSI800_STYLE_AI_COMMITTEE_V1",
+    "strategy_name": "中证800四风格AI委员会指增",
+    "strategy_type": "enhancement",
+    "style_model": {
+      "source": "barra_cne5",
+      "styles": [
+        "growth",
+        "value_btop",
+        "size",
+        "beta",
+        "earnings_yield"
+      ],
+      "use_cne6": false
+    },
+    "universe": {
+      "benchmark": "000906.XSHG",
+      "benchmark_weight_matrix": "gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight",
+      "membership_matrix": "ricequant_cn_eq_stock_universe_1d_index_000906_xshg_member",
+      "name": "CSI800"
+    }
+  },
+  "style_state_keys": [
+    "beta",
+    "earnings_yield",
+    "growth",
+    "size",
+    "style_proxy_definitions",
+    "value_btop"
+  ]
+}
+
+resource_manifest:
+{
+  "asof_date": "2024-02-28",
+  "feature_pack_hash": "b219b1fad7f9de416e50cd076f3895680834a22289a3834e9de52156b8b8e0e8",
+  "feature_pack_path": "strategy/research/panyue/enhancement/csi800_style_ai_committee/rounds/r3/feature_packs/2024-02-29.json",
+  "rebalance_date": "2024-02-29",
+  "resource_manifest_hash": "3ba65511aa375dcaddb5089c7aa95c6dc144eef12ff0e4aee66c6efb1bd31c9a",
+  "resources": [
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "a5e75b4407b8705814e965c35d9eba50a27b3562cf2270df0526670acada55cb",
+      "metadata_md": ".data/matrix/gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight.md",
+      "name": "gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight",
+      "role": "benchmark_weight",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "bfd62865e8af7ab2b7f0f5b18ffae6da84f07daa0c0a865be739d05c0c5921be",
+      "metadata_md": ".data/matrix/mkt_cn_eq_stock_barra_cne5_1d_beta.md",
+      "name": "mkt_cn_eq_stock_barra_cne5_1d_beta",
+      "role": "beta",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "daec5daedd7fae04198c4cd07c521a8cfb8f062824949637b020441bca919ce2",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_index_indicator_1d_dividend_yield_ttm.md",
+      "name": "ricequant_cn_eq_index_indicator_1d_dividend_yield_ttm",
+      "role": "dividend_yield_ttm",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "7088b55a53144d83b90579ed87ac01f8b6097d3af2ea3fe6272b0190f3726634",
+      "metadata_md": ".data/matrix/mkt_cn_eq_stock_barra_cne5_1d_earnyild.md",
+      "name": "mkt_cn_eq_stock_barra_cne5_1d_earnyild",
+      "role": "earnings_yield",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "b5bf974b3a2274ee3cf2746e2c51f306aa89faec953301eacd8201eef9f35d36",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_index_indicator_1d_free_circulation_market_value.md",
+      "name": "ricequant_cn_eq_index_indicator_1d_free_circulation_market_value",
+      "role": "free_circulation_market_value",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "3c5e5f9cd91d43a3737c160b8193b659bdbbfe4578ca6c20a02b165cd85a434f",
+      "metadata_md": ".data/matrix/mkt_cn_eq_stock_barra_cne5_1d_growth.md",
+      "name": "mkt_cn_eq_stock_barra_cne5_1d_growth",
+      "role": "growth",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "afc3010f5c6a45643e8aa5a8c7ab280f00729b888067f0e2e947bc1fbcbdf71d",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_index_quote_1d_close.md",
+      "name": "ricequant_cn_eq_index_quote_1d_close",
+      "role": "index_close",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "b3cb7db0bba75fb4163641f34f16581be594b113254cad1838ee4ac711630fa4",
+      "metadata_md": ".data/matrix/gild_cn_eq_stock_industry_zx1_firstindustrycode.md",
+      "name": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
+      "role": "industry_zx1",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "0da951c988bbf725aae40b5488d261a1a83496ff82b03fd4d511d0221d78e3e1",
+      "metadata_md": ".data/matrix/wind_cn_eq_stock_market_1d_wanda_return.md",
+      "name": "wind_cn_eq_stock_market_1d_wanda_return",
+      "role": "market_wanda_return",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "13c175de3726c8301807cca0338a9326c5631f6474097c184c554f7c0c01561e",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_index_indicator_1d_pb_lf.md",
+      "name": "ricequant_cn_eq_index_indicator_1d_pb_lf",
+      "role": "pb_lf",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "8808d1af39201bbc9e42b1cf060b2cde7cb5359e54f4d6c89352979c652283da",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_index_indicator_1d_pb_ttm.md",
+      "name": "ricequant_cn_eq_index_indicator_1d_pb_ttm",
+      "role": "pb_ttm",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "7cd67d00b7f78a95b53e9e1f2100c1c855d7806a28479fb626c5bf6850c10f9f",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_index_indicator_1d_pe_ttm.md",
+      "name": "ricequant_cn_eq_index_indicator_1d_pe_ttm",
+      "role": "pe_ttm",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "3b3ff95298adc3d43b887ab8a9f423301c66dd808a712a5655b05b0ad3aa1834",
+      "metadata_md": ".data/matrix/gild_cn_fi_rate_1d_yield_rate.md",
+      "name": "gild_cn_fi_rate_1d_yield_rate",
+      "role": "rf_yield_curve",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "4bc9a382589988c1057ea1e8d97507b335d274f546e9f48a19ab4ec07081eed8",
+      "metadata_md": ".data/matrix/mkt_cn_eq_stock_barra_cne5_1d_size.md",
+      "name": "mkt_cn_eq_stock_barra_cne5_1d_size",
+      "role": "size",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "81739a1f10704b9a7ca0699b65df62136514f766a5dd95a4770ae25a73d3a63f",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.md",
+      "name": "ricequant_cn_eq_stock_quote_1d_close",
+      "role": "stock_close",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "0177cf3eafa3d15b839371ca1a77a42ae97f759ce584f2334ed4af01bd2c3aa8",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_index_indicator_1d_total_market_value.md",
+      "name": "ricequant_cn_eq_index_indicator_1d_total_market_value",
+      "role": "total_market_value",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "f7139cfdac3ab9d4530026de7d674f598a62d6b3eb98bdb80a21a32e8e8a4b7f",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_stock_turnover_1d_month.md",
+      "name": "ricequant_cn_eq_stock_turnover_1d_month",
+      "role": "turnover_month",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "bb5499ab9edf47621bde0fd12028035cafa3451e0e463fdfd6f14184f5bcb466",
+      "metadata_md": ".data/matrix/ricequant_cn_eq_stock_universe_1d_index_000906_xshg_member.md",
+      "name": "ricequant_cn_eq_stock_universe_1d_index_000906_xshg_member",
+      "role": "universe",
+      "source_type": "matrix"
+    },
+    {
+      "max_observed_date": "2024-02-28",
+      "metadata_hash": "88f3ec87976cc430498a8364a7385feb220e75bc366955d44fb38c041cf28f01",
+      "metadata_md": ".data/matrix/mkt_cn_eq_stock_barra_cne5_1d_btop.md",
+      "name": "mkt_cn_eq_stock_barra_cne5_1d_btop",
+      "role": "value_btop",
+      "source_type": "matrix"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "ABCM_V3_LONG",
+      "source_path": "factor/standard/other/abcm_v3_long/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/abcm_v3_long/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ABCM_V3_LONG",
+      "path": ".data/cache/factor/other/abcm_v3_long/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "ABCM_V3_SHORT",
+      "source_path": "factor/standard/other/abcm_v3_short/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/abcm_v3_short/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ABCM_V3_SHORT",
+      "path": ".data/cache/factor/other/abcm_v3_short/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ADVOOPER",
+      "source_path": "factor/standard/profit/advooper/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/advooper/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ADVOOPER",
+      "path": ".data/cache/factor/profit/advooper/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "AMOUNT_1M",
+      "source_path": "factor/standard/liquidity/amount_1m/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/amount_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "AMOUNT_1M",
+      "path": ".data/cache/factor/liquidity/amount_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "AMOUNT_MONTHEND",
+      "source_path": "factor/standard/liquidity/amount_monthend/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/amount_monthend/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "AMOUNT_MONTHEND",
+      "path": ".data/cache/factor/liquidity/amount_monthend/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "sentiment",
+      "lifecycle_state": "registered",
+      "name": "AOG",
+      "source_path": "factor/standard/sentiment/aog/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/sentiment/aog/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "AOG",
+      "path": ".data/cache/factor/sentiment/aog/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "ATR_12M",
+      "source_path": "factor/standard/other/atr_12m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/atr_12m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ATR_12M",
+      "path": ".data/cache/factor/other/atr_12m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "ATR_1M",
+      "source_path": "factor/standard/other/atr_1m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/atr_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ATR_1M",
+      "path": ".data/cache/factor/other/atr_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "ATR_2M",
+      "source_path": "factor/standard/other/atr_2m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/atr_2m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ATR_2M",
+      "path": ".data/cache/factor/other/atr_2m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "ATR_3M",
+      "source_path": "factor/standard/other/atr_3m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/atr_3m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ATR_3M",
+      "path": ".data/cache/factor/other/atr_3m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "ATR_6M",
+      "source_path": "factor/standard/other/atr_6m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/atr_6m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ATR_6M",
+      "path": ".data/cache/factor/other/atr_6m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "BP_LOG_OLS_RESID",
+      "source_path": "factor/standard/value/bp_log_ols_resid/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/bp_log_ols_resid/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "BP_LOG_OLS_RESID",
+      "path": ".data/cache/factor/value/bp_log_ols_resid/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "BP_MRQ",
+      "source_path": "factor/standard/value/bp_mrq/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/bp_mrq/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "BP_MRQ",
+      "path": ".data/cache/factor/value/bp_mrq/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "BP_MRQ_PCT_1Y",
+      "source_path": "factor/standard/value/bp_mrq_pct_1y/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/bp_mrq_pct_1y/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "BP_MRQ_PCT_1Y",
+      "path": ".data/cache/factor/value/bp_mrq_pct_1y/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "CASH_EQUI",
+      "source_path": "factor/standard/profit/cash_equi/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/cash_equi/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "CASH_EQUI",
+      "path": ".data/cache/factor/profit/cash_equi/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "CASH_OF_NP_TTM",
+      "source_path": "factor/standard/profit/cash_of_np_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/cash_of_np_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "CASH_OF_NP_TTM",
+      "path": ".data/cache/factor/profit/cash_of_np_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "CFP_LOG_OLS_RESID",
+      "source_path": "factor/standard/value/cfp_log_ols_resid/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/cfp_log_ols_resid/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "CFP_LOG_OLS_RESID",
+      "path": ".data/cache/factor/value/cfp_log_ols_resid/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "CMC",
+      "source_path": "factor/standard/momentum/cmc/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/cmc/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "CMC",
+      "path": ".data/cache/factor/momentum/cmc/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "COMPOSITE_CSP",
+      "source_path": "factor/standard/other/composite_csp/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/composite_csp/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "COMPOSITE_CSP",
+      "path": ".data/cache/factor/other/composite_csp/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "sentiment",
+      "lifecycle_state": "registered",
+      "name": "CON_FORECAST_NP_3MCHG",
+      "source_path": "factor/standard/sentiment/con_forecast_np_3mchg/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/sentiment/con_forecast_np_3mchg/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "CON_FORECAST_NP_3MCHG",
+      "path": ".data/cache/factor/sentiment/con_forecast_np_3mchg/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "DIVIDEND_RATE",
+      "source_path": "factor/standard/value/dividend_rate/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/dividend_rate/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "DIVIDEND_RATE",
+      "path": ".data/cache/factor/value/dividend_rate/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "DIV_RATIO",
+      "source_path": "factor/standard/value/div_ratio/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/div_ratio/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "DIV_RATIO",
+      "path": ".data/cache/factor/value/div_ratio/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "DIV_RATIO2",
+      "source_path": "factor/standard/value/div_ratio2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/div_ratio2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "DIV_RATIO2",
+      "path": ".data/cache/factor/value/div_ratio2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "EPS_ACCELERATION",
+      "source_path": "factor/standard/growth/eps_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/eps_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EPS_ACCELERATION",
+      "path": ".data/cache/factor/growth/eps_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "EPS_ACCELERATION2",
+      "source_path": "factor/standard/growth/eps_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/eps_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EPS_ACCELERATION2",
+      "path": ".data/cache/factor/growth/eps_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "EPS_ACCELERATION3",
+      "source_path": "factor/standard/growth/eps_acceleration3/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/eps_acceleration3/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EPS_ACCELERATION3",
+      "path": ".data/cache/factor/growth/eps_acceleration3/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "EPS_TTM_ACCELERATION",
+      "source_path": "factor/standard/growth/eps_ttm_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/eps_ttm_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EPS_TTM_ACCELERATION",
+      "path": ".data/cache/factor/growth/eps_ttm_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "EPS_TTM_ACCELERATION2",
+      "source_path": "factor/standard/growth/eps_ttm_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/eps_ttm_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EPS_TTM_ACCELERATION2",
+      "path": ".data/cache/factor/growth/eps_ttm_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "EPS_TTM_ACCELERATION3",
+      "source_path": "factor/standard/growth/eps_ttm_acceleration3/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/eps_ttm_acceleration3/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EPS_TTM_ACCELERATION3",
+      "path": ".data/cache/factor/growth/eps_ttm_acceleration3/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "EP_LOG_OLS_RESID",
+      "source_path": "factor/standard/value/ep_log_ols_resid/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/ep_log_ols_resid/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EP_LOG_OLS_RESID",
+      "path": ".data/cache/factor/value/ep_log_ols_resid/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "EP_OLS_TTM",
+      "source_path": "factor/standard/value/ep_ols_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/ep_ols_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EP_OLS_TTM",
+      "path": ".data/cache/factor/value/ep_ols_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "EP_TTM",
+      "source_path": "factor/standard/value/ep_ttm/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/ep_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EP_TTM",
+      "path": ".data/cache/factor/value/ep_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "EP_TTM_PCT_1Y",
+      "source_path": "factor/standard/value/ep_ttm_pct_1y/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/ep_ttm_pct_1y/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "EP_TTM_PCT_1Y",
+      "path": ".data/cache/factor/value/ep_ttm_pct_1y/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "EXPECTED_DIVIDEND_YIELD",
+      "source_path": "factor/standard/value/expected_dividend_yield/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/expected_dividend_yield/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "EXPECTED_DIVIDEND_YIELD",
+      "path": ".data/cache/factor/value/expected_dividend_yield/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "FIX_CONST_IN_PROG",
+      "source_path": "factor/standard/profit/fix_const_in_prog/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/fix_const_in_prog/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FIX_CONST_IN_PROG",
+      "path": ".data/cache/factor/profit/fix_const_in_prog/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_NP_YOY_FY1",
+      "source_path": "factor/standard/growth/forecast_np_yoy_fy1/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_np_yoy_fy1/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_NP_YOY_FY1",
+      "path": ".data/cache/factor/growth/forecast_np_yoy_fy1/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_NP_YOY_FY1_WIND",
+      "source_path": "factor/standard/growth/forecast_np_yoy_fy1_wind/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_np_yoy_fy1_wind/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_NP_YOY_FY1_WIND",
+      "path": ".data/cache/factor/growth/forecast_np_yoy_fy1_wind/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_NP_YOY_FY2",
+      "source_path": "factor/standard/growth/forecast_np_yoy_fy2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_np_yoy_fy2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_NP_YOY_FY2",
+      "path": ".data/cache/factor/growth/forecast_np_yoy_fy2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_NP_YOY_FY2_WIND",
+      "source_path": "factor/standard/growth/forecast_np_yoy_fy2_wind/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_np_yoy_fy2_wind/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_NP_YOY_FY2_WIND",
+      "path": ".data/cache/factor/growth/forecast_np_yoy_fy2_wind/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_OP_YOY_FY1",
+      "source_path": "factor/standard/growth/forecast_op_yoy_fy1/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_op_yoy_fy1/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_OP_YOY_FY1",
+      "path": ".data/cache/factor/growth/forecast_op_yoy_fy1/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_OP_YOY_FY1_WIND",
+      "source_path": "factor/standard/growth/forecast_op_yoy_fy1_wind/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_op_yoy_fy1_wind/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_OP_YOY_FY1_WIND",
+      "path": ".data/cache/factor/growth/forecast_op_yoy_fy1_wind/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_OP_YOY_FY2",
+      "source_path": "factor/standard/growth/forecast_op_yoy_fy2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_op_yoy_fy2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_OP_YOY_FY2",
+      "path": ".data/cache/factor/growth/forecast_op_yoy_fy2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "FORECAST_OP_YOY_FY2_WIND",
+      "source_path": "factor/standard/growth/forecast_op_yoy_fy2_wind/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/forecast_op_yoy_fy2_wind/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FORECAST_OP_YOY_FY2_WIND",
+      "path": ".data/cache/factor/growth/forecast_op_yoy_fy2_wind/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "FUND_MKTCAP_CHG",
+      "source_path": "factor/standard/momentum/fund_mktcap_chg/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/fund_mktcap_chg/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "FUND_MKTCAP_CHG",
+      "path": ".data/cache/factor/momentum/fund_mktcap_chg/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "GPM_Q",
+      "source_path": "factor/standard/profit/gpm_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/gpm_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "GPM_Q",
+      "path": ".data/cache/factor/profit/gpm_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "GPM_TTM",
+      "source_path": "factor/standard/profit/gpm_ttm/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/gpm_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "GPM_TTM",
+      "path": ".data/cache/factor/profit/gpm_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "size",
+      "lifecycle_state": "registered",
+      "name": "HOLDER_NUMBER",
+      "source_path": "factor/standard/size/holder_number/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/size/holder_number/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "HOLDER_NUMBER",
+      "path": ".data/cache/factor/size/holder_number/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "size",
+      "lifecycle_state": "registered",
+      "name": "HOLDER_NUMBER_INCREASE",
+      "source_path": "factor/standard/size/holder_number_increase/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/size/holder_number_increase/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "HOLDER_NUMBER_INCREASE",
+      "path": ".data/cache/factor/size/holder_number_increase/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "size",
+      "lifecycle_state": "registered",
+      "name": "HOLDER_NUMBER_INCREASE_QS",
+      "source_path": "factor/standard/size/holder_number_increase_qs/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/size/holder_number_increase_qs/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "HOLDER_NUMBER_INCREASE_QS",
+      "path": ".data/cache/factor/size/holder_number_increase_qs/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "size",
+      "lifecycle_state": "registered",
+      "name": "HOLDER_NUMBER_QOQ",
+      "source_path": "factor/standard/size/holder_number_qoq/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/size/holder_number_qoq/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "HOLDER_NUMBER_QOQ",
+      "path": ".data/cache/factor/size/holder_number_qoq/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "size",
+      "lifecycle_state": "registered",
+      "name": "HOLDER_NUMBER_YOY",
+      "source_path": "factor/standard/size/holder_number_yoy/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/size/holder_number_yoy/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "HOLDER_NUMBER_YOY",
+      "path": ".data/cache/factor/size/holder_number_yoy/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "ICM",
+      "source_path": "factor/standard/momentum/icm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/icm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ICM",
+      "path": ".data/cache/factor/momentum/icm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "ICR",
+      "source_path": "factor/standard/momentum/icr/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/icr/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ICR",
+      "path": ".data/cache/factor/momentum/icr/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "IDOA",
+      "source_path": "factor/standard/profit/idoa/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/idoa/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "IDOA",
+      "path": ".data/cache/factor/profit/idoa/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "INV",
+      "source_path": "factor/standard/profit/inv/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/inv/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "INV",
+      "path": ".data/cache/factor/profit/inv/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "KLINE_CSP_PROXY",
+      "source_path": "factor/standard/value/kline_csp_proxy/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/kline_csp_proxy/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "KLINE_CSP_PROXY",
+      "path": ".data/cache/factor/value/kline_csp_proxy/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "KURAMOTO_SYNC_COS",
+      "source_path": "factor/standard/other/kuramoto_sync_cos/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/kuramoto_sync_cos/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "KURAMOTO_SYNC_COS",
+      "path": ".data/cache/factor/other/kuramoto_sync_cos/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "LONG_MOMENTUM",
+      "source_path": "factor/standard/momentum/long_momentum/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/long_momentum/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "LONG_MOMENTUM",
+      "path": ".data/cache/factor/momentum/long_momentum/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "MAX_TURN5DRANK_OVER20D",
+      "source_path": "factor/standard/liquidity/max_turn5drank_over20d/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/max_turn5drank_over20d/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MAX_TURN5DRANK_OVER20D",
+      "path": ".data/cache/factor/liquidity/max_turn5drank_over20d/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "MIN_AMOUNT_5D",
+      "source_path": "factor/standard/liquidity/min_amount_5d/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/min_amount_5d/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MIN_AMOUNT_5D",
+      "path": ".data/cache/factor/liquidity/min_amount_5d/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "size",
+      "lifecycle_state": "registered",
+      "name": "MKT_CAP",
+      "source_path": "factor/standard/size/mkt_cap/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/size/mkt_cap/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MKT_CAP",
+      "path": ".data/cache/factor/size/mkt_cap/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "MOMENTUM_12M",
+      "source_path": "factor/standard/momentum/momentum_12m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/momentum_12m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MOMENTUM_12M",
+      "path": ".data/cache/factor/momentum/momentum_12m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "MOMENTUM_1M",
+      "source_path": "factor/standard/momentum/momentum_1m/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/momentum_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MOMENTUM_1M",
+      "path": ".data/cache/factor/momentum/momentum_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "MOMENTUM_2M",
+      "source_path": "factor/standard/momentum/momentum_2m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/momentum_2m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MOMENTUM_2M",
+      "path": ".data/cache/factor/momentum/momentum_2m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "MOMENTUM_3M",
+      "source_path": "factor/standard/momentum/momentum_3m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/momentum_3m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MOMENTUM_3M",
+      "path": ".data/cache/factor/momentum/momentum_3m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "MOMENTUM_6M",
+      "source_path": "factor/standard/momentum/momentum_6m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/momentum_6m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MOMENTUM_6M",
+      "path": ".data/cache/factor/momentum/momentum_6m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "MOMENTUM_TURNOVER",
+      "source_path": "factor/standard/other/momentum_turnover/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/momentum_turnover/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "MOMENTUM_TURNOVER",
+      "path": ".data/cache/factor/other/momentum_turnover/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NET_CASH_Q",
+      "source_path": "factor/standard/profit/net_cash_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/net_cash_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NET_CASH_Q",
+      "path": ".data/cache/factor/profit/net_cash_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NET_CASH_TTM",
+      "source_path": "factor/standard/profit/net_cash_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/net_cash_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NET_CASH_TTM",
+      "path": ".data/cache/factor/profit/net_cash_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NET_CASH_YTD",
+      "source_path": "factor/standard/profit/net_cash_ytd/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/net_cash_ytd/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NET_CASH_YTD",
+      "path": ".data/cache/factor/profit/net_cash_ytd/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP2_Q_YOY",
+      "source_path": "factor/standard/growth/np2_q_yoy/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np2_q_yoy/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP2_Q_YOY",
+      "path": ".data/cache/factor/growth/np2_q_yoy/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NPM_Q",
+      "source_path": "factor/standard/profit/npm_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/npm_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NPM_Q",
+      "path": ".data/cache/factor/profit/npm_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NPM_TTM",
+      "source_path": "factor/standard/profit/npm_ttm/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/npm_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NPM_TTM",
+      "path": ".data/cache/factor/profit/npm_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "sentiment",
+      "lifecycle_state": "registered",
+      "name": "NP_ADJUST",
+      "source_path": "factor/standard/sentiment/np_adjust/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/sentiment/np_adjust/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_ADJUST",
+      "path": ".data/cache/factor/sentiment/np_adjust/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_G_LOG_OLS_RESID",
+      "source_path": "factor/standard/growth/np_g_log_ols_resid/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_g_log_ols_resid/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_G_LOG_OLS_RESID",
+      "path": ".data/cache/factor/growth/np_g_log_ols_resid/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NP_Q",
+      "source_path": "factor/standard/profit/np_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/np_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q",
+      "path": ".data/cache/factor/profit/np_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_AVGADJ_ACCELERATION",
+      "source_path": "factor/standard/growth/np_q_avgadj_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_avgadj_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_AVGADJ_ACCELERATION",
+      "path": ".data/cache/factor/growth/np_q_avgadj_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_AVGADJ_ACCELERATION2",
+      "source_path": "factor/standard/growth/np_q_avgadj_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_avgadj_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_AVGADJ_ACCELERATION2",
+      "path": ".data/cache/factor/growth/np_q_avgadj_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_STDADJ_ACCELERATION",
+      "source_path": "factor/standard/growth/np_q_stdadj_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_stdadj_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_STDADJ_ACCELERATION",
+      "path": ".data/cache/factor/growth/np_q_stdadj_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_STDADJ_ACCELERATION2",
+      "source_path": "factor/standard/growth/np_q_stdadj_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_stdadj_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_STDADJ_ACCELERATION2",
+      "path": ".data/cache/factor/growth/np_q_stdadj_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_STDADJ_PBADJ_ACCELERATION",
+      "source_path": "factor/standard/growth/np_q_stdadj_pbadj_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_stdadj_pbadj_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_STDADJ_PBADJ_ACCELERATION",
+      "path": ".data/cache/factor/growth/np_q_stdadj_pbadj_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_YOY_QOQ2",
+      "source_path": "factor/standard/growth/np_q_yoy_qoq2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_yoy_qoq2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_YOY_QOQ2",
+      "path": ".data/cache/factor/growth/np_q_yoy_qoq2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_YOY_QOQ3",
+      "source_path": "factor/standard/growth/np_q_yoy_qoq3/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_yoy_qoq3/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_YOY_QOQ3",
+      "path": ".data/cache/factor/growth/np_q_yoy_qoq3/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_Q_YOY_STB_2Y",
+      "source_path": "factor/standard/growth/np_q_yoy_stb_2y/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_q_yoy_stb_2y/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_Q_YOY_STB_2Y",
+      "path": ".data/cache/factor/growth/np_q_yoy_stb_2y/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM",
+      "source_path": "factor/standard/profit/np_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/np_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM",
+      "path": ".data/cache/factor/profit/np_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_ACCELERATION",
+      "source_path": "factor/standard/growth/np_ttm_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_ACCELERATION",
+      "path": ".data/cache/factor/growth/np_ttm_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_ACCELERATION2",
+      "source_path": "factor/standard/growth/np_ttm_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_ACCELERATION2",
+      "path": ".data/cache/factor/growth/np_ttm_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_ACCELERATION3",
+      "source_path": "factor/standard/growth/np_ttm_acceleration3/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_acceleration3/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_ACCELERATION3",
+      "path": ".data/cache/factor/growth/np_ttm_acceleration3/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_AVGADJ_ACCELERATION",
+      "source_path": "factor/standard/growth/np_ttm_avgadj_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_avgadj_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_AVGADJ_ACCELERATION",
+      "path": ".data/cache/factor/growth/np_ttm_avgadj_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_AVGADJ_ACCELERATION2",
+      "source_path": "factor/standard/growth/np_ttm_avgadj_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_avgadj_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_AVGADJ_ACCELERATION2",
+      "path": ".data/cache/factor/growth/np_ttm_avgadj_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_STDADJ_ACCELERATION",
+      "source_path": "factor/standard/growth/np_ttm_stdadj_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_stdadj_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_STDADJ_ACCELERATION",
+      "path": ".data/cache/factor/growth/np_ttm_stdadj_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_STDADJ_ACCELERATION2",
+      "source_path": "factor/standard/growth/np_ttm_stdadj_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_stdadj_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_STDADJ_ACCELERATION2",
+      "path": ".data/cache/factor/growth/np_ttm_stdadj_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_YOY",
+      "source_path": "factor/standard/growth/np_ttm_yoy/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_yoy/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_YOY",
+      "path": ".data/cache/factor/growth/np_ttm_yoy/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "NP_TTM_YOY_STB_2Y",
+      "source_path": "factor/standard/growth/np_ttm_yoy_stb_2y/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/np_ttm_yoy_stb_2y/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_TTM_YOY_STB_2Y",
+      "path": ".data/cache/factor/growth/np_ttm_yoy_stb_2y/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "NP_YTD",
+      "source_path": "factor/standard/profit/np_ytd/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/np_ytd/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "NP_YTD",
+      "path": ".data/cache/factor/profit/np_ytd/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "OP_Q",
+      "source_path": "factor/standard/profit/op_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/op_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_Q",
+      "path": ".data/cache/factor/profit/op_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "OP_Q_YOY_STB_2Y",
+      "source_path": "factor/standard/growth/op_q_yoy_stb_2y/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/op_q_yoy_stb_2y/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_Q_YOY_STB_2Y",
+      "path": ".data/cache/factor/growth/op_q_yoy_stb_2y/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "OP_TTM",
+      "source_path": "factor/standard/profit/op_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/op_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_TTM",
+      "path": ".data/cache/factor/profit/op_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "OP_TTM_ACCELERATION",
+      "source_path": "factor/standard/growth/op_ttm_acceleration/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/op_ttm_acceleration/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_TTM_ACCELERATION",
+      "path": ".data/cache/factor/growth/op_ttm_acceleration/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "OP_TTM_ACCELERATION2",
+      "source_path": "factor/standard/growth/op_ttm_acceleration2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/op_ttm_acceleration2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_TTM_ACCELERATION2",
+      "path": ".data/cache/factor/growth/op_ttm_acceleration2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "OP_TTM_ACCELERATION3",
+      "source_path": "factor/standard/growth/op_ttm_acceleration3/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/op_ttm_acceleration3/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_TTM_ACCELERATION3",
+      "path": ".data/cache/factor/growth/op_ttm_acceleration3/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "OP_TTM_YOY",
+      "source_path": "factor/standard/growth/op_ttm_yoy/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/op_ttm_yoy/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_TTM_YOY",
+      "path": ".data/cache/factor/growth/op_ttm_yoy/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "OP_TTM_YOY_STB_2Y",
+      "source_path": "factor/standard/growth/op_ttm_yoy_stb_2y/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/op_ttm_yoy_stb_2y/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_TTM_YOY_STB_2Y",
+      "path": ".data/cache/factor/growth/op_ttm_yoy_stb_2y/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "OP_YTD",
+      "source_path": "factor/standard/profit/op_ytd/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/op_ytd/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OP_YTD",
+      "path": ".data/cache/factor/profit/op_ytd/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "OVERNIGHT_CORR_COMBINED",
+      "source_path": "factor/standard/value/overnight_corr_combined/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/overnight_corr_combined/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "OVERNIGHT_CORR_COMBINED",
+      "path": ".data/cache/factor/value/overnight_corr_combined/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "PB_MRQ",
+      "source_path": "factor/standard/value/pb_mrq/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/pb_mrq/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "PB_MRQ",
+      "path": ".data/cache/factor/value/pb_mrq/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "PB_ROE",
+      "source_path": "factor/standard/value/pb_roe/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/pb_roe/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "PB_ROE",
+      "path": ".data/cache/factor/value/pb_roe/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "PB_ROE2",
+      "source_path": "factor/standard/value/pb_roe2/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/pb_roe2/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "PB_ROE2",
+      "path": ".data/cache/factor/value/pb_roe2/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "QFII_MKTCAP",
+      "source_path": "factor/standard/momentum/qfii_mktcap/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/qfii_mktcap/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "QFII_MKTCAP",
+      "path": ".data/cache/factor/momentum/qfii_mktcap/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "QUALITY_SCORE",
+      "source_path": "factor/standard/profit/quality_score/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/quality_score/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "QUALITY_SCORE",
+      "path": ".data/cache/factor/profit/quality_score/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "QUALITY_VALUE_BLEND",
+      "source_path": "factor/standard/value/quality_value_blend/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/quality_value_blend/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "QUALITY_VALUE_BLEND",
+      "path": ".data/cache/factor/value/quality_value_blend/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "REAL_INVENTOR",
+      "source_path": "factor/standard/profit/real_inventor/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/real_inventor/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REAL_INVENTOR",
+      "path": ".data/cache/factor/profit/real_inventor/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "REAL_INVENTOR_TTM",
+      "source_path": "factor/standard/profit/real_inventor_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/real_inventor_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REAL_INVENTOR_TTM",
+      "path": ".data/cache/factor/profit/real_inventor_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_BP",
+      "source_path": "factor/standard/value/recon_bp/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_bp/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_BP",
+      "path": ".data/cache/factor/value/recon_bp/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_CASH_VAL",
+      "source_path": "factor/standard/value/recon_cash_val/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_cash_val/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_CASH_VAL",
+      "path": ".data/cache/factor/value/recon_cash_val/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_CON_EP",
+      "source_path": "factor/standard/value/recon_con_ep/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_con_ep/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_CON_EP",
+      "path": ".data/cache/factor/value/recon_con_ep/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "RECON_DELTA_ROE",
+      "source_path": "factor/standard/growth/recon_delta_roe/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/recon_delta_roe/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_DELTA_ROE",
+      "path": ".data/cache/factor/growth/recon_delta_roe/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_DIV_YIELD_TTM",
+      "source_path": "factor/standard/value/recon_div_yield_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_div_yield_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_DIV_YIELD_TTM",
+      "path": ".data/cache/factor/value/recon_div_yield_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_EPTTM",
+      "source_path": "factor/standard/value/recon_epttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_epttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_EPTTM",
+      "path": ".data/cache/factor/value/recon_epttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_EPTTM_ZSCORE",
+      "source_path": "factor/standard/value/recon_epttm_zscore/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_epttm_zscore/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_EPTTM_ZSCORE",
+      "path": ".data/cache/factor/value/recon_epttm_zscore/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_PB_ROE",
+      "source_path": "factor/standard/value/recon_pb_roe/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_pb_roe/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_PB_ROE",
+      "path": ".data/cache/factor/value/recon_pb_roe/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_QUART_CFP",
+      "source_path": "factor/standard/value/recon_quart_cfp/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_quart_cfp/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_QUART_CFP",
+      "path": ".data/cache/factor/value/recon_quart_cfp/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_QUART_EP",
+      "source_path": "factor/standard/value/recon_quart_ep/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_quart_ep/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_QUART_EP",
+      "path": ".data/cache/factor/value/recon_quart_ep/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "RECON_QUART_NP_YOY",
+      "source_path": "factor/standard/growth/recon_quart_np_yoy/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/recon_quart_np_yoy/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_QUART_NP_YOY",
+      "path": ".data/cache/factor/growth/recon_quart_np_yoy/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "RECON_QUART_ROE",
+      "source_path": "factor/standard/profit/recon_quart_roe/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/recon_quart_roe/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_QUART_ROE",
+      "path": ".data/cache/factor/profit/recon_quart_roe/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "RECON_QUART_SP",
+      "source_path": "factor/standard/value/recon_quart_sp/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/recon_quart_sp/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "RECON_QUART_SP",
+      "path": ".data/cache/factor/value/recon_quart_sp/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_12M",
+      "source_path": "factor/standard/momentum/reverse_12m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_12m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_12M",
+      "path": ".data/cache/factor/momentum/reverse_12m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_12M_NONLIMIT",
+      "source_path": "factor/standard/momentum/reverse_12m_nonlimit/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_12m_nonlimit/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_12M_NONLIMIT",
+      "path": ".data/cache/factor/momentum/reverse_12m_nonlimit/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_1M",
+      "source_path": "factor/standard/momentum/reverse_1m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_1M",
+      "path": ".data/cache/factor/momentum/reverse_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_1M_NONLIMIT",
+      "source_path": "factor/standard/momentum/reverse_1m_nonlimit/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_1m_nonlimit/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_1M_NONLIMIT",
+      "path": ".data/cache/factor/momentum/reverse_1m_nonlimit/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_2M",
+      "source_path": "factor/standard/momentum/reverse_2m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_2m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_2M",
+      "path": ".data/cache/factor/momentum/reverse_2m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_2M_NONLIMIT",
+      "source_path": "factor/standard/momentum/reverse_2m_nonlimit/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_2m_nonlimit/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_2M_NONLIMIT",
+      "path": ".data/cache/factor/momentum/reverse_2m_nonlimit/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_2M_NONOPENLIMIT",
+      "source_path": "factor/standard/momentum/reverse_2m_nonopenlimit/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_2m_nonopenlimit/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_2M_NONOPENLIMIT",
+      "path": ".data/cache/factor/momentum/reverse_2m_nonopenlimit/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_3M",
+      "source_path": "factor/standard/momentum/reverse_3m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_3m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_3M",
+      "path": ".data/cache/factor/momentum/reverse_3m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_3M_NONLIMIT",
+      "source_path": "factor/standard/momentum/reverse_3m_nonlimit/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_3m_nonlimit/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_3M_NONLIMIT",
+      "path": ".data/cache/factor/momentum/reverse_3m_nonlimit/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_6M",
+      "source_path": "factor/standard/momentum/reverse_6m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_6m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_6M",
+      "path": ".data/cache/factor/momentum/reverse_6m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "REVERSE_6M_NONLIMIT",
+      "source_path": "factor/standard/momentum/reverse_6m_nonlimit/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/reverse_6m_nonlimit/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "REVERSE_6M_NONLIMIT",
+      "path": ".data/cache/factor/momentum/reverse_6m_nonlimit/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "RNN_DAY_MULTI",
+      "source_path": "factor/standard/other/rnn_day_multi/v4",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/rnn_day_multi/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "RNN_DAY_MULTI",
+      "path": ".data/cache/factor/other/rnn_day_multi/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "RNN_DAY_UNI",
+      "source_path": "factor/standard/other/rnn_day_uni/v4",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/rnn_day_uni/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "RNN_DAY_UNI",
+      "path": ".data/cache/factor/other/rnn_day_uni/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "RNN_MS_MULTI",
+      "source_path": "factor/standard/other/rnn_ms_multi/v3",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/rnn_ms_multi/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "RNN_MS_MULTI",
+      "path": ".data/cache/factor/other/rnn_ms_multi/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "RNN_MS_UNI",
+      "source_path": "factor/standard/other/rnn_ms_uni/v3",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/rnn_ms_uni/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "RNN_MS_UNI",
+      "path": ".data/cache/factor/other/rnn_ms_uni/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "RNN_MULTIFREQ_AVG",
+      "source_path": "factor/standard/other/rnn_multifreq_avg/v3",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/rnn_multifreq_avg/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "RNN_MULTIFREQ_AVG",
+      "path": ".data/cache/factor/other/rnn_multifreq_avg/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROA_Q",
+      "source_path": "factor/standard/profit/roa_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roa_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROA_Q",
+      "path": ".data/cache/factor/profit/roa_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROA_TTM",
+      "source_path": "factor/standard/profit/roa_ttm/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roa_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROA_TTM",
+      "path": ".data/cache/factor/profit/roa_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "ROE_DELTA_LOG_OLS_RESID",
+      "source_path": "factor/standard/growth/roe_delta_log_ols_resid/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/roe_delta_log_ols_resid/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROE_DELTA_LOG_OLS_RESID",
+      "path": ".data/cache/factor/growth/roe_delta_log_ols_resid/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROE_LOG_OLS_RESID",
+      "source_path": "factor/standard/profit/roe_log_ols_resid/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roe_log_ols_resid/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROE_LOG_OLS_RESID",
+      "path": ".data/cache/factor/profit/roe_log_ols_resid/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "ROE_PROTECTOR",
+      "source_path": "factor/standard/growth/roe_protector/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/roe_protector/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROE_PROTECTOR",
+      "path": ".data/cache/factor/growth/roe_protector/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROE_Q",
+      "source_path": "factor/standard/profit/roe_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roe_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROE_Q",
+      "path": ".data/cache/factor/profit/roe_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROE_RANK_STB_3Y",
+      "source_path": "factor/standard/profit/roe_rank_stb_3y/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roe_rank_stb_3y/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROE_RANK_STB_3Y",
+      "path": ".data/cache/factor/profit/roe_rank_stb_3y/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROE_TTM",
+      "source_path": "factor/standard/profit/roe_ttm/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roe_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROE_TTM",
+      "path": ".data/cache/factor/profit/roe_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "ROE_TTM_YOY",
+      "source_path": "factor/standard/growth/roe_ttm_yoy/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/roe_ttm_yoy/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROE_TTM_YOY",
+      "path": ".data/cache/factor/growth/roe_ttm_yoy/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROIC_Q",
+      "source_path": "factor/standard/profit/roic_q/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roic_q/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROIC_Q",
+      "path": ".data/cache/factor/profit/roic_q/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "ROIC_TTM",
+      "source_path": "factor/standard/profit/roic_ttm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/roic_ttm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "ROIC_TTM",
+      "path": ".data/cache/factor/profit/roic_ttm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "SINGLE_QTR_ROE_YOY_RATE",
+      "source_path": "factor/standard/growth/single_qtr_roe_yoy_rate/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/single_qtr_roe_yoy_rate/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "SINGLE_QTR_ROE_YOY_RATE",
+      "path": ".data/cache/factor/growth/single_qtr_roe_yoy_rate/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "size",
+      "lifecycle_state": "registered",
+      "name": "SM_MKT_CAP",
+      "source_path": "factor/standard/size/sm_mkt_cap/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/size/sm_mkt_cap/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "SM_MKT_CAP",
+      "path": ".data/cache/factor/size/sm_mkt_cap/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "SP_LOG_OLS_RESID",
+      "source_path": "factor/standard/value/sp_log_ols_resid/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/sp_log_ols_resid/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "SP_LOG_OLS_RESID",
+      "path": ".data/cache/factor/value/sp_log_ols_resid/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "STD_12M",
+      "source_path": "factor/standard/other/std_12m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/std_12m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "STD_12M",
+      "path": ".data/cache/factor/other/std_12m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "STD_1M",
+      "source_path": "factor/standard/other/std_1m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/std_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "STD_1M",
+      "path": ".data/cache/factor/other/std_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "STD_2M",
+      "source_path": "factor/standard/other/std_2m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/std_2m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "STD_2M",
+      "path": ".data/cache/factor/other/std_2m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "STD_3M",
+      "source_path": "factor/standard/other/std_3m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/std_3m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "STD_3M",
+      "path": ".data/cache/factor/other/std_3m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "other",
+      "lifecycle_state": "registered",
+      "name": "STD_6M",
+      "source_path": "factor/standard/other/std_6m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/other/std_6m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "STD_6M",
+      "path": ".data/cache/factor/other/std_6m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "SUE",
+      "source_path": "factor/standard/growth/sue/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/sue/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "SUE",
+      "path": ".data/cache/factor/growth/sue/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "SUE_2ND",
+      "source_path": "factor/standard/growth/sue_2nd/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/sue_2nd/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "SUE_2ND",
+      "path": ".data/cache/factor/growth/sue_2nd/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "SUR",
+      "source_path": "factor/standard/growth/sur/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/sur/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "SUR",
+      "path": ".data/cache/factor/growth/sur/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "profit",
+      "lifecycle_state": "registered",
+      "name": "TAKEUP",
+      "source_path": "factor/standard/profit/takeup/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/profit/takeup/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "TAKEUP",
+      "path": ".data/cache/factor/profit/takeup/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "TURNOVER_12M",
+      "source_path": "factor/standard/liquidity/turnover_12m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/turnover_12m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "TURNOVER_12M",
+      "path": ".data/cache/factor/liquidity/turnover_12m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "TURNOVER_1M",
+      "source_path": "factor/standard/liquidity/turnover_1m/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/turnover_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "TURNOVER_1M",
+      "path": ".data/cache/factor/liquidity/turnover_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "TURNOVER_2M",
+      "source_path": "factor/standard/liquidity/turnover_2m/v2",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/turnover_2m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "TURNOVER_2M",
+      "path": ".data/cache/factor/liquidity/turnover_2m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "TURNOVER_3M",
+      "source_path": "factor/standard/liquidity/turnover_3m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/turnover_3m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "TURNOVER_3M",
+      "path": ".data/cache/factor/liquidity/turnover_3m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "registered",
+      "name": "TURNOVER_6M",
+      "source_path": "factor/standard/liquidity/turnover_6m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/turnover_6m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "TURNOVER_6M",
+      "path": ".data/cache/factor/liquidity/turnover_6m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "liquidity",
+      "lifecycle_state": "ready",
+      "name": "TURNOVER_MA20",
+      "source_path": "factor/standard/liquidity/turnover_ma20/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/liquidity/turnover_ma20/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "TURNOVER_MA20",
+      "path": ".data/cache/factor/liquidity/turnover_ma20/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "growth",
+      "lifecycle_state": "registered",
+      "name": "UEPERC",
+      "source_path": "factor/standard/growth/ueperc/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/growth/ueperc/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "UEPERC",
+      "path": ".data/cache/factor/growth/ueperc/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "UMR_12M",
+      "source_path": "factor/standard/momentum/umr_12m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/umr_12m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "UMR_12M",
+      "path": ".data/cache/factor/momentum/umr_12m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "UMR_1M",
+      "source_path": "factor/standard/momentum/umr_1m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/umr_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "UMR_1M",
+      "path": ".data/cache/factor/momentum/umr_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "UMR_2M",
+      "source_path": "factor/standard/momentum/umr_2m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/umr_2m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "UMR_2M",
+      "path": ".data/cache/factor/momentum/umr_2m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "UMR_3M",
+      "source_path": "factor/standard/momentum/umr_3m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/umr_3m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "UMR_3M",
+      "path": ".data/cache/factor/momentum/umr_3m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "UMR_6M",
+      "source_path": "factor/standard/momentum/umr_6m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/umr_6m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "UMR_6M",
+      "path": ".data/cache/factor/momentum/umr_6m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "value",
+      "lifecycle_state": "registered",
+      "name": "VALUE_BLEND",
+      "source_path": "factor/standard/value/value_blend/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/value/value_blend/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "VALUE_BLEND",
+      "path": ".data/cache/factor/value/value_blend/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "VICM",
+      "source_path": "factor/standard/momentum/vicm/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/vicm/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "VICM",
+      "path": ".data/cache/factor/momentum/vicm/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "VICR",
+      "source_path": "factor/standard/momentum/vicr/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/vicr/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "VICR",
+      "path": ".data/cache/factor/momentum/vicr/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "volatility",
+      "lifecycle_state": "registered",
+      "name": "VOL_1Y_STD",
+      "source_path": "factor/standard/volatility/vol_1y_std/v1",
+      "source_type": "factor_standard",
+      "validation_status": null
+    },
+    {
+      "analysis_dir": ".data/cache/factor/volatility/vol_1y_std/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-01-31",
+      "name": "VOL_1Y_STD",
+      "path": ".data/cache/factor/volatility/vol_1y_std/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "WINRATE_12M",
+      "source_path": "factor/standard/momentum/winrate_12m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/winrate_12m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "WINRATE_12M",
+      "path": ".data/cache/factor/momentum/winrate_12m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "WINRATE_1M",
+      "source_path": "factor/standard/momentum/winrate_1m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/winrate_1m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "WINRATE_1M",
+      "path": ".data/cache/factor/momentum/winrate_1m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "WINRATE_2M",
+      "source_path": "factor/standard/momentum/winrate_2m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/winrate_2m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "WINRATE_2M",
+      "path": ".data/cache/factor/momentum/winrate_2m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "WINRATE_3M",
+      "source_path": "factor/standard/momentum/winrate_3m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/winrate_3m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "WINRATE_3M",
+      "path": ".data/cache/factor/momentum/winrate_3m/score.parquet",
+      "source_type": "factor_cache"
+    },
+    {
+      "category": "momentum",
+      "lifecycle_state": "registered",
+      "name": "WINRATE_6M",
+      "source_path": "factor/standard/momentum/winrate_6m/v1",
+      "source_type": "factor_standard",
+      "validation_status": "accepted_with_residual"
+    },
+    {
+      "analysis_dir": ".data/cache/factor/momentum/winrate_6m/analysis/000906_xshg/raw/rebalance_20d",
+      "max_observed_date": "2024-02-28",
+      "name": "WINRATE_6M",
+      "path": ".data/cache/factor/momentum/winrate_6m/score.parquet",
+      "source_type": "factor_cache"
+    }
+  ],
+  "schema_version": "ai_committee_resource_manifest.v1"
+}
+
+你的风格职责: value
+当前轮次: 1
+
+请先读取/参考初始意见及上一轮已经完成的发言记录。本轮四位研究员会并行发言, 因此不要假设已经看到同轮其他研究员的新观点。若运行器没有自动提供, 将其粘贴在下面占位符:
+[
+  {
+    "parse_status": "json",
+    "response": {
+      "data_gaps": [
+        "OP_TTM_YOY在2024-02-28截面latest_non_null为0，虽然历史IC字段存在，但当前截面不可用于本次配置。",
+        "RECON_DELTA_ROE、RECON_QUART_NP_YOY、SINGLE_QTR_ROE_YOY_RATE的可观察因子缓存或截面信息滞后到2024-01-31，未纳入主推。",
+        "全池analysis_ic_missing_count为1，MOMENTUM_TURNOVER在asof前IC为空；该缺口非成长主信号但应在组合层记录。",
+        "NP_TTM_YOY的validation_status为空，本建议因其PIT历史IC较强而低权重使用，需组合层复核。"
+      ],
+      "evidence": [
+        "feature_pack asof_date=2024-02-28，rebalance_date=2024-02-29，CSI800样本数800，标准因子可用分数186/186。",
+        "FED模型显示权益收益率0.08018，10年国债收益率0.02338，FED spread为0.05681，利率5年分位为0.00080。",
+        "指数估值处于低位：PE_TTM=12.47124且5年分位0.09151，PB_TTM=1.23826且5年分位0.07007，股息率TTM=0.02565且5年分位0.92745。",
+        "CNE5 growth截面均值为0.15060，1年分位0.81481；earnings_yield截面均值1年分位0.06173；size截面均值1年分位0.03704。",
+        "SUE在asof前IC最新值0.21701，20日IC均值0.15061，60日IC均值0.15220，20日覆盖率0.9975。",
+        "NP_TTM_YOY在asof前IC最新值0.21814，20日IC均值0.11299，60日IC均值0.14601，20日覆盖率0.9275。",
+        "FORECAST_NP_YOY_FY2在asof前20日IC均值0.12274、20日IR为3.24576，60日IC均值0.10136。",
+        "NP2_Q_YOY在asof前20日IC均值0.07455、60日IC均值0.09621，20日覆盖率0.99381。",
+        "ROE_PROTECTOR对CNE5 growth暴露为0.33484，对earnings_yield暴露为0.35718，beta暴露为-0.15454。",
+        "NP_G_LOG_OLS_RESID在asof前IC最新值0.24058，60日IC均值0.19231，20日long-short drawdown约-0.22711。"
+      ],
+      "factor_weight_suggestion": {
+        "FORECAST_NP_YOY_FY2": 0.16,
+        "NP2_Q_YOY": 0.14,
+        "NP_G_LOG_OLS_RESID": 0.12,
+        "NP_TTM_YOY": 0.18,
+        "ROE_PROTECTOR": 0.12,
+        "SUE": 0.2,
+        "SUR": 0.08
+      },
+      "preferred_factors": [
+        "SUE",
+        "NP_TTM_YOY",
+        "FORECAST_NP_YOY_FY2",
+        "NP2_Q_YOY",
+        "ROE_PROTECTOR",
+        "NP_G_LOG_OLS_RESID",
+        "SUR"
+      ],
+      "researcher": "growth",
+      "risk_notes": [
+        "2024-02-28中证800近20日收益为0.06699，20日波动为0.24487，且换手中位数2年分位为0.95267，成长信号存在短期拥挤和反转风险。",
+        "CNE5 beta截面均值1年分位为0.92593，本期不建议把成长暴露与高beta暴露叠加放大。",
+        "FORECAST_NP_YOY_FY2和ROE_PROTECTOR的20日long-short drawdown分别约为-0.48367和-0.56448，单因子权重需要受控。",
+        "FY2预测类、Wind/OP变体、EPS_ACCELERATION族、NP2_Q_YOY与UEPERC存在完全重复或近似重复信号，本建议只取每组一个代表因子。"
+      ],
+      "style_tilt_suggestion": 0.25,
+      "view": "低利率与低估值环境支持温和成长进攻，但市场已出现20日快速反弹、换手处于高分位、CNE5 beta状态偏高，因此本期成长配置应偏盈利兑现、预期改善和低beta成长，避免高beta纯弹性成长。"
+    },
+    "response_path": "strategy/research/panyue/enhancement/csi800_style_ai_committee/rounds/r3/prompts/2024-02-29/executed/00_initial_growth.json",
+    "role": "growth",
+    "round": null,
+    "stage": "initial_opinion"
+  },
+  {
+    "parse_status": "json",
+    "response": {
+      "data_gaps": [
+        "VALUE_BLEND与KLINE_CSP_PROXY在2024-02-28 latest_non_null=0，不能用于本次价值配置。",
+        "EXPECTED_DIVIDEND_YIELD及多项RECON_*价值因子最新观测停在2024-01-31，未更新到asof_date=2024-02-28，因此不作为主推荐。",
+        "CNE5矩阵元数据说明2001年后dret风格收益不可用，本次只能依据CNE5暴露水平、估值状态和因子历史IC，不能直接使用近期value风格收益序列。",
+        "factor_pool显示analysis_ic_missing_count=1，存在一个因子的IC分析缺失。"
+      ],
+      "evidence": [
+        "feature_pack asof_date=2024-02-28，rebalance_date=2024-02-29，factor_count=186，available_score_count=186。",
+        "CSI800 PE_TTM=12.4712，5年分位0.0915；PB_LF=1.2088，5年分位0.0709；股息率TTM=2.5653%，5年分位0.9275。",
+        "FED模型显示权益盈利收益率8.0185%，10年国债收益率2.3376%，fed_spread=5.6809%，无风险利率5年分位0.0008。",
+        "CNE5 value_btop截面均值1年分位0.1852，earnings_yield截面均值1年分位0.0617，价值暴露本身不处于高拥挤分位。",
+        "DIVIDEND_RATE覆盖800/800，60日IC均值0.2115、IR 0.8333，120日IC均值0.1192；近20日top组相对回撤-1.31%、long-short回撤-7.37%。",
+        "EP_TTM覆盖800/800，60日IC均值0.2401、IR 0.9250，120日IC均值0.1097；对earnings_yield暴露0.7764。",
+        "EP_TTM_PCT_1Y近20日IC均值0.1776、IR 1.4974，60日IC均值0.1211、IR 1.1202，用于补充相对历史估值修复信号。",
+        "SP_LOG_OLS_RESID近60日IC均值0.1406、IR 0.7891，最新IC 0.1341；近20日long-short回撤-9.85%，接近10%风险约束所以权重控制在0.15。",
+        "BP_MRQ对value_btop暴露0.8945、对earnings_yield暴露0.5118，是纯价值锚，但近20日IC均值-0.2646，因此仅保留0.10权重。"
+      ],
+      "factor_weight_suggestion": {
+        "BP_MRQ": 0.1,
+        "DIVIDEND_RATE": 0.3,
+        "EP_TTM": 0.25,
+        "EP_TTM_PCT_1Y": 0.2,
+        "SP_LOG_OLS_RESID": 0.15
+      },
+      "preferred_factors": [
+        "DIVIDEND_RATE",
+        "EP_TTM",
+        "EP_TTM_PCT_1Y",
+        "SP_LOG_OLS_RESID",
+        "BP_MRQ"
+      ],
+      "researcher": "value",
+      "risk_notes": [
+        "传统价值短期承压：BP_MRQ近20日IC均值-0.2646，EP_TTM近20日IC均值-0.0891，DIVIDEND_RATE近20日IC均值-0.1151。",
+        "换手环境偏热：CSI800成分股月换手率中位数2年分位为0.9527，月末调仓交易冲击和拥挤反转风险较高。",
+        "指数近20日反弹6.6990%且20日波动率24.49%，高beta反弹延续时，低beta价值组合可能阶段性落后。",
+        "因子池相关性快照存在多组abs_corr=1.0，价值内部不宜堆叠同源重复信号；BP_MRQ只给低权重。"
+      ],
+      "style_tilt_suggestion": 0.35,
+      "view": "2024-02-28可见信息显示CSI800整体估值处在5年低分位、FED spread很高，价值配置有中期胜率依据；但近20日市场快速反弹、换手升至高分位，传统BP/EP/股息类价值因子短期IC转弱，因此建议正向但不激进的价值暴露，优先用股息率和盈利收益率承接估值修复，控制纯BP暴露。"
+    },
+    "response_path": "strategy/research/panyue/enhancement/csi800_style_ai_committee/rounds/r3/prompts/2024-02-29/executed/00_initial_value.json",
+    "role": "value",
+    "round": null,
+    "stage": "initial_opinion"
+  },
+  {
+    "parse_status": "json",
+    "response": {
+      "data_gaps": [
+        "AOG、KLINE_CSP_PROXY、MOMENTUM_TURNOVER、OP_TTM_YOY、QUALITY_SCORE、TURNOVER_MA20、VALUE_BLEND在2024-02-28的latest_non_null为0。",
+        "MOMENTUM_TURNOVER的ic_series状态为empty_before_asof。",
+        "MKT_CAP与SM_MKT_CAP在本期feature pack中的score、IC和style_exposure完全一致，无法区分大盘/小盘方向。"
+      ],
+      "evidence": [
+        "feature pack asof_date为2024-02-28，rebalance_date为2024-02-29，CSI800样本数为800，全标准因子池可用score数量为186。",
+        "中证800估值处于低位：PE_TTM为12.4712、5年分位9.15%；PB_TTM为1.2383、5年分位7.01%；股息率TTM为2.5653%、5年分位92.75%。",
+        "FED模型中权益盈利收益率为8.0185%，10年期利率为2.3376%，fed_spread为5.6809%，10年期利率5年分位0.08%。",
+        "CNE5 size暴露：CSI800截面均值为-0.0272、1年分位3.70%，基准权重加权均值为0.6048。",
+        "NP_TTM的style_size为0.3290，60日IC均值0.2474，120日IC均值0.0913。",
+        "EP_TTM的style_size为0.2362，60日IC均值0.2401，120日IC均值0.1097。",
+        "STD_1M的style_size为0.5327，beta暴露为-0.8319，60日IC均值0.1890，120日IC均值0.1294。",
+        "ABCM_V3_SHORT的style_size为0.3108，60日IC均值0.1605，120日IC均值0.1105，20日组内相对回撤为-2.19%。",
+        "OP_TTM的style_size为0.3346，60日IC均值0.2077，20日组内相对回撤为-3.59%。",
+        "QFII_MKTCAP的style_size为0.5134，20日IC均值0.1649，60日IC均值0.1043。"
+      ],
+      "factor_weight_suggestion": {
+        "ABCM_V3_SHORT": 0.18,
+        "EP_TTM": 0.2,
+        "NP_TTM": 0.22,
+        "OP_TTM": 0.12,
+        "QFII_MKTCAP": 0.1,
+        "STD_1M": 0.18
+      },
+      "preferred_factors": [
+        "NP_TTM",
+        "EP_TTM",
+        "STD_1M",
+        "ABCM_V3_SHORT",
+        "OP_TTM",
+        "QFII_MKTCAP"
+      ],
+      "researcher": "large_cap",
+      "risk_notes": [
+        "中证800近20日已反弹6.70%，但20日波动率24.49%高于60日18.88%和120日15.94%，追高beta或纯动量容易放大回撤。",
+        "全市场换手中位数2年分位为95.27%，拥挤度偏高，应控制高换手和短期交易型因子的权重。",
+        "MKT_CAP和SM_MKT_CAP在feature pack中表现完全相同，且style_size为-0.4507，不适合作为本期明确的大盘正向信号。",
+        "QFII_MKTCAP的20日和60日IC较强，但20日组内相对回撤为-33.89%，仅建议作为卫星权重。"
+      ],
+      "style_tilt_suggestion": 0.15,
+      "view": "本期建议温和正向大盘倾斜，避免直接用纯市值因子追大盘；更适合用盈利规模、估值收益率、低波/低beta和机构持仓金额来获得接近大盘风格的防守型超额。估值与股债性价比支持加风险预算，但换手拥挤和短期反弹后波动较高，不建议把大盘倾斜推到激进水平。"
+    },
+    "response_path": "strategy/research/panyue/enhancement/csi800_style_ai_committee/rounds/r3/prompts/2024-02-29/executed/00_initial_large_cap.json",
+    "role": "large_cap",
+    "round": null,
+    "stage": "initial_opinion"
+  },
+  {
+    "parse_status": "json",
+    "response": {
+      "data_gaps": [
+        "factor_pool.analysis_ic_missing_count为1；MOMENTUM_TURNOVER的ic_series状态为empty_before_asof且latest_non_null为0，本期不使用。",
+        "AOG、KLINE_CSP_PROXY、OP_TTM_YOY、QUALITY_SCORE、TURNOVER_MA20、VALUE_BLEND在feature pack中latest_non_null为0，本期不临时替代。",
+        "COMPOSITE_CSP、EXPECTED_DIVIDEND_YIELD、KURAMOTO_SYNC_COS、RECON系列、SINGLE_QTR_ROE_YOY_RATE、VOL_1Y_STD的IC last_observed_date为2024-01-31，低于asof_date 2024-02-28，未纳入主配置。"
+      ],
+      "evidence": [
+        "feature_pack asof_date为2024-02-28，rebalance_date为2024-02-29，feature_pack_hash为b219b1fad7f9de416e50cd076f3895680834a22289a3834e9de52156b8b8e0e8。",
+        "中证800样本数为800；官方基准权重non_zero为799，权重和为1.0。",
+        "估值/FED状态偏支持权益：pe_ttm五年分位0.0915，pb_lf五年分位0.0709，dividend_yield_ttm五年分位0.9275，fed_spread为0.0568，10年利率五年分位0.0008。",
+        "市场近期反弹但波动抬升：中证800 20日收益0.06699，60日收益-0.03138，120日收益-0.07031；20日波动0.24487高于60日0.18880。",
+        "换手拥挤：截面月换手中位数1.15555，高于120日均值0.70458；median_turnover_percentile_2y为0.95267。",
+        "ABCM_V3_LONG：size暴露-0.4991，20/60/120日IC均值分别为0.2682、0.2135、0.1101，20日IR为1.1435，20日long_short_drawdown为-0.1067。",
+        "VICR：size暴露-0.2099，20/60/120日IC均值分别为0.1801、0.1211、0.1422，20日IR为1.3107，20日long_short_drawdown为-0.0935。",
+        "ICR：size暴露-0.2183，20/60/120日IC均值分别为0.2822、0.0904、0.0875，20日IR为1.4455。",
+        "REVERSE_3M_NONLIMIT：size暴露-0.4366，20/60/120日IC均值分别为0.1923、0.0625、0.0234，20日IR为0.6734。",
+        "HOLDER_NUMBER_INCREASE：20日IC均值-0.0965，但60/120日IC均值为0.0949和0.0906，20日long_short_drawdown为-0.0639。"
+      ],
+      "factor_weight_suggestion": {
+        "ABCM_V3_LONG": 0.35,
+        "HOLDER_NUMBER_INCREASE": 0.1,
+        "ICR": 0.15,
+        "REVERSE_3M_NONLIMIT": 0.15,
+        "SM_MKT_CAP": 0.05,
+        "VICR": 0.2
+      },
+      "preferred_factors": [
+        "ABCM_V3_LONG",
+        "VICR",
+        "ICR",
+        "REVERSE_3M_NONLIMIT",
+        "HOLDER_NUMBER_INCREASE",
+        "SM_MKT_CAP"
+      ],
+      "researcher": "small_cap",
+      "risk_notes": [
+        "小盘主动暴露不宜过高：CNE5 size的中证800截面均值为-0.0272，但基准权重均值为0.6048，负size倾斜会带来明显基准偏离。",
+        "市场换手处在高拥挤区间：median_turnover_percentile_2y为0.9527，避免把高换手或成交额因子作为正向主仓。",
+        "SM_MKT_CAP仅保留低权重：其20日IC均值为0.0401，但60日和120日IC均值分别为-0.1492和-0.0224，20日long_short_drawdown为-0.5243。",
+        "反转类因子当前对小盘表达较强，但latest IC多为负，需用行业约束和单因子权重上限控制回撤。",
+        "ABCM_V3_LONG小盘暴露强且近期IC较好，但属于other/第三方分数因子，建议限制单因子权重并要求manager做相关性去重。"
+      ],
+      "style_tilt_suggestion": -0.15,
+      "view": "本期小盘建议轻度超配，对应CNE5 size负倾斜；但因换手拥挤和纯小市值因子中期IC偏弱，应用反转/行业反转/低频综合因子表达小盘暴露，而不是单押SM_MKT_CAP。"
+    },
+    "response_path": "strategy/research/panyue/enhancement/csi800_style_ai_committee/rounds/r3/prompts/2024-02-29/executed/00_initial_small_cap.json",
+    "role": "small_cap",
+    "round": null,
+    "stage": "initial_opinion"
+  }
+]
+
+请输出 JSON:
+{
+  "round": 1,
+  "researcher": "value",
+  "argument": "本轮核心论证",
+  "critiques": [
+    {"target": "growth|value|large_cap|small_cap", "point": "评价其他观点"}
+  ],
+  "defense": "为自身风格保留/降低风险预算的理由",
+  "factor_weight_revision": {"FACTOR_CODE": 0.0},
+  "risk_notes": ["风险"],
+  "data_gaps": ["缺口"]
+}

@@ -1,8 +1,10 @@
 """Agent Market Research Training v1.2 的四个同构资料矩阵。
 
 上游 ``mac_cn_doc_research_word_pit_text`` 只提供可审计的 Oracle 原生文本事件；
-Codex Terra xhigh 的抽取式清洗、Topic 标签和八段 FeaturePack 先由 owner harness
-写入 CacheWriter 管理的冻结 staging。本类仅做确定性合同校验和同构投影：
+抽取式清洗、Topic 标签和八段 FeaturePack 先由 owner harness 写入 CacheWriter
+管理的冻结 staging（v1.7.0 起控制面为 qodercli DeepSeek-V4-Flash；2585 篇
+确定性继承自退役 codex 协议，9 篇 supplement 由 qodercli 全新清洗）。
+本类仅做确定性合同校验和同构投影：
 
 ``index=(ann_date, biz_date, document_id)``，``columns=topic_code``，每个非空
 单元格是一篇报告在该 channel 下的文本。同一文档允许一个 primary 和一个
@@ -384,7 +386,7 @@ def project_research_document_matrices(
         if secondary:
             assigned.append(secondary)
         for matrix_name, field in OUTPUT_CHANNELS.items():
-            value = _text(record[field])
+            value = _text(record[field]).rstrip()
             for topic_code in assigned:
                 frames[matrix_name].iat[
                     position,
@@ -406,13 +408,15 @@ class AgentMarketResearchTrainingDocumentMatrices(BaseMatrix):
     matrix_name = "mac_cn_doc_research_pit_title"
     source = "derived"
     author = "panyue"
-    version = "v1.2.0"
+    version = "v1.2.1"
     matrix_source = (
-        "mac_cn_doc_research_word_pit_text + frozen Codex Terra xhigh staging"
+        "mac_cn_doc_research_word_pit_text + frozen qodercli DeepSeek staging"
     )
     transform_desc = (
         "校验 config/source/TopicRegistry/逐文档哈希后，将每篇报告按 "
-        "primary/optional-secondary topic_code 投影为四个同轴文本矩阵"
+        "primary/optional-secondary topic_code 投影为四个同轴文本矩阵；"
+        "v1.2.1 起单元格文本统一 rstrip 尾部空白（SPEC v4.4.4 §4.5④，"
+        "恢复 TopicRegistry 冻结时刻序列化口径）"
     )
     derivation = (
         "index=(ann_date,biz_date,document_id); columns=topic_code; "

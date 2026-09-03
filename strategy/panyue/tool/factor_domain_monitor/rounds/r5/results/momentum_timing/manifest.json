@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.4.0",
+  "strategy_version": "0.7.0",
+  "factor_pool_id": "all_factor_current_v1",
+  "factor_count": 309,
+  "source_round": "r5",
+  "domains": [
+    "csi300",
+    "csi500",
+    "csi1000"
+  ],
+  "rebalance_frequencies": [
+    "weekly",
+    "monthly"
+  ],
+  "lookback": "1_calendar_year_including_current",
+  "percentile_method": "self_time_series_average_rank_pct",
+  "signal_bins": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0
+  ],
+  "signal_labels": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "forward_return": "completed_next_execution_or_latest_mark_to_market_excess",
+  "bucket_weighting": "equal_weight_all_valid_factors",
+  "bucket_missing_policy": "independent_cash_zero_return",
+  "monotonicity_sample": "complete_period_and_all_ten_buckets_active",
+  "minimum_classification_periods": 12,
+  "indicator_ic": {
+    "frequency": "daily_trading_day",
+    "feature": "own_one_calendar_year_historical_percentile",
+    "lookback": "1_calendar_year_including_signal_date",
+    "minimum_history_observations": 4,
+    "percentile_method": "average_rank_pct",
+    "post_percentile_standardization": "none_spearman_rank_invariant",
+    "method": "cross_sectional_spearman_average_rank",
+    "minimum_factors": 3,
+    "entry_lag": "next_trading_day_close",
+    "forward_days": {
+      "weekly": 5,
+      "monthly": 20
+    },
+    "future_active_policy": "complete_window_all_days_active",
+    "period_series_policy": "latest_realized_value_asof_signal_date",
+    "cumulative": "arithmetic_cumsum_raw_ic",
+    "cumulative_win_rate": "expanding_share_raw_ic_strictly_greater_than_zero",
+    "aggregation": "equal_weight_child_ic_on_same_signal_date_no_fill"
+  },
+  "execution_mode": "domain_frequency_process_pool_6",
+  "expected_studies": 456,
+  "actual_studies": 456,
+  "source_sha256": {
+    "metric_cube": "ae4747f9452f085ecfa68b69ee536cd58b4bb19318aefd10370887942b1a7bf6",
+    "holding_metric_cube": "d9876e4fa03dd036f734304cfabe3ed1db4c64b6c59650bb77427b046dd13e22",
+    "sleeve_nav": "d655be52d5259f9f59433e2b05d5cb6503111838f7045d0846aaf6cb54be54f6",
+    "ic_series": "6163cb95ae5d7a8a3fb192e52ce8eafe060c0fa3aafafc7fee8ebfdce25036ed",
+    "score_spearman": "c6eb4d68105f1469e391cab5256588303b5cdf829c3cf74e07d580c916459b28"
+  },
+  "row_counts": {
+    "signals": 22184364,
+    "bucket_nav": 789540,
+    "monotonicity": 53102,
+    "indicator_ic": 602730,
+    "summary": 456
+  },
+  "classification_counts": {
+    "insufficient_history": 37,
+    "unstable": 419
+  },
+  "result_start": "2021-01-18",
+  "result_end": "2026-08-17"
+}

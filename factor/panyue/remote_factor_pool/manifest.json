@@ -1,0 +1,24 @@
+{
+  "domain": "factor",
+  "author": "panyue",
+  "name": "remote_factor_pool",
+  "pipeline_method": {
+    "plugin": "manual",
+    "method": "third_party_score",
+    "workflow_kind": "external_integration",
+    "entry_command": "data.pipeline.sources.remote_factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "factor_code": "REMOTE_FACTOR_POOL",
+  "factor_name": "东方证券远程因子池",
+  "schema_version": "research_manifest.v1",
+  "path": "factor/panyue/remote_factor_pool",
+  "spec_path": "factor/panyue/remote_factor_pool/SPEC.md"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "author": "panyue",
+  "category": "active",
+  "name": "limit_up_pullback_alpha",
+  "strategy_code": "LIMIT_UP_PULLBACK_ALPHA_V1",
+  "strategy_name": "涨停板首板回调低吸策略",
+  "path": "strategy/panyue/active/limit_up_pullback_alpha",
+  "spec_path": "strategy/panyue/active/limit_up_pullback_alpha/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-strategy-replicate:strategy",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "涨停板背后的Alpha：首板回调策略的系统化探索与实证 (华安证券 金融工程 AI研究系列之一)",
+  "doc_id": "manual_20260524_e24487"
+}

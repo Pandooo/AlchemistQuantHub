@@ -1,0 +1,47 @@
+{
+  "name": "factor_domain_top10_rotation",
+  "author": "panyue",
+  "category": "rotation",
+  "status": "spec_confirmed",
+  "latest_round": "r1",
+  "created_at": "2026-08-27",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "factor_domain_low_corr_trend",
+    "workflow_kind": "self_research",
+    "entry_command": "/auto-strategy-replicate:strategy factor_domain_top10_rotation",
+    "skills": [
+      "auto-strategy-replicate:spec",
+      "auto-strategy-replicate:construct",
+      "auto-strategy-replicate:backtest",
+      "auto-strategy-replicate:align",
+      "auto-strategy-replicate:experience"
+    ]
+  },
+  "source": {
+    "type": "standard_factor_result",
+    "factor_pools": {
+      "all_factor_current_v1": {
+        "count": 309,
+        "sha256": "f0bcfdec565568fc1db17265e5929bfd3726fa42c7fab481bcf208dbdde2b14b"
+      },
+      "current_internal_ai_v3": {
+        "count": 28,
+        "sha256": "c5adb62971b7c4685b6a25e33ad872feed89ba999c2af55ef738f60f50bbc733"
+      }
+    },
+    "domain": "csi300",
+    "standardization_note": "当前 round 只消费 standard factor raw score、matrix 以及用户指定 monitor 的无方向前视 Spearman 冻结证据；TOP sleeve 独立重算，不读取 selected-long。标准化前必须消除 research 运行时依赖。"
+  },
+  "strategy_codes": [
+    "FDT10_ALL_CSI300_W20_V1",
+    "FDT10_AI_CSI300_W20_V1"
+  ],
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "FDT10_ALL_CSI300_W20_V1",
+  "strategy_name": "因子域低相关趋势Top10-全部因子",
+  "path": "strategy/panyue/rotation/factor_domain_top10_rotation",
+  "spec_path": "strategy/panyue/rotation/factor_domain_top10_rotation/SPEC.md",
+  "origin": "self_designed"
+}

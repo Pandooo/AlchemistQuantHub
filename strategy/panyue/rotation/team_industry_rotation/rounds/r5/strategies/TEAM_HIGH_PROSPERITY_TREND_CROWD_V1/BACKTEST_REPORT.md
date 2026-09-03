@@ -1,0 +1,38 @@
+# Backtest Report — TEAM_HIGH_PROSPERITY_TREND_CROWD_V1
+
+- 生成时间: 2026-06-03T13:04:11
+
+## 核心指标
+
+| 指标 | 值 |
+|---|---|
+| 累计收益 cum_return | 5.0941 |
+| 年化收益 annualized_return | 0.1410 |
+| 年化波动 annualized_vol | 0.2354 |
+| Sharpe (NavFrame) | 0.5991 |
+| Calmar | 0.2690 |
+| 最大回撤 max_drawdown | -0.5241 |
+| Turnover | — |
+| 成交笔数 | 1481 |
+| Portfolio 行数 | 3454 |
+
+## 图表
+
+![NAV](charts/nav.png)
+
+![Drawdown](charts/drawdown.png)
+
+![Annual Heatmap](charts/annual_heatmap.png)
+
+
+## 业务嗅探
+
+✅ 全部嗅探通过
+
+| 检测 | 状态 | 详情 |
+|---|---|---|
+| extreme_metrics | ✅ OK | — |
+| unrealistic_drawdown | ✅ OK | — |
+| nav_jumps | ✅ OK | — |
+| turnover_sanity | ✅ OK | — |
+| trade_count | ✅ OK | — |

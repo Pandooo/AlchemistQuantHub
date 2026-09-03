@@ -98,11 +98,31 @@ htmlcov/
 .rclone.conf
 *.rclone.lock
 
-# factor|strategy 一级目录即 research (author 直隔离); 个人研究过程不入主仓库 git
-factor/*
-!factor/README.md
-strategy/*
-!strategy/README.md
+# factor|strategy 一级目录即 research (author 直隔离)
+# 2026-09-02 起改为「文档型文件入 git, 非文档型排除」:
+#   入库 — 代码 (.py) / 文档 (.md) / 脚本 (.sh) / 配置 (.yaml|.yml) / manifest.json
+#          (manifest.json 是 CLAUDE.md 要求的 pipeline_method 声明, 由 StateIndex 聚合)
+#   排除 — parquet / pt / npz / npy / png / csv / jsonl / log / html 等运行产物与模型权重,
+#          以及除 manifest 外的 json (score_summary / warnings / params / leakage_audit
+#          等逐轮产物)。这些仍走 handoff-pack 点对点交付。
+# 写法说明: 先 ** 全排除, 再用 !**/ 放行目录 (否则 git 不会下降到子目录),
+#           最后按扩展名逐项放行。
+factor/**
+!factor/**/
+!factor/**/*.py
+!factor/**/*.md
+!factor/**/*.sh
+!factor/**/*.yaml
+!factor/**/*.yml
+!factor/**/manifest.json
+strategy/**
+!strategy/**/
+!strategy/**/*.py
+!strategy/**/*.md
+!strategy/**/*.sh
+!strategy/**/*.yaml
+!strategy/**/*.yml
+!strategy/**/manifest.json
 
 # ops 一级目录即个人算子 (author 直隔离); 个人算子不入主仓库 git (见 ops/README.md)
 ops/*
@@ -117,3 +137,7 @@ agent/skills/data/gangtise-*/scripts/.authorization
 
 # MAC Oracle 独立导出凭据（仅 example 模板入库）
 agent/skills/data/mkt/scripts/mac_export_config.json
+
+# 合并冲突残留
+*.orig
+*.rej

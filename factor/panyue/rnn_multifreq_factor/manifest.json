@@ -1,0 +1,26 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "rnn_multifreq_factor",
+  "factor_code": "RNN_MULTIFREQ_AVG",
+  "factor_name": "RNN多频率因子等权合成",
+  "path": "factor/panyue/rnn_multifreq_factor",
+  "spec_path": "factor/panyue/rnn_multifreq_factor/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "基于循环神经网络的多频率因子挖掘 (因子选股系列之九十一, 东方证券)"
+}

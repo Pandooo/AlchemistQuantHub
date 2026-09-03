@@ -1,0 +1,26 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "fundamental_factor_recon",
+  "factor_code": "RECON_QUART_EP",
+  "factor_name": "回归重构单季EP",
+  "path": "factor/panyue/fundamental_factor_recon",
+  "spec_path": "factor/panyue/fundamental_factor_recon/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "基本面因子的重构（东方证券）"
+}

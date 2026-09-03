@@ -85,6 +85,18 @@ data_sources:
     api_key_env: FMP_API_KEY
     base_url: "https://financialmodelingprep.com/stable"
     mcp_url: "https://financialmodelingprep.com/mcp"
+  wrds:
+    enabled: false
+    host: "wrds-pgdata.wharton.upenn.edu"
+    port: 9737
+    dbname: "wrds"
+    username: ""                # 可写本地用户名；密码不得写 settings.yaml
+    username_env: WRDS_USERNAME
+    password_env: WRDS_PASSWORD  # 也可使用 ~/.pgpass 或 PGPASSFILE
+    sslmode: require
+    connect_timeout_seconds: 30
+    statement_timeout_ms: 300000
+    application_name: "aqh-crsp"
   ifind:
     enabled: false
   wind:

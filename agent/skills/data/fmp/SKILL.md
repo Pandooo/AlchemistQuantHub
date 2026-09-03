@@ -14,10 +14,15 @@ FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符�
 - source: `fmp`
 - FMP 全集 raw dataset: `fmp`，用于承载 FMP 跨资产全集数据，后续可包含海外股票、ETF、指数、外汇、加密、商品等
 - 美股日度行情 dataset: `us_acs_eod`
+- 美股未复权日度行情 dataset: `us_acs_eod_non_split_adjusted`
 - 美股股票基本信息 dataset: `us_acs_info`
+- 美股全证券当前快照 dataset: `us_security_master_snapshot`
+- 美股 Profile Bulk 当前身份快照 dataset: `us_security_profile_snapshot`
 - 美股日度历史市值 dataset: `us_acs_mkt_cap`
 - 美股三所交易日历事实 dataset: `us_exchange_calendar`
-- 美股现金分红事件 dataset: `us_acs_dividend_event`（`dividends` 全历史事件，用于 RQAlpha 现金入账）
+- 美股现金分红事件 dataset: `us_acs_dividend_event`（`dividends-calendar` 全市场短窗事件，用于 RQAlpha 现金入账与现金全收益）
+- 全市场股本比例事件 dataset: `global_split_event`（`splits-calendar`，用于本地价格与量股复权因子）
+- 全市场 ticker 变更事件 dataset: `global_symbol_change_event`（`symbol-change`，用于识别 ticker 复用/换码候选，不充当永久证券 ID）
 - 美股 PIT 生命周期事件 dataset: `us_acs_lifecycle_event`（FMP 候选/filing 索引 + 同 accession SEC 原文证据）
 - FMP 当前全球指数目录 snapshot: `global_index_info` (`index-list`)
 - 全球 benchmark 日线 dataset: `global_benchmark_eod`（`global_index_info` 全 symbol ∪ 显式代理；当前显式代理为 `SOXX`）
@@ -101,6 +106,55 @@ Bulk CSV endpoint:
   --mode auto --symbol-workers 4
 ```
 
+日常短区间价格增量优先走 FMP `eod-bulk` 按交易日批量获取，避免对全部 symbol 逐只请求；`--from` 固定取 raw 水位前 5 个自然日，和既有年度分区按 `(symbol,date)` 合并，新批次覆盖重叠日，历史行不得删除：
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_us_eod.py \
+  --from <last_raw_date_minus_5d> --to <today> \
+  --mode date --eod-only
+```
+
+`mode=date` 的 finalize 必须使用 `merge_existing=True` 并经临时文件原子替换当年分区；禁止把短区间 parts 直接覆盖全年 parquet。长历史初始化仍走 `mode=symbol` 全量 stitch。
+
+未复权行情使用同一脚本的 `--price-basis nominal`，远端固定为
+`historical-price-eod/non-split-adjusted`。FMP 原生列名虽为
+`adjOpen/adjHigh/adjLow/adjClose`，该端点语义仍是原始成交价格；不得因字段名
+再次做拆股逆变换。首次按 symbol 双窗口抓取，逐 symbol 缓存并记录请求覆盖区间；
+日更只从缓存水位回看 `--incremental-overlap-days`，不会重拉二十年。
+
+```bash
+# 首次 2005+ 建库，可中断续传；完成后按 200-symbol batch 拼成年分区
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_us_eod.py \
+  --price-basis nominal --mode symbol --from 2005-01-01 --to <today> \
+  --eod-only --symbol-workers 16
+
+# 新交易日日更：相同命令与新 --to；缓存自动把每只股票收敛为短 overlap 请求
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_us_eod.py \
+  --price-basis nominal --mode symbol --from 2005-01-01 --to <today> \
+  --eod-only --symbol-workers 16
+```
+
+全证券当前分类与 ADR/身份对照分两步严格 replace：先用 FMP 官方
+`profile-bulk?part=0..3` 完整四分片作为当前底表，再合并 `delisted-companies`
+构建 `us_security_master_snapshot`，保留 ETF/Fund/ADR/权证/单位/优先股/债券等
+过滤理由；退市端点缺类型时保留未知。`company-screener` 在 NASDAQ 全证券口径会
+命中 10,000 行上限，禁止作为该宽主表底表。随后从已落地主表本地派生
+`us_security_profile_snapshot`，不重复下载四个大分片；其中 CIK/CUSIP/ISIN/ADR
+都是 NON_PIT 当前映射。
+
+```bash
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli run us_security_master_snapshot --force --replace
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli run us_security_profile_snapshot --force --replace
+```
+
+`global_symbol_change_event` 每次严格 replace 当前完整事件快照；endpoint 若达到
+10,000 行上限即 fail-closed，禁止把截断响应当完整历史。它只提供 old/new ticker、
+公司名和事件日，不能单独证明 CRSP 式永久证券身份。
+
+```bash
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli run global_symbol_change_event --force --replace
+```
+
 只落基本信息:
 
 ```bash
@@ -121,6 +175,9 @@ Bulk CSV endpoint:
 ```bash
 .venv/bin/python3 -m data.pipeline.sources.fmp.cli run global_index_info --force
 .venv/bin/python3 -m data.pipeline.sources.fmp.cli run global_benchmark_eod
+
+# raw 完成门通过后，任取一个声明产出触发同一 class 的八字段构建
+.venv/bin/python3 -m quant_core.matrix build fmp_global_benchmark_eod_1d_close
 ```
 
 `global_benchmark_eod` 必须使用同一命令恢复中断，禁止加 `--replace`：它逐 symbol 合并年度分区，replace 会让后提交 symbol 覆盖同年其他 symbol。日常增量统一执行 `update`；管线按 `depends_on` 先刷新目录，再按逐 symbol 水位更新 EOD，新进入目录的 symbol 从 2010-01-01 全量回填。
@@ -141,7 +198,7 @@ Bulk CSV endpoint:
 .venv/bin/python3 -m quant_core.matrix build fmp_global_benchmark_dividend_adjusted_eod_1d_close
 ```
 
-未完成的 symbol run 用原 `run` 命令中继，日常刷新分别执行 `update us_acs_dividend_event` 与 `update global_benchmark_dividend_adjusted_eod`；禁止为了“干净重跑”使用 `--replace` 覆盖旧分区或中继证据。
+`us_acs_dividend_event` 首次 `run` 以单日连续窗口抓取全市场日历并按 `us_acs_info` 过滤；日常 `update` 使用数据集级 45 日修订回看。`global_benchmark_dividend_adjusted_eod` 的未完成 symbol run 仍用原命令中继。两者都禁止为了“干净重跑”用 `--replace` 覆盖既有年度分区。
 
 `us_exchange_calendar` 每次必须完整刷新，不能用“最新 holiday 减 overlap”做增量：它是稀疏例外表，供应商撤销旧记录时 merge 无法传播删除语义。年度 parquet 主键为 `(queryExchange, date)`；`market_hours.json` 与 `fetch_manifest.json` 是原子 sidecar，不参与 parquet schema 检查。
 
@@ -149,18 +206,108 @@ Calendar session 语义固定为：单所 `工作日 - {isClosed=True}`，NASDAQ
 
 `us_acs_info` 必须通过 `merge_us_acs_info_sources` 字段级合并：重叠 symbol 的身份/分类字段取 `company-screener`，`ipoDate/delistedDate` 优先取 `delisted-companies`，并记录字段 source。日期只表示 FMP provider-reported 状态，不是交易所或 SEC 官方停牌/退市日。
 
+## 股本比例事件与本地复权因子
+
+`global_split_event` 通过 FMP `splits-calendar` 保存 2005 起的全市场拆股/反拆、股票股利、spin-off、rights、bonus issue 与 ADR change 比例。FMP 长区间查询会静默截断，首次建库必须用 canonical `calendar_event` 模式按 30 个自然日切成连续窗口；单窗达到安全行数上限时 fail-closed，禁止接受可能截断的响应。
+
+```bash
+# 首次建库；全历史按短窗抓取并 merge 年度分区
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli run global_split_event --force --replace
+
+# 日常更新；自动读取 raw 水位并回看 5 个自然日，通常只有一个请求窗口
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli update global_split_event
+
+# 日历事实每日完整刷新，并确定性展开官方 session 轴
+.venv/bin/python3 -m data.pipeline.sources.fmp.cli update us_exchange_calendar
+.venv/bin/python3 -m quant_core.matrix build fmp_us_all_market_trading_calendar_1d_is_open --force
+
+# 事件与日历更新后，全历史重建两个累计因子
+.venv/bin/python3 -m quant_core.matrix build fmp_us_acs_eod_1d_adj_factor --force
+```
+
+raw 事件键固定为 `(symbol,date,numerator,denominator,splitType)`，`numerator/denominator` 必须有限且为正；完整键、忽略类型的经济键和 `(symbol,date)` 都不得重复。价格因子沿 AQH 后复权乘数口径累乘 `numerator/denominator`，每个 symbol 首个有效 close 锚定 1；量股因子逐点为其倒数。日期轴固定消费 `fmp_us_all_market_trading_calendar_1d_is_open`：事件日是官方 session 时当日生效，否则落到其后首个官方 session。FMP EOD 只提供证券列与首次有效 close 锚点，其更新水位不再限制复权因子日更。
+
+两个 class-first 输出为 `fmp_us_acs_eod_1d_adj_factor` 与 `fmp_us_acs_eod_1d_volume_adj_factor`。现有 `fmp_us_acs_eod_1d_{open,high,low,close,vwap,volume}` 属于 FMP full 产品：OHLC 与 volume 都已经 split-adjusted，禁止再次乘价格因子；其中 full volume 不是历史当日实际成交股数。实际成交量必须取 `fmp_us_acs_eod_nominal_1d_volume`（或其按 full 主轴无填充对齐的 `fmp_us_acs_eod_1d_volume_actual`）。本地 split 因子用于 nominal EOD、volume/shares 配对及 FMP adjusted/nominal 行情对与可选外部样本校验。现金分红不进入 split 价格尺度因子，仍由下节独立记账。
+
+US ABCM 0.3.14 当前量价输入固定为 `[open,high,low,close,volume,ohlc4]`：四个 full OHLC 乘 cash-total-return adjfactor，V 取 actual/as-traded volume，OHLC4 由同日调整后四价直接求均值。FMP 日线没有真实 amount；amount、provider/local VWAP、turnover 与 marketCap 均不是当前模型输入或启动门。禁止消费 FMP provider VWAP：全市场已观察到其与 full OHLC 拆并股尺度不稳定。`historical-market-capitalization` 的 `marketCap` 是当日总市值经济量，拆并股由价格和股数反向变化自行抵消，不得再乘 split 或 cash 因子。
+
+全市场对账同时保留第二条价格产品校准线：
+`fmp_us_acs_eod_1d_adj_factor_price_implied` 直接取 FMP adjusted/nominal close 比值并
+按首个可比 bar 归一，`fmp_us_acs_eod_1d_volume_adj_factor_price_implied` 为其倒数。
+它保证同 ticker、同日期的两条 FMP 价格产品可解释，但不替代拆股事件事实；模型
+直接消费 adjusted OHLC 时不得再次乘任一价格因子。
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_adj_factor_audit.py \
+  --factor-source event --start-year 2005 --end-year <current_year>
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_adj_factor_audit.py \
+  --factor-source price-implied --start-year 2005 --end-year <current_year>
+```
+
+价格对线的正式价格门与量股诊断必须分开报告。2026-08-26 全量结果中，价格
+20,183,007 个可比观测有 99.6599% 的相对误差不超过 0.1%，通过 99% 门；
+其倒数对 FMP adjusted volume 的同阈值覆盖为 98.9537%，属于近门诊断，不得
+为了让 `--fail-on-gate` 通过而改写 raw 或偏离价格/股数倒数恒等式。事件线量股
+对齐覆盖为 99.1615%，作为公司行为事实线的独立对照。
+
+### EOD 内部一致性与十进制尺度异常扫描
+
+`.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_eod_integrity_audit.py`
+
+该脚本只读扫描 `us_acs_eod` 顶层年度 parquet，报告原子写入 `logs/dq_reports/fmp/`，不读取或修改 `_symbol_cache`，也不修改 raw/matrix。检查按四层推进：
+
+1. **结构门**：`(symbol,date)` 重复、非法日期/空 symbol、OHLC 非正、`high>=max(open,low,close)` 与 `low<=min(open,close)`。
+2. **行内尺度候选**：只有当 `change/(close-open)` 与 `vwap/OHLC4` 同时接近同一个非零整数 `10^k`，且 `changePercent` 仍与 OHLC 涨跌幅一致时，才报 joint decimal-scale candidate。单一 provider VWAP 差异不能确认价格错。
+3. **公司行为对账**：候选必须继续跑 full/nominal 比值、本地 split event factor 与 `fmp_adj_factor_audit.py`；现金事件另看 `adjDividend/close` 和累计 `Σlog1p(D/C)`。高 `D/C` 可能是真实特别分红，不能单独判错。
+4. **外部锚点确认**：只有内部至少两个独立信号一致，并由 SEC/交易所/发行人文件等权威价格或公司行为锚点复核，才可升级为 confirmed。禁止按候选的 100/1000 倍数自动修 raw；任何研究剔除仍需用户裁定和 SPEC 记录。
+
+严重度固定为：
+
+- `FAIL`：分区不可读、必需字段缺失等扫描契约失败。
+- `WARN`：结构异常或尺度候选；不自动修复、不自动排除。
+- `confirmed`：仅指已另行完成公司行为与外部锚点复核的个案。当前只有 ATRI 被登记为 confirmed；US ABCM 0.3.14 只在 research pack/scaler/train/serving/formal 排除 ATRI，raw/matrix 原样保留。
+
+2026-08-29 全量基线扫描 22 个分区、20,491,522 行：0 非法日期、0 空 symbol、0 重复键；发现 14 条非正 OHLC（9 个 symbol）和 1,196 条 OHLC 顺序异常（256 个 symbol）。联合尺度规则报 66,705 行、42 个候选 symbol，其中 38 个至少 5 行；ATRI 为已确认异常，其余包括 ASRT、STAR、ACOR、AUD、ATW 等均只记待公司行为对账的候选，不得批量加入排除清单。
+
+FMP 事件以 ticker 而非永久证券 ID 标识。ticker 改名/复用及旧新代码共享历史必须保留为已知限制，后续 security master 负责隔离；skill 不得根据名称猜 permanent ID 或删除极端反向拆股。
+
+### 历史市值修复与身份审计
+
+FMP `historical-market-capitalization` 的 provider 原值矩阵必须保留。
+`fmp_us_acs_mkt_cap_1d_market_cap_repaired` 只修复
+`marketCap/full_close` implied shares 中被前后稳定锚点共同证明的 `10^k`
+短区间错位；跨 10 日以上缺口、ADR 单位、share-class/issuer 重复与无双边证据
+的异常不得猜倍数。无法证明的极端 implied-share segment 整段置 NaN，不
+winsorize、不插值。
+
+```bash
+.venv/bin/python3 -m quant_core.matrix build fmp_us_acs_mkt_cap_1d_market_cap_repaired --force
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_mkt_cap_integrity_audit.py
+```
+
+审计必须复算修复契约并与已落 matrix 逐点一致，同时重放旧/新证券分类器、
+报告受影响的历史市值列和 symbol-change ticker 复用候选。2026-08-31 基线：
+31,518 个 stock-day 有双边证据修复，17,143 个 unresolved stock-day 隔离；
+旧分类器误收 573 个证券，其中 156 个进入历史市值矩阵。当前 master/CIK/CUSIP/
+ISIN/listed/delisted 均是 NON_PIT 静态快照；可用当前 listed/delisted 端点做
+保守诊断支持区间，但正式训练不得把它冒充历史永久身份。
+
 ## 现金分红与分红复权 benchmark
 
 ### `us_acs_dividend_event`
 
-- 用途：为 split-adjusted、未含现金分红的美股 OHLCV 回测补入真实现金分红；不是 alpha 信号。
-- 入口：`run/update us_acs_dividend_event`，universe 固定读 `us_acs_info/snapshot.parquet`，正式运行逐 symbol 记录 completed/empty/error 与 universe SHA。
-- 请求形状：FMP `dividends` 只发 `symbol`，**每个 symbol 一次请求全历史，再在本地按 `queryFrom..queryTo` 过滤**。manifest 中的查询窗口是本地保留范围，不得误称为 provider 已按 `from/to` 裁剪，也不得对同一 symbol 再做分年远端请求。
-- raw 关键字段：`symbol/date(ex-date)/recordDate/paymentDate/declarationDate/adjDividend/dividend/yield/frequency`；主事件 `date` 严格解析，可选日期中的 provider 未知哨兵 `0001-01-01`/`0000-00-00` 规范化为空，`adjDividend` 必须为有限非负数。去重键绑定 symbol、四个日期及两个 dividend 金额。
-- raw 门：`fetch_manifest.json` 必须绑定 endpoint/query window/universe SHA/必需字段，且 resolved=completed+empty、error=0；required `AAPL/MSFT` 必须有有限 `adjDividend` 且最新事件距动态水位不超过配置容差。
-- matrix 输出：`fmp_us_acs_dividend_event` 是 RQAlpha `DividendConfig` 直接消费的 RangeIndex 事件长表。它以 ex-date 前一个官方 US session 作 `book_closure_date`，将 provider `paymentDate` 向后对齐到首个官方 session，现金使用 split-adjusted `adjDividend`，`round_lot=1`。
-- PIT/消费限制：provider 返回的是当前所见历史事件快照，无版本化 ann_date；只可在 ex-date 用于已实现的公司行为记账，禁止用 `declarationDate`、未来分红或 provider 修订做 PIT 信号。输出是 gross before-tax cash，不模拟预扣税；同 symbol 未支付应收不得重叠，同 ex-date 的 payable 必须唯一，否则 matrix fail-closed。
-- 双计禁止：该现金事件只能与 split-adjusted、非 dividend-adjusted 股票价格配对，且不再传 split event。禁止与 `historical-price-eod/dividend-adjusted`、total-return/adjusted-close 或其他已内含现金分红的价格同时消费。
+- 用途：给 split-adjusted、未含现金分红的美股价格补入税前现金分红；同时服务 RQAlpha 现金账务和现金全收益，不是 alpha 信号。
+- 入口：首次 `run us_acs_dividend_event`，日常 `update us_acs_dividend_event`；universe 固定读 `us_acs_info/snapshot.parquet`。
+- 请求形状：FMP `dividends-calendar?from&to` 按单日连续窗口抓取全球事件，单窗达到 2,000 行安全上限即 fail-closed；响应规范化 ticker 后只保留当前 `us_acs_info` universe。日常增量使用数据集参数 `update_overlap_days=45`，用于吸收迟到事件和金额修订，不再逐 symbol 慢拉。
+- raw 关键字段：`symbol/date(ex-date)/recordDate/paymentDate/declarationDate/adjDividend/dividend/yield/frequency`。`date` 必填且严格解析；其余三个日期允许为空但非空值必须合法；三个数值字段必须有限，`adjDividend` 必须为正。
+- 事件主键：`(symbol,date,recordDate,paymentDate,declarationDate,frequency)`；金额不属于主键，新批次以 keep-last 覆盖旧金额。这样 provider 修订不会被误计为第二次分红；普通/特别分红仍由 frequency 分开。
+- raw 门：`fetch_manifest.json` 必须记录全球 provider 行数、universe 保留/排除行数、短窗统计、universe SHA 和查询水位；失败发生在年度 parquet 提交前，不得留下半写入。
+- matrix 输出：`fmp_us_acs_dividend_event` 继续供 RQAlpha `DividendConfig` 使用；现金全收益链另输出 `fmp_us_acs_distribution_1d_adj_cash_dividend`、`fmp_us_acs_stock_return_1d_retx`、`fmp_us_acs_stock_return_1d_total_return`、`fmp_us_acs_stock_return_1d_total_return_price`。
+- 日期矛盾隔离：raw 永不改写；`declarationDate>ex-date` 时 matrix 的 `announcement_date` 置空，`paymentDate<ex-date` 时支付基准回退 ex-date 后向后对齐首个官方 session。输出必须保留 provider 原始公告/支付日期、`date_anomaly_flags` 与两类异常计数；不得删事件或改 `adjDividend`。
+- 现金公式：`RETX_t=C_t/C_(t-1)-1`，`RET_t=(C_t+D_t)/C_(t-1)-1`，`TRP_t=C_t×Π(1+D_e/C_e)`；`C` 为 FMP full split-adjusted close，`D` 为同尺度 `adjDividend`。事件日无有效 close 时累计全收益从该事件起 fail-closed，不借邻日价格猜再投资价。
+- 歧义门：同一经济事件若出现多个不同 `adjDividend`，现金 matrix 的事件日置 NaN；相同 `adjDividend`、仅 raw dividend 不同的重复版本只计一次。禁止把多版本金额相加。
+- PIT/消费限制：provider 是当前所见历史快照，不是逐日版本化 PIT；只能在 ex-date 记账，不得用未来 declaration/payment 或后续修订做历史信号。现金为 gross before-tax，不覆盖退市收益、终止对价或无法定价的非现金分配。
+- 双计禁止：现金事件只能与 split-adjusted、未含现金分红的价格配对。禁止再与 dividend-adjusted/total-return close 或另一条现金账务同时消费。
 
 ### `global_benchmark_dividend_adjusted_eod`
 
@@ -179,7 +326,7 @@ FMP 仍是候选发现、SEC filing 索引和 EOD 交叉验证入口，但不能
 1. 用 FMP `us_acs_info`、provider 名称/五字符 symbol 与 EOD 异常发现宽松候选；候选规则只决定“查谁”，不直接生成历史状态。
 2. 用 FMP `sec-filings-search/symbol` 定位 filing，并下载同一 `source_accession` 指向的 SEC 原文字节；事件含义、官方证券名称和明确生效日必须由原文确认。
 3. `acceptedDate` 仅保留为可空审计字段，不回填或前移可见日；PIT `ann_date` 必须逐行等于公开 `filingDate`。
-4. `review_required` 只能由 raw 数据集内 append-only `review_ledger.jsonl` 人工审核账本裁定。账本记录必须绑定 `(symbol, source_accession, event_type, source_sha256)`，并保留原解析状态、审核人、审核时间、理由与账本/单条记录 SHA；`decision` 仅允许 `no_exit/exit_candidate/non_common`，且按事件类型限制。缺记录、重复 key、孤儿记录、SHA 不符或裁定字段不完整一律 fail-closed，raw manifest 和 matrix 均不得 PASS。
+4. `review_required` 只能由 raw 数据集内 append-only `review_ledger.jsonl` 人工审核账本裁定。账本记录必须绑定 `(symbol, source_accession, event_type, source_sha256)`，并保留原解析状态、审核人、审核时间、理由与账本/单条记录 SHA；`decision` 仅允许 `no_exit/exit_candidate/non_common`，且按事件类型限制。退市原因列表中的破产/重组日期不得误识别为停牌生效日；解析出的生效日早于公开 filingDate 时必须保留 parser 原日期并转入人工复核，禁止自动夹到公告日。缺记录、重复 key、孤儿记录、SHA 不符或裁定字段不完整一律 fail-closed，raw manifest 和 matrix 均不得 PASS。
 5. `exit_signal` 仅在 `next_official_us_session(ann_date) < effective_suspend_date` 时于该 next session 置 `1`；若 next session 已是生效日，则不伪造成交。`non_primary` 从明确停牌/摘牌生效日起置 `1`；`non_common` 从 SEC 公开 filingDate 起置 `1`。未知状态保持 `NaN`，不得填 `0`。
 
 SEC.gov Fair Access 要求请求带可联系的描述性 User-Agent；这不是登录凭证，也不用于 FMP 请求。只在运行环境设置，不把真实联系方式写进代码、日志或仓库：
@@ -230,7 +377,7 @@ FMP 有两条不同路线:
 
 `global_benchmark_eod` 固定走单标的历史路线，保留 `historical-price-eod/full` 返回的 `open/high/low/close/volume/change/changePercent/vwap` 等全部原始字段。全球混合市场 raw/matrix 使用 provider date，不套用美国交易日历，不跨市场填充；matrix 保留全 symbol 列，消费端才筛选具体 benchmark。
 
-`us_acs_dividend_event` 不走 EOD 日期窗口：远端 `dividends` 对每个 symbol 只请求一次全历史，然后本地按查询窗口过滤并落年度分区。`global_benchmark_dividend_adjusted_eod` 仍属于单标的 EOD 路线，使用服务端 `from/to` 与 12 年分段。
+`us_acs_dividend_event` 走全市场 `dividends-calendar` 单日窗口，首次全量、日更从 raw 水位回看 45 日并按当前美股目录过滤。`global_split_event` 同属 calendar 短窗路线，但首次使用 30 日窗、日更回看 5 日。`global_benchmark_dividend_adjusted_eod` 仍属于单标的 EOD 路线，使用服务端 `from/to` 与 12 年分段。
 
 ## 工作流
 
@@ -240,7 +387,7 @@ FMP 有两条不同路线:
 4. 只做即席查询时，把结果落 `/tmp` 或直接预览；不要污染 `.data/`。
 5. 需要落 `.data/raw/fmp/` 时，先向用户确认 dataset 名、覆盖资产/字段/日期范围、是否后续建 matrix。
 6. raw 落地使用 `fmp_fetch.py --output-dir .data/raw/fmp/<dataset> --date-col <col> --dedup-keys <keys>` 按年分区。
-   已注册的 `global_index_info/global_benchmark_eod/global_benchmark_dividend_adjusted_eod/us_acs_dividend_event/us_acs_lifecycle_event/us_exchange_calendar/us_acs_info/us_acs_eod/us_acs_mkt_cap` 优先使用 `data.pipeline.sources.fmp.cli`，不要另写拉取脚本。
+   已注册的 `global_index_info/global_benchmark_eod/global_benchmark_dividend_adjusted_eod/global_split_event/global_symbol_change_event/us_acs_dividend_event/us_acs_lifecycle_event/us_exchange_calendar/us_acs_info/us_acs_eod/us_acs_eod_non_split_adjusted/us_acs_mkt_cap/us_security_master_snapshot/us_security_profile_snapshot` 优先使用 `data.pipeline.sources.fmp.cli` 或本 skill 已有断点脚本，不要另写拉取脚本。
 7. raw 写入后必须补齐 `.data/raw/fmp/README.md`、`.data/raw/fmp/FIELD_INDEX.md` 与对应 dataset README，并遵循 `.data` Obsidian wiki-link 规范。
 8. 要正式消费时，路由 `/auto-data:matrix` 写 `matrix/fmp/*.py` 的 `BaseMatrix` 类并构建 matrix；禁止从 FMP raw 或临时输出直接供因子/策略使用。
 9. 完成 forward 后，至少执行一次 align/dq 或明确记录未执行原因；数据问题导致的区间/字段/窗口妥协必须停下来问用户。
@@ -265,6 +412,7 @@ https://financialmodelingprep.com/mcp?apikey=YOUR_FMP_API_KEY
 - global benchmark gate: `.data/raw/fmp/global_benchmark_eod/fetch_manifest.json`
 - dividend-adjusted benchmark gate: `.data/raw/fmp/global_benchmark_dividend_adjusted_eod/fetch_manifest.json`
 - US cash-dividend gate: `.data/raw/fmp/us_acs_dividend_event/fetch_manifest.json`
+- global split-event gate: `.data/raw/fmp/global_split_event/fetch_manifest.json`
 - lifecycle gate: `.data/raw/fmp/us_acs_lifecycle_event/fetch_manifest.json`
 - lifecycle SEC evidence: `.data/raw/fmp/us_acs_lifecycle_event/source_bytes/<source_sha256>.txt`
 - MCP: 只给连接方法或 masked URL，不回显真实 key

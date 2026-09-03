@@ -1,0 +1,43 @@
+# aliyuncs Lakebase 运行配置。消费个人 overlay 中由 ECS 构建的 matrix，不包含任何数据源密钥或数据库凭据。
+project:
+  name: AlchemistQuantHub
+  version: 2.0.0a0
+  user: panyue
+
+paths:
+  data_root: .data
+  platform_root: .platform
+  factor:
+    code: .data/factor/code
+    result: .data/factor/result
+    analysis: .data/factor/analysis
+  strategy:
+    code: .data/strategy/code
+    result: .data/strategy/result
+    analysis: .data/strategy/analysis
+  cache: .data/cache
+
+# GPU 训练不写状态库；留空避免依赖 ECS 本地 PostgreSQL。
+state_db:
+  url: ""
+
+data:
+  code_style: ricequant
+
+oss:
+  enabled: false
+
+# GPU 训练只读个人 Lakebase 已建 matrix，不在 GPU Pod 调用 FMP API。
+data_sources:
+  fmp:
+    enabled: false
+    api_key: ""
+
+quant_core:
+  current_version: "1.0"
+  factor:
+    cache_enabled: false
+  backtest:
+    default_engine: rqalpha
+    cost_model:
+      single_side_cost: 0.0015

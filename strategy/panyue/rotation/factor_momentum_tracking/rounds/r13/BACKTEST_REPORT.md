@@ -1,0 +1,121 @@
+# Backtest Report — round r13
+
+- 生成时间: 2026-06-18T23:22:41
+- SPEC: `SPEC.md`
+- 总体: **✅ PASS**
+
+## §1 策略列表 (横向汇总)
+
+| strategy_code | status | benchmark | annual_return | benchmark_ann | excess_ann | sharpe | max_drawdown | calmar | turnover | trades | suspect |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| R13_IC30SH70 | PASS | 000300.SH | 0.3929 | 0.0268 | 0.3565 | 1.7975 | -0.2081 | 1.8875 | 70.7060 | 4887 | — |
+| R13_IC50CAL50 | PASS | 000300.SH | 0.3704 | 0.0268 | 0.3346 | 1.7909 | -0.1799 | 2.0584 | 68.6497 | 4850 | — |
+| R13_IC50MO50 | PASS | 000300.SH | 0.3436 | 0.0268 | 0.3085 | 1.6143 | -0.1992 | 1.7251 | 69.0724 | 4845 | — |
+| R13_IC50SH50 | PASS | 000300.SH | 0.3991 | 0.0268 | 0.3625 | 1.8572 | -0.1768 | 2.2571 | 71.0584 | 4901 | — |
+| R13_IC70CAL30 | PASS | 000300.SH | 0.3622 | 0.0268 | 0.3266 | 1.7946 | -0.1853 | 1.9543 | 67.6288 | 4811 | — |
+| R13_IC70MO30 | PASS | 000300.SH | 0.3689 | 0.0268 | 0.3331 | 1.7949 | -0.1850 | 1.9935 | 68.5756 | 4846 | — |
+| R13_IC70SH30 | PASS | 000300.SH | 0.3826 | 0.0268 | 0.3465 | 1.8389 | -0.1796 | 2.1305 | 69.9409 | 4859 | — |
+| R13_IC_CAL_MO_EQ | PASS | 000300.SH | 0.3658 | 0.0268 | 0.3302 | 1.7168 | -0.1807 | 2.0251 | 68.1794 | 4827 | — |
+| R13_IC_SH_CAL_EQ | PASS | 000300.SH | 0.3928 | 0.0268 | 0.3564 | 1.8337 | -0.1810 | 2.1703 | 69.6684 | 4869 | — |
+| R13_IC_SH_MO_EQ | PASS | 000300.SH | 0.3870 | 0.0268 | 0.3507 | 1.7547 | -0.1934 | 2.0011 | 70.8310 | 4877 | — |
+| R13_SH30CAL70 | PASS | 000300.SH | 0.3932 | 0.0268 | 0.3568 | 1.8065 | -0.1831 | 2.1482 | 69.4562 | 4886 | — |
+| R13_SH30MO70 | PASS | 000300.SH | 0.3844 | 0.0268 | 0.3483 | 1.7090 | -0.2165 | 1.7757 | 70.2465 | 4920 | — |
+| R13_SH50CAL50 | PASS | 000300.SH | 0.3966 | 0.0268 | 0.3601 | 1.8073 | -0.1853 | 2.1404 | 69.3634 | 4894 | — |
+| R13_SH50MO50 | PASS | 000300.SH | 0.3910 | 0.0268 | 0.3547 | 1.7367 | -0.2217 | 1.7635 | 69.9621 | 4869 | — |
+| R13_SH70CAL30 | PASS | 000300.SH | 0.4019 | 0.0268 | 0.3653 | 1.8333 | -0.1986 | 2.0232 | 69.9683 | 4894 | — |
+| R13_SH70MO30 | PASS | 000300.SH | 0.3920 | 0.0268 | 0.3556 | 1.7477 | -0.2172 | 1.8049 | 70.3428 | 4876 | — |
+| R13_SH_CAL_MO_EQ | PASS | 000300.SH | 0.4002 | 0.0268 | 0.3636 | 1.8088 | -0.1979 | 2.0218 | 69.9392 | 4887 | — |
+| R13_SOLO_CAL | PASS | 000300.SH | 0.3885 | 0.0268 | 0.3522 | 1.7887 | -0.1770 | 2.1947 | 69.6670 | 4887 | — |
+| R13_SOLO_IC | PASS | 000300.SH | 0.3335 | 0.0268 | 0.2986 | 1.7279 | -0.1835 | 1.8176 | 65.2815 | 4779 | — |
+| R13_SOLO_MO | PASS | 000300.SH | 0.3641 | 0.0268 | 0.3285 | 1.6334 | -0.2249 | 1.6190 | 69.4687 | 4897 | — |
+| R13_SOLO_SH | PASS | 000300.SH | 0.3927 | 0.0268 | 0.3563 | 1.7506 | -0.2141 | 1.8338 | 70.4095 | 4870 | — |
+
+## §2 各策略详细结果
+
+### ✅ R13_IC30SH70
+
+详见 [strategies/R13_IC30SH70/BACKTEST_REPORT.md](strategies/R13_IC30SH70/BACKTEST_REPORT.md)
+
+### ✅ R13_IC50CAL50
+
+详见 [strategies/R13_IC50CAL50/BACKTEST_REPORT.md](strategies/R13_IC50CAL50/BACKTEST_REPORT.md)
+
+### ✅ R13_IC50MO50
+
+详见 [strategies/R13_IC50MO50/BACKTEST_REPORT.md](strategies/R13_IC50MO50/BACKTEST_REPORT.md)
+
+### ✅ R13_IC50SH50
+
+详见 [strategies/R13_IC50SH50/BACKTEST_REPORT.md](strategies/R13_IC50SH50/BACKTEST_REPORT.md)
+
+### ✅ R13_IC70CAL30
+
+详见 [strategies/R13_IC70CAL30/BACKTEST_REPORT.md](strategies/R13_IC70CAL30/BACKTEST_REPORT.md)
+
+### ✅ R13_IC70MO30
+
+详见 [strategies/R13_IC70MO30/BACKTEST_REPORT.md](strategies/R13_IC70MO30/BACKTEST_REPORT.md)
+
+### ✅ R13_IC70SH30
+
+详见 [strategies/R13_IC70SH30/BACKTEST_REPORT.md](strategies/R13_IC70SH30/BACKTEST_REPORT.md)
+
+### ✅ R13_IC_CAL_MO_EQ
+
+详见 [strategies/R13_IC_CAL_MO_EQ/BACKTEST_REPORT.md](strategies/R13_IC_CAL_MO_EQ/BACKTEST_REPORT.md)
+
+### ✅ R13_IC_SH_CAL_EQ
+
+详见 [strategies/R13_IC_SH_CAL_EQ/BACKTEST_REPORT.md](strategies/R13_IC_SH_CAL_EQ/BACKTEST_REPORT.md)
+
+### ✅ R13_IC_SH_MO_EQ
+
+详见 [strategies/R13_IC_SH_MO_EQ/BACKTEST_REPORT.md](strategies/R13_IC_SH_MO_EQ/BACKTEST_REPORT.md)
+
+### ✅ R13_SH30CAL70
+
+详见 [strategies/R13_SH30CAL70/BACKTEST_REPORT.md](strategies/R13_SH30CAL70/BACKTEST_REPORT.md)
+
+### ✅ R13_SH30MO70
+
+详见 [strategies/R13_SH30MO70/BACKTEST_REPORT.md](strategies/R13_SH30MO70/BACKTEST_REPORT.md)
+
+### ✅ R13_SH50CAL50
+
+详见 [strategies/R13_SH50CAL50/BACKTEST_REPORT.md](strategies/R13_SH50CAL50/BACKTEST_REPORT.md)
+
+### ✅ R13_SH50MO50
+
+详见 [strategies/R13_SH50MO50/BACKTEST_REPORT.md](strategies/R13_SH50MO50/BACKTEST_REPORT.md)
+
+### ✅ R13_SH70CAL30
+
+详见 [strategies/R13_SH70CAL30/BACKTEST_REPORT.md](strategies/R13_SH70CAL30/BACKTEST_REPORT.md)
+
+### ✅ R13_SH70MO30
+
+详见 [strategies/R13_SH70MO30/BACKTEST_REPORT.md](strategies/R13_SH70MO30/BACKTEST_REPORT.md)
+
+### ✅ R13_SH_CAL_MO_EQ
+
+详见 [strategies/R13_SH_CAL_MO_EQ/BACKTEST_REPORT.md](strategies/R13_SH_CAL_MO_EQ/BACKTEST_REPORT.md)
+
+### ✅ R13_SOLO_CAL
+
+详见 [strategies/R13_SOLO_CAL/BACKTEST_REPORT.md](strategies/R13_SOLO_CAL/BACKTEST_REPORT.md)
+
+### ✅ R13_SOLO_IC
+
+详见 [strategies/R13_SOLO_IC/BACKTEST_REPORT.md](strategies/R13_SOLO_IC/BACKTEST_REPORT.md)
+
+### ✅ R13_SOLO_MO
+
+详见 [strategies/R13_SOLO_MO/BACKTEST_REPORT.md](strategies/R13_SOLO_MO/BACKTEST_REPORT.md)
+
+### ✅ R13_SOLO_SH
+
+详见 [strategies/R13_SOLO_SH/BACKTEST_REPORT.md](strategies/R13_SOLO_SH/BACKTEST_REPORT.md)
+
+## §3 下一步
+
+- ✅ 无 SUSPECT — 可询问用户进入 `/auto-strategy-replicate:align` (有研报) 或 `/auto-strategy-replicate:standard`

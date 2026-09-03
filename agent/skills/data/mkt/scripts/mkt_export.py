@@ -233,7 +233,7 @@ DATASETS = {
         "sql_fn_quarter": _sql_rsk_quarter,  # v2: 季度分块查询
         "path": "cn_eq_barra_cne5/rsk/{year}",
         "date_col": "trade_date",
-        "merge_key": ["trade_code", "trade_date"],
+        "merge_key": ["trade_code", "trade_date", "estu"],
         "params": "year_substr",
         "chunksize": 300000,  # 流式读写, 防止 OOM (单年 ~1.2M 行)
         "min_days_per_year": 200,  # 覆盖完整性校验: 年天数 < 200 视为 FAILED

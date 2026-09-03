@@ -1,0 +1,38 @@
+{
+  "name": "factor_swing_reversal",
+  "author": "panyue",
+  "category": "rotation",
+  "status": "draft",
+  "created_at": "2026-07-07",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "self_research",
+    "workflow_kind": "strategy_construction",
+    "entry_command": "/auto-strategy-replicate:strategy factor_swing_reversal",
+    "skills": [
+      "auto-strategy-replicate:spec",
+      "auto-strategy-replicate:construct",
+      "auto-strategy-replicate:backtest"
+    ]
+  },
+  "source": {
+    "type": "standard_factor_result",
+    "path": ".data/factor/result",
+    "files": [
+      "43 AI 因子槽位 score.parquet (对齐 factor_momentum_tracking SPEC 5.1a)"
+    ],
+    "standardization_note": "消费 standard result 域 raw score, 符合 P3; RWPD 序列/摆动/共识面板为 research 期中间产物。"
+  },
+  "strategy_codes": [
+    "FSR_300_{EXNAV|RAWNAV|CUMIC|ICMA}_{XS|EV|HY}_K15_W20 (r1 消融矩阵 12 类, 见 SPEC.8)"
+  ],
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "FSR_300_EXNAV_XS_K15_W20",
+  "strategy_name": "因子摆动反转轮动策略",
+  "path": "strategy/panyue/rotation/factor_swing_reversal",
+  "spec_path": "strategy/panyue/rotation/factor_swing_reversal/SPEC.md",
+  "origin": "self_designed",
+  "source_report": "(自研, 无研报; 算法来源见 SPEC.1)",
+  "doc_id": "(无)"
+}

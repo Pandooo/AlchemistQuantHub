@@ -1,0 +1,38 @@
+{
+  "archive": {
+    "bytes": 7997491200,
+    "name": "archive.tar",
+    "sha256": "935661a5fde16052e17b5ac2a03200fd6578d03f1638bed6e0d0eda719b5646b"
+  },
+  "base": "/lakebase/panyue/aqh",
+  "components_sha256": {
+    "archive.bytes": "6568128db8881bfa85cc896ce5a6b4030eb692c6301e7534815bd9177cb005c4",
+    "archive.tar.sha256": "d80d9e1e8ba553676ac42d9db21833a7f1060979a7c764c3ddc5ba6d49f4a77e",
+    "export_artifacts.py": "ade13276a2deaccd3e6ecc633619bd159757ee3a1fe33511ea42c9b2702f48c3",
+    "file_count": "7440a3d4770b55401482f2fbb284d606bacd38b7123875b7b26f1c8bc1a1b48f",
+    "files.bytes.tsv": "3b58aa8aa4cf6a58b36a2f0a54feca073086a8f104a3a9cb7c1ce95d29a9188e",
+    "files.list": "adf4427e96247a8bf1368784b55640e665b6721ea7e446d9e37bbf83ca4503e7",
+    "files.nul": "09787eef0fe28bf3b1802198106809d0313dce7db75113be8ecebcf8f065ed24",
+    "files.post_stat.tsv": "a7232546cdf0f51bfd18e21636aa99936e1ae45d1a203a58849e266a35f35149",
+    "files.pre_stat.tsv": "a7232546cdf0f51bfd18e21636aa99936e1ae45d1a203a58849e266a35f35149",
+    "files.sha256": "56ba2fc1fed0a2fe191f6312a108a2e4b4a7bf9e705f09692ef433da6a3c04b6",
+    "roots.txt": "96eb911217acb759b781f93e2689b2304bd3c92642f452f760d9827537403259",
+    "total_source_bytes": "33dd6c51254f302432704e3dc23e3b77873577fcd86f19b515cf027b5aa66b62"
+  },
+  "created_at_utc": "2026-07-16T19:08:47.836928+00:00",
+  "export_contract": "us_abcm_exact_allowlist_export_v1",
+  "file_count": 737,
+  "roots": [
+    "logs/us_abcm_backtest/runs/20260716T180146Z-non-pit-oracle-10d-last-legal-lte-lead-block-artifact-gate-v8-5w",
+    "factor/panyue/us_abcm_research/rounds/r2/backtests_non_pit_oracle_10d_last_legal/20260716T180146Z-non-pit-oracle-10d-last-legal-lte-lead-block-artifact-gate-v8-5w",
+    "logs/us_abcm_gpu/runs/20260714T084702Z-v9",
+    "factor/panyue/us_abcm_research/rounds/r2/checkpoints/stage1/us_abcm_r2_r3_aligned",
+    "factor/panyue/us_abcm_research/rounds/r2/results/stage1_serving/us_abcm_r2_r3_aligned",
+    "factor/panyue/us_abcm_research/rounds/r2/results/formal_factor.parquet",
+    "factor/panyue/us_abcm_research/rounds/r2/results/formal_factor.meta.json"
+  ],
+  "source_snapshot_equal": true,
+  "status": "PASS",
+  "tar_member_list_equal": true,
+  "total_source_bytes": 7996249785
+}

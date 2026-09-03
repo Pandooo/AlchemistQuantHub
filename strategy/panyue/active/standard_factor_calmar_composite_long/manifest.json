@@ -1,0 +1,41 @@
+{
+  "name": "standard_factor_calmar_composite_long",
+  "author": "panyue",
+  "category": "active",
+  "status": "draft",
+  "created_at": "2026-06-02",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "self_research",
+    "workflow_kind": "strategy_construction",
+    "entry_command": "@auto-strategy-replicate 继续推进策略构建，直到backtest",
+    "skills": [
+      "auto-strategy-replicate:construct",
+      "auto-strategy-replicate:backtest"
+    ]
+  },
+  "source": {
+    "type": "factor_research_artifact",
+    "path": "factor/panyue/rq_factor_calmar_composite/rounds/r1/results",
+    "files": [
+      "composite_score_cache_plus_legacy_r111_all.parquet",
+      "composite_score_cache_plus_legacy_r111_csi1000.parquet",
+      "composite_score_cache_plus_legacy_r111_csi500.parquet",
+      "composite_score_cache_plus_legacy_r111_hs300.parquet"
+    ],
+    "standardization_note": "research阶段临时依赖；standard入库前应迁移为standard factor/cache。"
+  },
+  "strategy_codes": [
+    "STD_FACTOR_CALMAR_LONG_ALL_V1",
+    "STD_FACTOR_CALMAR_LONG_CSI1000_V1",
+    "STD_FACTOR_CALMAR_LONG_CSI500_V1",
+    "STD_FACTOR_CALMAR_LONG_HS300_V1"
+  ],
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "STD_FACTOR_CALMAR_LONG_ALL_V1",
+  "strategy_name": "标准因子卡玛低相关复合多头",
+  "path": "strategy/panyue/active/standard_factor_calmar_composite_long",
+  "spec_path": "strategy/panyue/active/standard_factor_calmar_composite_long/SPEC.md",
+  "origin": "self_designed"
+}

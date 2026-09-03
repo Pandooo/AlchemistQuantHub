@@ -1,0 +1,12 @@
+{
+  "contract_fingerprint": "f5ce3c7f3adf15fb3246d51e5011e20c2e27d5135464393c0a581362e7668a8a",
+  "data_contract_fingerprint": "fdt10-smoke-v1",
+  "effective_end": "2020-03-31",
+  "end_date": "2020-03-31",
+  "executor_version": "1",
+  "holding_plan_fingerprint": "b1de5173e35bd67bce097d935c31c0ba8f24722d34037858bb7ae9c7031f442d",
+  "last_action": "FULL_REPLAY",
+  "requested_end": "2020-03-31",
+  "schema_version": 1,
+  "start_date": "2020-02-17"
+}

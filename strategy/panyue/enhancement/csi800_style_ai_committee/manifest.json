@@ -1,0 +1,35 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "author": "panyue",
+  "category": "enhancement",
+  "name": "csi800_style_ai_committee",
+  "strategy_code": "CSI800_STYLE_AI_COMMITTEE_V1",
+  "strategy_name": "中证800四风格AI委员会量化多头",
+  "path": "strategy/panyue/enhancement/csi800_style_ai_committee",
+  "spec_path": "strategy/panyue/enhancement/csi800_style_ai_committee/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-strategy-ai-committee",
+    "method": "committee_factor_allocation",
+    "workflow_kind": "custom",
+    "entry_command": "/auto-strategy-ai-committee:strategy",
+    "skills": [
+      "ai-committee-spec",
+      "ai-committee-feature-pack",
+      "ai-committee-committee-run",
+      "ai-committee-decision-ledger",
+      "ai-committee-construct",
+      "backtest",
+      "ai-committee-align",
+      "ai-committee-standard",
+      "experience"
+    ]
+  },
+  "origin": "self_designed",
+  "method_status": "r3_first_feature_pack_prompt_ready",
+  "benchmark": "000906.XSHG",
+  "date_range": {
+    "start": "2024-01-01",
+    "end": "2025-12-31"
+  }
+}

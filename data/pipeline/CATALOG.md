@@ -22,7 +22,13 @@
 | `mysteel (17 子目录)` | Mysteel Client API | `.data/raw/mysteel/cn_{spot|fut}_{variety}/{indicator}/` | skill 管理 (按需) | active |
 | `fmp_us_acs_info` | FMP | `.data/raw/fmp/us_acs_info/` | `sources/fmp/` | active |
 | `fmp_us_acs_eod` | FMP | `.data/raw/fmp/us_acs_eod/` | `sources/fmp/` | active |
+| `fmp_us_acs_eod_non_split_adjusted` | FMP `historical-price-eod/non-split-adjusted` | `.data/raw/fmp/us_acs_eod_non_split_adjusted/` | `sources/fmp/` + FMP skill 断点脚本 | active |
+| `fmp_us_acs_dividend_event` | FMP `dividends-calendar` | `.data/raw/fmp/us_acs_dividend_event/` | `sources/fmp/` | active |
 | `fmp_us_acs_mkt_cap` | FMP | `.data/raw/fmp/us_acs_mkt_cap/` | `sources/fmp/` | active |
+| `fmp_us_acs_float` | FMP `shares-float` | `.data/raw/fmp/us_acs_float/` | FMP skill | active snapshot |
+| `fmp_us_security_master_snapshot` | FMP `profile-bulk` parts 0..3 + delisted | `.data/raw/fmp/us_security_master_snapshot/` | `sources/fmp/` | active snapshot |
+| `fmp_us_security_profile_snapshot` | FMP `profile-bulk` parts 0..3 | `.data/raw/fmp/us_security_profile_snapshot/` | `sources/fmp/` | active snapshot |
+| `fmp_global_split_event` | FMP | `.data/raw/fmp/global_split_event/` | `sources/fmp/` | active |
 | `fmp_us_exchange_calendar` | FMP | `.data/raw/fmp/us_exchange_calendar/` | `sources/fmp/` | active |
 | `fmp_us_acs_lifecycle_event` | FMP 候选/filing 索引 + SEC accession 原文 | `.data/raw/fmp/us_acs_lifecycle_event/` | `sources/fmp/` | active |
 | `fmp_global_index_info` | FMP | `.data/raw/fmp/global_index_info/` | `sources/fmp/` | active |
@@ -33,6 +39,11 @@
 | 模块 | 来源 | 输出/用途 | 备注 |
 |------|------|-----------|------|
 | `us_acs_info` / `us_acs_eod` / `us_acs_mkt_cap` | FMP | 美股候选、日线与历史市值 raw | provider 静态 `delistedDate`/active flag 及未来最后有限行情日不得铺成历史生命周期状态 |
+| `us_acs_eod_non_split_adjusted` | FMP | 2005+ 未复权 OHLCV；本地拆股因子独立对账、penny stock 原始价格输入 | 原生字段名为 `adjOpen/adjHigh/adjLow/adjClose`，但端点语义是未拆股回溯调整；按 symbol 断点与覆盖区间日更 |
+| `us_acs_float` | FMP | 当前 outstanding/float/free-float 快照 | NON_PIT，不得回填历史；历史 shares 优先用 market cap / close 推算矩阵 |
+| `us_security_master_snapshot` / `us_security_profile_snapshot` | FMP | 当前全证券分类、ADR 与 CIK/CUSIP/ISIN 对照 | 主表以 Profile Bulk 四分片加退市目录构建，避开 screener 10,000 行截断；Profile raw 本地复用主表；NON_PIT，历史身份仍需 PIT 官方源 |
+| `global_split_event` | FMP `splits-calendar` | 2005+ 全市场股本比例事件；派生价格与量股复权因子 | 首次 30 日窗全量；日更从 raw 水位回看 5 日；ticker 非永久 ID |
+| `us_acs_dividend_event` | FMP `dividends-calendar` | 2005+ 美股现金分红；派生 RQAlpha 现金账务与现金全收益 | 单日连续窗口；按当前美股目录过滤；日更回看 45 日吸收修订；ticker 非永久 ID |
 | `us_acs_lifecycle_event` | FMP candidate + `sec-filings-search/symbol`；同 accession SEC 原文字节 | PIT 生命周期事件 raw；下游 `exit_signal`、`non_primary`、`non_common` 三 matrix | `acceptedDate` 可空且仅审计，`ann_date=filingDate`；append-only `review_ledger.jsonl` 保留 parser 原值与逐条/整账本 SHA；未裁定、孤儿/重复 key、证据 SHA 或 required coverage 异常一律 fail-closed |
 | `us_exchange_calendar` | FMP NASDAQ/NYSE/AMEX calendar | 严格 T+1 official-session 轴 | 早收市仍是 session，三所取并集 |
 | `global_index_info` / `global_benchmark_eod` | FMP | 全球指数目录与 benchmark EOD | `SOXX` 仅为 PHLX Semiconductor/SOX ETF proxy |

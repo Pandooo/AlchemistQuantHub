@@ -31,6 +31,7 @@ from quant_core.strategy.strategy_base import StrategyBase
 
 # 数据 → rqalpha 桥接 mod 的字符串路径 (rqalpha 启动时延迟加载, 不在本模块 import)
 _MATRIX_DATA_MOD_LIB = "quant_core.data.rqalpha_bridge.mod"
+_RELAY_PERSIST_MOD_LIB = "quant_core.strategy.relay_mod"
 
 
 @dataclass
@@ -152,6 +153,11 @@ class RQAlphaPlusRunner(BacktestRunner):
         constraints: Any = None,
         # RQAlpha callback 异常跨引擎边界通道（默认关闭）
         callback_exception_types: tuple[type[Exception], ...] = (),
+        # 精确中继检查点（默认关闭，不改变旧回测）
+        checkpoint_path: Optional[str] = None,
+        checkpoint_load_date: Any = None,
+        checkpoint_save_keys: tuple[str, ...] = ("portfolio", "broker"),
+        checkpoint_restore_keys: tuple[str, ...] = ("portfolio", "broker"),
         # 逃生口 (透传任意 rqalpha config / mod 配置)
         extra_config: Optional[dict[str, Any]] = None,
         extra_mods: Optional[dict[str, dict[str, Any]]] = None,
@@ -220,6 +226,11 @@ class RQAlphaPlusRunner(BacktestRunner):
             异常会在 ``run_func`` 返回后按原类型重抛。默认空元组不包装 callback，
             保持 RQAlpha 原有异常行为。仅接受 ``Exception`` 子类，不接受
             ``BaseException`` / 实例。
+
+        checkpoint_path / checkpoint_load_date :
+            可选的引擎级日终检查点目录与恢复日期。启用后按交易日保存 RQAlpha
+            原生 ``portfolio`` / ``broker`` 状态；恢复时只读取显式白名单，不恢复
+            executor、analyser 或策略上下文，避免重复结算和污染新分段统计。
 
         — 逃生口 —
         extra_config : 深合并到 rqalpha config 顶层 (覆盖任意 base/extra 字段)
@@ -346,6 +357,29 @@ class RQAlphaPlusRunner(BacktestRunner):
                 config["mod"].setdefault(k, {}).update(v)
         if extra_config:
             self._deep_merge(config, extra_config)
+
+        if checkpoint_load_date is not None and not checkpoint_path:
+            raise ValueError("checkpoint_load_date 需要同时提供 checkpoint_path")
+        if checkpoint_path:
+            config["base"].update(
+                {
+                    "persist": True,
+                    "persist_mode": "real_time",
+                }
+            )
+            config["mod"]["relay_persist"] = {
+                "lib": _RELAY_PERSIST_MOD_LIB,
+                "enabled": True,
+                "root": str(checkpoint_path),
+                "load_date": (
+                    _as_date_str(checkpoint_load_date)
+                    if checkpoint_load_date is not None
+                    else None
+                ),
+                "save_keys": list(checkpoint_save_keys),
+                "restore_keys": list(checkpoint_restore_keys),
+                "priority": 1,
+            }
 
         callbacks: dict[str, Any] = {"init": _bind(strategy, "init")}
         for name in ("before_trading", "open_auction", "handle_bar", "handle_tick", "after_trading"):

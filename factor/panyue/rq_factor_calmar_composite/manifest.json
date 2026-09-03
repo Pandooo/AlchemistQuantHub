@@ -1,0 +1,42 @@
+{
+  "factor_code": "RQ_FACTOR_CALMAR_COMPOSITE",
+  "factor_name": "标准因子卡玛低相关复合因子",
+  "author": "panyue",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "self_built_standard_factor_pool",
+    "workflow_kind": "self_built",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "standard",
+      "experience"
+    ],
+    "source": {
+      "type": "legacy_plus_standard_existing_scores",
+      "state_index_entity_type": "factor_standard",
+      "cache_pattern": ".data/cache/factor/<style>/<name>/score.parquet",
+      "filter": "active StateIndex entity + cache exists + no WITHDRAWN.md + no meta.withdrawn_at",
+      "legacy_research_round": "factor/research/panyue/legacy_single_factors_daily/rounds/r8_full_replicable_all_market_20050104_20260602",
+      "legacy_filter": "只枚举已存在的 score*.parquet；不补算缺失口径",
+      "note": "当前框架先消费 legacy 基础因子已有 score 文件，并合并本地已落地且未撤回的 standard factor cache；米筐 cn_cs_factor 完成 raw/matrix/cache 后按同一候选接口增量并入"
+    },
+    "future_incremental_source": {
+      "type": "ricequant_cn_cs_factor",
+      "api": "rqdatac.get_factor",
+      "ingestion_required": "raw -> matrix -> standard factor cache"
+    }
+  },
+  "status": "spec_draft",
+  "created_at": "2026-06-02",
+  "spec_version": "0.1.2",
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "name": "rq_factor_calmar_composite",
+  "path": "factor/panyue/rq_factor_calmar_composite",
+  "spec_path": "factor/panyue/rq_factor_calmar_composite/SPEC.md",
+  "origin": "self_built",
+  "source_report": ""
+}

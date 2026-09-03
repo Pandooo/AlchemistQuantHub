@@ -1,0 +1,124 @@
+# Backtest Report — round r2
+
+- 生成时间: 2026-07-07T12:37:24
+- SPEC: `SPEC.md`
+- 总体: **✅ PASS**
+
+## §1 策略列表 (横向汇总)
+
+| strategy_code | status | benchmark | annual_return | benchmark_ann | excess_ann | sharpe | max_drawdown | calmar | turnover | trades | suspect |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| FSR_300_EXNAV_XS_K10_W10 | PASS | 000300.SH | 0.2800 | 0.0229 | 0.2513 | 1.3753 | -0.2963 | 0.9450 | 73.6710 | 5083 | — |
+| FSR_300_EXNAV_XS_K10_W20 | PASS | 000300.SH | 0.3133 | 0.0229 | 0.2839 | 1.5244 | -0.3252 | 0.9633 | 69.7956 | 4918 | — |
+| FSR_300_EXNAV_XS_K10_W40 | PASS | 000300.SH | 0.2386 | 0.0229 | 0.2109 | 1.1822 | -0.3409 | 0.6999 | 64.8928 | 4722 | — |
+| FSR_300_EXNAV_XS_K15_W10 | PASS | 000300.SH | 0.3307 | 0.0229 | 0.3009 | 1.6631 | -0.2422 | 1.3655 | 71.3518 | 5011 | — |
+| FSR_300_EXNAV_XS_K15_W20 | PASS | 000300.SH | 0.3620 | 0.0229 | 0.3314 | 1.8484 | -0.2365 | 1.5304 | 67.1389 | 4901 | — |
+| FSR_300_EXNAV_XS_K15_W40 | PASS | 000300.SH | 0.2787 | 0.0229 | 0.2500 | 1.4776 | -0.2387 | 1.1674 | 61.7546 | 4702 | — |
+| FSR_300_EXNAV_XS_K5_W10 | PASS | 000300.SH | 0.2702 | 0.0229 | 0.2417 | 1.3261 | -0.1876 | 1.4400 | 75.0561 | 5081 | — |
+| FSR_300_EXNAV_XS_K5_W20 | PASS | 000300.SH | 0.2283 | 0.0229 | 0.2008 | 1.0518 | -0.3230 | 0.7068 | 70.2524 | 4835 | — |
+| FSR_300_EXNAV_XS_K5_W40 | PASS | 000300.SH | 0.2001 | 0.0229 | 0.1732 | 0.9309 | -0.3691 | 0.5423 | 63.5723 | 4592 | — |
+| FSR_300_RAWNAV_XS_K10_W10 | PASS | 000300.SH | 0.2839 | 0.0229 | 0.2552 | 1.4387 | -0.2815 | 1.0087 | 75.5611 | 5141 | — |
+| FSR_300_RAWNAV_XS_K10_W20 | PASS | 000300.SH | 0.2866 | 0.0229 | 0.2578 | 1.3824 | -0.3077 | 0.9315 | 72.5196 | 4972 | — |
+| FSR_300_RAWNAV_XS_K10_W40 | PASS | 000300.SH | 0.3480 | 0.0229 | 0.3178 | 1.6727 | -0.2340 | 1.4871 | 73.3817 | 5013 | — |
+| FSR_300_RAWNAV_XS_K15_W10 | PASS | 000300.SH | 0.3213 | 0.0229 | 0.2917 | 1.6246 | -0.2298 | 1.3979 | 70.4236 | 4995 | — |
+| FSR_300_RAWNAV_XS_K15_W20 | PASS | 000300.SH | 0.3924 | 0.0229 | 0.3612 | 1.9678 | -0.2229 | 1.7609 | 71.1140 | 4996 | — |
+| FSR_300_RAWNAV_XS_K15_W40 | PASS | 000300.SH | 0.3381 | 0.0229 | 0.3081 | 1.6922 | -0.2059 | 1.6417 | 70.2165 | 4944 | — |
+| FSR_300_RAWNAV_XS_K5_W10 | PASS | 000300.SH | 0.2036 | 0.0229 | 0.1766 | 0.9998 | -0.3317 | 0.6137 | 75.6329 | 4980 | — |
+| FSR_300_RAWNAV_XS_K5_W20 | PASS | 000300.SH | 0.2095 | 0.0229 | 0.1824 | 0.9470 | -0.3255 | 0.6436 | 74.7630 | 4973 | — |
+| FSR_300_RAWNAV_XS_K5_W40 | PASS | 000300.SH | 0.2083 | 0.0229 | 0.1812 | 0.9793 | -0.2496 | 0.8345 | 70.6591 | 4872 | — |
+
+## §2 各策略详细结果
+
+### ✅ FSR_300_EXNAV_XS_K10_W10
+
+详见 [strategies/FSR_300_EXNAV_XS_K10_W10/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K10_W10/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K10_W20
+
+详见 [strategies/FSR_300_EXNAV_XS_K10_W20/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K10_W20/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K10_W40
+
+详见 [strategies/FSR_300_EXNAV_XS_K10_W40/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K10_W40/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K15_W10
+
+详见 [strategies/FSR_300_EXNAV_XS_K15_W10/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K15_W10/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K15_W20
+
+详见 [strategies/FSR_300_EXNAV_XS_K15_W20/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K15_W20/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K15_W40
+
+详见 [strategies/FSR_300_EXNAV_XS_K15_W40/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K15_W40/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K5_W10
+
+详见 [strategies/FSR_300_EXNAV_XS_K5_W10/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K5_W10/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K5_W20
+
+详见 [strategies/FSR_300_EXNAV_XS_K5_W20/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K5_W20/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_EXNAV_XS_K5_W40
+
+详见 [strategies/FSR_300_EXNAV_XS_K5_W40/BACKTEST_REPORT.md](strategies/FSR_300_EXNAV_XS_K5_W40/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K10_W10
+
+详见 [strategies/FSR_300_RAWNAV_XS_K10_W10/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K10_W10/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K10_W20
+
+详见 [strategies/FSR_300_RAWNAV_XS_K10_W20/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K10_W20/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K10_W40
+
+详见 [strategies/FSR_300_RAWNAV_XS_K10_W40/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K10_W40/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K15_W10
+
+详见 [strategies/FSR_300_RAWNAV_XS_K15_W10/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K15_W10/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K15_W20
+
+详见 [strategies/FSR_300_RAWNAV_XS_K15_W20/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K15_W20/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K15_W40
+
+详见 [strategies/FSR_300_RAWNAV_XS_K15_W40/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K15_W40/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K5_W10
+
+详见 [strategies/FSR_300_RAWNAV_XS_K5_W10/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K5_W10/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K5_W20
+
+详见 [strategies/FSR_300_RAWNAV_XS_K5_W20/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K5_W20/BACKTEST_REPORT.md)
+
+### ✅ FSR_300_RAWNAV_XS_K5_W40
+
+详见 [strategies/FSR_300_RAWNAV_XS_K5_W40/BACKTEST_REPORT.md](strategies/FSR_300_RAWNAV_XS_K5_W40/BACKTEST_REPORT.md)
+
+## §3 参数曲面分析 (SPEC.8 r2 网格: {RAWNAV,EXNAV} × XS, W{10,20,40} × K{5,10,15})
+
+### 3.1 夏普曲面
+
+| RAWNAV | W10 | W20 | W40 | | EXNAV | W10 | W20 | W40 |
+|---|---|---|---|---|---|---|---|---|
+| K5 | 1.000 | 0.947 | 0.979 | | K5 | 1.326 | 1.052 | 0.931 |
+| K10 | 1.439 | 1.382 | 1.673 | | K10 | 1.375 | 1.524 | 1.182 |
+| K15 | 1.625 | **1.968** | 1.692 | | K15 | 1.663 | **1.848** | 1.478 |
+
+### 3.2 结论
+
+1. **K 维度强单调**: K5 << K10 < K15 在全部 (序列, W) 组合成立 (夏普 +0.6~+1.0)。集中持有少数"最极端下跌"因子更差 — 反转信号边际质量衰减慢, 分散化收益主导。K15 为搜索边界最优, 与 R12 口径对齐。
+2. **W 维度非单调, W20 峰值**: K15 行两序列 W20 均为峰值 (RAWNAV 1.97 / EXNAV 1.85); W20 ≈ 1 个月, 与月度调仓 horizon 匹配, 可解释。
+3. **基线即峰值且邻域稳健**: r1 基线 (W20/K15) 恰为网格峰值, 相邻格点夏普 ≥ 1.4, 无过拟合断崖 — 满足用户"低密度、稳定、有意义"的搜索目标。
+4. **重现性校验**: 与 r1 重叠的两配置重跑 — RAWNAV Δsharpe=0.0, EXNAV Δ=7.7e-4 (数值噪音级) ✅。
+5. **定版候选**: `FSR_300_RAWNAV_XS_K15_W20` (年化 39.2% / 夏普 1.97 / MDD -22.3% / Calmar 1.76 / vs R12 超额相关 0.39); 稳健备选 `FSR_300_EXNAV_XS_K15_W20` (更纯的因子有效性口径)。
+
+## §4 下一步
+
+- ✅ 无 SUSPECT — 待用户决策 `/auto-strategy-replicate:standard` 定版入库

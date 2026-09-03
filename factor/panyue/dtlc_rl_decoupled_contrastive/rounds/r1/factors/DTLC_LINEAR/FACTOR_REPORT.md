@@ -1,0 +1,47 @@
+# FACTOR_REPORT — DTLC_LINEAR / single
+
+> 因子名: DTLC三空间线性Softmax监督融合
+> 回测分支: single
+> 分类: other  频率: M  作者: panyue
+> 区间: 2019-01-01 ~ 2025-11-28  rebalance_period=21
+> 方向: G10=多头, G1=空头; processed_score 高分做多; long-short=G10 - G1
+> 样本过滤: exclude_untradeable=False, exclude_st=False, exclude_suspended=False, min_listing_days=60
+
+## §1 核心指标
+
+| 指标 | 值 |
+|---|---:|
+| 多头累计收益 | +1.0276 |
+| 多头相对收益 | +0.1179 |
+| 多头年化收益 | +0.1122 |
+| 多头相对年化收益 | +0.0170 |
+| 最大回撤 | -0.3260 |
+| Sharpe | +0.6031 |
+| Calmar | +0.3442 |
+| IC | +0.0900 |
+| ICIR | +2.9315 |
+| 覆盖率 | 0.0499 |
+
+## §2 标准诊断
+
+- 标准 summary / summary_by_year / leakage_audit 已生成。
+- 结果锚点、业务解释和 SUSPECT 复核由 align/standard 基于标准产物执行。
+
+## §3 前视/时序审计
+
+- leakage_audit: PASS
+- findings: 0
+
+## §4 charts
+
+- charts/long_nav.png
+- charts/short_nav.png
+- charts/long_short_nav.png
+- charts/cumulative_ic.png
+- charts/groups_nav.png
+- charts/annual_table_actual.png
+- charts/annual_table_diff.png
+- charts/annual_heatmap.png
+- charts/funnel.png
+- charts/factor_distribution.png
+- charts/autocorrelation.png

@@ -1,0 +1,33 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "price_turbulence_hazard",
+  "factor_code": "PRICE_TURBULENCE_HAZARD",
+  "factor_name": "价格湍流转捩概率",
+  "path": "factor/panyue/price_turbulence_hazard",
+  "spec_path": "factor/panyue/price_turbulence_hazard/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "self_built",
+    "workflow_kind": "exploration",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "self_built",
+  "source_report": "自研；湍流研究仅提供研究逻辑启发，不复刻流体方程",
+  "doc_id": null,
+  "spec_version": "v0.2.0",
+  "status": "active",
+  "pause_reason": null,
+  "r2_direction": "2026-07-22 用户决策恢复：纯市场数据重构（锚=股价对60日均线偏离，去一致预期依赖与预期universe过滤）+ 子项优先（L0-L3子因子独立门控G1-G4后聚合，聚合估计器GAM/GBDT）；路线见 rounds/r2/ALIGN_FROM_R1.md 与 R2_ROADMAP.md",
+  "r1_pause_reason": "r1 主预测门控 4/7 FAIL（M3 机制负增量证伪 / 校准斜率退化 / Severity RankIC 0.417 越泄漏线 / 月度稳定性 37.3%）；诊断标签分解证实 Severity 高IC主要来自非市场锚（一致预期修订）污染（Y_level 0.417 → Y_rough 0.053）",
+  "notes": "multi_stage v2: GILD动态指数池（2014-10-17前仅800，此日起800+1000，2023-08-11起再加入2000，全期剔除北交所）∩可交易过滤（去预期过滤）；纯市场锚（股价对MA60偏离）；L0-L3子因子独立门控G1-G4后聚合；月度更新GAM/GBDT；2018-01-02至2026-06-02 walk-forward（标签尾部数据妥协，原截止2026-06-24）；锚窗口预注册消融{20,60,120,250}"
+}

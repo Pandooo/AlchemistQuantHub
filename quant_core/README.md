@@ -71,6 +71,8 @@ quant_core/
 ├── strategy/                     ★ 引擎抽象 + 策略契约 (0 数据耦合)
 │   ├── strategy_base.py          class-based StrategyBase (init/handle_bar/...; 0 数据依赖)
 │   ├── rqalpha_runner.py         ★ RQAlphaPlusRunner: 包装 rqalpha.run_func, 通过 rqalpha Mod 字符串延迟加载数据桥接
+│   ├── holding_plan.py           业务无关的目标持仓事件流 + 显式 PositionSizer
+│   ├── relay.py / relay_mod.py   ★ 日终引擎检查点 + 增量续算/回滚 + 完整历史拼接
 │   ├── backtest_runner.py        BacktestRunner ABC
 │   ├── nav_frame.py              净值序列 + 派生指标
 │   ├── examples/                 buy_and_hold.py / golden_cross.py
@@ -117,7 +119,7 @@ quant_core ←─→ 各模块结果可比
   ★ 资产打分器 (IC/IR/Grouping/Linear/NN/Tree/Combine)  广义化
   ★ 组合优化器 (MV/RP/TE/cvxpy/IndexEnh)                广义化
   标准化数据 adapter (raw → matrix → 查询 + dq + align)
-  ★ BacktestRunner (RQAlphaPlus 引擎)
+  ★ BacktestRunner (RQAlphaPlus 引擎 + HoldingPlan 通用精确中继)
   标准化运行时 (Runner ABC + settings 派生 cache root + GPU 并行规划 + 模型权重登记)
   ★ raw 层抽象 (RawCatalog + RawLoader)                 M1.5a
   ★ matrix 反向检索 + dq + align + 形态视图 + PIT       M1.5a
@@ -178,6 +180,9 @@ from quant_core.data import (
 from quant_core.strategy import (
     StrategyBase, RQAlphaPlusRunner, BacktestResult,
     NavFrame, BacktestRunner,
+    HoldingEvent, HoldingPlan, TargetType, PositionSizer, EqualWeightSizer,
+    HoldingPlanBacktestRunner, BacktestHistory, BacktestUpdateResult,
+    RelayAction, RelayDecision,
     render_strategy_backtest_charts, render_strategy_backtest_charts_from_files,
 )
 # 数据→rqalpha 引擎桥接 (策略代码不 import, 仅运维/测试时用)
@@ -214,7 +219,7 @@ from quant_core.runtime import (
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
 | data/align | 五方一致性审计 | 不强制阻塞流程 (生成警告) |
 | data/views | 形态查询 helper | 不做新形态定义 (在 form_handlers/) |
-| strategy | 引擎 + StrategyBase + WeightFrame | 不写具体策略 (在 strategy/) |
+| strategy | 引擎 + StrategyBase + 业务无关 HoldingPlan 精确中继 | 不写具体策略 / 因子 / 域 / 选股逻辑 (在 strategy/) |
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry + 模型 manifest PIT 审计 | 不做业务调度 / 不启动进程 (gateway / skill 的事) |

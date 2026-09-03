@@ -1,11 +1,13 @@
 import React from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import Header from './Header';
 import AgentChatPanel from './AgentChatPanel';
+import UiErrorBoundary from '../shared/UiErrorBoundary';
 
 const HEADER_HEIGHT = 48;
 
 const AppShell: React.FC = () => {
+  const location = useLocation();
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Header />
@@ -17,7 +19,12 @@ const AppShell: React.FC = () => {
           overflow: 'hidden',
         }}
       >
-        <Outlet />
+        <UiErrorBoundary
+          scope="当前页面"
+          resetKey={`${location.pathname}${location.search}`}
+        >
+          <Outlet />
+        </UiErrorBoundary>
       </div>
       <AgentChatPanel />
     </div>

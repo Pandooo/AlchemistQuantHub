@@ -4,7 +4,7 @@
 
 ### auto-data 是什么
 
-数据模块的统一入口 plugin, 路由用户意图到 **8 源 skill + 4 数据 skill + 5 Gangtise SaaS skill**, 编排 forward / align / backward 三步飞轮; 并把 raw 更新后 matrix → factor → strategy 的全局增量编排 (原 `data-pipeline-update` skill) 内联为本 command 的血缘更新流程 (见 §1.3)。
+数据模块的统一入口 plugin, 路由用户意图到 **9 源 skill + 4 数据 skill + 5 Gangtise SaaS skill**, 编排 forward / align / backward 三步飞轮; 并把 raw 更新后 matrix → factor → strategy 的全局增量编排 (原 `data-pipeline-update` skill) 内联为本 command 的血缘更新流程 (见 §1.3)。
 
 **plugin 只编排, 不实现** — 业务逻辑在 skill / plugin scripts / quant_core 内, 本 command 只做路由与判断:
 
@@ -13,7 +13,7 @@
    ↓
 plugin (auto-data) 路由                          ← 本 command
    ↓
-skill (matrix / factor-standard / align / dq / 8 源) + plugin scripts (血缘引擎, 见 §5)
+skill (matrix / factor-standard / align / dq / 9 源) + plugin scripts (血缘引擎, 见 §5)
    ↓
 quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry / factor / state_index)
    ↓
@@ -33,7 +33,7 @@ quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry
 
 | 阶段 | 含义 | 本模块落点 |
 |---|---|---|
-| forward | 拉 raw / 转 matrix / 更新 cache | 8 源 skill + matrix + §1.3 血缘更新流程 + factor-standard |
+| forward | 拉 raw / 转 matrix / 更新 cache | 9 源 skill + matrix + §1.3 血缘更新流程 + factor-standard |
 | align | 对照契约 / 一致性 / 质量校验 | align (三方对齐) + dq (质量) + factor-standard status/state |
 | backward | 修复 / 索引重建 / 状态投影 / 经验沉淀 | matrix 重生 + factor-standard repair + StateIndex rebuild |
 
@@ -135,7 +135,7 @@ raw 更新后的 **matrix → factor → strategy 全局更新编排层**。只�
 
 **边界 (禁止项)**:
 
-- 不管理 raw 周期任务 (频率/quota/日历/抓取仍归 8 源 skill)。
+- 不管理 raw 周期任务 (频率/quota/日历/抓取仍归 9 源 skill)。
 - 不直接写 `.data/matrix`; matrix 节点执行只能经 `/auto-data:matrix` / `MatrixBuildExecutor`。
 - 不手写 `.data/factor/result` / `.data/strategy/result` 路径; factor 走 `factor-standard`, strategy 走现有 runner/standard 入口。
 - 不自行降窗口、改区间、跳过字段 (遇缺失/越界按 P13 数据妥协流程问用户, 见 §7)。
@@ -286,6 +286,7 @@ cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
 | `/auto-data:gild` | 聚源 JYDB 本地落库运维 (用户授权网络手动搬运) | `.data/raw/gild/` |
 | `/auto-data:ricequant` | 米筐 RQData API 拉数 (配额管控) | `.data/raw/ricequant/` |
 | `/auto-data:fmp` | Financial Modeling Prep 全球行情 / 财报 / 新闻 / 宏观 REST API 与官方远程 MCP; 即席查询可预览, 正式消费须 raw → matrix | `.data/raw/fmp/` |
+| `/auto-data:crsp` | WRDS PostgreSQL只读访问CRSP CIZ 2.0；先做MFA/schema指纹门，再落全量证券、行情、复权、公司行为与退市raw | `.data/raw/crsp/` |
 | `/auto-data:ifind` | 同花顺 iFinD API (禁止猜指标名) | `.data/raw/ifind/` |
 | `/auto-data:wind` | Wind 资讯 (慎用, 配额昂贵) | `.data/raw/wind/` |
 | `/auto-data:mysteel` | 钢联商品 (现货/基差/利润/库存) | `.data/raw/mysteel/` |
@@ -401,6 +402,6 @@ cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
 
 ## 附: 状态 (里程碑)
 
-- **M1.5b**: 4 数据 skill + 8 源 skill 物理迁移 + P11 改造完成 ★ (factor-standard 接入标准因子运维; data-pipeline-update 内联为 §1.3)
+- **M1.5b**: 4 数据 skill + 9 源 skill 物理迁移 + P11 改造完成 ★ (factor-standard 接入标准因子运维; data-pipeline-update 内联为 §1.3)
 - **M2**: skill 内部脚本完整化 + 跨 plugin 联动 (与 auto-factor-replicate / auto-strategy-replicate)
 - **M3+**: gateway 接入 (异步任务队列 + 优先级抢占)

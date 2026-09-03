@@ -5,27 +5,17 @@
  * onSave(code) 回调返回 Promise; 父组件负责发 API + invalidate query, 成功后 code
  * prop 更新会自动 reset editing.
  */
-import React, { lazy, Suspense, Component, useEffect, useState, type ReactNode } from 'react';
-import { Spin, Tag, Alert, Button, Space, message } from 'antd';
+import React, { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Spin, Tag, Button, Space, message } from 'antd';
 import { SaveOutlined, UndoOutlined } from '@ant-design/icons';
 import { useThemeStore } from '../../stores/themeStore';
+import UiErrorBoundary from './UiErrorBoundary';
 
 const MonacoEditor = lazy(() =>
   import('@monaco-editor/react').then((mod) => ({ default: mod.default }))
 );
 
 const MONACO_THEMES: Record<string, string> = { light: 'light', dark: 'vs-dark', cyberpunk: 'vs-dark' };
-
-class EditorErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state = { error: null as Error | null };
-  static getDerivedStateFromError(error: Error) { return { error }; }
-  render() {
-    if (this.state.error) {
-      return <Alert type="warning" message="编辑器加载失败" description={this.state.error.message} style={{ margin: 16 }} />;
-    }
-    return this.props.children;
-  }
-}
 
 export interface CodeEditorProps {
   /** server-side 当前内容 (持久化的真值); prop 变更时内部 editing state 同步重置 */
@@ -130,7 +120,7 @@ const CodeEditor: React.FC<CodeEditorProps> = ({
         ) : (!editing && emptyHint) ? (
           <div style={{ padding: 24, color: 'var(--muted)', fontSize: 13 }}>{emptyHint}</div>
         ) : (
-          <EditorErrorBoundary>
+          <UiErrorBoundary scope="代码编辑器" compact resetKey={editorKey}>
             <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}><Spin /></div>}>
               <MonacoEditor
                 key={editorKey}
@@ -151,7 +141,7 @@ const CodeEditor: React.FC<CodeEditorProps> = ({
                 }}
               />
             </Suspense>
-          </EditorErrorBoundary>
+          </UiErrorBoundary>
         )}
       </div>
 
