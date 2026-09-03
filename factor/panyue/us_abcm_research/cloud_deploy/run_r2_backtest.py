@@ -87,7 +87,10 @@ FMP_BENCHMARK_CLOSE = (
     "fmp_global_benchmark_dividend_adjusted_eod_1d_close"
 )
 FMP_DIVIDEND_EVENT = "fmp_us_acs_dividend_event"
-FMP_STATIC_DELISTED_DATE = "fmp_us_acs_info_static_delisted_date"
+# SPEC 0.3.38: 原 fmp_us_acs_info_static_delisted_date 已退役 (与本名重复的事实源,
+# 两者在 1,182 只交集上零分歧, 本名覆盖 5,375 只 vs 1,194 只)。旧名是 (symbol, date)
+# 长表, 本名是 (1 x 23,054) 宽表快照, 故加载后需 _delisted_wide_to_long 转形。
+FMP_STATIC_DELISTED_DATE = "fmp_us_security_static_delisted_date"
 FMP_EXECUTION_POLICY_FIELDS = (FMP_STATIC_DELISTED_DATE,)
 # 仅保留给既有纯函数回归测试；当前 preflight 不再读取这三张 PIT matrix。
 FMP_LIFECYCLE_EXIT = "fmp_us_acs_lifecycle_1d_exit_signal"
@@ -728,6 +731,24 @@ def _compile_execution_policy(
         },
     }
     return {**payload, "identity_sha256": _identity_sha256(payload)}
+
+
+def _delisted_wide_to_long(frame: pd.DataFrame) -> pd.DataFrame:
+    """(1 x N) 宽表退市日快照 → (symbol, date) 长表, 兼容下游既有长表消费口径。
+
+    fmp_us_security_static_delisted_date 是宽表静态快照 (末行为当前值); 本函数把它
+    摊成旧 fmp_us_acs_info_static_delisted_date 的形状, 使消费逻辑无需改动。
+    退市日缺失者保留为 NaT —— 下游用 reindex(symbol_axis) 对齐, 缺失即"未退市"。
+    """
+    if frame.empty:
+        raise ValueError(f"{FMP_STATIC_DELISTED_DATE} 静态快照为空")
+    latest = frame.iloc[-1]
+    return pd.DataFrame(
+        {
+            "symbol": [str(sym) for sym in latest.index],
+            "date": pd.to_datetime(latest.to_numpy(), errors="coerce"),
+        }
+    )
 
 
 def _compile_non_pit_oracle_execution_policy(
@@ -1419,9 +1440,8 @@ def preflight_matrices(
         "minimum_trade_volume": 1,
     }
 
-    static_delisted_dates = adapter.get_matrix(
-        FMP_STATIC_DELISTED_DATE,
-        warn_stale=False,
+    static_delisted_dates = _delisted_wide_to_long(
+        adapter.get_matrix(FMP_STATIC_DELISTED_DATE, warn_stale=False)
     )
     execution_policy = _compile_non_pit_oracle_execution_policy(
         calendar_dates=calendar_dates,

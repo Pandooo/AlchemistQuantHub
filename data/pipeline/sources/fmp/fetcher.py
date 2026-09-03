@@ -3383,25 +3383,68 @@ class FmpFetcher:
         todo = self._filter_pending(symbols, name, skip_check)
         logger.info("%s: universe=%d todo=%d from=%s to=%s", name, len(symbols), len(todo), date_from, date_to)
 
+        # historical-market-capitalization 单次最多返回 row_cap 条 (实测 5000), 超出部分
+        # **静默丢弃最早的那些**, 不报错也不给游标。实测全库 7,865 只标的无一超过 5,000 行,
+        # 其中 1,917 只恰好 5,000 行、1,664 只起点同为 2006-08-22 —— 全是被这个上限削掉的
+        # 历史。因此必须按日期窗分段拉, 每窗行数远小于上限。
+        window_days = int(ds_cfg.get("symbol_window_days", 0))
+        row_cap = int(ds_cfg.get("symbol_row_cap", 5000))
+        if row_cap <= 0:
+            raise ValueError("symbol_row_cap 必须为正整数")
+
         yield from self._iter_symbols(
             todo,
             name,
             workers,
             sleep,
-            fetch_fn=lambda sym: self._fetch_one_mkt_cap(sym, date_from, date_to),
+            fetch_fn=lambda sym: self._fetch_one_mkt_cap(
+                sym, date_from, date_to, window_days=window_days, row_cap=row_cap
+            ),
         )
 
-    def _fetch_one_mkt_cap(self, symbol: str, date_from: str, date_to: str) -> pd.DataFrame:
-        resp = request("historical-market-capitalization", {"symbol": symbol, "from": date_from, "to": date_to})
-        rows = resp if isinstance(resp, list) else []
-        if not rows:
+    def _fetch_one_mkt_cap(
+        self,
+        symbol: str,
+        date_from: str,
+        date_to: str,
+        *,
+        window_days: int = 0,
+        row_cap: int = 5000,
+    ) -> pd.DataFrame:
+        """逐标的市值; window_days > 0 时按日期窗分段, 规避 provider 的静默行数截断。"""
+        windows = (
+            _iter_day_windows(date_from, date_to, window_days=window_days)
+            if window_days > 0
+            else [(date_from, date_to)]
+        )
+        frames: list[pd.DataFrame] = []
+        for window_from, window_to in windows:
+            resp = request(
+                "historical-market-capitalization",
+                {"symbol": symbol, "from": window_from, "to": window_to},
+            )
+            rows = resp if isinstance(resp, list) else []
+            if not rows:
+                continue
+            if len(rows) >= row_cap:
+                # 窗内仍撞上限 = 窗口太宽, 早段已被静默丢弃。宁可失败也不落残缺数据。
+                raise RuntimeError(
+                    f"us_acs_mkt_cap {symbol} 窗口 {window_from}..{window_to} 返回 "
+                    f"{len(rows)} 行 >= row_cap {row_cap}, 早段已被 provider 静默截断; "
+                    f"请调小 symbol_window_days"
+                )
+            frames.append(pd.DataFrame(rows))
+        if not frames:
             return pd.DataFrame()
-        df = pd.DataFrame(rows)
+        df = pd.concat(frames, ignore_index=True)
         if "date" in df.columns:
             df["date"] = pd.to_datetime(df["date"], errors="coerce")
             df = df.dropna(subset=["date"])
         if "symbol" not in df.columns:
             df["symbol"] = symbol
+        # 相邻窗边界可能重叠, 同 (symbol, date) 去重后再交给上层
+        if {"symbol", "date"} <= set(df.columns):
+            df = df.drop_duplicates(subset=["symbol", "date"], keep="last")
         return df
 
     # ── symbol_event: us_acs_dividend_event ────────────────

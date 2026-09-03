@@ -71,56 +71,6 @@ class FmpUsSecurityProfileStaticCikMatrix(BaseMatrix):
     )
 
 
-class FmpUsSecurityProfileStaticCusipMatrix(BaseMatrix):
-    matrix_name = "fmp_us_security_profile_static_cusip"
-    source = "fmp"
-    author = "panyue"
-    form = "OV"
-    raw_dataset = "fmp_us_security_profile_snapshot"
-    raw_cache_dir = "fmp/us_security_profile_snapshot"
-    matrix_source = "fmp.us_security_profile_snapshot - cusip"
-    transform_desc = "OV current profile bulk; provider CUSIP projection"
-    scope = "FMP 全证券主表中 profile bulk 有覆盖的证券"
-    adjusted = "not applicable"
-    frequency = "static"
-    known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "cusip"}
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "full_snapshot",
-        "select_columns": ["symbol", "cusip"],
-        "drop_duplicates_subset": ["symbol"],
-    }
-    dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "cusip")),
-    )
-
-
-class FmpUsSecurityProfileStaticIsinMatrix(BaseMatrix):
-    matrix_name = "fmp_us_security_profile_static_isin"
-    source = "fmp"
-    author = "panyue"
-    form = "OV"
-    raw_dataset = "fmp_us_security_profile_snapshot"
-    raw_cache_dir = "fmp/us_security_profile_snapshot"
-    matrix_source = "fmp.us_security_profile_snapshot - isin"
-    transform_desc = "OV current profile bulk; provider ISIN projection"
-    scope = "FMP 全证券主表中 profile bulk 有覆盖的证券"
-    adjusted = "not applicable"
-    frequency = "static"
-    known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "isin"}
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "full_snapshot",
-        "select_columns": ["symbol", "isin"],
-        "drop_duplicates_subset": ["symbol"],
-    }
-    dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isin")),
-    )
-
-
 class FmpUsSecurityProfileStaticAsOfMatrix(BaseMatrix):
     matrix_name = "fmp_us_security_profile_static_as_of"
     source = "fmp"

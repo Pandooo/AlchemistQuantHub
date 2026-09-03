@@ -84,8 +84,8 @@ _NOMINAL_LOW = "fmp_us_acs_eod_nominal_1d_low"
 _NOMINAL_VOLUME = "fmp_us_acs_eod_nominal_1d_volume"
 _LISTED_DATE = "fmp_us_security_static_listed_date"
 _CAP_REPAIRED = "fmp_us_acs_mkt_cap_1d_market_cap_repaired"
-_CASH_DIVIDEND = "fmp_us_acs_distribution_1d_adj_cash_dividend"
-_PROVIDER_FULL_CLOSE = "fmp_us_acs_eod_1d_close"
+# SPEC 0.3.37: 分红改 as-traded 名义口径, provider full close 退出 clean 链。
+_CASH_DIVIDEND = "fmp_us_acs_distribution_1d_cash_dividend"
 _VALIDATED_SPLIT_FACTOR = "fmp_us_acs_eod_clean_1d_split_adj_factor"
 _SPLIT_EVENT_RAW = ".data/raw/fmp/global_split_event"
 _SPLIT_EVENT_FIELDS = ("symbol", "date", "numerator", "denominator", "splitType")
@@ -640,20 +640,30 @@ def build_clean_total_return_views(
     clean_close: pd.DataFrame,
     split_factor: pd.DataFrame,
     cash_dividend: pd.DataFrame,
-    provider_full_close: pd.DataFrame,
-    clean_open: pd.DataFrame,
-    clean_high: pd.DataFrame,
-    clean_low: pd.DataFrame,
+    *,
+    close_label: str = "fmp_us_acs_eod_clean_1d_close",
+    output_name: str = "fmp_us_acs_eod_clean_1d_total_return_adj_factor",
 ) -> dict[str, pd.DataFrame]:
     """自建全收益复权因子 = 自建 split 因子 x 自建现金分红因子。
 
-    分红因子 = cumprod(1 + D_e / P_e)。D_e 用 FMP `adjDividend` (拆股调整后的
-    每股分红), 分母必须用同一复权基准的价格, 否则量纲不一致 —— 这里用 provider
-    full close。**该比值是尺度不变量**: 分子分母都被 provider 的同一累计拆股
-    因子缩放, 即使那个因子本身是错的, 比值仍等于事件日的真实名义股息率。
-    因子本体 (split) 则完全由自建事件事实驱动, 不继承 provider 判断。
+    分红因子 = cumprod(1 + D_e / P_e)。SPEC 0.3.37: **分子分母同为 as-traded** ——
+    D_e 取 raw `dividend` (名义原始金额), P_e 取清洗名义 close 自身。
+
+    旧口径取 provider `adjDividend` / provider full close, 靠"分子分母被同一累计
+    拆股因子缩放、比值是尺度不变量"成立; 但 provider 的 split 判断出错时会**同时
+    放大分子** (实测 adjDividend 最大 4.8e8), 比值随之失真 —— 实测 D/P 最大冲到
+    132,456。改同尺度 as-traded 后 D/P 最大 50.23、q0.9999 由 32.4 降到 20.9,
+    中位数不变, 且 provider 的复权判断彻底退出本链。
+
+    SPEC 0.3.37: 只产出因子本体, 不再产出预复权四价 —— matrix 只出事实,
+    复权由消费层做 `名义价 x 因子`。
+
+    SPEC 0.3.38: `close_label` / `output_name` 参数化, 让可建模池层用**池约束
+    close 作分母**复用同一套分红/累乘逻辑 (见 matrix/fmp/us_acs_modelable.py)。
+    分母换成池版后, 落在支持区间外的分红事件自然取不到分母而不计入 —— 这正是
+    池层要的口径。
     """
-    close = _as_biz_frame(clean_close, "fmp_us_acs_eod_clean_1d_close")
+    close = _as_biz_frame(clean_close, close_label)
     dates = close.index
     symbols = close.columns
     factor = _as_biz_frame(split_factor, _VALIDATED_SPLIT_FACTOR).reindex(
@@ -662,12 +672,10 @@ def build_clean_total_return_views(
     dividend = _as_biz_frame(cash_dividend, _CASH_DIVIDEND).reindex(
         index=dates, columns=symbols
     )
-    full_close = _as_biz_frame(provider_full_close, _PROVIDER_FULL_CLOSE).reindex(
-        index=dates, columns=symbols
-    )
 
     div = dividend.to_numpy(dtype="float64", copy=False)
-    ref = full_close.to_numpy(dtype="float64", copy=False)
+    # 分母 = 清洗名义 close 自身, 与名义分红同尺度 (SPEC 0.3.37)
+    ref = close.to_numpy(dtype="float64", copy=False)
     with np.errstate(invalid="ignore", divide="ignore"):
         yield_ = np.where(np.isfinite(div) & (div > 0) & (ref > 0), div / ref, 0.0)
     if (yield_ >= 1.0).any():
@@ -703,34 +711,12 @@ def build_clean_total_return_views(
         adjusted_close = np.where(over_cap, np.nan, adjusted_close)
         normalized = np.where(over_cap, np.nan, normalized)
 
-    # 四价共用同一复权乘数, 掩码与 close 一致 (含幅度上限置空的 bar)
-    valid_bar = np.isfinite(adjusted_close)
-    def adjust(frame: pd.DataFrame, name: str) -> np.ndarray:
-        values = _as_biz_frame(frame, name).reindex(
-            index=dates, columns=symbols
-        ).to_numpy(dtype="float64", copy=False)
-        return np.where(valid_bar & np.isfinite(values), values * normalized, np.nan)
-
-    adjusted_open = adjust(clean_open, "fmp_us_acs_eod_clean_1d_open")
-    adjusted_high = adjust(clean_high, "fmp_us_acs_eod_clean_1d_high")
-    adjusted_low = adjust(clean_low, "fmp_us_acs_eod_clean_1d_low")
-
+    # SPEC 0.3.37: 只产出因子。四价复权移交消费层 (`名义价 x 因子`), 数值等价。
+    # 幅度上限置空的 bar 已在 normalized 上生效, 消费层乘出来自然带同一掩码。
     index = pd.MultiIndex.from_arrays([dates, dates], names=["ann_date", "biz_date"])
     return {
-        "fmp_us_acs_eod_clean_1d_total_return_adj_factor": pd.DataFrame(
+        output_name: pd.DataFrame(
             normalized.astype("float32"), index=index, columns=symbols
-        ),
-        "fmp_us_acs_eod_clean_1d_close_total_return_adj": pd.DataFrame(
-            adjusted_close.astype("float32"), index=index, columns=symbols
-        ),
-        "fmp_us_acs_eod_clean_1d_open_total_return_adj": pd.DataFrame(
-            adjusted_open.astype("float32"), index=index, columns=symbols
-        ),
-        "fmp_us_acs_eod_clean_1d_high_total_return_adj": pd.DataFrame(
-            adjusted_high.astype("float32"), index=index, columns=symbols
-        ),
-        "fmp_us_acs_eod_clean_1d_low_total_return_adj": pd.DataFrame(
-            adjusted_low.astype("float32"), index=index, columns=symbols
         ),
     }
 
@@ -795,8 +781,9 @@ class FmpUsAcsEodCleanMatrix(BaseMatrix):
     derivation = "source_normalized"
     owner_code = "matrix/fmp/us_acs_quote_clean.py"
     rebuild_hint = (
-        "先重建 fmp_us_acs_eod_nominal_1d_*、fmp_us_acs_eod_1d_adj_factor 与 "
-        "fmp_us_security_static_listed_date, 再 build 任一声明产出名"
+        "先重建 fmp_us_acs_eod_nominal_1d_* 与 fmp_us_security_static_listed_date, "
+        "再 build 任一声明产出名 (split 事件直接读 raw/fmp/global_split_event, "
+        "不依赖已退役的 fmp_us_acs_eod_1d_adj_factor)"
     )
     scope = "FMP US EOD 证券轴; as-traded 名义价, universe 价格门槛应消费本矩阵"
     adjusted = "未复权 (as-traded); 复权走 fmp_us_acs_eod_clean_1d_total_return_adj_factor"
@@ -922,8 +909,10 @@ class FmpUsAcsMktCapCleanMatrix(BaseMatrix):
         "增发存在, 逐条剔除会误杀真事件。",
         "局部中位数窗口居中 251 日, 用到未来 125 日信息, 属数据清洗层的有意前视: "
         "该矩阵不得用于生成交易信号的时点判断, 只作截面规模度量。",
-        "隐含股数 = marketCap / 清洗后名义价, 是 provider 市值的反解, 不是股本事实源; "
-        "股本事实见 fmp_us_acs_float_static_outstanding_shares。",
+        "隐含股数 = marketCap / 清洗后名义价, 是 provider 市值的反解, 不是股本事实源。"
+        "(原指向的 fmp_us_acs_float_static_outstanding_shares 已于 SPEC 0.3.38 退役 —— "
+        "零消费者且 provider 对已退市证券覆盖不足; 需股本事实请回 "
+        ".data/raw/fmp/us_security_master_snapshot。)",
     )
     dependencies = (
         MatrixDependency(ref=_CAP_REPAIRED, ref_type="matrix", fields=("marketCap",)),
@@ -1015,20 +1004,27 @@ class FmpUsAcsCleanTotalReturnMatrix(BaseMatrix):
     derivation = "source_normalized"
     owner_code = "matrix/fmp/us_acs_quote_clean.py"
     rebuild_hint = (
-        "先重建 fmp_us_acs_eod_clean_1d_close、fmp_us_acs_eod_1d_adj_factor 与 "
-        "fmp_us_acs_distribution_1d_adj_cash_dividend; 累计因子必须全历史重建"
+        "先重建 fmp_us_acs_eod_clean_1d_close (含 split_adj_factor) 与 "
+        "fmp_us_acs_distribution_1d_cash_dividend; 累计因子必须全历史重建"
     )
     scope = "FMP US EOD 证券轴; 研究用后复权乘数"
-    adjusted = "全收益后复权; total_return(t1->t2) = P(t2)A(t2) / (P(t1)A(t1)) - 1"
+    adjusted = (
+        "全收益后复权乘数本体; 消费层用 `清洗名义价 x 本因子` 得复权价, "
+        "total_return(t1->t2) = P(t2)A(t2) / (P(t1)A(t1)) - 1"
+    )
     frequency = "1d"
     known_limitations = (
         "覆盖 splits-calendar 明确给出比例的 split / stock dividend / spin-off / "
         "rights / bonus issue / ADR change, 加 FMP adjDividend 现金分红。",
         "**不含并购换股对价与退市终止对价** —— 需 FMP mergers-acquisitions 事实源, "
         "尚未接入。ORGO 这类 SPAC 并购缝因此仍不可复权 (splits endpoint 对 ORGO 返回空)。",
-        "分红因子的分母用 provider full close: 分子 adjDividend 与分母被同一累计拆股"
-        "因子缩放, 比值是尺度不变量, 所以 provider 拆股判断的错误不传入本因子; "
-        "但要求 provider 在两个 endpoint 之间内部一致。",
+        "SPEC 0.3.37: 分红项分子分母同为 as-traded —— 分子取 raw `dividend` (名义原始"
+        "金额), 分母取清洗名义 close 自身。旧口径用 provider adjDividend / provider full "
+        "close, 靠比值的尺度不变性成立, 但 provider split 出错会同时放大分子 (adjDividend "
+        "最大 4.8e8), 实测 D/P 最大 132,456; 新口径 D/P 最大 50.23、q0.9999 由 32.4 降到 "
+        "20.9, 中位数不变。provider 复权判断自此彻底退出本链。",
+        "代价: 清洗名义 close 被 bar 层置空的事件日取不到分母, 约 2,000 条分红事件 "
+        "(占 1.4%) 不进入因子, 相应标的的累计全收益会少计这部分现金。",
         "单次分红 >= 当日价格的记录按脏数据丢弃 (不参与累乘)。",
         "已登记事件中有 488 条 (占可验事件 10.9%) 与名义价走势矛盾, 本因子照用事件"
         "比例, 未做甄别; 全市场另有 17 条荒谬正拆比例 (如 HMTLF 57,055,299:1) 在"
@@ -1048,38 +1044,6 @@ class FmpUsAcsCleanTotalReturnMatrix(BaseMatrix):
                 "transform_desc": "全收益后复权乘数; 首个有效 bar = 1",
             },
         ),
-        MatrixOutput(
-            "fmp_us_acs_eod_clean_1d_close_total_return_adj",
-            fields_spec={"field": "close_total_return_adj"},
-            md_overrides={
-                "matrix_source": "cleaned nominal close x self-built total-return factor",
-                "transform_desc": "清洗名义价 x 自建全收益因子; 收益率计算的消费入口",
-            },
-        ),
-        MatrixOutput(
-            "fmp_us_acs_eod_clean_1d_open_total_return_adj",
-            fields_spec={"field": "open_total_return_adj"},
-            md_overrides={
-                "matrix_source": "cleaned nominal open x self-built total-return factor",
-                "transform_desc": "四价共用同一乘数; 掩码与 close 完全一致",
-            },
-        ),
-        MatrixOutput(
-            "fmp_us_acs_eod_clean_1d_high_total_return_adj",
-            fields_spec={"field": "high_total_return_adj"},
-            md_overrides={
-                "matrix_source": "cleaned nominal high x self-built total-return factor",
-                "transform_desc": "四价共用同一乘数; 掩码与 close 完全一致",
-            },
-        ),
-        MatrixOutput(
-            "fmp_us_acs_eod_clean_1d_low_total_return_adj",
-            fields_spec={"field": "low_total_return_adj"},
-            md_overrides={
-                "matrix_source": "cleaned nominal low x self-built total-return factor",
-                "transform_desc": "四价共用同一乘数; 掩码与 close 完全一致",
-            },
-        ),
     )
     dependencies = (
         MatrixDependency(
@@ -1089,19 +1053,7 @@ class FmpUsAcsCleanTotalReturnMatrix(BaseMatrix):
             ref=_VALIDATED_SPLIT_FACTOR, ref_type="matrix", fields=("split_adj_factor",)
         ),
         MatrixDependency(
-            ref=_CASH_DIVIDEND, ref_type="matrix", fields=("adjDividend",)
-        ),
-        MatrixDependency(
-            ref=_PROVIDER_FULL_CLOSE, ref_type="matrix", fields=("close",)
-        ),
-        MatrixDependency(
-            ref="fmp_us_acs_eod_clean_1d_open", ref_type="matrix", fields=("open",)
-        ),
-        MatrixDependency(
-            ref="fmp_us_acs_eod_clean_1d_high", ref_type="matrix", fields=("high",)
-        ),
-        MatrixDependency(
-            ref="fmp_us_acs_eod_clean_1d_low", ref_type="matrix", fields=("low",)
+            ref=_CASH_DIVIDEND, ref_type="matrix", fields=("dividend",)
         ),
     )
 
@@ -1110,10 +1062,6 @@ class FmpUsAcsCleanTotalReturnMatrix(BaseMatrix):
             ctx.load_matrix("fmp_us_acs_eod_clean_1d_close", keep_ann=True),
             ctx.load_matrix(_VALIDATED_SPLIT_FACTOR, keep_ann=True),
             ctx.load_matrix(_CASH_DIVIDEND, keep_ann=True),
-            ctx.load_matrix(_PROVIDER_FULL_CLOSE, keep_ann=True),
-            ctx.load_matrix("fmp_us_acs_eod_clean_1d_open", keep_ann=True),
-            ctx.load_matrix("fmp_us_acs_eod_clean_1d_high", keep_ann=True),
-            ctx.load_matrix("fmp_us_acs_eod_clean_1d_low", keep_ann=True),
         )
 
 
