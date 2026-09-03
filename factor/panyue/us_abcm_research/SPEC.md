@@ -1,6 +1,7 @@
 # SPEC — us_abcm_research
 
-> **SPEC 版本**: `0.3.40` (2026-09-03) — **引入聚源 (gild) 作辅助工具层清洗 FMP** (用户 2026-09-03 裁定: "使用 gild 作为辅助工具清洗 FMP, 并形成干净的美股日度市场数据 matrix 集")。分工: **gild 出身份与时序** (掩码 / ipo / delist / ticker 转换字典 / 价格校验源), **FMP 出价格与事件** (四价 / 分红 / 股权 → adjfactor)。① universe 判定整体移交 gild —— `secucategory == 74 普通股` ∩ `secumarket ∈ {76,77,78}`; FMP 侧身份轴与 Nasdaq 第五位字母优先股判据**退役** (gild 的 secucategory 是事实字段, 实测 FMP 池曾残留约 200 只非普通股含 127 只优先股, 而后缀判据只抓到 30 只)。ADR 曾于本版短暂纳入后撤回 —— FMP 侧无 ADR 价格 (其 us_acs_info universe 在拉取阶段按 isAdr 过滤掉 670 只, gild ADR 域 1,272 只里 1,107 只在 FMP 无任何行情)。② 支持区间改由 gild 的 ticker 区间解析给出: `1201 证券代码变更`事件切段 + `[ipo, delist]` 夹住 + 同 ISIN 合并 (换交易所) + 真复用取最长段。一次解决 OTC 转板 (PRTG 由 [2002-01-02 起] 收紧为 [2021-02-25 → 2025-09-04])、改名 (CLSN/IMNN 与 MMC/MRSH 按改名日切开)、借壳与 ticker 复用 (STRR 上 Star Equity 与 Hudson Global 分成两个主体)。③ **新增回测用 ipo/delist 静态表** `fmp_us_acs_eod_mdl_static_{ipo,delist}_date`, 与 `is_active` 边界严格一致 (实测不一致数 = 0)。④ 新增 **gild 校验修复层** `fmp_us_acs_eod_repaired_1d_*`, 池层四价改消费修复版。模型/特征/标签/损失/optimizer/早停口径/费率全部不变。
+> **SPEC 版本**: `0.3.41` (2026-09-03) — **掩码职能完全交给 gild, FMP 只出价格; 多链 ticker 保留全部区间按 PIT 消费** (用户 2026-09-03 两条裁定: "R1 就关掉, FMP 只提供价格, gild 提供掩码" 与 "不要取最长链, 而是一个 ticker 有两套 ipo 和 delist 信息, 在逐 bar 回测和构建 factor 时按照 PIT 信息来取对应信息")。① **清洗规则 R1 (`date < listedDate` → NaN) 关闭** —— 该规则用 FMP 的 `listedDate` 当上市日, 而 FMP 对分拆/改名后的实体只记新实体的挂牌日, 实测过度截断 252,451 bar / 1,137 只: CR (Crane) 被从 [1936-10-26 起] 削到 2023 起, IIVI / SNA / AA 同类。上市边界自此**唯一来自 gild** 的 `[ipo, delist]` 区间 (池层 `is_active` 载体), FMP 只提供四价与事件。R1 的历史证据保留在 `us_acs_quote_clean.py` 注释内, `drop_pre_listed` 恒 False 但结构保留以备回溯。② **多链 ticker 保留全部链, 不取最长** —— gild 的 `1201 代码变更`事件 + `[ipo, delist]` 夹取会把一个 ticker 切成多段 (改名、借壳、退市后 ticker 被无关公司复用)。0.3.40 取最长段, 会整段丢弃另一实体的历史 (ABX 上 Barrick 与 Abacus 相隔 2,554 天, AGC 827 天, ADPT 780 天, GOLD 207 天)。本版全部保留, 新增逐 bar `chain_index` 标识所属链, ipo/delist 也逐 bar 给出**该链自己的**区间端点, 消费端按 PIT 取值。实测 118 只多链 ticker / 30 个两侧都有价格的边界, **最小链间隔 55 交易日**; 间隔内 `is_active==0` 故价格为 NaN, 任何跨链特征窗都会被 `isfinite(window).all()` 门否决 —— 实测 `WEEKLY_LOOKBACK=150` 下跨链样本 **0 个**, 因此不需额外守卫。③ **gild 校验修复层判据定于收益率口径** (三次迭代见 §5)。④ 池规模由 gild 域给出: **7,042 列 × 5,445 交易日** (取代 0.3.38 的 6,053)。模型/特征/标签/损失/optimizer/早停口径/费率全部不变。
+> **0.3.40 记录**: `0.3.40` (2026-09-03) — **引入聚源 (gild) 作辅助工具层清洗 FMP** (用户 2026-09-03 裁定: "使用 gild 作为辅助工具清洗 FMP, 并形成干净的美股日度市场数据 matrix 集")。分工: **gild 出身份与时序** (掩码 / ipo / delist / ticker 转换字典 / 价格校验源), **FMP 出价格与事件** (四价 / 分红 / 股权 → adjfactor)。① universe 判定整体移交 gild —— `secucategory == 74 普通股` ∩ `secumarket ∈ {76,77,78}`; FMP 侧身份轴与 Nasdaq 第五位字母优先股判据**退役** (gild 的 secucategory 是事实字段, 实测 FMP 池曾残留约 200 只非普通股含 127 只优先股, 而后缀判据只抓到 30 只)。ADR 曾于本版短暂纳入后撤回 —— FMP 侧无 ADR 价格 (其 us_acs_info universe 在拉取阶段按 isAdr 过滤掉 670 只, gild ADR 域 1,272 只里 1,107 只在 FMP 无任何行情)。② 支持区间改由 gild 的 ticker 区间解析给出: `1201 证券代码变更`事件切段 + `[ipo, delist]` 夹住 + 同 ISIN 合并 (换交易所) + 真复用取最长段。一次解决 OTC 转板 (PRTG 由 [2002-01-02 起] 收紧为 [2021-02-25 → 2025-09-04])、改名 (CLSN/IMNN 与 MMC/MRSH 按改名日切开)、借壳与 ticker 复用 (STRR 上 Star Equity 与 Hudson Global 分成两个主体)。③ **新增回测用 ipo/delist 静态表** `fmp_us_acs_eod_mdl_static_{ipo,delist}_date`, 与 `is_active` 边界严格一致 (实测不一致数 = 0)。④ 新增 **gild 校验修复层** `fmp_us_acs_eod_repaired_1d_*`, 池层四价改消费修复版。模型/特征/标签/损失/optimizer/早停口径/费率全部不变。
 >
 > **0.3.36 记录**: `0.3.36` (2026-09-03) — **universe 全局统一为可建模池** (用户 2026-09-03 裁定: "全局的 universe 有且只有可建模池的规模")。0.3.35 把 research 层 538 清单退役、排除职能上移 matrix 身份层, 但接入身份轴的代码门是 `_is_market_cap_early_stop_experiment()` —— 它只对 `MARKET_CAP_PACK_IDS` 候选为真, 完整链基线 (`HEAD_ABLATION_ID=None`) 走 else 分支、`identity_support` 恒 True, **身份轴根本不加载**。净效果是下层退役、上层未接, 排除职能整体消失, 实际 universe = 清洗价格全集 7,659 (比声明多 1,558 只未经 SPAC/ADR/不流动筛选的标的)。本版把 universe 门与 market-cap pack 谓词解耦, 身份轴在**所有候选 (含基线)** 无条件生效。
 >
@@ -227,7 +228,7 @@ ABCM 框架核心经济假设 (与 abcm_research 一致): 个股收益可分解�
 | `universe` | 历史主上市普通股 broad master ∩ PIT eligibility；保留后来退市股，逐日排除非普通证券、penny、OTC、Chapter 11、停牌/长期停牌和退市后状态 | - | security master、eligibility、train/eval/serving mask 三层分离 | [用户 2026-08-25] | 避免幸存者偏差、身份污染和不可执行样本 |
 | `research_excluded_symbols` | `[]` (0.3.35 退役) | symbol | **0.3.35: research 层清单整体退役**。原 538 只硬编码清单实测 286 只 (53.2%) 名义价完全干净 (AIG/ABEO/AAIC 等), 判据把市值层错误与价格层错误混在一张表; 职能上移到 matrix 层的有原则判据 (身份层剔 SPAC/ADR/不流动, bar 层剔 pre-listed/垃圾价/尖峰/接缝)。双层排除会对这 286 只二次误剔 | [用户 2026-08-29，0.3.14；0.3.35 退役] | 防止已确认的 FMP 十进制错位与真实分红叠加污染训练 |
 | `security_identity_rule` | `SecurityType=equity ∧ SecuritySubType=common ∧ ShareType=ordinary ∧ US-incorporated` 或等价官方证据 | - | ETF/ETN/fund/ADR/ADS/warrant/right/unit/preferred/debt/test 全排除；ticker 后缀/名称只作候选，不能单独成为正式事实 | [用户 2026-08-25] | 历史普通股身份门 |
-| `universe_v0338` | **matrix 层池投影** —— factor 直接取 `fmp_us_acs_eod_mdl_1d_close` 的 columns 作股票轴, 不再自行施加身份门与支持区间。池定义 = `fmp_us_security_static_is_modelable == 1` (身份轴==1 ∩ 有 listedDate ∩ **支持区间内**至少一根清洗价格 bar) | NON_PIT | universe 职能已整体下沉 matrix 层 (0.3.38): 上游身份轴剔未并购 SPAC 1,100 只 / provider 漏标 ADR 与 OTC 外国股 34 只 / 既薄又常无成交 159 只; 池层再施加 `[max(listedDate, 轴起点), delistedDate]` 统一支持区间。**已退市证券保留** —— 轴内占 32.8%, 整体剔出会引入生存者偏差 | [用户 2026-09-03] | 身份轴 7,511 → 候选 6,086 → 剔「支持区间内无 bar」33 只 → **可建模池 6,053**。★ 三个数字的区别: 6,086=候选 (清洗价格里有该列, 列可能全 NaN) · 6,074=再要求全轴任意处有非 NaN 价格 (0.3.36 曾用) · **6,053**=再要求支持区间内有 bar (0.3.38, 唯一与「只存在于 IPO→退市区间内的数据」自洽的定义) |
+| `universe_v0338` | **matrix 层池投影** —— factor 直接取 `fmp_us_acs_eod_mdl_1d_close` 的 columns 作股票轴, 不再自行施加身份门与支持区间。池定义 = `fmp_us_security_static_is_modelable == 1` (身份轴==1 ∩ 有 listedDate ∩ **支持区间内**至少一根清洗价格 bar) | NON_PIT | universe 职能已整体下沉 matrix 层 (0.3.38): 上游身份轴剔未并购 SPAC 1,100 只 / provider 漏标 ADR 与 OTC 外国股 34 只 / 既薄又常无成交 159 只; 池层再施加 `[max(listedDate, 轴起点), delistedDate]` 统一支持区间。**已退市证券保留** —— 轴内占 32.8%, 整体剔出会引入生存者偏差 | [用户 2026-09-03] | 身份轴 7,511 → 候选 6,086 → 剔「支持区间内无 bar」33 只 → **可建模池 6,053**。★ 三个数字的区别: 6,086=候选 (清洗价格里有该列, 列可能全 NaN) · 6,074=再要求全轴任意处有非 NaN 价格 (0.3.36 曾用) · **6,053**=再要求支持区间内有 bar (0.3.38, 唯一与「只存在于 IPO→退市区间内的数据」自洽的定义) ★ **0.3.41**: 池定义已整体移交 gild, 现值 7,042; R1 关闭后上市边界不再取自 FMP `listedDate`。 |
 | `diagnostic_universe_v0329` | 当前 `is_primary_common_non_adr==1` ∩ 当前 listed/delisted 支持区间 ∩ `symbol!=ATRI` | NON_PIT | 0/NaN 身份 fail-closed；listedDate 必须存在；仅限 `daily/2019/S1`，不得 formal | [用户 2026-08-31] | 本轮只保留正股并减少 ticker 复用污染 |
 | `penny_threshold` | `runtime parameter; default=unset` | USD | 不进入 raw/matrix 构建；启用时用 T 日名义未复权 close 判定 T+1，值与 enabled 状态必须进入 run identity | [用户 2026-08-25；参数化] | 可选低价股逐日 eligibility |
 | `new_listing_min_sessions` | `runtime parameter; default=unset` | 官方 session | 不进入 raw/matrix 构建；模型的 150-bar 特征可用性与额外上市冷却期分离，启用值进入 run identity | [用户 2026-08-25；参数化] | 可选新股 eligibility |
@@ -410,11 +411,13 @@ L = F.mse_loss(alpha_mean, zscore(rank_cdf(fwd_total_ret_short)))   # 0.3.32: sh
 | 清洗名义 OHLCV *(0.3.38 起**中间层**, 不直接消费)* | `fmp_us_acs_eod_clean_1d_{open,high,low,close,volume}` | 全量 | 官方 US session 轴, ann_date==biz_date | bar 级清洗五规则: R1 `date<listed_date`→NaN (433,690 bar / 728 只)、R2 `nominal<$0.005`→NaN (43,204 bar)、R3 孤立尖峰→NaN、R4 拼接接缝→NaN、R5 改名去重 (11,644 bar / 233 对)。**只置空不插值不改比例**; 五字段掩码逐点一致 | **BUILT / PASS**：5,445×7,659；名义价 bar 20,195,258 → 19,706,863 (剔 2.42%) |
 | 自建拆股因子 *(中间层)* | `fmp_us_acs_eod_clean_1d_split_adj_factor` | 全量 | 同上 | 逐条事件经名义价验证: 事件日 ±5 session 内最佳匹配的对数误差须 <0.3, 否则整条丢弃且其邻域跳变按接缝置空。实测 provider 事件表 **17.4% 量级矛盾 / 9.7% 生效日偏移**; 清洗掩码与因子**必须同源于已接受事件集** (用未验证掩码配验证后因子会让 std 从 0.2393 恶化到 0.4139) | **BUILT / PASS**：首值锚定精确 = 1.000000 |
 | 全轴全收益因子 *(0.3.38 起**中间层**)* | `fmp_us_acs_eod_clean_1d_total_return_adj_factor` | 全量 | 同上 | `A_t = 自建 split 因子 × ∏(1 + D_e/P_e)`；**0.3.37: 分红项改 as-traded 同尺度** —— 分子取 raw `dividend` (原始金额), 分母取清洗名义 close。原口径分子分母同为 provider split-adjusted, 靠"比值是尺度不变量"成立, 但 provider 的 split 错误会同时放大分子 (`adjDividend` 最大 4.8e8), 实测 D/P 最大 132,456; 新口径 D/P 最大 50.23、q0.9999 由 32.4 降到 20.9、中位数不变。自此不依赖 provider 复权判断；单日全收益 \|r\| > +1000% 的 bar 置空 (11 bar / 10 只) | **BUILT / PASS**：日收益 std 170.6955 → 0.0433, 最大单日 +49,999,900% → +998% |
-| **★ 池成员轴 (0.3.38)** | `fmp_us_security_static_is_modelable` | 当前快照 | NON_PIT, 不得回填历史 | 静态 1/0, 池边界的机读事实源。池 = 身份轴==1 ∩ 有 listedDate ∩ 支持区间内至少一根清洗价格 bar; 三者任一未知即判 0 (fail-closed) | **BUILT / PASS**: 23,054 轴上池内 6,053 / 池外 17,001 / NaN 0 |
-| **★ 池层行情 (0.3.38, 下游唯一入口)** | `fmp_us_acs_eod_mdl_1d_{open,high,low,close,volume}` | 全量 | 官方 US session 轴, ann_date==biz_date | 清洗链投影到可建模池 + 统一支持区间 `[max(listedDate, 轴起点), delistedDate]`。as-traded 名义价, **未复权** | **BUILT / PASS**: 5,445×6,053; 四价与成交量掩码在全部 6,053 只上**逐字节一致**; 有效 bar 落在支持区间外 **0**; 零 bar 的列 **0**; 有效 bar 17,761,170 → 17,733,... (相比全轴池内少的 26,956 bar 即退市后 bar, 712 只) |
+| **★ 池成员轴 (0.3.38)** | `fmp_us_security_static_is_modelable` | 当前快照 | NON_PIT, 不得回填历史 | 静态 1/0, 池边界的机读事实源。池 = 身份轴==1 ∩ 有 listedDate ∩ 支持区间内至少一根清洗价格 bar; 三者任一未知即判 0 (fail-closed) | **BUILT / PASS**: 23,054 轴上池内 6,053 / 池外 17,001 / NaN 0 ★ **0.3.41 现值**: 域改由 gild 给出 (`secucategory==74` ∩ 主板), 池 = **7,042 列 × 5,445 交易日**; 下列 6,0xx 系列数字为 0.3.38 FMP 自建身份轴时代的实测, 保留作沿革。 |
+| **★ 池层行情 (0.3.38, 下游唯一入口)** | `fmp_us_acs_eod_mdl_1d_{open,high,low,close,volume}` | 全量 | 官方 US session 轴, ann_date==biz_date | 清洗链投影到可建模池 + 统一支持区间 `[max(listedDate, 轴起点), delistedDate]`。as-traded 名义价, **未复权** | **BUILT / PASS**: 5,445×6,053; 四价与成交量掩码在全部 6,053 只上**逐字节一致**; 有效 bar 落在支持区间外 **0**; 零 bar 的列 **0**; 有效 bar 17,761,170 → 17,733,... (相比全轴池内少的 26,956 bar 即退市后 bar, 712 只) ★ **0.3.41 现值**: 域改由 gild 给出 (`secucategory==74` ∩ 主板), 池 = **7,042 列 × 5,445 交易日**; 下列 6,0xx 系列数字为 0.3.38 FMP 自建身份轴时代的实测, 保留作沿革。 |
 | **★ 池层支持区间掩码 (0.3.38)** | `fmp_us_acs_eod_mdl_1d_is_active` | 全量 | 同上 | 1/0 掩码, 「每只标的有效期一致」这条契约的载体; 与四价 NaN 边界一致, 但不含个别停牌日的 bar 级缺失 | **BUILT / PASS**: 支持区间 stock-days 18,673,237 / 32,958,585 (56.7%) |
-| **★ 池层全收益因子 (0.3.38)** | `fmp_us_acs_eod_mdl_1d_total_return_adj_factor` | 全量 | 同上 | 与全轴版同一套 split×分红累乘逻辑, 但**分母改用池约束 close** (用户 2026-09-03 裁定) —— 支持区间外的分红事件因此取不到分母而不计入。消费层用 `池层名义价 × 本因子` 得复权价 | **BUILT / PASS**: 复权日收益 std **0.0431**, max **+998.08%**, min −97.79%, `\|r\|>1000%` **0**; 首值锚定 = 1.0 (6,053/6,053) |
+| **★ 池层全收益因子 (0.3.38)** | `fmp_us_acs_eod_mdl_1d_total_return_adj_factor` | 全量 | 同上 | 与全轴版同一套 split×分红累乘逻辑, 但**分母改用池约束 close** (用户 2026-09-03 裁定) —— 支持区间外的分红事件因此取不到分母而不计入。消费层用 `池层名义价 × 本因子` 得复权价 | **BUILT / PASS**: 复权日收益 std **0.0431**, max **+998.08%**, min −97.79%, `\|r\|>1000%` **0**; 首值锚定 = 1.0 (6,053/6,053) ★ **0.3.41 现值**: 域改由 gild 给出 (`secucategory==74` ∩ 主板), 池 = **7,042 列 × 5,445 交易日**; 下列 6,0xx 系列数字为 0.3.38 FMP 自建身份轴时代的实测, 保留作沿革。 |
 | **★ 池层日度市值 (0.3.38)** | `fmp_us_acs_mkt_cap_mdl_1d_market_cap` | 全历史 | 同上 | 清洗市值投影到池 + 同一支持区间, 结构与行情完全一致。**只读诊断, 不得用于生成信号** (居中窗含有意前视)。★ provider 侧 `historical-market-capitalization` 单次响应硬上限 5,000 行且**静默丢弃最早部分**, 旧的单请求写法使 1,917 只标的早期市值被削掉 (1,664 只起点被统一顶到 2006-08-22); 已改按 8 年窗分段拉取, 窗内撞上限即报错 | **待重建** (市值 raw 补拉中) |
+| **★ 池层链标识 (0.3.41)** | `fmp_us_acs_eod_mdl_1d_chain_index` | 全量 | 官方 US session 轴, ann_date==biz_date | 逐 bar 标识该 bar 属于该 ticker 的第几条链 (gild `1201 代码变更`切段 + `[ipo, delist]` 夹取后, 同一 ticker 可对应多个互不相干主体)。**保留全部链, 不取最长** (用户 2026-09-03 裁定); 消费端按 PIT 取值 | **BUILT / PASS**: 118 只多链 ticker; 链间隔 min 55 / p50 410 / max 1,635 交易日; `WEEKLY_LOOKBACK=150` 下全 finite 且跨链的样本 **0 个** (间隔内 `is_active==0` → 价格 NaN → 被 `isfinite(window).all()` 门否决), 故无需额外守卫 |
+| **★ 池层逐 bar 上市/退市 (0.3.41)** | `fmp_us_acs_eod_mdl_1d_{ipo_days,delist_days}` | 全量 | 同上 | 回测处理组合内上市/退市所需 (用户 2026-09-03 要求)。**逐 bar 给出该 bar 所属链自己的区间端点**, 非该实体最早挂牌日 —— 后者与掩码边界矛盾 (0.3.40 曾如此)。float32 存 1970-01-01 起的天数 (float32 对 ~20,000 精确; datetime64 铺满全轴约 1 GB 且 NaT 过 parquet 不稳) | **BUILT / PASS**: 与 `is_active` 边界不一致数 **0**。★ 取代 0.3.40 的静态表 `fmp_us_acs_eod_mdl_static_{ipo,delist}_date` 与 `gild_us_eq_stock_static_{ipo,delist}_date` (静态形态无法表达一 ticker 多套区间, 已退役) |
 | ~~清洗全收益四价~~ **(0.3.37 退役)** | ~~`fmp_us_acs_eod_clean_1d_{open,high,low,close}_total_return_adj`~~ | - | - | **matrix 不做业务的事情**: 复权改由消费层执行 —— factor 读清洗名义四价 × `..._total_return_adj_factor`, 数值等价。matrix 与类产出均已删除 | **BUILT / PASS**：19,706,846 点四价同时有效；OHLC 序关系零违反；`close == 清洗名义价 × 因子` 最大偏差 1.176e-07 |
 | OHLCVA-V (legacy) | `fmp_us_acs_eod_1d_volume_actual` ← `fmp_us_acs_eod_nominal_1d_volume` | 全量 | 对齐 full close 的日期/证券轴 | 当日真实成交股数，不是代理；不乘 cash factor；不得以 FMP full volume 代替 | **BUILT / FULL DQ + FORMULA PASS**：5,445×7,869；20,195,258 个可比点与 nominal volume 逐点误差 0 |
 | 历史 amount proxy artifact | `fmp_us_acs_eod_1d_amount_ohlc4_cash_total_return_adj_proxy` | - | 非源生 amount；0.3.13 起不属于特征、pack、DQ 或启动门 | **LEGACY AUDIT ONLY / NON-TRAINING** |
@@ -712,6 +715,47 @@ abcm 现值: `num_leaves=200, min_data_in_leaf=1000, subsample=0.5, colsample_by
 **对照实验 (照搬 abcm 现成设计)**: abcm `cmd_fit` 有 `--alpha-only` 变体 (只喂 16 alpha 不含 risk)。美股 alpha 增量近乎为零而 risk 主导, 此对照可直接回答"树能否从 risk 头榨出 alpha 之外的信息" —— 若 alpha-only ≈ all-32 则不能, 若 all-32 显著更优则支撑"Stage-1 转 risk 模型 + Stage-2 树"的整体设想。
 
 ## 11 版本记录
+
+- `0.3.41` (2026-09-03): **掩码职能完全交给 gild, FMP 只出价格; 多链 ticker 保留全部区间按 PIT 消费**。
+  **① 清洗规则 R1 关闭** (用户裁定 "R1 就关掉, FMP 只提供价格, gild 提供掩码")。R1 = `date < listedDate` → NaN,
+  以 FMP 的 `listedDate` 作上市日。问题在于 FMP 对分拆 / 改名后的实体只登记**新实体**的挂牌日, 于是把该 ticker
+  更早的真实历史整段判成"上市前"。实测过度截断 **252,451 bar / 1,137 只**, 典型: `CR` (Crane Co.) 有 1936-10-26
+  起的连续行情, 却因 FMP 把 2023 年分拆后的 Crane Company 挂牌日当作上市日而被削到 2023 起; `IIVI` (→ COHR 改名)
+  / `SNA` / `AA` 同类。自此上市与退市边界**唯一来自 gild**: `secucategory==74 普通股` ∩ `secumarket ∈ {76,77,78}`
+  主板, 区间由 `1201 代码变更`事件切段并被 `[ipo, delist]` 夹取, 载体是池层 `fmp_us_acs_eod_mdl_1d_is_active`。
+  FMP 退回到只提供四价 / 成交量 / 分红 / 股权事件。`drop_pre_listed` 在 `us_acs_quote_clean.py` 内恒 False,
+  结构与上述证据保留在注释中以备回溯 (不删代码, 便于将来对照)。
+  **② 多链 ticker 保留全部链, 不取最长** (用户裁定 "不要取最长链, 而是一个 ticker 有两套 ipo 和 delist 信息,
+  在逐 bar 回测和构建 factor 时按照 PIT 信息来取对应信息")。gild 侧切段后一个 ticker 可能对应多个互不相干的主体
+  —— 改名、借壳, 以及**退市后 ticker 被无关公司复用**: `ABX` 上 Barrick Gold 与 Abacus Life 相隔 2,554 天,
+  `AGC` (Advent Claymore → Grab) 827 天, `ADPT` 780 天, `GOLD` 207 天。0.3.40 的"取最长段"会把另一主体的历史
+  整段丢弃。本版全部保留, 新增逐 bar `fmp_us_acs_eod_mdl_1d_chain_index` 标识该 bar 属于哪条链, 并让
+  `ipo_days` / `delist_days` 逐 bar 给出**该链自己的**区间端点 (而非该实体最早的挂牌日 —— 后者会与掩码边界矛盾,
+  0.3.40 曾如此, 修正后边界不一致数 = 0), 消费端按 PIT 取值。
+  **跨链污染实测为 0**: 118 只多链 ticker、30 个两侧都有价格的边界, 链间隔 min **55** / p50 410 / max 1,635 交易日;
+  间隔内 `is_active==0` 故四价为 NaN, 而特征窗要求 `isfinite(window).all()`, 因此任何跨链窗口都会被自动否决。
+  按 `WEEKLY_LOOKBACK=150` 逐 ticker 滚动实测, 全 finite 且 `chain_index` 有变化的样本 **0 个** (daily 路径
+  `DAILY_LOOKBACK=30` + ffill 5 与 `LONG_HORIZON=20` 更远小于 55), 故**不引入额外的 chain 守卫**。
+  **③ gild 校验修复层判据定于收益率口径**, 经三次迭代 (详见 §5 与 `us_acs_modelable.py` 注释):
+  「价位偏差」判据误改 **311,074 bar (池内 1.93%)** —— 根因是 **gild 的美股日行情做过拆股回溯调整**
+  (其 README "无复权信息, OHLCV 为原始价"不准), 两源的比值台阶与 FMP 登记的拆股日精确对齐 (ON 2014-03-11 10:1、
+  HUN 2014-07-04 10:1、SGU 2013-12-23 20:1), 判据把**口径差**当成 FMP 错误; 改用 FMP 自建 split 因子抹平口径更差
+  (偏差标的 375 → 1,746 只, 因该因子只含验证通过的事件, 与 gild 的复权集不同); 现行判据 = **收益不符 + 登记事件
+  排除**, 对任何常数尺度不变故不受两源拆股集差异影响, 且只改被标记 bar 的**收益**、不改价位比例。实测标记
+  **1,818 bar / 19,603,557 (0.0093%)**, 纯口径差标的 (ON/HUN/SGU/J/ARC/CMT/NWFL) 标记数全为 0。四价共用一个
+  由 close 推出的 per-bar 尺度因子, 以免独立修复破坏 OHLC 序关系 (曾因逐字段独立修复产生 105 个 `ohlc_order` DQ 错误)。
+  **④ 池规模** 由 gild 域给出: **7,042 列 × 5,445 交易日** (2005-01-03 → 2026-08-25), 取代 0.3.38 的 6,053。
+  成员判据回到"全轴任意处有非 NaN 价格" (用户裁定: matrix 不只服务本项目, 其他消费周期可能不同, 且
+  `MatrixAdapter` 会按消费截面做 columns PIT 切割, 不存在未来上市标的泄露)。
+  **⑤ 数据质量门实测**: 复权日收益 `|r| > 1000%` **0 处**; 隐含股数日跳变 > 3× 占 **0.0143%**; 池内非普通股 **0**;
+  gild 域外标的 **0**; 池列与 `is_modelable` 完全一致; OHLC 序关系无违反; `pytest tests/test_fmp_us_mdl_*.py` 6 passed;
+  DQ checker **PASS / 0 errors**; `data-preflight` **PASS** (dynamic=6 static=3, 9 个全 partitioned)。
+  **新增 matrix**: `fmp_us_acs_eod_mdl_1d_{chain_index,ipo_days,delist_days}` (池层逐 bar 链与区间端点)。
+  **退役 matrix**: `fmp_us_acs_eod_mdl_static_{ipo,delist}_date` 与 `gild_us_eq_stock_static_{ipo,delist}_date`
+  —— 0.3.40 引入的静态形态无法表达「一个 ticker 多套区间」, 被上面三个逐 bar 表取代。
+  **gild 工具层现行 6 个输出**: `gild_us_eq_stock_{1d_is_active, 1d_ipo_days, 1d_delist_days, 1d_chain_index,
+  static_secu_category, ticker_lineage}`。
+  模型/特征/标签/损失/optimizer/早停口径/费率全部不变。
 
 - `0.3.40` (2026-09-03): **引入聚源 (gild) 作辅助工具层清洗 FMP**。
   **分工** (用户裁定): gild 出身份与时序 (掩码 / ipo / delist / ticker 转换字典 / 价格校验源), FMP 出价格与事件 (四价 / 分红 / 股权 → adjfactor)。

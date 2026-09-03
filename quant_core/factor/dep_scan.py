@@ -26,7 +26,15 @@ from pathlib import Path
 from quant_core.runtime.paths import REPO_ROOT
 
 # 字符串常量启发式识别的已知数据源前缀
-KNOWN_SOURCE_PREFIXES = ("ricequant_", "wind_", "gild_", "gogoal_", "temp_")
+# 与 .data/matrix 实际存在的源前缀对齐 (2026-09-03 实测 741 个 matrix 的分布:
+# remote 264 / ricequant 142 / gild 68 / fmp 61 / temp 50 / wind 44 / gogoal 29 /
+# whf 28 / manual 22 / mamba 22 / mac 9 / mkt 2)。**缺前缀的后果是静默丢依赖** ——
+# `fmp_` 此前不在表内, 导致美股 research 的 matrix 既不被 AST 字面量识别, 解析失败时
+# 也不告警, data-align 同步空而无任何提示。
+KNOWN_SOURCE_PREFIXES = (
+    "ricequant_", "wind_", "gild_", "gogoal_", "temp_",
+    "fmp_", "remote_", "whf_", "mamba_", "mac_", "mkt_",
+)
 # 未解析到文件时值得警告的前缀 (其余多为 SPEC 兜底扫出的伪候选, 静默跳过)
 MISSING_WARN_PREFIXES = KNOWN_SOURCE_PREFIXES + ("manual_",)
 
@@ -230,14 +238,24 @@ def resolve_data_deps(
         matched = False
         has_glob = any(ch in name for ch in "*?[")
         for layer, layer_dir in layer_dirs.items():
+            # ★ matrix 自 2026-07-07 改为**目录式单日存储** (`<name>/` 内含年块与热年
+            #   日文件), 单文件 `<name>.parquet` 已不再产生 —— 2026-09-03 实测 741 个
+            #   matrix 全是目录式、单文件式 0 个。只找 `<name>.parquet` 会导致
+            #   resolve_data_deps 恒返回空, 任何 research 的 data-align 都同步不到数据。
+            #   两种形态都要认: 目录优先 (现行), 单文件保留 (历史产物兼容)。
             if has_glob:
                 paths = sorted(layer_dir.glob(f"{name}.parquet"))
+                paths += [p for p in sorted(layer_dir.glob(name)) if p.is_dir()]
             else:
-                paths = [layer_dir / f"{name}.parquet"]
+                paths = [layer_dir / name, layer_dir / f"{name}.parquet"]
+            seen_targets: set[Path] = set()
             for parquet in paths:
-                if not parquet.exists():
+                if not parquet.exists() or parquet in seen_targets:
                     continue
+                seen_targets.add(parquet)
                 matched = True
+                # 目录式: `foo` → stem `foo`, 元数据 `foo.md`; 单文件式: `foo.parquet`
+                # → stem `foo`, 元数据同为 `foo.md`。matrix 名不含点, 两者一致。
                 actual_name = parquet.stem
                 key = (layer, actual_name)
                 dep = resolved.setdefault(

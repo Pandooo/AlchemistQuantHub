@@ -44,7 +44,7 @@ from matrix.fmp.us_acs_quote_clean import build_clean_total_return_views
 # SPEC 0.3.40 起域判定与支持区间整体移交 gild, 以下三个 FMP 轴退出池层依赖 (仍存在,
 # 供审计与市值链使用): fmp_us_security_static_{is_primary_common_non_adr_clean,
 # listed_date, delisted_date}。
-# ★ 池层四价仍消费 clean 版, **不**接 gild 修复层。
+# ★ 池层四价消费 gild 修复层 (收益率判据版); 下面这段记录判据的三次迭代。
 # 曾于 2026-09-03 短暂接过 `fmp_us_acs_eod_repaired_1d_*`, 已回滚: 修复层当时用「价位
 # 偏差」判据, 而实测 **gild 的美股日行情是做过拆股回溯调整的** (其 README 那句"无复权
 # 信息, OHLCV 为原始价"不准) —— FMP/gild 的比值台阶与 FMP 登记的拆股日精确对齐:
@@ -75,8 +75,9 @@ _MODELABLE_AXIS = "fmp_us_security_static_is_modelable"
 # innercode —— 主板过滤后的 listeddate 天然是主板上市日, OTC 期在另一条记录里。
 # 用户 2026-09-03 裁定: "用 gild 作为辅助工具清洗 FMP"。
 _GILD_ACTIVE = "gild_us_eq_stock_1d_is_active"
-_GILD_IPO = "gild_us_eq_stock_static_ipo_date"
-_GILD_DELIST = "gild_us_eq_stock_static_delist_date"
+_GILD_IPO = "gild_us_eq_stock_1d_ipo_days"
+_GILD_DELIST = "gild_us_eq_stock_1d_delist_days"
+_GILD_CHAIN = "gild_us_eq_stock_1d_chain_index"
 _GILD_CATEGORY = "gild_us_eq_stock_static_secu_category"
 
 # 池规模下限: 低于此值说明上游身份轴或清洗价格出了系统性问题, fail-closed
@@ -355,19 +356,33 @@ class FmpUsAcsEodMdlMatrix(BaseMatrix):
             "与四价/成交量的 NaN 边界一致, 但不含个别停牌日的 bar 级缺失",
         ),
         MatrixOutput(
-            "fmp_us_acs_eod_mdl_static_ipo_date",
+            "fmp_us_acs_eod_mdl_1d_ipo_days",
             md_overrides={
-                "matrix_source": "gild_us_eq_stock_static_ipo_date 投到可建模池轴",
-                "transform_desc": "★ 回测用: 该 ticker 的可建仓起点; 与 is_active 左边界严格一致",
-                "extract_snippet": "gild 主板上市日与 ticker 生效日的较晚者",
+                "matrix_source": "gild_us_eq_stock_1d_ipo_days 投到可建模池轴",
+                "transform_desc": (
+                    "★ 回测用 (逐 bar PIT): 当日所在链的上市日, 以距 1970-01-01 的天数存。"
+                    "同 ticker 多主体时每个 bar 给**当日主体**的上市日"
+                ),
+                "extract_snippet": "与 is_active 左边界严格一致; 值跳变 = 主体切换",
             },
         ),
         MatrixOutput(
-            "fmp_us_acs_eod_mdl_static_delist_date",
+            "fmp_us_acs_eod_mdl_1d_delist_days",
             md_overrides={
-                "matrix_source": "gild_us_eq_stock_static_delist_date 投到可建模池轴",
-                "transform_desc": "★ 回测用: 持仓强制清算日; 仍在用则 NaT; 与 is_active 右边界严格一致",
-                "extract_snippet": "gild 退市日或改名离开日",
+                "matrix_source": "gild_us_eq_stock_1d_delist_days 投到可建模池轴",
+                "transform_desc": "★ 回测用 (逐 bar PIT): 当日所在链的终止日 (天数); 未终止为 NaN",
+                "extract_snippet": "持仓强制清算日; 与 is_active 右边界严格一致",
+            },
+        ),
+        MatrixOutput(
+            "fmp_us_acs_eod_mdl_1d_chain_index",
+            md_overrides={
+                "matrix_source": "gild_us_eq_stock_1d_chain_index 投到可建模池轴",
+                "transform_desc": (
+                    "当日所在链的序号。**链号变化 = 该 ticker 换了主体, 不得跨该边界"
+                    "计算收益或前视标签**"
+                ),
+                "extract_snippet": "配合 gild_us_eq_stock_ticker_lineage 查具体 innercode",
             },
         ),
     )
@@ -378,8 +393,9 @@ class FmpUsAcsEodMdlMatrix(BaseMatrix):
         MatrixDependency(ref=_CLEAN_LOW, ref_type="matrix", fields=("low",)),
         MatrixDependency(ref=_CLEAN_VOLUME, ref_type="matrix", fields=("volume",)),
         MatrixDependency(ref=_GILD_ACTIVE, ref_type="matrix", fields=("is_active",)),
-        MatrixDependency(ref=_GILD_IPO, ref_type="matrix", fields=("ipo_date",)),
-        MatrixDependency(ref=_GILD_DELIST, ref_type="matrix", fields=("delist_date",)),
+        MatrixDependency(ref=_GILD_IPO, ref_type="matrix", fields=("ipo_days",)),
+        MatrixDependency(ref=_GILD_DELIST, ref_type="matrix", fields=("delist_days",)),
+        MatrixDependency(ref=_GILD_CHAIN, ref_type="matrix", fields=("chain_index",)),
     )
 
     def build(self, ctx):
@@ -406,21 +422,21 @@ class FmpUsAcsEodMdlMatrix(BaseMatrix):
         views["fmp_us_acs_eod_mdl_1d_is_active"] = pd.DataFrame(
             support.astype("float32"), index=index, columns=pool
         )
-        # ★ 回测需要 ipo/delist 静态表来处理组合内的上市与退市 (用户 2026-09-03):
-        #   建仓可用起点 / 持仓强制清算日。投到池轴, 与 is_active 边界严格一致。
-        snapshot = pd.Index([dates[-1]], name="snapshot")
+        # ★ 回测需要**逐 bar PIT** 的 ipo/delist 来处理组合内的上市与退市
+        #   (用户 2026-09-03: "一个 ticker 有两套 ipo 和 delist 信息, 在逐 bar 回测和
+        #   构建 factor 时按照 PIT 信息来取对应信息")。ABX 上 Barrick 与 Abacus Global
+        #   两条链都保留在同一列, 各自 bar 携带各自的日期; `chain_index` 跳变即主体切换。
         for name, ref in (
-            ("fmp_us_acs_eod_mdl_static_ipo_date", _GILD_IPO),
-            ("fmp_us_acs_eod_mdl_static_delist_date", _GILD_DELIST),
+            ("fmp_us_acs_eod_mdl_1d_ipo_days", _GILD_IPO),
+            ("fmp_us_acs_eod_mdl_1d_delist_days", _GILD_DELIST),
+            ("fmp_us_acs_eod_mdl_1d_chain_index", _GILD_CHAIN),
         ):
-            src = ctx.load_matrix(ref)
-            if src.empty:
-                raise MatrixBuildError(f"{ref} 为空")
-            row = src.iloc[-1].reindex(pool)
+            src = _as_biz_frame(ctx.load_matrix(ref, keep_ann=True), ref)
+            view = src.reindex(index=dates).reindex(columns=pool)
+            values = view.to_numpy(dtype="float64", copy=True)
+            values[~support] = np.nan
             views[name] = pd.DataFrame(
-                [pd.to_datetime(row.to_numpy(), errors="coerce")],
-                index=snapshot,
-                columns=pd.Index(pool, name="symbol"),
+                values.astype("float32"), index=index, columns=pool
             )
         return views
 
