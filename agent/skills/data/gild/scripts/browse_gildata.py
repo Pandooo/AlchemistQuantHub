@@ -25,8 +25,11 @@ import sys
 import time
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-RAW_DIR = PROJECT_ROOT / "skills" / "gild" / "references" / "_raw"
+# parents[1] = skill 根 (agent/skills/data/gild); 不从 parents[3] 重拼
+# "skills/gild/..." —— 那是 data/ 域层插入前的旧布局, 会写到
+# agent/skills/skills/gild/ 这个游离目录去。
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+RAW_DIR = SKILL_ROOT / "references" / "_raw"
 
 BASE_URL = "https://dd.gildata.com"
 PRODUCT_ID = 8  # JYDB
