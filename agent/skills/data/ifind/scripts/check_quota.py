@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 # 确保项目根目录在 sys.path 中
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 

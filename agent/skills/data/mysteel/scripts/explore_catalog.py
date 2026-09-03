@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 # 项目根目录
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
 import pandas as pd

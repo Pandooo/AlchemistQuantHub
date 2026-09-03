@@ -44,8 +44,6 @@ import json
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(PROJECT_ROOT))
 
 CDP_URL = "http://localhost:9222"
 SEARCH_API = "https://quantapi.10jqka.com.cn/quantapigw/macro_service/search/associate"
