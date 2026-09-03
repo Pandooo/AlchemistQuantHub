@@ -102,6 +102,19 @@ def build(summary: dict, variant: str | None = None) -> str:
             f'<span class="ep">σ {fnum(a["best_r2_std"], 4)} · n={a["n_done"]}/{a["n_total"]}</span></td>'
         )
 
+    # 各年验证集/训练集有效天数 (同年各 seed 相同) —— 用于判断 R² 年际差异
+    # 有多少来自验证样本量而非模型质量
+    days_cells = []
+    for y in years:
+        per = years_map.get(y, {})
+        vd = next((r.get("val_days") for r in per.values() if r.get("val_days")), None)
+        td = next((r.get("train_days") for r in per.values() if r.get("train_days")), None)
+        days_cells.append(
+            f'<td class="cell days">'
+            f'<span class="r2">{vd if vd else "—"}</span>'
+            f'<span class="ep">训练 {td if td else "—"}</span></td>'
+        )
+
     # ── 冷 / 热启动对比 ──
     def stat(rs, key):
         vals = [r[key] for r in rs if isinstance(r.get(key), (int, float))]
@@ -244,6 +257,9 @@ td.cell.empty,td.cell.agg{{background:var(--raised)}}
 td.cell.empty::before,td.cell.agg::before{{display:none}}
 td.cell .na{{font-family:var(--mono);font-size:10.5px;color:var(--muted)}}
 tr.agg-row th.seed,td.cell.agg{{background:var(--raised);border-top:2px solid var(--line)}}
+tr.days-row th.seed,td.cell.days{{background:var(--raised)}}
+td.cell.days::before{{display:none}}
+td.cell.days .r2{{color:var(--muted);font-size:12.5px}}
 td.cell.agg .r2{{color:var(--accent-ink)}}
 
 /* 冷热对比 */
@@ -316,11 +332,12 @@ footer code{{font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}}
     <h2>验证集 faithful R² 矩阵</h2>
     <p class="lede">年份是 walk-forward 的真实推进方向，非任意排序。每格底部细线标出
     <b>best epoch 在整段训练中的位置</b> —— 冷启动的标记在中后段，热启动的贴在最左端，
-    这正是两者早停轮数差 2.6 倍的成因。虚线框与右上角圆点表示该格仍在训练。</p></div>
+    这正是两者早停轮数差 2.6 倍的成因。虚线框与右上角圆点表示该格仍在训练。末行给出各年验证集有效天数 —— R² 的年际差异有一部分来自验证样本量本身，不全是模型质量。</p></div>
   <div class="scroll"><table class="mx">
     <thead><tr><th>seed</th>{head}</tr></thead>
     <tbody>{''.join(body_rows)}
       <tr class="agg-row"><th class="seed">跨 seed 均值</th>{''.join(agg_cells)}</tr>
+      <tr class="days-row"><th class="seed">验证集天数</th>{''.join(days_cells)}</tr>
     </tbody>
   </table></div>
 </section>
