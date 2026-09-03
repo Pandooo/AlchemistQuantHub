@@ -99,7 +99,13 @@ def scan_ast_matrix_dep_candidates(
                     8 <= len(value) <= 180
                     and re.fullmatch(r"[a-z][a-z0-9_]*", value)
                     and any(value.startswith(prefix) for prefix in KNOWN_SOURCE_PREFIXES)
-                    and any((layer_dir / f"{value}.parquet").exists() for layer_dir in layer_dirs.values())
+                    # matrix 自 2026-07-07 改为目录式单日存储; 只查扁平 <name>.parquet
+                    # 会让本分支对全部 matrix 判 False (整条 string_constant 路径变死代码)。
+                    and any(
+                        (layer_dir / f"{value}.parquet").exists()
+                        or (layer_dir / value).is_dir()
+                        for layer_dir in layer_dirs.values()
+                    )
                 ):
                     add_dep_candidate(candidates, value, source="ast.string_constant")
                 continue
