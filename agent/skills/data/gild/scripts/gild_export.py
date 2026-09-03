@@ -372,39 +372,289 @@ LEFT JOIN {T('CT_SystemConst')} cst_cur    ON cst_cur.DM = b.currency_unit AND c
 ORDER BY b.secu_code"""
 
 
+# ── 美股 (US_*) ───────────────────────────────────────────────────────────────
+# 聚源美股库分组: 基本资料(157) / 行情交易(159) / 融资分红(160) / 公司行为(4065)
+#
+# 全类别口径 (2026-09-03 起): 不再过滤 SecuCategory —— 普通股74 / ADR75 / 优先股55 /
+#   ETF62 / 临时证券78 / GDR101 / 其他DR 201-208 全量收录, 消费端按 secucategory 列自行过滤。
+# 主键纪律: secucode 会被退市公司复用 (主表 1.8k 行重复), innercode 才是稳定主键,
+#   所有美股表一律导出 innercode; 关联历史行情/事件必须用 innercode。
+# 市场范围: US_SecuMain 是"美国等境外市场"主表, 含约 700 行非美交易所证券
+#   (新加坡/台湾/澳洲等)。不在 SQL 层裁剪, 保留 secumarket 列供下游过滤
+#   (美国市场: 76-AMEX / 77-NASDAQ / 78-NYSE / 79-其他 / 91-OTCBB / 92-OtherOTC /
+#    360-NYSE Arca / 370-BATS / 420/430/440 / 460-OTC)。
+
+
 def _sql_us_stock_basic():
-    """美股证券主表 (US_SecuMain, 普通股+ADR, NYSE/AMEX/NASDAQ)。"""
+    """美股证券主表 (US_SecuMain, table_id=896, 全证券类别, 1899 至今)。"""
     return f"""
-SELECT sm.InnerCode, sm.SecuCode, sm.EngName, sm.ChiName, sm.SecuAbbr,
+SELECT sm.InnerCode, sm.SecuCode, sm.EngName, sm.ChiName, sm.SecuAbbr, sm.ChiSpelling,
     sm.SecuCategory,
     cst_cat.MS AS secu_category_name,
     sm.SecuMarket,
     cst_mkt.MS AS secu_market_name,
     sm.ListedSector,
+    cst_sec.MS AS listed_sector_name,
     sm.ListedDate, sm.DelistingDate,
     sm.ListedState,
     cst_st.MS AS listed_state_name,
-    sm.CompanyCode, sm.ISIN
+    sm.CompanyCode, sm.ISIN,
+    sm.InsertTime, sm.UpdateTime
 FROM {T('US_SecuMain')} sm
 LEFT JOIN {T('CT_SystemConst')} cst_cat ON cst_cat.DM = sm.SecuCategory AND cst_cat.LB = 1177
 LEFT JOIN {T('CT_SystemConst')} cst_mkt ON cst_mkt.DM = sm.SecuMarket AND cst_mkt.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_sec ON cst_sec.DM = sm.ListedSector AND cst_sec.LB = 207
 LEFT JOIN {T('CT_SystemConst')} cst_st ON cst_st.DM = sm.ListedState AND cst_st.LB = 1176
-WHERE sm.SecuCategory IN (74, 75)
 ORDER BY sm.SecuCode"""
 
 
 def _sql_us_stock_quote_1d():
-    """美股日行情 (US_DailyQuote, 1990至今, 仅普通股)。"""
+    """美股日行情 (US_DailyQuote, table_id=903, 全证券类别, 1990 至今).
+
+    对比旧版: 去掉 SecuCategory=74 过滤, 补 innercode / secucategory /
+    avgprice / changeof / epsttm / shareost 六列。口径变更后需全量重导。
+    """
     return f"""
-SELECT sm.SecuCode, sm.SecuMarket,
+SELECT sm.InnerCode, sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
     q.TradingDay, q.Open, q.High, q.Low, q.Close,
-    q.PrevClosePrice, q.Volume, q.TurnoverValue,
-    q.ChangePCT, q.MarketCap
+    q.PrevClosePrice, q.AvgPrice,
+    q.Volume, q.TurnoverValue,
+    q.ChangeOF, q.ChangePCT,
+    q.EPSTTM, q.MarketCap, q.ShareOST
 FROM {T('US_DailyQuote')} q
 JOIN {T('US_SecuMain')} sm ON q.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 74
-  AND EXTRACT(YEAR FROM q.TradingDay) = :year
+WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, sm.SecuCode"""
+
+
+def _sql_us_company_info():
+    """美股公司概况 (US_CompanyInfo, table_id=895, 日更新).
+
+    clob 取舍: 中文业务简介 BusinessDcrp 为 varchar2(3000) 直取;
+    中文公司简介 BriefIntroText 是 clob, 用 DBMS_LOB.SUBSTR 截 3000 字符转 varchar2;
+    英文 clob (BusinessDcrpEng / BriefIntroTextEng) 体积大且中文研究场景价值低, 不导出。
+    """
+    return f"""
+SELECT ci.CompanyCode, ci.EngName, ci.EngNameAbbr, ci.ChiName,
+    ci.CompanyType,
+    cst_ct.MS AS company_type_name,
+    ci.IfHeadOffice,
+    ci.PEOAddress, ci.PEOCity, ci.PEOState, ci.PEOZip,
+    ci.CountryCode, ci.PEOStatus,
+    ci.PEOTel, ci.Fax, ci.LinkAddress,
+    ci.EstablishmentDate, ci.EstablishmentDatePreci,
+    ci.RegCountry, ci.RegState,
+    ci.BusinessDcrp,
+    DBMS_LOB.SUBSTR(ci.BriefIntroText, 3000, 1) AS brief_intro_text,
+    ci.InsertTime, ci.UpdateTime
+FROM {T('US_CompanyInfo')} ci
+LEFT JOIN {T('CT_SystemConst')} cst_ct ON cst_ct.DM = ci.CompanyType AND cst_ct.LB = 2261
+ORDER BY ci.CompanyCode"""
+
+
+def _sql_us_stock_marking():
+    """美股证券标识 (US_SecuMarking, table_id=2838): 交易币种 / 最新 ADR 比例 / 是否双重上市。"""
+    return f"""
+SELECT mk.InnerCode, sm.SecuCode, sm.SecuMarket,
+    mk.Currency,
+    cst_cur.MS AS currency_name,
+    mk.IfInitialIssue, mk.ADRProportion, mk.NewReportYear,
+    mk.ListedState,
+    cst_st.MS AS listed_state_name,
+    mk.IfDuallisting,
+    mk.InsertTime, mk.UpdateTime
+FROM {T('US_SecuMarking')} mk
+LEFT JOIN {T('US_SecuMain')} sm ON mk.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_cur ON cst_cur.DM = mk.Currency AND cst_cur.LB = 1068
+LEFT JOIN {T('CT_SystemConst')} cst_st ON cst_st.DM = mk.ListedState AND cst_st.LB = 1176
+ORDER BY mk.InnerCode"""
+
+
+def _sql_us_stock_adr_ratio():
+    """美股 ADR 比例变更 (US_ADRRatioChange, table_id=2846, 2019-12-19 至今)。
+
+    ADR 比例变更等同于一次拆并股, 复权计算需与 US_CapEvents 合并考虑。
+    """
+    return f"""
+SELECT ar.InnerCode, sm.SecuCode, sm.SecuMarket,
+    ar.InfoPublDate, ar.CurrentADRRatio, ar.BeforeADRRatio,
+    ar.EffectiveDate, ar.ExpiryDate, ar.IfEffected,
+    ar.InsertTime, ar.UpdateTime
+FROM {T('US_ADRRatioChange')} ar
+LEFT JOIN {T('US_SecuMain')} sm ON ar.InnerCode = sm.InnerCode
+ORDER BY ar.InnerCode, ar.InfoPublDate"""
+
+
+def _sql_us_stock_secu_changes():
+    """美股证券事项变更 (US_SecuChanges, table_id=2171, 1921 至今).
+
+    事项: 1100-上市变更 / 1200-交易要素; 类别: 1101-上市状态变更 /
+    1201-证券代码变更 / 1202-ADR兑换比例变更。
+    枚举描述直接用表自带的 EventDes / EventTypeDes (LB=2130 需 IVALUE 区分
+    Event 与 EventType, 不做 CT_SystemConst JOIN 以免行重复)。
+    """
+    return f"""
+SELECT sc.InnerCode, sm.SecuCode, sm.SecuMarket,
+    sc.InfoPublDate, sc.InfoSource, sc.InfoSourceDes,
+    sc.Event, sc.EventDes,
+    sc.EventType, sc.EventTypeDes,
+    sc.BeforeChange, sc.AfterChange, sc.ChangeCause,
+    sc.EffectiveDate, sc.ExpiryDate, sc.IfEffected,
+    sc.InsertTime, sc.UpdateTime
+FROM {T('US_SecuChanges')} sc
+LEFT JOIN {T('US_SecuMain')} sm ON sc.InnerCode = sm.InnerCode
+ORDER BY sc.InnerCode, sc.EffectiveDate"""
+
+
+def _sql_us_company_changes():
+    """美股公司事项变更 (US_CompanyChanges, table_id=2172).
+
+    覆盖: 中概股全部历史, 其余公司追溯到 2017 年。
+    事项 1300-公司名称变更 / 1400-公司地址变更 / 9900-其他变更。
+    """
+    return f"""
+SELECT cc.CompanyCode, ci.EngName AS company_eng_name,
+    cc.InfoPublDate, cc.InfoSource, cc.InfoSourceDes,
+    cc.Event, cc.EventDes,
+    cc.EventType, cc.EventTypeDes,
+    cc.BeforeChange, cc.AfterChange, cc.ChangeCause,
+    cc.EffectiveDate, cc.ExpiryDate, cc.IfEffected,
+    cc.InsertTime, cc.UpdateTime
+FROM {T('US_CompanyChanges')} cc
+LEFT JOIN {T('US_CompanyInfo')} ci ON cc.CompanyCode = ci.CompanyCode
+ORDER BY cc.CompanyCode, cc.EffectiveDate"""
+
+
+def _sql_us_stock_code_rel():
+    """美股代码关联 (US_CodeRelationship, table_id=2174, 2008-03-06 至今).
+
+    记录交易所/板块变更前后的 innercode 对应关系 —— 拼接跨市场迁移证券的
+    连续行情序列必须用本表 (RelatedInnerCode 指向变更前的 US_DailyQuote 序列)。
+    """
+    return f"""
+SELECT cr.InnerCode, cr.SecuCode, cr.CompanyCode,
+    cr.CodeDefine,
+    cst_cd.MS AS code_define_name,
+    cr.InfoPublDate, cr.InfoSource,
+    cr.SecuMarket, cr.ListedState,
+    cr.RelatedInnerCode, cr.RelatedSecuCode,
+    cr.RelatedMarket, cr.RelatedListedState,
+    cr.EffectiveDate, cr.ExpiryDate, cr.IfEffected,
+    cr.InsertTime, cr.UpdateTime
+FROM {T('US_CodeRelationship')} cr
+LEFT JOIN {T('CT_SystemConst')} cst_cd ON cst_cd.DM = cr.CodeDefine AND cst_cd.LB = 2137
+ORDER BY cr.InnerCode, cr.EffectiveDate"""
+
+
+def _sql_us_stock_ipo():
+    """美股 IPO 发行与上市 (US_IPOIssue, table_id=2839, 2006-07-11 至今).
+
+    募资用途 RaisingPurpose 为 clob, 截 3000 字符。
+    """
+    return f"""
+SELECT ip.InnerCode, ip.SecuCode, sm.SecuMarket,
+    ip.ProspectusPublDate, ip.PricingDate, ip.PayDate,
+    ip.IssueProcess,
+    cst_pr.MS AS issue_process_name,
+    ip.Currency,
+    cst_cur.MS AS currency_name,
+    ip.IssueMethod,
+    cst_im.MS AS issue_method_name,
+    ip.IssueSecuType,
+    ip.IssuePriceCeiling, ip.IssuePriceFloor, ip.PlannedIssuePrice,
+    ip.PlannedIssueVol, ip.PlannedSHSellVol,
+    ip.PlannedProceeds, ip.PlannedNetProceeds,
+    ip.IssuePrice, ip.IssueVol, ip.SHSellVol, ip.OverAllotOption,
+    ip.IPOProceeds, ip.IPONetProceeds,
+    ip.ListedDate,
+    ip.PreparedListExchange,
+    cst_ex.MS AS prepared_list_exchange_name,
+    ip.UnderWriter,
+    ip.RaisingMethod,
+    cst_rm.MS AS raising_method_name,
+    DBMS_LOB.SUBSTR(ip.RaisingPurpose, 3000, 1) AS raising_purpose,
+    ip.InsertTime, ip.UpdateTime
+FROM {T('US_IPOIssue')} ip
+LEFT JOIN {T('US_SecuMain')} sm ON ip.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_pr ON cst_pr.DM = ip.IssueProcess AND cst_pr.LB = 1722
+LEFT JOIN {T('CT_SystemConst')} cst_cur ON cst_cur.DM = ip.Currency AND cst_cur.LB = 1068
+LEFT JOIN {T('CT_SystemConst')} cst_im ON cst_im.DM = ip.IssueMethod AND cst_im.LB = 2253
+LEFT JOIN {T('CT_SystemConst')} cst_ex ON cst_ex.DM = ip.PreparedListExchange AND cst_ex.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_rm ON cst_rm.DM = ip.RaisingMethod AND cst_rm.LB = 1021
+ORDER BY ip.InnerCode"""
+
+
+def _sql_us_stock_dividend():
+    """美股分红 (US_Dividend, table_id=2994, 2015-03-26 至今).
+
+    BonusType: 80-特殊支付 / 490-股票股利(同一证券) / 680-正常现金股利 / 690-有选择权的股利。
+    DividendPS 语义随类型切换: BonusType=490 时是"每 100 股送股股数", 其余类型是"每 1 股股息"。
+    现金分红在此表, 拆并股/送红股在 US_CapEvents —— 复权因子需两表合起来算。
+    """
+    return f"""
+SELECT dv.InnerCode, sm.SecuCode,
+    dv.SecuMarket,
+    cst_mkt.MS AS secu_market_name,
+    dv.BonusType,
+    cst_bt.MS AS bonus_type_name,
+    dv.DirDeciPublDate, dv.RightRegDate, dv.ExRightDate, dv.DividendPayableDate,
+    dv.FiscalYear,
+    dv.DisReportType,
+    cst_rt.MS AS dis_report_type_name,
+    dv.SpecFiscalYearMark,
+    cst_fy.MS AS spec_fiscal_year_mark_name,
+    dv.DividendPS,
+    dv.DividendUnit,
+    cst_du.MS AS dividend_unit_name,
+    dv.InsertTime, dv.UpdateTime
+FROM {T('US_Dividend')} dv
+LEFT JOIN {T('US_SecuMain')} sm ON dv.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_mkt ON cst_mkt.DM = dv.SecuMarket AND cst_mkt.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_bt ON cst_bt.DM = dv.BonusType AND cst_bt.LB = 2309
+LEFT JOIN {T('CT_SystemConst')} cst_rt ON cst_rt.DM = dv.DisReportType AND cst_rt.LB = 2306
+LEFT JOIN {T('CT_SystemConst')} cst_fy ON cst_fy.DM = dv.SpecFiscalYearMark AND cst_fy.LB = 2307
+LEFT JOIN {T('CT_SystemConst')} cst_du ON cst_du.DM = dv.DividendUnit AND cst_du.LB = 1068
+ORDER BY dv.InnerCode, dv.ExRightDate"""
+
+
+def _sql_us_stock_cap_events():
+    """美股资本事件 (US_CapEvents, table_id=2995, 2016-10-27 至今).
+
+    EventType: 100-送红股 / 150-股票拆分或反向拆分。
+    AdjustmentFactor 是聚源给出的调整因子, SharechangeRatioX:Y 是股份变动比例;
+    复杂事件 (一家公司同日发生 2 个以上资本事件) 展开在 ComplexEvents* 系列列。
+    这是美股复权的核心表 —— US_Dividend 只有现金分红, 拆并股/送股在此。
+    """
+    return f"""
+SELECT ce.InnerCode, sm.SecuCode,
+    ce.SecuMarket,
+    cst_mkt.MS AS secu_market_name,
+    ce.EventType,
+    cst_et.MS AS event_type_name,
+    ce.EventCode,
+    ce.PubDate, ce.RightRegDate, ce.EffectiveDate, ce.ExDiviDate, ce.FirstDayONewShare,
+    ce.SharechangeRatioX, ce.SharechangeRatioY, ce.AdjustmentFactor,
+    ce.EventSupplementF, ce.IFComplete,
+    ce.RightsTransferDeadline, ce.RightsLastTradingday,
+    ce.IssuePrice, ce.IssuePriceCurrency,
+    ce.ExRightLastDayPrice, ce.ERLastDayPriceCurr,
+    ce.ExRightsPrice, ce.ExRightsPriceCurr,
+    ce.NumberOfStages, ce.FirstPaymentDate, ce.FirstPaymentAmount,
+    ce.ComplexEventsComp, ce.ComplEveIssBenchmark,
+    ce.ComplexEventsCategoryF,
+    ce.CompEveOShareChgRatioX, ce.CompEveOShareChgRatioY,
+    ce.CompEveOIssuePrice, ce.CompEveOIssuePriceCurr,
+    ce.ComplexEventsCategoryS,
+    ce.CompEveSShareChgRatioX, ce.CompEveSShareChgRatioY,
+    ce.CompEveSIssuePrice, ce.CompEveSIssuePriceCurr,
+    ce.EventSupplementS,
+    ce.RelatedAInnerCode, ce.RelatedBInnerCode, ce.RelatedCInnerCode,
+    ce.InsertTime, ce.UpdateTime
+FROM {T('US_CapEvents')} ce
+LEFT JOIN {T('US_SecuMain')} sm ON ce.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_mkt ON cst_mkt.DM = ce.SecuMarket AND cst_mkt.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_et ON cst_et.DM = ce.EventType AND cst_et.LB = 2264
+ORDER BY ce.InnerCode, ce.ExDiviDate"""
 
 
 def _sql_fund_basic():
@@ -4178,20 +4428,108 @@ DATASETS = {
         "path": "cn_eq_stock_buyback_attach/all",
         "since_col": "a.UpdateTime",
     },
-    # ── 美股 ──
+    # ── 美股 (聚源美股库: 基本资料157 / 行情交易159 / 融资分红160 / 公司行为4065) ──
+    # 全类别口径, 主键统一 innercode (secucode 会被退市公司复用)。
+    # snapshot 表均声明 since_col=UpdateTime, 支持 `-i N` 增量。
+    #
+    # -- 基本资料 (group 157, 7 表全覆盖) --
     "us_stock_basic": {
-        "desc": "美股证券主表 (US_SecuMain, 普通股+ADR, 含NYSE/AMEX/NASDAQ)",
+        "desc": "美股证券主表 (US_SecuMain, 全证券类别, 1899至今)",
         "type": "snapshot",
         "sql_fn": _sql_us_stock_basic,
         "path": "us_eq_stock_basicinfo/all",
-        "basicinfo": True,
+        "since_col": "sm.UpdateTime",
+        "merge_key": ["innercode"],
     },
+    "us_company_info": {
+        "desc": "美股公司概况 (US_CompanyInfo, 地址/成立日/业务简介, 中文 clob 截3000字)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_company_info,
+        "path": "us_eq_company_info/all",
+        "since_col": "ci.UpdateTime",
+        "merge_key": ["companycode"],
+    },
+    "us_stock_marking": {
+        "desc": "美股证券标识 (US_SecuMarking, 交易币种/最新ADR比例/是否双重上市)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_stock_marking,
+        "path": "us_eq_stock_marking/all",
+        "since_col": "mk.UpdateTime",
+        "merge_key": ["innercode"],
+    },
+    "us_stock_adr_ratio": {
+        "desc": "美股ADR比例变更 (US_ADRRatioChange, 2019-12-19至今, 复权相关)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_stock_adr_ratio,
+        "path": "us_eq_stock_adr_ratio/all",
+        "since_col": "ar.UpdateTime",
+        "merge_key": ["innercode", "infopubldate", "effectivedate"],
+    },
+    "us_stock_secu_changes": {
+        "desc": "美股证券事项变更 (US_SecuChanges, 代码/上市状态/ADR比例变更, 1921至今)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_stock_secu_changes,
+        "path": "us_eq_stock_secu_changes/all",
+        "since_col": "sc.UpdateTime",
+        "merge_key": ["innercode", "eventtype", "effectivedate"],
+    },
+    "us_company_changes": {
+        "desc": "美股公司事项变更 (US_CompanyChanges, 名称/地址变更; 中概股全历史+其余2017起)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_company_changes,
+        "path": "us_eq_company_changes/all",
+        "since_col": "cc.UpdateTime",
+        "merge_key": ["companycode", "eventtype", "effectivedate"],
+    },
+    "us_stock_code_rel": {
+        "desc": "美股代码关联 (US_CodeRelationship, 跨市场/板块迁移前后 innercode 对应, 2008至今)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_stock_code_rel,
+        "path": "us_eq_stock_code_rel/all",
+        "since_col": "cr.UpdateTime",
+        "merge_key": ["innercode", "relatedinnercode", "effectivedate"],
+    },
+    # -- 行情交易 (group 159, 1 表) --
     "us_stock_quote_1d": {
-        "desc": "美股日行情 (US_DailyQuote, 普通股, 1990至今)",
+        "desc": "美股日行情 (US_DailyQuote, 全证券类别, 库内全历史, 含均价/EPSTTM/总股本)",
         "type": "by_year",
         "sql_fn": _sql_us_stock_quote_1d,
         "path": "us_eq_stock_quote_1d/{year}",
         "chunksize": 500000,
+        "merge_key": ["innercode", "tradingday"],
+        # 显式起点, 不继承全局 YEAR_START=1990 (那是 A 股导向的默认值)。
+        # 1960 是保守下界: 旧缓存实测 1960-1989 逐年为空 (普通股口径), 全类别口径下
+        # 若 1990 前存在优先股/ADR 行情, 从 1960 起扫才不会漏。空年份只是跳过, 不截断。
+        # 引擎 year_end 默认 = 当前年+1, 上界不设限。
+        "year_start": 1960,
+    },
+    # -- 融资分红 (group 160, 2 表) --
+    "us_stock_dividend": {
+        "desc": "美股分红 (US_Dividend, 除息日/派息日/每股股息, 2015-03-26至今)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_stock_dividend,
+        "path": "us_eq_stock_dividend/all",
+        "since_col": "dv.UpdateTime",
+        # 同一除息日可有多笔派息 (常规+特别股息 / 分期派发), 窄键会误合并 —— 实测 6 列组合 0 重复
+        "merge_key": ["innercode", "bonustype", "exrightdate", "dirdecipubldate", "dividendps", "dividendpayabledate"],
+    },
+    "us_stock_ipo": {
+        "desc": "美股IPO发行与上市 (US_IPOIssue, 发行价/发行量/募资, 2006-07-11至今)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_stock_ipo,
+        "path": "us_eq_stock_ipo/all",
+        "since_col": "ip.UpdateTime",
+        "merge_key": ["innercode"],
+    },
+    # -- 公司行为 (group 4065, 1 表; 复权刚需, 与 US_Dividend 配套) --
+    "us_stock_cap_events": {
+        "desc": "美股资本事件 (US_CapEvents, 拆并股/送红股+调整因子, 2016-10-27至今)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_stock_cap_events,
+        "path": "us_eq_stock_cap_events/all",
+        "since_col": "ce.UpdateTime",
+        # 同一事件可有多次公告修订 (pubdate 不同, 除权日/调整因子相同) —— 实测 5 列组合 0 重复
+        "merge_key": ["innercode", "eventcode", "exdividate", "pubdate", "eventtype"],
     },
     "cm_fut_variety": {
         "desc": "商品期货品种规格 (Fut_FuturesContract, 国内五大交易所)",
@@ -4667,11 +5005,11 @@ def export_by_year(engine, name, dataset, staging, year_start, year_end, dry_run
     chunksize = dataset.get("chunksize")
     results = []
 
+    print(f"  年份范围: [{year_start}-{year_end}]")
+
     if dry_run:
         print(f"  [DRY-RUN] SQL (per year):\n{sql_template[:500]}...")
         return [(dataset["path"].format(year="YYYY") + ".parquet", 0)]
-
-    print(f"  年份范围: [{year_start}-{year_end}]")
     empty_streak = 0
     for year in range(year_start, year_end + 1):
         rel_path = dataset["path"].format(year=year) + ".parquet"
@@ -4905,7 +5243,8 @@ def main():
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
-    parser.add_argument("--year-start", type=int, default=YEAR_START)
+    parser.add_argument("--year-start", type=int, default=None,
+                        help=f"起始年份 (默认: 数据集自身声明的 year_start, 否则 {YEAR_START})")
     parser.add_argument("--year-end", type=int, default=YEAR_END)
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL")
     parser.add_argument("--incremental", "-i", type=int, nargs="?", const=10,
@@ -4941,7 +5280,8 @@ def main():
     if is_incr:
         print(f"  模式: 增量 (最近 {args.incremental} 天)")
     else:
-        print(f"  年份: {args.year_start}-{args.year_end}")
+        _ys_show = args.year_start if args.year_start is not None else "各数据集自定"
+        print(f"  年份: {_ys_show}-{args.year_end}")
     print(f"  分片: {args.max_mb} MB")
     print("=" * 60)
 
@@ -4977,7 +5317,9 @@ def main():
             elif ds["type"] == "snapshot":
                 results = export_snapshot(engine, key, ds, STAGING_DIR, args.dry_run)
             elif ds["type"] == "by_year":
-                ys = max(args.year_start, ds.get("year_start", args.year_start))
+                ds_ys = ds.get("year_start", YEAR_START)
+                # 用户显式传 --year-start 才收窄; 否则完全尊重数据集声明的起点
+                ys = ds_ys if args.year_start is None else max(args.year_start, ds_ys)
                 results = export_by_year(engine, key, ds, STAGING_DIR,
                                          ys, args.year_end, args.dry_run)
             else:

@@ -77,6 +77,59 @@ produces:
 
 ---
 
+## 🇺🇸 P0 — 美股口径必读 (2026-09-03 对接)
+
+聚源美股库 (product 105) 已对接 **基本资料(157) 7 表 + 行情交易(159) 1 表 + 融资分红(160) 2 表 + 公司行为(4065) 1 表**，共 11 个数据集。完整表映射见 `references/tables_us_stock.md`。
+
+### 三条硬约束
+
+1. **secucode 不是主键** — 美股退市 ticker 会被新发行人复用 (主表实测 1,848 行重复)。所有美股表 unique_key 一律以 **`innercode`** 打头，跨表关联/拼历史行情必须用 innercode，secucode 只作展示。
+
+2. **US_SecuMain 不等于美股** — 主表是"美国等境外市场"，含约 700 行非美交易所证券 (新加坡/台湾/澳洲等)，且 69,930 行中 OTC 占 48,053 行 (69%)。SQL **不在库侧裁剪市场**，保留 `secumarket` 列由消费端过滤：严格三大主板用 `secumarket IN (76, 77, 78)` (AMEX/NASDAQ/NYSE)，在市约 5,500 只。
+
+3. **没有现成复权因子表** — `US_DailyQuote` 是未复权行情，聚源美股库无 `HK_AdjustingFactor` / `QT_StockAdjustFactor` 的对应物。自建复权需三表合并：`US_Dividend` (现金分红, 2015-03-26起) + `US_CapEvents` (拆并股/送红股 + AdjustmentFactor, 2016-10-27起) + `US_ADRRatioChange` (ADR比例, 2019-12-19起)。**行情从 1990 年起而事件表最早 2015 年 —— 2015 年前的美股复权聚源做不了，长历史需 CRSP / FMP。**
+
+### 全类别口径
+
+`us_stock_basic` 与 `us_stock_quote_1d` **不过滤 SecuCategory** (2026-09-03 口径变更)：普通股74 / ADR75 / 优先股55 / ETF62 / 临时证券78 / GDR101 / 其他DR 201-208 全收，消费端按 `secucategory` 列自行过滤。
+
+> ⚠️ 旧缓存是 `SecuCategory=74` (行情) 与 `IN (74,75)` (主表) 的窄口径且缺 6 列，**口径变更后必须全量重导，不能只跑 `-i N` 增量**。
+
+### 实测落地状态 (2026-09-03)
+
+**7/11 有数据**: quote_1d (3435万行, 1990-2026 连续) / dividend (19.4万) / basicinfo (11.6万) / marking (4.9万) / secu_changes (1.7万) / cap_events (7,909) / code_rel (649)。
+**4/11 本聚源实例无数据** (导出 0 行, 代码与注册均保留待回灌): `us_company_info` / `us_company_changes` / `us_stock_adr_ratio` / `us_stock_ipo`。
+
+> 两处主键实测校正 (窄键把真实数据误判为重复): `dividend` 需加 `dirdecipubldate+dividendps+dividendpayabledate`
+> (同一除息日多笔派息); `cap_events` 需加 `pubdate+eventtype` (同一事件多次公告修订, 消费取最新 pubdate)。
+> 详见 `references/tables_us_stock.md`。
+
+### 全量口径 (无主观日期截断)
+
+10 个 snapshot 表 SQL **零 WHERE**, 库里有多少导多少; 唯一按年切片的 `us_stock_quote_1d` 区间为 `[1960, 当前年+1]`。
+
+> ⚠️ 全局 `YEAR_START = 1990` 是 **A 股导向的默认值**, 原调用点 `ys = max(args.year_start, ds.year_start)`
+> 使它成为所有 by_year 数据集的硬下界 —— 数据集声明的更早起点会被静默抬高。2026-09-03 已修复为
+> "用户未显式传 `--year-start` 时以 dataset 声明为准"。**新增 by_year 数据集时务必显式声明 `year_start`,
+> 不要默认继承 1990。**
+>
+> 仍受此默认影响、尚未处理的数据集: `hk_stock_quote_1d` (字典 1980 起, 实导 1990, 缺 10 年)、
+> `exec_holdings` (字典 1989 起, 实导 1990, 缺 1 年) —— 补齐需重导对应数据集, 待用户决策。
+
+### 语义陷阱
+
+- `US_Dividend.DividendPS` 含义随 `BonusType` 切换：**490-股票股利时是"每 100 股送股股数"**，其余类型才是"每 1 股现金股息" —— 直接求和算股息率会把送股混进现金分红。
+- `US_DailyQuote.TurnoverValue` 单位是**万**；`AvgPrice` = 成交额/成交量。
+- 跨市场/板块迁移的证券，连续行情要用 `US_CodeRelationship.RelatedInnerCode` 拼接。
+- `US_CapEvents` 复杂事件 (同日 ≥2 个资本事件) 明细在 `ComplexEvents*` / `CompEveO*` / `CompEveS*` 列，只读 `SharechangeRatioX/Y` 会漏。
+
+### Agent 硬约束
+
+- 新增美股数据集时，SQL 一律 `LEFT JOIN US_SecuMain` 带出 innercode + secucode + secumarket，并在 DATASETS 声明 `since_col` (UpdateTime) 与 `merge_key` (innercode 打头)。
+- 美股表**无 STIB 概念**，不要套用 `stib_sql_fn`。
+
+---
+
 ## 增量更新模式 (-i N)
 
 `gild_export.py` 支持增量模式，只导出最近 N 天的数据，用于日常/定期维护（无需全量重出大包）。
@@ -198,6 +251,7 @@ print(f'STIB 行: {stib.sum()} / {len(df)}')
    - `references/tables_index.md` — 指数相关表
    - `references/tables_macro.md` — 宏观/利率相关表
    - `references/tables_hk_stock.md` — 港股相关表 (基本信息/行情/财务)
+   - `references/tables_us_stock.md` — 美股相关表 (基本资料/行情/融资分红/公司行为)
 4. 已有映射 → Phase 3；未覆盖 → Phase 2
 
 ### Phase 2: 数据字典探索
@@ -275,6 +329,17 @@ data_sources:
 | 港股指数成分进出 | 152 | 港股指数 | HK_IndexComponent | hk_index_members |
 | 港股指数成分权重 | 152 | 港股指数 | HK_IndexCPsWeight | — (未对接, SQL 已备) |
 | 可转债基本信息+到期日+转股期 | 167 | 可转债信息 | Bond_ConBDBasicInfo (757) + Bond_Code (802) | bond_convert_basic (待落地) |
+| 美股证券主表 (全类别) | 157 | 美股基本资料 | US_SecuMain (896) | us_stock_basic |
+| 美股公司概况 | 157 | 美股基本资料 | US_CompanyInfo (895) | us_company_info |
+| 美股证券标识 (币种/ADR比例) | 157 | 美股基本资料 | US_SecuMarking (2838) | us_stock_marking |
+| 美股ADR比例变更 | 157 | 美股基本资料 | US_ADRRatioChange (2846) | us_stock_adr_ratio |
+| 美股证券事项变更 (代码/上市状态) | 157 | 美股基本资料 | US_SecuChanges (2171) | us_stock_secu_changes |
+| 美股公司事项变更 (名称/地址) | 157 | 美股基本资料 | US_CompanyChanges (2172) | us_company_changes |
+| 美股代码关联 (跨市场迁移) | 157 | 美股基本资料 | US_CodeRelationship (2174) | us_stock_code_rel |
+| 美股日行情 | 159 | 美股行情交易 | US_DailyQuote (903) | us_stock_quote_1d |
+| 美股分红 (除息日/每股股息) | 160 | 美股融资分红 | US_Dividend (2994) | us_stock_dividend |
+| 美股IPO发行与上市 | 160 | 美股融资分红 | US_IPOIssue (2839) | us_stock_ipo |
+| 美股资本事件 (拆并股/送红股) | 4065 | 美股公司行为 | US_CapEvents (2995) | us_stock_cap_events |
 
 **沉淀知识**: 发现新表后，更新对应的 `references/tables_*.md` 和上方快速索引。
 
@@ -421,6 +486,7 @@ agent/skills/data/gild/references/
 ├── tables_index.md                # 指数: 基本信息 + 成分进出 + 权重
 ├── tables_macro.md                # 宏观: CPI/PPI + 债券收益率
 ├── tables_hk_stock.md             # 港股: 基本信息 + 行情 + 财务报表
+├── tables_us_stock.md             # 美股: 基本资料 + 行情 + 融资分红 + 公司行为 (含复权自建指引)
 ├── naming_conventions.md          # gild 命名约定（复用 ifind 规范）
 └── _raw/                          # 获取原始数据（JSON，gitignore）
 ```
@@ -475,6 +541,17 @@ agent/skills/data/gild/references/
 | hk_eq_stock_fininfo/is_gest | HK_IncomeStatementGEST (简表) | — | hk_is_gest |
 | hk_eq_stock_fininfo/cf_st | HK_CashFlowStatementST (简表) | — | hk_cf_st |
 | hk_eq_index_members | HK_IndexComponent | — | hk_index_members |
+| us_eq_stock_basicinfo | US_SecuMain (全证券类别) | — | us_stock_basic |
+| us_eq_company_info | US_CompanyInfo | — | us_company_info |
+| us_eq_stock_marking | US_SecuMarking | — | us_stock_marking |
+| us_eq_stock_adr_ratio | US_ADRRatioChange | — | us_stock_adr_ratio |
+| us_eq_stock_secu_changes | US_SecuChanges | — | us_stock_secu_changes |
+| us_eq_company_changes | US_CompanyChanges | — | us_company_changes |
+| us_eq_stock_code_rel | US_CodeRelationship | — | us_stock_code_rel |
+| us_eq_stock_quote_1d | US_DailyQuote (全证券类别) | — | us_stock_quote_1d |
+| us_eq_stock_dividend | US_Dividend | — | us_stock_dividend |
+| us_eq_stock_ipo | US_IPOIssue | — | us_stock_ipo |
+| us_eq_stock_cap_events | US_CapEvents | — | us_stock_cap_events |
 | cn_bond_convert (**待落地**) | Bond_ConBDBasicInfo (757) + Bond_Code (802) | — | — |
 | cn_eq_stock_main_oper_income | LC_MainOperIncome (361) 主营业务构成 | — (无 STIB 对应表) | main_oper_income |
 
