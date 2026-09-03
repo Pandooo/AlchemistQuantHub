@@ -32,6 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+MX_OPEN = "fmp_us_acs_eod_mdl_1d_open"
+MX_HIGH = "fmp_us_acs_eod_mdl_1d_high"
+MX_LOW = "fmp_us_acs_eod_mdl_1d_low"
 MX_CLOSE = "fmp_us_acs_eod_mdl_1d_close"
 MX_FACTOR = "fmp_us_acs_eod_mdl_1d_total_return_adj_factor"
 MX_ACTIVE = "fmp_us_acs_eod_mdl_1d_is_active"
@@ -140,16 +143,45 @@ def build_report(out_dir: Path) -> dict[str, object]:
     over_cap = _long_extremes(returns, HARD_CAP, -1.0)
     review = _long_extremes(returns, REVIEW_UP, REVIEW_DOWN)
 
-    # 每条异常补上下文: 前后复权价与名义价, 供人判断是真行情还是数据错
+    # 每条异常补上下文 + OHLC 分解, 供人判断是真行情还是数据错。
+    #
+    # 判据: **尺度重标**是开盘即跳到新水平、盘中振幅极小 (BHAT 2022-08-18 跳空
+    # +884% 而盘中 -3.1%; 该日名义价 0.0194→0.185 ≈ 一次未登记的 1:10 缩股);
+    # **真实事件**是盘中拉升 (GLSI 2020-12-09 跳空 +209% 后盘中再 +255%, 最高冲到
+    # 开盘价 9.8 倍)。
+    # ★ 该判据**不足以定论** —— 真实消息跳空同样开盘即跳 (ICPT 2014-01-09 NASH
+    #   数据: 跳空 +220% 盘中仅 +19%), 需外部行情源交叉验证。
     if not review.empty:
+        opens, highs, lows = _load_wide(MX_OPEN), _load_wide(MX_HIGH), _load_wide(MX_LOW)
         ctx = []
         for row in review.itertuples(index=False):
             pos = returns.index.get_loc(row.date)
+            col = close.columns.get_loc(row.symbol)
+            prev_close = float(close.iat[pos - 1, col])
+            o = float(opens.iat[pos, col])
+            h = float(highs.iat[pos, col])
+            low = float(lows.iat[pos, col])
+            c = float(close.iat[pos, col])
+            gap = (o / prev_close - 1.0) if prev_close else float("nan")
+            intraday = (c / o - 1.0) if o else float("nan")
+            span = ((h - low) / o) if o else float("nan")
             ctx.append(
                 {
                     "adj_prev": float(adjusted.iat[pos - 1, adjusted.columns.get_loc(row.symbol)]),
                     "adj_now": float(adjusted.iat[pos, adjusted.columns.get_loc(row.symbol)]),
-                    "nominal_now": float(close.iat[pos, close.columns.get_loc(row.symbol)]),
+                    "nominal_prev": prev_close,
+                    "nominal_open": o,
+                    "nominal_high": h,
+                    "nominal_low": low,
+                    "nominal_close": c,
+                    "gap": gap,
+                    "intraday": intraday,
+                    "hl_span": span,
+                    # 仅作线索, 非定论: 开盘跳空主导且盘中几乎无波动
+                    "looks_rescaled": bool(
+                        np.isfinite(gap) and np.isfinite(span)
+                        and abs(gap) > 1.0 and span < 0.25
+                    ),
                 }
             )
         review = pd.concat([review, pd.DataFrame(ctx)], axis=1)
@@ -187,6 +219,7 @@ def build_report(out_dir: Path) -> dict[str, object]:
         "review_rows": int(len(review)),
         "review_symbols": int(by_symbol.shape[0]),
         "clustered_ranges": int(ranges.shape[0]),
+        "looks_rescaled": int(review["looks_rescaled"].sum()) if "looks_rescaled" in review else 0,
         "thresholds": {
             "hard_cap": HARD_CAP,
             "review_up": REVIEW_UP,
@@ -249,6 +282,8 @@ def main() -> int:
     print(f"超硬上限 (|r|>{HARD_CAP*100:.0f}%)  {s['over_hard_cap']}   "
           f"待核查 (>+{REVIEW_UP*100:.0f}% 或 <{REVIEW_DOWN*100:.0f}%) {s['review_rows']:,} 条 / "
           f"{s['review_symbols']:,} 只   聚簇区间 {s['clustered_ranges']}")
+    print(f"疑似尺度重标 (跳空主导 + 盘中振幅 <25%)  {s['looks_rescaled']:,} 条 "
+          f"— 仅线索, 真实消息跳空同形态, 需外部源定论")
 
     review = result["review"]
     if not review.empty:
@@ -256,7 +291,11 @@ def main() -> int:
         head = review.head(args.top).copy()
         head["date"] = head["date"].dt.date
         head["ret"] = head["ret"].map(lambda v: f"{v:+.2%}")
-        for col in ("adj_prev", "adj_now", "nominal_now"):
+        for col in ("gap", "intraday", "hl_span"):
+            if col in head.columns:
+                head[col] = head[col].map(lambda v: f"{v:+.1%}" if pd.notna(v) else "-")
+        head = head.drop(columns=[c for c in ("nominal_prev","nominal_high","nominal_low","adj_prev","adj_now") if c in head.columns])
+        for col in ("nominal_open", "nominal_close"):
             if col in head.columns:
                 head[col] = head[col].map(lambda v: f"{v:.4g}")
         print(head.to_string(index=False))

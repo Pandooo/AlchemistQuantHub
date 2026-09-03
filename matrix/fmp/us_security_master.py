@@ -116,7 +116,7 @@ def merge_orphan_delisted_dates(
     for column in ("oldSymbol", "newSymbol"):
         tickers = changes[column].astype("string").str.strip()
         for ticker, when in zip(tickers, changes["date"], strict=True):
-            if ticker and not pd.isna(ticker):
+            if not pd.isna(ticker) and str(ticker).strip():
                 rename_dates.setdefault(str(ticker), []).append(when)
 
     volume = nominal_volume
@@ -177,8 +177,10 @@ def merge_orphan_delisted_dates(
         adopted_delisted = delisted.reindex(adopted)
         broken = sorted(
             str(sym)
-            for sym, l, d in zip(adopted, adopted_listed, adopted_delisted, strict=True)
-            if pd.isna(l) or pd.isna(d) or d <= l
+            for sym, listed_on, delisted_on in zip(
+                adopted, adopted_listed, adopted_delisted, strict=True
+            )
+            if pd.isna(listed_on) or pd.isna(delisted_on) or delisted_on <= listed_on
         )
         if broken:
             raise MatrixBuildError(f"采纳的孤儿退市日产生空支持区间: {broken}")

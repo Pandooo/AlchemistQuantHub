@@ -221,6 +221,18 @@ eod_nominal (清洗前名义价)
 `fmp_us_acs_float_static_*` 4 个、`fmp_us_security_profile_static_{cusip,isin}` (纯标识符,
 零消费者)。需股本或标识符事实请回 `.data/raw/fmp/us_security_master_snapshot`。
 
+**退役 matrix 的上游 raw 仍有一处受控入口** (SPEC 0.3.39): 退役的是 matrix, 不是
+`.data/raw/fmp/us_acs_info` 这份 raw。它的快照 (as_of 2026-07-09) 比主表
+(as_of 2026-08-31) 早, 带着 12 条主表退市目录这次没回的退市日。这 12 条由
+`fmp_us_security_static_delisted_date` 的 `build()` 以**只补空**方式消费, 并经
+G0-G5 守卫逐条裁定 —— 退市日挂在 **ticker** 上而 ticker 会被回收再分配, 12 条里
+只有 5 条属于该 ticker 的当前占用者 (采纳 ECYT / KLR / LVTX / JVSA / SUSLX;
+否决 ATTO / ARIA / CSRA 的 ticker 已被新主体占用、CIGL 是改名腾挪出的空档、
+OXLCM 同发行人换发新证券、AGPXX 与 PMNT 判据不足)。守卫定义与逐条判据见
+`matrix/fmp/us_security_master.py` 模块头, 回归门在
+`tests/test_fmp_orphan_delisted_merge.py`。**不要因此复活退役的 matrix** —— 退市日
+的唯一事实源仍是 `fmp_us_security_static_delisted_date`。
+
 > 详细清洗规则、规模链条与数据集缺陷见
 > [[raw/fmp/us_acs_eod/README|.data/raw/fmp/us_acs_eod/README.md]] 的
 > 「可建模池 (universe) — 全局唯一口径」章节。

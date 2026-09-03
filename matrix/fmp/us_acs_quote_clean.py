@@ -116,6 +116,13 @@ MAX_MISSING_SPLITS = 3     # 单只证券可信的"未登记拆股"处数上限,
 DUP_RATIO_TOLERANCE = 1e-4  # 新旧 ticker 比值围绕中位数的相对容差
 DUP_RATIO_FRACTION = 0.90   # 重叠区呈固定比例的 bar 占比门槛, 判为同一条数据
 DUP_MIN_OVERLAP = 10        # 判重所需的最小重叠 bar 数
+# 新侧回填判据 (SPEC 0.3.39): 旧/新比值的**不同水平数 / 重叠 bar 数**。同一条序列被
+# 施加了不同的拆股复权时, 比值是**分段恒定**的 (每段 = 一次复权差异), 水平数极少;
+# 两家独立公司的比值几乎每天都是新值。实测分离度 30 倍以上:
+#   应切 IAC/PPLI 0.0022 · HSON/STRR 0.0023 · EARS/CYTO 0.0063 · CLSN/IMNN 0.0078
+#   应护 RDI/RDIB 0.235 · ATCO/GNSS 0.384 · DSS/QMCO 0.425 · MS/MLSS 0.448
+DUP_LEVEL_RATE_MAX = 0.05   # 水平数/重叠 <= 该值判为同一序列 (两侧各留 4-6 倍余量)
+DUP_LEVEL_TOLERANCE = 1e-3  # 判定"同一水平"的相对容差
 PERSIST_WINDOW = 20        # 跳变后价格水平的持续性检验窗 (session)
 PERSIST_MIN_OBS = 5        # 持续性检验两侧各需的最小有效 bar
 PERSIST_TOLERANCE = 0.5    # |log(实际水平比 / 跳变比)| 容差, 超出即判非持续
@@ -324,6 +331,28 @@ def _normalize_event_frame(
     return frame.loc[:, ["symbol", "date", "ratio"]]
 
 
+def _ratio_level_rate(old_head: np.ndarray, new_head: np.ndarray) -> float | None:
+    """旧/新价格比值的「不同水平数 / 重叠 bar 数」。
+
+    同一条序列被施加了不同拆股复权时, 比值分段恒定 (每段一个水平), 该比率极小;
+    两家独立公司的比值几乎每天都是新值, 该比率接近 1。返回 None 表示证据不足。
+    """
+    both = np.isfinite(old_head) & np.isfinite(new_head) & (new_head > 0)
+    if int(both.sum()) < DUP_MIN_OVERLAP:
+        return None
+    rel = old_head[both] / new_head[both]
+    rel = rel[np.isfinite(rel) & (rel > 0)]
+    if rel.size < DUP_MIN_OVERLAP:
+        return None
+    levels: list[float] = []
+    for value in rel:
+        if not any(abs(value / level - 1.0) < DUP_LEVEL_TOLERANCE for level in levels):
+            levels.append(float(value))
+            if len(levels) > rel.size * DUP_LEVEL_RATE_MAX + 1:
+                return 1.0        # 已超阈值, 提前退出 (避免 O(n x levels) 退化)
+    return len(levels) / float(rel.size)
+
+
 def _stale_after_rename(
     price: np.ndarray,
     dates: pd.DatetimeIndex,
@@ -343,8 +372,22 @@ def _stale_after_rename(
     比例占比只有 0.0002 被正确保留。
 
     机制背景: FMP 会把旧 ticker 的完整历史**回填给新 ticker** —— CVSA 的价格序列
-    从 2005-01-03 起与 ATGE 重叠 5,436 bar。新 ticker 那一侧由 R1 的 ipoDate 截断
-    处理, 本规则处理旧 ticker 那一侧的改名后残留。
+    从 2005-01-03 起与 ATGE 重叠 5,436 bar。
+
+    ★ SPEC 0.3.39: 新 ticker 那一侧原以为由 R1 的 ipoDate 截断, **实测不成立** ——
+    同一法律实体改名时 FMP 给的 ipoDate 是**原始上市日**而非改名日, R1 因此不动
+    回填段。结果是新旧代码在池内各持一份同样的历史: 实测 416 对重叠 845,227 bar,
+    其中 682,206 bar 落在改名日之前 (ASGN/EFOR、MMC/MRSH、OMI/ACH、MODG/CALY、
+    AXL/DCH、FORD/FWDI、KIRK/TBHC、MPW/MPT 等 209 对比值恒为 1.0000)。截面里
+    同一只证券被重复计数会污染 rank_cdf 标签与 KNN/相关结构。
+
+    本版按**交易逻辑切开**而非合并 (用户 2026-09-03 裁定): "我的持仓中有代码要被
+    换成新的名字, 从 broker 的角度我应该是先把手上的卖掉, 到下一个调仓日买入 ——
+    那在量化数据清洗的视角也应该分开"。即:
+      · 旧 ticker 保留改名日**之前**的历史 (改名后残留由固定比例判据置空, 见上)
+      · 新 ticker 从改名日**起算**, 之前的回填段置空
+    新侧的置空同样要数据作证据 —— 只在「改名日之前旧新两侧重叠 >= DUP_MIN_OVERLAP
+    bar」时才动手, 避免 symbol_change 的脏配对误伤新 ticker 的合法前史。
     """
     drop = np.zeros(price.shape, dtype=bool)
     if renames.empty:
@@ -375,6 +418,18 @@ def _stale_after_rename(
         fixed = float(np.mean(np.abs(rel / median - 1.0) < DUP_RATIO_TOLERANCE))
         if fixed >= DUP_RATIO_FRACTION:
             drop[start:, old_pos] = True
+
+        # SPEC 0.3.39: 新 ticker 的改名前回填段置空。判据与旧侧同构 —— 必须是
+        # **固定比例**才算回填, 不能只看日期共存: 两家独立公司同期交易同样会重叠。
+        # 反例 HSON→STRR (2025-09-05): STRR 自 2021 年 DRAD 改名起就在交易, 2025
+        # 年 Hudson Global 并入; 两侧比值 5.0、恒定占比仅 0.625, 只看日期重叠会把
+        # Star Equity 自己 2021-2025 的历史切掉。
+        if start > 0:
+            level_rate = _ratio_level_rate(
+                price[:start, old_pos], price[:start, new_pos]
+            )
+            if level_rate is not None and level_rate <= DUP_LEVEL_RATE_MAX:
+                drop[:start, new_pos] = True
     return drop
 
 
@@ -759,7 +814,26 @@ _CLEAN_LIMITATIONS = (
     "已并购 SPAC 的并购前信托钉价区间不在本层处理 (需 mergers-acquisitions 事实源), "
     "未并购 SPAC 由 fmp_us_security_static_is_primary_common_non_adr_clean 在身份层剔除。",
     "比值为拆股形态但无事件登记的断裂 (实测 1,604 处) 故意不置空, 它们是 FMP "
-    "splits-calendar 漏登记, 属待补事实而非脏数据。",
+    "splits-calendar 漏登记, 属待补事实而非脏数据。★ 代价已实测: 这类断裂在复权后"
+    "表现为巨额假收益 —— BHAT 2022-08-18 名义价 0.0194→0.185 (9.54x, 约等于一次未"
+    "登记的 1:10 缩股), 复权日收益 +853.61%; 同类还有 MMAT +845.80% / OREX +905.00% "
+    "/ CAPR +371.07% / ATCO +531.45%。OHLC 分解可辅助识别 (这些 bar 开盘即跳到新水平"
+    "而盘中振幅极小, 与 GLSI 2020-12-09 那种真实事件 —— 跳空 +209% 后盘中再 +255%、"
+    "最高冲到开盘价 9.8 倍 —— 形态不同), 但真实消息跳空 (ICPT 2014-01-09 NASH 数据) "
+    "同样开盘即跳, 单靠该形态无法定论。需外部行情源交叉验证后按事实补登事件。",
+    "R5 同时截断新 ticker 的改名前回填段 (SPEC 0.3.39): FMP 把旧 ticker 完整历史回填"
+    "给新 ticker, 而同一实体改名时 ipoDate 仍是原始上市日, R1 不动回填段 —— 实测 416 "
+    "对在池内重叠 845,227 bar (682,206 落在改名日之前)。按用户裁定的交易逻辑切开而非"
+    "合并 (改名等同卖旧买新)。新侧判据用**比值的分段恒定性**而非单一固定比值: 同一条"
+    "序列被施加了不同拆股复权时比值分段恒定 (每段一次复权差异), 不同水平数极少; 两家"
+    "独立公司的比值几乎每天都是新值。指标 = 不同水平数/重叠 bar 数, 实测分离 30 倍以上 "
+    "(应切 IAC/PPLI 0.0022 · HSON/STRR 0.0023 · EARS/CYTO 0.0063 · CLSN/IMNN 0.0078; "
+    "应护 RDI/RDIB 0.235 · ATCO/GNSS 0.384 · DSS/QMCO 0.425 · MS/MLSS 0.448), 阈值 0.05 "
+    "两侧各留 4-6 倍余量。实测 299 对命中 (537,826 bar / 2.78%), 39 对被保护。"
+    "★ 先用过单一固定比值判据, 会漏掉两侧复权口径不同的重复对 (CLSN/IMNN 恒定占比仅 "
+    "13%、EARS/CYTO 46.7%); 也曾误以为 HSON→STRR 属'新代码本有自己历史'而保护它 —— "
+    "实测 STRR 的 2005-2025 段就是 HSON 的 (比值 2021-23 恒为 0.2、2024 起 1.0, 两个"
+    "水平即 5:1 复权差), DRAD 根本不在清洗价内。只看日期共存会误伤, 只看单一比值会漏收。",
 )
 
 
