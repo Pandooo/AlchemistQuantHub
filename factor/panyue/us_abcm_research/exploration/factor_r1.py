@@ -46,11 +46,14 @@ def _load_research_exclusions() -> tuple[str, ...]:
 
     原 538 只硬编码清单实测 286 只 (53.2%) 名义价完全干净 (AIG/ABEO/AAIC 等) ——
     判据把市值层错误 (provider 的 10^k 尺度错位) 与价格层错误混在了一张表。
-    职能已上移 matrix 层的有原则判据:
-      身份层 fmp_us_security_static_is_primary_common_non_adr_clean
-             剔 SPAC (industry=="Shell Companies") / ADR / 不流动
-      bar 层 fmp_us_acs_eod_clean_1d_*
-             剔 pre-listed / 垃圾极小价 / 孤立尖峰 / 拼接接缝 / 改名重复
+    职能已上移 matrix 层的有原则判据 (SPEC 0.3.38 三层):
+      bar 层  fmp_us_acs_eod_clean_1d_*  (中间层, 全轴 7,659 列)
+              剔 pre-listed / 垃圾极小价 / 孤立尖峰 / 拼接接缝 / 改名重复
+      身份层  fmp_us_security_static_is_primary_common_non_adr_clean (中间层)
+              剔 SPAC (industry=="Shell Companies") / ADR / 不流动
+      池投影层 fmp_us_acs_eod_mdl_1d_* (**本 factor 的消费入口**, 6,053 列)
+              = 身份轴==1 ∩ 有 listedDate ∩ 支持区间内有 bar, 再统一施加
+                [max(listedDate, 轴起点), delistedDate] 支持区间
     双层排除会对那 286 只二次误剔, 所以这里不再叠加。
     """
     return ()
