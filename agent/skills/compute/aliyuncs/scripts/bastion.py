@@ -17,13 +17,19 @@ commands and read output across *many* independent tool calls while the same
 connection stays active — exactly what remote ops needs.
 
 Config source: config/auto_compute.yaml#aliyuncs.remotes.<remote>.ssh
-Session run dir (non-persistent, gitignored): logs/bastion/<remote>/
+Session run dir (non-persistent, gitignored): logs/bastion/<remote>/ for the
+default session, or logs/bastion/<remote>/<session>/ for an explicitly named
+parallel session.  Named sessions are isolated: reconnecting ``ecs`` must not
+tear down a live ``rtx5000`` shell on the same configured bastion remote.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -77,6 +83,25 @@ def load_remote(remote: str) -> dict:
     return ssh
 
 
+def load_asset(remote: str, line: int) -> dict:
+    """Resolve a curses menu line to its stable configured asset contract."""
+    ssh = load_remote(remote)
+    machines = ssh.get("machines") or {}
+    node = machines.get(f"{line:03d}") if isinstance(machines, dict) else None
+    if not isinstance(node, dict) or not node.get("role"):
+        raise SystemExit(
+            f"[bastion] asset line {line} is not configured for remote {remote!r}"
+        )
+    return {
+        "line": int(line),
+        "asset_key": f"{line:03d}",
+        "name": node.get("name", ""),
+        "ip": node.get("ip", ""),
+        "port": int(node.get("port", 22)),
+        "role": node["role"],
+    }
+
+
 def load_lakebase() -> dict:
     """Load lakebase storage config (mount paths, personal namespace, shared data dir)."""
     import yaml
@@ -113,16 +138,242 @@ def _k8s_name(value: str, label: str) -> str:
     return value
 
 
-def default_rundir(remote: str) -> str:
-    return str(ROOT / "logs" / "bastion" / remote)
+def _validated_session(session: str) -> str:
+    value = session or "default"
+    if not re.fullmatch(
+        r"[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?", value
+    ):
+        raise SystemExit(f"[bastion] invalid session key: {value!r}")
+    return value
+
+
+def default_rundir(remote: str, session: str = "default") -> str:
+    session = _validated_session(session)
+    base = ROOT / "logs" / "bastion" / remote
+    return str(base if session == "default" else base / session)
+
+
+def _session_name(a: argparse.Namespace) -> str:
+    return _validated_session(getattr(a, "session", "default"))
+
+
+def _rundir(a: argparse.Namespace) -> str:
+    session = _session_name(a)
+    rundir = a.run or default_rundir(a.remote, session)
+    _assert_rundir_access(a.remote, session, rundir)
+    return rundir
+
+
+def _session_registry_paths(remote: str, session: str = "default") -> tuple[Path, Path]:
+    """Return one active-session registry/lock for ``(remote, session)``."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", remote):
+        raise SystemExit(f"[bastion] invalid remote key: {remote!r}")
+    session = _validated_session(session)
+    base = ROOT / "logs" / "bastion" / ".sessions"
+    stem = remote if session == "default" else f"{remote}.{session}"
+    return base / f"{stem}.active", base / f"{stem}.lock"
+
+
+@contextlib.contextmanager
+def _session_registry_lock(remote: str, session: str = "default"):
+    """Serialize login/logout arbitration for one named remote session."""
+    import fcntl
+
+    active_path, lock_path = _session_registry_paths(remote, session)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield active_path
+
+
+def _read_registered_rundir(active_path: Path) -> str:
+    try:
+        value = active_path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+    return os.path.abspath(value) if value else ""
+
+
+def _registered_session_for_rundir(remote: str, rundir: str) -> str:
+    """Return the session slot that currently registers ``rundir``."""
+    target = os.path.abspath(rundir)
+    base = ROOT / "logs" / "bastion" / ".sessions"
+    if not base.exists():
+        return ""
+    default_name = f"{remote}.active"
+    prefix = f"{remote}."
+    for active_path in base.glob(f"{remote}*.active"):
+        if _read_registered_rundir(active_path) != target:
+            continue
+        name = active_path.name
+        if name == default_name:
+            return "default"
+        if name.startswith(prefix) and name.endswith(".active"):
+            return name[len(prefix):-len(".active")]
+    return ""
+
+
+def _owner_marker_path(rundir: str) -> Path:
+    return Path(rundir) / ".aqh-bastion-session.json"
+
+
+def _read_rundir_owner(rundir: str) -> tuple[str, str] | None:
+    try:
+        payload = json.loads(_owner_marker_path(rundir).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError) as exc:
+        raise SystemExit(f"[bastion] invalid rundir owner marker: {rundir} ({exc})") from exc
+    if not isinstance(payload, dict):
+        raise SystemExit(f"[bastion] invalid rundir owner marker: {rundir}")
+    return str(payload.get("remote", "")), str(payload.get("session", ""))
+
+
+def _assert_rundir_access(remote: str, session: str, rundir: str) -> None:
+    """Reject a custom rundir owned/registered by another named slot."""
+    expected = (remote, session)
+    owner = _read_rundir_owner(rundir)
+    if owner is not None and owner != expected:
+        raise SystemExit(
+            f"[bastion] rundir belongs to remote/session={owner}: {rundir}"
+        )
+    registered = _registered_session_for_rundir(remote, rundir)
+    if registered and registered != session:
+        raise SystemExit(
+            f"[bastion] rundir is registered by session={registered!r}: {rundir}"
+        )
+
+
+def _claim_rundir(remote: str, session: str, rundir: str) -> None:
+    """Atomically claim a run directory for exactly one named slot."""
+    _assert_rundir_access(remote, session, rundir)
+    Path(rundir).mkdir(parents=True, exist_ok=True)
+    marker = _owner_marker_path(rundir)
+    payload = json.dumps(
+        {"remote": remote, "session": session},
+        ensure_ascii=False,
+        sort_keys=True,
+    ) + "\n"
+    try:
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        _assert_rundir_access(remote, session, rundir)
+        return
+    try:
+        os.write(fd, payload.encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def _release_rundir_claim(remote: str, session: str, rundir: str) -> None:
+    owner = _read_rundir_owner(rundir)
+    if owner == (remote, session):
+        _owner_marker_path(rundir).unlink(missing_ok=True)
+
+
+def _asset_marker_path(rundir: str) -> Path:
+    return Path(rundir) / "selected_asset.json"
+
+
+def _record_selected_asset(rundir: str, remote: str, line: int) -> dict:
+    asset = load_asset(remote, line)
+    payload = {
+        **asset,
+        "remote": remote,
+        "selected_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    target = _asset_marker_path(rundir)
+    tmp = target.with_name(f"{target.name}.tmp-{os.getpid()}")
+    try:
+        tmp.write_text(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return payload
+
+
+def _read_selected_asset(rundir: str) -> dict:
+    try:
+        payload = json.loads(_asset_marker_path(rundir).read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise SystemExit(
+            "[bastion] selected asset identity is missing — reconnect with login+mfa"
+        ) from exc
+    except (OSError, ValueError, TypeError) as exc:
+        raise SystemExit(f"[bastion] selected asset marker is invalid: {exc}") from exc
+    if not isinstance(payload, dict) or not payload.get("role"):
+        raise SystemExit("[bastion] selected asset marker is invalid")
+    return payload
+
+
+def _register_rundir(active_path: Path, rundir: str) -> None:
+    """Atomically publish the sole managed shell session for a remote."""
+    active_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = active_path.with_name(f"{active_path.name}.tmp-{os.getpid()}")
+    tmp.write_text(os.path.abspath(rundir) + "\n", encoding="utf-8")
+    os.replace(tmp, active_path)
+
+
+def _stop_session(rundir: str) -> None:
+    subprocess.run(
+        [sys.executable, str(_HERE / "bastion_session.py"), "--run", rundir, "stop"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def _replace_registered_session_locked(active_path: Path, remote: str, rundir: str) -> None:
+    """Replace the registered shell while the caller holds the remote lock."""
+    current = os.path.abspath(rundir)
+    previous = _read_registered_rundir(active_path)
+    if previous and previous != current:
+        previous_pid = read_pid(paths(previous))
+        if alive(previous_pid):
+            print(
+                f"[login] replacing existing {remote} session "
+                f"(daemon pid={previous_pid}, run={previous})"
+            )
+            _stop_session(previous)
+    _stop_session(current)
+    _register_rundir(active_path, current)
+
+
+def _replace_registered_session(remote: str, rundir: str, session: str = "default") -> None:
+    """Replace only the shell registered for ``(remote, session)``."""
+    with _session_registry_lock(remote, session) as active_path:
+        _replace_registered_session_locked(active_path, remote, rundir)
+
+
+def _clear_registered_session(remote: str, rundir: str, session: str = "default") -> None:
+    """Clear the registry only if it still points at this exact session."""
+    current = os.path.abspath(rundir)
+    with _session_registry_lock(remote, session) as active_path:
+        if _read_registered_rundir(active_path) == current:
+            active_path.unlink(missing_ok=True)
 
 
 def _write_fifo(rundir: str, data: bytes) -> None:
     p = paths(rundir)
     if not alive(read_pid(p)):
         raise SystemExit("[bastion] no live session — run `login` first")
-    with open(p["fifo"], "wb") as f:
-        f.write(data)
+    try:
+        fd = os.open(p["fifo"], os.O_WRONLY | os.O_NONBLOCK)
+    except OSError as exc:
+        raise SystemExit("[bastion] session FIFO is not writable — reconnect with a fresh rundir") from exc
+    try:
+        written = os.write(fd, data)
+        if written != len(data):
+            raise SystemExit(
+                f"[bastion] short FIFO write ({written}/{len(data)}) — reconnect with a fresh rundir"
+            )
+    except BlockingIOError as exc:
+        raise SystemExit("[bastion] session FIFO is busy — retry after checking session status") from exc
+    finally:
+        os.close(fd)
 
 
 def _log_size(rundir: str) -> int:
@@ -160,42 +411,79 @@ def _wait(rundir: str, pattern: str, timeout: float, since: int = 0) -> re.Match
 # --------------------------------------------------------------------------- #
 def cmd_login(a: argparse.Namespace) -> int:
     ssh = load_remote(a.remote)
-    rundir = a.run or default_rundir(a.remote)
-    os.makedirs(os.path.dirname(rundir), exist_ok=True)
+    session = _session_name(a)
+    rundir = _rundir(a)
+    _claim_rundir(a.remote, session, rundir)
+    _asset_marker_path(rundir).unlink(missing_ok=True)
     host, port, user = ssh["host"], ssh.get("port", 22), ssh.get("user", "root")
     # EnableEscapeCommandline: OpenSSH >=9.2 默认禁用 ~C, 打开以支持运行中动态加 -L 端口转发 (web 隧道验证/接入)
     ssh_cmd = (
         f"ssh -p {port} -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "
-        f"-o ServerAliveInterval=30 -o EnableEscapeCommandline=yes {user}@{host}"
+        f"-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o TCPKeepAlive=yes "
+        f"-o EnableEscapeCommandline=yes {user}@{host}"
     )
-    # (re)start the session
-    os.system(f"{sys.executable} {_HERE/'bastion_session.py'} --run {rundir} stop >/dev/null 2>&1")
-    rc = os.system(
-        f"{sys.executable} {_HERE/'bastion_session.py'} --run {rundir} start --cmd {_q(ssh_cmd)}"
-    )
-    if rc != 0:
+    # One managed shell per named session.  Custom timestamped rundirs replace
+    # only that session; a distinct session may concurrently select another
+    # asset from the same bastion remote.  Hold the scoped lock through daemon
+    # startup so two logins cannot race for the same session name.
+    with _session_registry_lock(a.remote, session) as active_path:
+        _replace_registered_session_locked(active_path, a.remote, rundir)
+        started = subprocess.run(
+            [
+                sys.executable,
+                str(_HERE / "bastion_session.py"),
+                "--run", rundir,
+                "start",
+                "--cmd", ssh_cmd,
+            ],
+            check=False,
+        )
+    if started.returncode != 0:
+        _clear_registered_session(a.remote, rundir, session)
+        _release_rundir_claim(a.remote, session, rundir)
         return 1
     m = _wait(rundir, r"Mfa Code|Two-Step|Please Input", timeout=25)
     if not m:
         print("[login] did NOT reach MFA prompt in time — check `screen`")
+        _stop_session(rundir)
+        _clear_registered_session(a.remote, rundir, session)
+        _release_rundir_claim(a.remote, session, rundir)
         return 1
     print(f"[login] session live at {rundir}")
-    print("[login] >>> MFA prompt is up. Ask the user for the current code, then run:")
-    print(f"[login]        bastion.py mfa <CODE> --remote {a.remote}")
+    print("[login] >>> MFA prompt is up. Read the current code securely, then run:")
+    session_arg = "" if session == "default" else f" --session {session}"
+    run_arg = f" --run {rundir!r}" if a.run else ""
+    print(
+        f"[login]        bastion.py mfa --code-stdin --remote {a.remote}"
+        f"{session_arg}{run_arg}"
+    )
     return 0
 
 
 def cmd_mfa(a: argparse.Namespace) -> int:
     load_remote(a.remote)
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
+    _claim_rundir(a.remote, _session_name(a), rundir)
+    if bool(a.code) == bool(a.code_stdin):
+        raise SystemExit("[mfa] provide exactly one of <CODE> or --code-stdin")
+    code = sys.stdin.readline().strip() if a.code_stdin else a.code
+    if not re.fullmatch(r"\d{6}", code or ""):
+        raise SystemExit("[mfa] MFA code must be exactly six digits")
     since = _log_size(rundir)
-    _write_fifo(rundir, a.code.encode() + b"\r")
+    _write_fifo(rundir, code.encode() + b"\r")
     # asset menu
     if not _wait(rundir, r"\[Search\]|NUM +NAME|launch-advisor|instances", timeout=20, since=since):
         print("[mfa] MFA sent but asset menu not detected — check `screen` (code may be wrong/expired)")
         return 1
     print("[mfa] MFA accepted, asset menu is up — selecting asset")
-    return _select_asset(rundir, a.line)
+    rc = _select_asset(rundir, a.line)
+    if rc == 0:
+        asset = _record_selected_asset(rundir, a.remote, a.line)
+        print(
+            f"[mfa] selected asset {asset['asset_key']} "
+            f"{asset['name']} role={asset['role']}"
+        )
+    return rc
 
 
 def _select_asset(rundir: str, line: int) -> int:
@@ -236,7 +524,7 @@ def _select_asset(rundir: str, line: int) -> int:
 
 
 def cmd_run(a: argparse.Namespace) -> int:
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
     since = _log_size(rundir)
     payload = f"{a.command}; {_EOC_EMIT}".encode() + b"\r"
     _write_fifo(rundir, payload)
@@ -264,7 +552,7 @@ def cmd_run(a: argparse.Namespace) -> int:
 
 
 def cmd_screen(a: argparse.Namespace) -> int:
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
     lp = paths(rundir)["log"]
     if not os.path.exists(lp):
         print("[screen] no session log")
@@ -282,7 +570,7 @@ def cmd_screen(a: argparse.Namespace) -> int:
 
 
 def cmd_read(a: argparse.Namespace) -> int:
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
     text = _read_new(rundir, 0, raw=a.raw)
     if a.tail:
         text = "\n".join(text.splitlines()[-a.tail:])
@@ -291,14 +579,14 @@ def cmd_read(a: argparse.Namespace) -> int:
 
 
 def cmd_send(a: argparse.Namespace) -> int:
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
     _write_fifo(rundir, a.text.encode() + (b"\r" if a.enter else b""))
     print(f"[send] {len(a.text)} chars{' +CR' if a.enter else ''}")
     return 0
 
 
 def cmd_key(a: argparse.Namespace) -> int:
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
     seq = b""
     for name in a.names.split(","):
         name = name.strip().lower()
@@ -311,12 +599,20 @@ def cmd_key(a: argparse.Namespace) -> int:
 
 
 def cmd_status(a: argparse.Namespace) -> int:
-    rundir = a.run or default_rundir(a.remote)
+    session = _session_name(a)
+    rundir = _rundir(a)
     p = paths(rundir)
     pid = read_pid(p)
     print(f"remote  : {a.remote}")
+    print(f"name    : {session}")
     print(f"run dir : {rundir}")
     print(f"session : {'ALIVE' if alive(pid) else 'dead'} (daemon pid={pid})")
+    with _session_registry_lock(a.remote, session) as active_path:
+        registered = _read_registered_rundir(active_path)
+    role = "active" if registered == os.path.abspath(rundir) else "unregistered"
+    print(f"role    : {role}")
+    if registered and role != "active":
+        print(f"active  : {registered}")
     if os.path.exists(p["exit"]):
         with open(p["exit"]) as f:
             print(f"child   : exited status={f.read().strip()}")
@@ -363,7 +659,15 @@ def _discover_gpu_pod(rundir: str, namespace: str, timeout: float) -> str:
 
 def cmd_gpu(a: argparse.Namespace) -> int:
     """Enter the preferred GPU Pod; discovery is an explicit fallback only."""
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
+    asset = _read_selected_asset(rundir)
+    if asset.get("role") != "ecs_k8s_control":
+        print(
+            "[gpu] REFUSED: selected asset is not the ECS/K8s control host: "
+            f"asset={asset.get('asset_key')} role={asset.get('role')}"
+        )
+        print("[gpu] asset 002 is already the RTX PRO 5000 physical GPU host")
+        return 2
     k8s = load_gpu_k8s()
     ns = _k8s_name(k8s["namespace"], "namespace")
     ctr = _k8s_name(k8s["container"], "container")
@@ -427,7 +731,7 @@ def cmd_tunnel(a: argparse.Namespace) -> int:
     not from the interactively selected asset shell.  Therefore localhost:22
     is *not* a proven route to that asset and is intentionally rejected.
     """
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
     lb = load_lakebase()
     target_host = getattr(a, "target_host", "")
     if not target_host:
@@ -531,7 +835,7 @@ def cmd_upload(a: argparse.Namespace) -> int:
     import base64
     import hashlib
 
-    rundir = a.run or default_rundir(a.remote)
+    rundir = _rundir(a)
     lb = load_lakebase()
     lakebase = lb["cloud_host_mount"]
     ns = lb["personal_ns"]
@@ -611,7 +915,8 @@ def cmd_upload(a: argparse.Namespace) -> int:
 
 
 def cmd_logout(a: argparse.Namespace) -> int:
-    rundir = a.run or default_rundir(a.remote)
+    session = _session_name(a)
+    rundir = _rundir(a)
     # try a graceful logout from the target shell + bastion, then kill daemon
     p = paths(rundir)
     if alive(read_pid(p)):
@@ -622,8 +927,165 @@ def cmd_logout(a: argparse.Namespace) -> int:
             time.sleep(0.5)
         except SystemExit:
             pass
-    os.system(f"{sys.executable} {_HERE/'bastion_session.py'} --run {rundir} stop")
+    _stop_session(rundir)
+    _clear_registered_session(a.remote, rundir, session)
+    _asset_marker_path(rundir).unlink(missing_ok=True)
+    _release_rundir_claim(a.remote, session, rundir)
+    print(f"[logout] session closed: {rundir}")
     return 0
+
+
+# --------------------------------------------------------------------------- #
+# long-running job management (SSH-disconnect safe)
+# --------------------------------------------------------------------------- #
+_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _job_log_dir(a: argparse.Namespace) -> str:
+    lb = load_lakebase()
+    lakebase = lb["cloud_host_mount"]
+    ns = lb["personal_ns"]
+    return getattr(a, "log_dir", "") or f"{lakebase}/{ns}/aqh/logs/jobs/{a.job}"
+
+
+def cmd_launch(a: argparse.Namespace) -> int:
+    """Launch a long-running command detached from the SSH session.
+
+    Uses nohup+setsid so the process survives bastion disconnects, idle
+    timeouts, and local daemon restarts.  PID, log, and exit code are persisted
+    on Lakebase for later inspection via ``jobs`` / ``signal``.
+    """
+    rundir = _rundir(a)
+    job = a.job
+    if not _JOB_ID_RE.fullmatch(job):
+        raise SystemExit(f"[launch] invalid job id (alphanum/._- only): {job!r}")
+
+    log_dir = _job_log_dir(a)
+    command = a.command
+    inner = command + f"; echo $? > {_q(log_dir)}/run.exitcode"
+    # `A && B & C` 会把 mkdir 一并打入后台组，PolarFS 上 run.pid 与 mkdir 赛跑必输；
+    # mkdir 同步先行。setsid --wait 让 setsid 进程驻留为子进程父并复用其 pid，
+    # 否则 setsid fork-and-exit 会让 $! 立即变僵尸，jobs 状态恒 DEAD。
+    full = (
+        f"mkdir -p {_q(log_dir)} && {{ "
+        f"nohup setsid --wait bash -c {_q(inner)} "
+        f">{_q(log_dir)}/run.log 2>&1 </dev/null & "
+        f"echo $! > {_q(log_dir)}/run.pid; }} && cat {_q(log_dir)}/run.pid"
+    )
+    payload = f"{full}; {_EOC_EMIT}".encode() + b"\r"
+    if len(payload) >= _PTY_CANONICAL_LINE_LIMIT:
+        raise SystemExit(
+            f"[launch] command too long for PTY ({len(payload)} >= {_PTY_CANONICAL_LINE_LIMIT}); "
+            "write a wrapper script on Lakebase first, then launch it"
+        )
+
+    since = _log_size(rundir)
+    _write_fifo(rundir, payload)
+    _wait(rundir, r"__AQH_EOC__\d+", timeout=15, since=since)
+    new = _read_new(rundir, since)
+    sm = _EOC_RE.search(new)
+    if not sm:
+        print("[launch] TIMEOUT confirming launch; check `screen`")
+        return 1
+    rc = int(sm.group(1))
+    if rc != 0:
+        print(f"[launch] FAILED (rc={rc}); check `screen`")
+        return rc
+
+    body = new[: sm.start()]
+    pid_match = re.search(r"(\d+)\s*$", body.strip())
+    pid = pid_match.group(1) if pid_match else "unknown"
+
+    print(f"[launch] job={job} pid={pid}")
+    print(f"[launch] log : {log_dir}/run.log")
+    print(f"[launch] pid : {log_dir}/run.pid")
+    print(f"[launch] exit: {log_dir}/run.exitcode (appears on completion)")
+    print(f"[launch] Monitor with: bastion.py jobs --job {job} --remote {a.remote}")
+    return 0
+
+
+def cmd_jobs(a: argparse.Namespace) -> int:
+    """Check status and tail logs of a launched remote job."""
+    rundir = _rundir(a)
+    job = a.job
+    if not _JOB_ID_RE.fullmatch(job):
+        raise SystemExit(f"[jobs] invalid job id: {job!r}")
+
+    log_dir = _job_log_dir(a)
+    tail_n = a.tail
+
+    since = _log_size(rundir)
+    check = (
+        f"echo '===PID===' && cat {_q(log_dir)}/run.pid 2>/dev/null && "
+        f"echo '===STATE===' && "
+        f"if [ -f {_q(log_dir)}/run.exitcode ]; then "
+        f"  echo EXITED=$(cat {_q(log_dir)}/run.exitcode); "
+        f"elif kill -0 $(cat {_q(log_dir)}/run.pid 2>/dev/null) 2>/dev/null; then "
+        f"  echo RUNNING; "
+        f"else "
+        f"  echo DEAD; "
+        f"fi && "
+        f"echo '===LOG===' && tail -n {int(tail_n)} {_q(log_dir)}/run.log 2>/dev/null"
+    )
+    _write_fifo(rundir, f"{check}; {_EOC_EMIT}".encode() + b"\r")
+    _wait(rundir, r"__AQH_EOC__\d+", timeout=15, since=since)
+    new = _read_new(rundir, since)
+    sm = _EOC_RE.search(new)
+    if not sm:
+        print("[jobs] TIMEOUT reading job status; check `screen`")
+        return 124
+
+    body = new[: sm.start()]
+    lines = body.split("\n")[1:]
+    out = "\n".join(lines).rstrip("\n")
+    sys.stdout.write(out + "\n")
+    print(f"\n[jobs] job={job} log_dir={log_dir}")
+    return 0
+
+
+def cmd_signal(a: argparse.Namespace) -> int:
+    """Send a signal to a launched remote job's process group."""
+    rundir = _rundir(a)
+    job = a.job
+    if not _JOB_ID_RE.fullmatch(job):
+        raise SystemExit(f"[signal] invalid job id: {job!r}")
+
+    sig = a.sig.upper()
+    allowed = {"CONT", "TERM", "KILL", "HUP", "USR1", "USR2"}
+    if sig == "STOP":
+        if not a.force:
+            print(
+                "[signal] STOP is dangerous: resuming requires a live SSH session "
+                "(MFA reconnect). Use --force to confirm."
+            )
+            return 2
+        allowed.add("STOP")
+    if sig not in allowed:
+        raise SystemExit(
+            f"[signal] unsupported signal: {sig}; allowed: {', '.join(sorted(allowed))}"
+        )
+
+    log_dir = _job_log_dir(a)
+    since = _log_size(rundir)
+    # Negative PID targets the process group (setsid makes a new session+group).
+    signal_cmd = (
+        f"PID=$(cat {_q(log_dir)}/run.pid 2>/dev/null) && "
+        f"[ -n \"$PID\" ] && "
+        f"{{ kill -{sig} -- -$PID 2>/dev/null || kill -{sig} $PID; }}"
+    )
+    _write_fifo(rundir, f"{signal_cmd}; {_EOC_EMIT}".encode() + b"\r")
+    _wait(rundir, r"__AQH_EOC__\d+", timeout=10, since=since)
+    new = _read_new(rundir, since)
+    sm = _EOC_RE.search(new)
+    if not sm:
+        print(f"[signal] TIMEOUT sending {sig}; check `screen`")
+        return 124
+    rc = int(sm.group(1))
+    if rc == 0:
+        print(f"[signal] sent {sig} to job={job} (process group)")
+    else:
+        print(f"[signal] kill -{sig} failed (rc={rc}) — process may have already exited")
+    return 0 if rc == 0 else rc
 
 
 def _q(s: str) -> str:
@@ -631,11 +1093,21 @@ def _q(s: str) -> str:
 
 
 def main() -> int:
-    # --remote/--run live on a shared parent so they work AFTER the subcommand
+    # --remote/--session/--run live on a shared parent so they work AFTER the subcommand
     # (e.g. `bastion.py login --remote panyue`), matching the SKILL examples.
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--remote", default="panyue", help="aliyuncs.remotes.<remote> key")
-    common.add_argument("--run", default="", help="override session run dir")
+    common.add_argument(
+        "--remote", default=argparse.SUPPRESS,
+        help="aliyuncs.remotes.<remote> key",
+    )
+    common.add_argument(
+        "--session",
+        default=argparse.SUPPRESS,
+        help="isolated persistent session name (e.g. ecs or rtx5000)",
+    )
+    common.add_argument(
+        "--run", default=argparse.SUPPRESS, help="override session run dir",
+    )
 
     ap = argparse.ArgumentParser(description=__doc__, parents=[common])
     sub = ap.add_subparsers(dest="action", required=True)
@@ -643,7 +1115,12 @@ def main() -> int:
     sub.add_parser("login", parents=[common]).set_defaults(fn=cmd_login)
 
     s = sub.add_parser("mfa", parents=[common])
-    s.add_argument("code")
+    s.add_argument("code", nargs="?", help="six-digit MFA code")
+    s.add_argument(
+        "--code-stdin",
+        action="store_true",
+        help="read the six-digit MFA code from stdin instead of argv",
+    )
     s.add_argument("--line", type=int, default=1, help="asset menu line to connect")
     s.set_defaults(fn=cmd_mfa)
 
@@ -685,10 +1162,35 @@ def main() -> int:
     s.add_argument("names")
     s.set_defaults(fn=cmd_key)
 
+    s = sub.add_parser("launch", parents=[common])
+    s.add_argument("--job", required=True, help="job id (alphanum/._- only)")
+    s.add_argument("--log-dir", default="", help="remote log dir (default: <lakebase>/<ns>/aqh/logs/jobs/<job>)")
+    s.add_argument("command", help="full shell command to execute detached")
+    s.set_defaults(fn=cmd_launch)
+
+    s = sub.add_parser("jobs", parents=[common])
+    s.add_argument("--job", required=True, help="job id to inspect")
+    s.add_argument("--log-dir", default="", help="remote log dir (default: <lakebase>/<ns>/aqh/logs/jobs/<job>)")
+    s.add_argument("--tail", type=int, default=20, help="log lines to tail")
+    s.set_defaults(fn=cmd_jobs)
+
+    s = sub.add_parser("signal", parents=[common])
+    s.add_argument("--job", required=True, help="job id to signal")
+    s.add_argument("--log-dir", default="", help="remote log dir (default: <lakebase>/<ns>/aqh/logs/jobs/<job>)")
+    s.add_argument("--sig", default="CONT", help="signal name (CONT/TERM/KILL/HUP/USR1/USR2; STOP requires --force)")
+    s.add_argument("--force", action="store_true", help="permit dangerous signals like STOP")
+    s.set_defaults(fn=cmd_signal)
+
     sub.add_parser("status", parents=[common]).set_defaults(fn=cmd_status)
     sub.add_parser("logout", parents=[common]).set_defaults(fn=cmd_logout)
 
     a = ap.parse_args()
+    if not hasattr(a, "remote"):
+        a.remote = "panyue"
+    if not hasattr(a, "session"):
+        a.session = "default"
+    if not hasattr(a, "run"):
+        a.run = ""
     return a.fn(a)
 
 

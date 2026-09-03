@@ -58,7 +58,8 @@ def md_meta_from_matrix_class(
         raw_path = f".data/matrix/{upstream[0]}"
         raw_fields = list(upstream)
 
-    from datetime import UTC, datetime
+    from datetime import datetime, timezone
+    UTC = timezone.utc
 
     today = datetime.now(UTC).date().isoformat()
     md_meta: dict[str, Any] = {

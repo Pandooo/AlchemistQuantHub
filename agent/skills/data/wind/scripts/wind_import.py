@@ -31,6 +31,9 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
+# parents[1] = skill 根 (agent/skills/data/wind); 同级脚本不从 PROJECT_ROOT 重拼
+# "skills/wind/..." —— 那是 data/ 域层插入前的旧布局。
+SKILL_ROOT = Path(__file__).resolve().parents[1]
 from data.pipeline.base.cache_path import WIND_CACHE as DEFAULT_CACHE_DIR
 
 
@@ -248,7 +251,7 @@ def main():
         else:
             install(staging, args.cache_dir, manifest)
 
-        validate_script = PROJECT_ROOT / "skills" / "wind" / "scripts" / "validate_import.py"
+        validate_script = SKILL_ROOT / "scripts" / "validate_import.py"
         if validate_script.exists():
             print(f"\n提示: 运行验证脚本确认数据完整性:")
             print(f"  .venv/bin/python3 {validate_script} --all")

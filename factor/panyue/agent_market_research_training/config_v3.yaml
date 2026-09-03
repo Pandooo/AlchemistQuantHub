@@ -1,0 +1,1256 @@
+schema_version: agent_market_research_prompt_network.v3.1.0
+
+project:
+  project_id: agent_market_research_training
+  factor_code: AGENT_MARKET_RESEARCH_TRAINING
+  spec_version: "3.1.0"
+  research_only: true
+  timezone: Asia/Shanghai
+  default_experiment: v3_1_compact_profile_luna_rule_fusion
+  config_mutability: frozen_per_run
+  cache_namespace: panyue_agent_market_research_training_v3
+  formal_training_requires_human_approval: true
+  pre_training_stop_status: AWAITING_V3_FORMAL_TRAINING_APPROVAL
+  post_inference_stop_status: AWAITING_POST_2022_ALIGNMENT
+
+safety:
+  fail_closed: true
+  matrix_adapter_only: true
+  raw_consumption_allowed: false
+  keep_ann: true
+  require_ann_strictly_before_target: true
+  hidden_teacher_isolation: true
+  expose_target_document_count: false
+  expose_target_topic: false
+  expose_target_title: false
+  expose_target_body: false
+  expose_target_reference: false
+  expose_target_embedding: false
+  visual_payload_allowed: false
+  validation_prompt_update_allowed: false
+  inference_prompt_update_allowed: false
+  v2_runtime_write_allowed: false
+  tool_audit_required: true
+  immutable_paths:
+    - safety
+    - data.matrix_contract
+    - data.windows
+    - workflow
+    - harness.sandbox
+    - harness.tools
+    - representations
+    - loss
+    - checkpoint.identity_fields
+
+data:
+  matrix_contract:
+    index_names:
+      - ann_date
+      - biz_date
+      - document_id
+    column_axis: topic_code
+    cell_type: text
+    empty_cell_policy: preserve
+  matrices:
+    title: mac_cn_doc_research_pit_title
+    body: mac_cn_doc_research_pit_body
+    reference: mac_cn_doc_research_pit_reference
+  forbidden_matrices:
+    - mac_cn_doc_research_pit_summary
+  windows:
+    history_months: 6
+    target_horizon_months: 1
+    train:
+      start_year: 2016
+      end_year: 2020
+      target_months:
+        - 6
+        - 12
+      nominal_window_count: 10
+      skipped_targets:
+        - target_month: "2016-06"
+          reason: insufficient_six_month_history
+      expected_actual_window_count: 9
+    validation:
+      year: 2021
+      target_months:
+        - 6
+        - 12
+      expected_window_count: 2
+      backward_mode: diagnostic_only
+    inference:
+      year: 2022
+      target_months:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+        - 7
+        - 8
+        - 9
+        - 10
+        - 11
+        - 12
+      expected_window_count: 12
+      backward_mode: disabled
+    inter_fold_stride_years: 1
+    fold_train_years: 5
+    fold_validation_years: 1
+    fold_inference_years: 1
+  context_compiler:
+    version: uniform_three_channel_pit_budget.v3
+    channel_token_budget: 12000
+    total_token_budget: 36000
+    token_estimator: cjk_aware_estimator.v1
+    selection_order:
+      - recency_month_band_round_robin
+      - topic_code_round_robin
+      - ann_date_desc
+      - content_hash_asc
+    recency_month_bands:
+      - [0, 1]
+      - [1, 2]
+      - [2, 3]
+      - [3, 4]
+      - [4, 5]
+      - [5, 6]
+    oversize_policy: deterministic_head_tail
+    exact_duplicate_policy: document_and_content_hash
+    missing_coverage_policy: preserve_and_audit
+  teacher:
+    schema_version: window_teacher_pack.v3
+    feature_pack_schema: report_feature_pack.v2
+    source_channels:
+      - title
+      - body
+      - reference
+    hidden_until_forward_barrier: true
+    target_set_policy: all_reports_in_target_month
+    empty_target_action: fail_closed
+    extractor_cache: immutable_content_hash
+    full_text_available_to_backward: true
+    forward_access_count_required: 0
+    compatible_v2_assets:
+      enabled: true
+      protocol_version: v2_data_asset_hash_equivalence.v1
+      accepted_feature_pack_schema: report_feature_pack.v2
+      accepted_source_feature_pack_schema: report_feature_pack.v1
+      target_feature_pack_envelope_schema: report_feature_pack.v2
+      accepted_teacher_atom_schema: semantic_teacher_atoms.v1
+      require_matrix_hash_match: true
+      require_feature_pack_hash_match: true
+      require_teacher_atom_hash_match: true
+      require_embedding_identity_match: true
+      mismatch_action: REBUILD_V3_ASSET
+      source_cache:
+        user: panyue
+        module: agent
+        name: market_research_training_v1_2_staging
+      published_run_pointer: published_run.json
+      documents_filename: documents.parquet
+      staging_manifest_filename: staging_manifest.json
+      expected_pointer_schema: published_corpus_run.v1
+      expected_staging_schema: research_corpus_staging.v1
+      expected_document_count: 2594
+      eligible_quality_status:
+        - usable
+        - suspect
+      excluded_quality_status:
+        - insufficient
+        - reject
+      expected_eligible_document_count: 1738
+      expected_excluded_document_count: 856
+      source_identity_matrix: mac_cn_doc_research_word_pit_text
+      expected_three_matrix_dataset_hash: f6c19d5bbafce271b7ea260ac9d847a5887ebf417fc90956074d5c8cdc1bc1fe
+      expected_v2_teacher_migration_manifest_hash: fcc9009ef2783cf621c99541fbd39cdce71aea7336b84282d86b525917eb02c8
+      v2_teacher_migration_protocol: verified_teacher_feature_pack_envelope_migration.v1
+      expected_source_matrix_hash: ce65c62d461587aaed19bd1b9a05f9f2214343d3ed89f855153d351c0a872296
+      expected_corpus_config_hash: e72ec9572dad0c591563142206dddf9a76ecc0acf61180b6f8c79da73987515a
+      expected_pipeline_contract_hash: 0fe53a3930be6013d961d59927864607228a166779b2f88632e5a2d9d5c1f149
+      expected_topic_registry_version: b48bbab90b151b46fd9adad649f58a7326f375e02585be46ce22348c51874870
+      require_document_id_match: true
+      require_publish_ts_match: true
+      require_source_content_hash_match: true
+      require_payload_hash_match: true
+      mismatch_sample_limit: 20
+    atom_projection:
+      version: semantic_teacher_atoms.v1
+      include_fields:
+        - report_objective
+        - decision_context
+        - scope
+        - explicit_questions
+        - implicit_questions
+        - concepts
+        - market_regime
+        - historical_comparisons
+        - assumptions
+        - evidence_items
+        - data_coverage_map
+        - evidence_conflicts
+        - missing_data
+        - conflict_cards
+        - conflict_hierarchy
+        - unresolved_conflicts
+        - causal_edges
+        - complete_chains
+        - alternatives_considered
+        - problem_solving_process
+        - logic_gaps
+        - conclusions
+        - asset_mapping
+        - direction_and_magnitude
+        - priority_order
+        - actionability
+        - non_conclusions
+        - corrections
+        - disputed_claims
+        - invalidation_conditions
+        - reversal_signals
+        - pending_questions
+        - current_dominant_view
+        - current_working_model
+        - uncertainty_register
+        - next_step
+      excluded_audit_fields:
+        - provenance
+        - source_span_index
+        - compression_coverage
+        - source_span_ids
+        - evidence_refs
+        - causal_chain_refs
+        - conflict_refs
+  pit_market_snapshot:
+    version: visible_reference_evidence_snapshot.v1
+    baseline_source: reference_matrix_visible_rows
+    external_matrix_allowlist: []
+    timestamp_rule: ann_date_strictly_before_target
+    numeric_evidence_parser: deterministic_financial_value_parser.v1
+    future_external_matrix_addition_requires_config_change: true
+  evidence_table:
+    version: public_reference_evidence_table.v1
+    columns:
+      - evidence_id
+      - ann_date
+      - biz_date
+      - document_id_hash
+      - topic_code
+      - entity
+      - indicator
+      - value
+      - unit
+      - comparison
+      - source_text_hash
+
+workflow:
+  architecture_version: workflow8_fusion_alpha4_beta1_backward1_4_8.v3
+  workflow_layer:
+    layer_count: 1
+    nodes_per_layer: 8
+    execution_mode: barrier_parallel
+    worker_count: 8
+    operator_basis:
+      - evidence_coverage
+      - causal_integrity
+      - core_conflict
+      - regime_dynamics
+      - falsification
+      - cross_asset_transmission
+      - epistemic_synthesis
+      - narrative_literary
+    style_node_operator: narrative_literary
+    style_blueprint_required: true
+  fusion:
+    compiler: AnonymousSemanticFusionCompiler
+    version: anonymous_semantic_fusion.v1
+    deterministic: true
+    visible_block_kinds:
+      - evidence
+      - causal_chains
+      - conflicts
+      - counter_evidence
+      - uncertainties
+      - conclusions
+      - style_blueprint
+    forbidden_visible_terms:
+      - source_node_id
+      - source_prompt_hash
+      - node_id
+      - agent
+      - alpha
+      - beta
+      - 前序节点
+      - 上游节点
+      - 来源节点
+      - 智能体编号
+    model_visible_source_identity_allowed: false
+    deduplicate_by: normalized_content_hash
+    sort_by:
+      - block_kind
+      - content_hash
+    opaque_block_id: content_hash_prefix_with_collision_guard
+    private_sidecar_required: true
+    max_visible_blocks: 48
+    max_block_chars: 1200
+    visible_block_quotas:
+      evidence: 10
+      causal_chains: 10
+      conflicts: 6
+      counter_evidence: 6
+      uncertainties: 5
+      conclusions: 10
+      style_blueprint: 1
+    selection_order:
+      - uncovered_source_node_count_desc
+      - source_node_count_desc
+      - source_document_count_desc
+      - information_length_desc
+      - content_hash_asc
+  alpha_layer:
+    layer_count: 1
+    nodes_per_layer: 4
+    execution_mode: barrier_parallel
+    worker_count: 4
+    connectivity: full
+    require_all_fused_blocks: true
+    initial_prompt_body_identical: true
+    complete_formal_report_required: true
+    public_private_channels: true
+    beta_visible_report_identity: opaque_content_hash
+    beta_visible_alpha_node_id: false
+    opaque_claim_namespace: true
+    public_forbidden_terms:
+      - alpha
+      - beta
+      - agent
+      - workflow
+      - prompt
+      - loss
+      - embedding
+      - 匿名块
+      - 前序节点
+      - 节点编号
+      - 内部训练
+    fixed_roles_allowed: false
+    fixed_topic_membership_allowed: false
+  beta_layer:
+    layer_count: 1
+    nodes_per_layer: 1
+    execution_mode: barrier_single
+    worker_count: 1
+    reads_all_alpha_reports: true
+    conflict_count: 4
+    public_forbidden_terms:
+      - alpha
+      - agent
+      - workflow
+      - prompt
+      - loss
+      - embedding
+      - 前序节点
+      - 来源节点
+      - 报告节点
+      - 第一篇报告
+      - 第二篇报告
+      - 第三篇报告
+      - 第四篇报告
+    fixed_conflict_roles_allowed: false
+  backward:
+    total_node_count: 13
+    execution_order:
+      - beta
+      - alpha
+      - workflow
+    beta:
+      node_count: 1
+      execution_mode: barrier_single
+      worker_count: 1
+    alpha:
+      node_count: 4
+      execution_mode: barrier_parallel
+      worker_count: 4
+    workflow:
+      node_count: 8
+      execution_mode: barrier_parallel
+      worker_count: 8
+    macro_total_loss_visible: false
+    patch_scope: one_atomic_method_rule
+    validation_mode: diagnostic_only
+    max_residual_items_per_node: 96
+    max_teacher_atoms_per_activation: 48
+    teacher_atom_selection: positive_joint_residual_desc_atom_id_asc
+    max_peer_summaries_per_node: 13
+    max_atom_text_chars: 900
+  rule_fusion:
+    version: luna_semantic_rule_fusion.v1
+    node_count: 13
+    execution_mode: barrier_parallel
+    worker_count: 13
+    fresh_ephemeral_activation_per_node: true
+    max_rules_per_node: 4
+    output_mode: complete_rule_set_replacement
+    preserve_rejected_candidate: false
+    invoke_for_preserve_only: true
+    initial_migration_fusion: true
+    source_coverage: exact_once
+    semantic_core_fields:
+      - information_structure
+      - operation
+    min_source_to_fused_cosine_similarity: 0.70
+    max_within_node_semantic_core_cosine_similarity: 0.86
+    max_workflow_centroid_cosine_similarity: 0.92
+    alpha_initial_cross_node_independence_exempt: true
+    atomic_across_all_nodes: true
+  trainable_topology: false
+  main_agent_is_node: false
+  output_contract:
+    format: json
+    contract_version: compact_native_json_schema.v3.1.2
+    native_schema_enforced: true
+    native_schema_profile: openai_structured_outputs_subset_2026_08_04
+    native_schema_removed_keywords:
+      - uniqueItems
+      - minLength
+      - maxLength
+    deterministic_full_schema_validation: true
+    dynamic_reference_enums: true
+    workflow_schema: workflow_node_output.v3
+    alpha_schema: alpha_report_output.v3
+    beta_schema: beta_conflicts_output.v3
+    beta_backward_schema: beta_backward_output.v3
+    alpha_backward_schema: alpha_backward_output.v3
+    workflow_backward_schema: workflow_backward_output.v3
+    rule_fusion_schema: rule_fusion_output.v3
+    schema_paths:
+      workflow_node_output.v3: factor/panyue/agent_market_research_training/exploration/prompts/workflow_node_output.v3.schema.json
+      alpha_report_output.v3: factor/panyue/agent_market_research_training/exploration/prompts/alpha_report_output.v3.schema.json
+      beta_conflicts_output.v3: factor/panyue/agent_market_research_training/exploration/prompts/beta_conflicts_output.v3.schema.json
+      beta_backward_output.v3: factor/panyue/agent_market_research_training/exploration/prompts/beta_backward_output.v3.schema.json
+      alpha_backward_output.v3: factor/panyue/agent_market_research_training/exploration/prompts/alpha_backward_output.v3.schema.json
+      workflow_backward_output.v3: factor/panyue/agent_market_research_training/exploration/prompts/workflow_backward_output.v3.schema.json
+      rule_fusion_output.v3: factor/panyue/agent_market_research_training/exploration/prompts/rule_fusion_output.v3.schema.json
+    reference_contracts:
+      workflow_document_hashes: explicit_sorted_native_enum
+      alpha_anonymous_block_ids: explicit_sorted_native_enum
+      beta_alpha_claim_ids: explicit_sorted_native_enum
+      backward_teacher_atom_ids: explicit_sorted_native_enum
+      gradient_target_ids: exact_or_explicit_sorted_native_enum
+      rule_fusion_source_hashes: explicit_sorted_native_enum_exact_once
+
+initializer:
+  version: prompt_network_initializer.v3
+  master_seed: 20260804
+  seed_controls:
+    - stable_node_id
+    - equivalent_phrase_selection
+    - deterministic_ordering
+    - tie_break
+  seed_as_llm_sampling_seed: false
+  prompt_sections:
+    - epistemic_objective
+    - observation_procedure
+    - evidence_standard
+    - causal_reasoning_procedure
+    - tool_use_strategy
+    - counterfactual_and_invalidation
+    - synthesis_contract
+    - learned_method_rules
+  workflow_operator_specific: true
+  alpha_prompt_body_identical: true
+  beta_joint_conflict_abstraction: true
+  learned_rules_initial: []
+  v2_candidate_rules_loaded_only_after_gate: true
+
+harness:
+  config_first_argument_required: true
+  reject_module_level_config_copies: true
+  prompt_template_version: dynamic_prompt.v3.1.0-compact-rule-fusion.1
+  reject_topology_hardcode: true
+  agent_profile:
+    source: AGENTS.md
+    mode: compact_research_profile
+    compiler_version: compact_research_profile.v1
+    template_path: factor/panyue/agent_market_research_training/exploration/prompts/aqh_research_profile.v1.md
+    required_clauses:
+      - A 股金融市场
+      - 可见事实、条件化推断与未知
+      - 核心矛盾
+      - 因果链
+      - 失效条件
+      - ann_date < target_start
+      - 不访问或猜测 teacher
+      - 可自由选择、组合和反复调用
+      - 工具不会扩张信息权限
+      - Learned Method Rule
+    forbidden_governance_terms:
+      - StateIndex
+      - OSS
+      - standard 入库
+      - 测试目录
+      - Web
+      - Git
+      - 云训练
+    max_compiled_chars: 2400
+  sandbox:
+    version: pit_research_sandbox.v1.1.0
+    os_guard: sandbox-exec
+    profile_template: factor/panyue/agent_market_research_training/exploration/prompts/pit_research_sandbox.v1.sbpl
+    profile_upstream: openai/codex-main-seatbelt-2026-08-04
+    profile_architecture: outer_exact_process_filtered_client_network
+    codex_sandbox: external_sandbox_no_nested_seatbelt
+    workspace_root_mode: private_tmp_exact_path
+    project_root_visible: false
+    data_root_visible: false
+    raw_visible: false
+    hidden_teacher_visible_forward: false
+    workflow_shell_enabled: true
+    alpha_shell_enabled: true
+    beta_shell_enabled: true
+    backward_shell_enabled: true
+    rule_fusion_shell_enabled: true
+    readable_subdirs:
+      - input
+      - tools
+      - scratch
+      - audit
+    writable_subdirs:
+      - scratch
+      - audit
+    system_read_roots:
+      - /bin
+      - /usr
+      - /System
+      - /Library
+      - /opt/homebrew
+    codex_command: codex
+    auth_mode: ephemeral_process_filtered_codex_home
+    python_command: /usr/bin/python3
+    shell_commands:
+      - /bin/bash
+      - /bin/zsh
+    network_policy: codex_client_model_api_and_local_news_broker_only
+    deny_canaries:
+      - project_root
+      - data_root
+      - raw_root
+      - target_workspace
+      - future_snapshot
+    command_count_policy: observe_only
+    hard_command_count_limit: null
+    no_progress_loop_guard:
+      enabled: true
+      signal: repeated_command_and_output_hash_without_new_evidence_or_artifact
+      consecutive_repeat_limit: 5
+    max_command_seconds: 60
+    max_script_bytes: 24000
+    max_stdout_chars: 30000
+    event_ledger_required: true
+    script_hashes_required: true
+    data_access_ledger_required: true
+  tools:
+    policy: capability_open_information_closed
+    bundled_tools_are_exclusive: false
+    bundled_builtin_tools:
+      - text_stats
+      - time_series_stats
+      - cross_section_stats
+      - regression
+      - correlation
+    tool_bundle_version: pit_research_tools.v1
+    tool_source: factor/panyue/agent_market_research_training/exploration/v3_sandbox_tools.py
+    tool_runtime_filename: research_tools.py
+    tool_source_visible: true
+    guide_filename: USAGE.md
+    guide_version: pit_research_tools_usage.v1
+    source_inspection_allowed: true
+    market_news:
+      enabled: true
+      server_name: aqh_market_data
+      tool_name: search_market_news
+      broker_transport: streamable-http
+      broker_host: 127.0.0.1
+      broker_port: 0
+      source_module: factor.panyue.agent_market_research_training.exploration.market_data_mcp
+      source_config: factor/panyue/agent_market_research_training/config.yaml
+      source_experiment: flash_baseline
+      max_calls_per_node_window: null
+      max_result_chars: 30000
+      require_as_of_before_target: true
+      topic_tagging: false
+      stateful: false
+
+models:
+  runtime:
+    executor: codex
+    expected_cli_version: codex-cli 0.145.0
+    ephemeral: true
+    ignore_user_config: true
+    ignore_rules: true
+    timeout_seconds: 600
+    max_attempts: 12
+    session_persistence: false
+    non_retryable_error_markers:
+      - invalid_json_schema
+      - invalid_request_error
+      - model_not_found
+      - unsupported_model
+      - authentication_error
+      - permission_error
+    feature_policy: inherit_all_available
+  workflow:
+    executor: codex
+    model: gpt-5.6-luna
+    reasoning_effort: high
+    shell_tool_enabled: true
+    sampling_seed_supported: false
+  alpha:
+    executor: codex
+    model: gpt-5.6-luna
+    reasoning_effort: high
+    shell_tool_enabled: true
+  beta:
+    executor: codex
+    model: gpt-5.6-luna
+    reasoning_effort: high
+    shell_tool_enabled: true
+  backward:
+    executor: codex
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    shell_tool_enabled: true
+  rule_fusion:
+    executor: codex
+    model: gpt-5.6-luna
+    reasoning_effort: high
+    shell_tool_enabled: true
+  target_extractor:
+    executor: codex
+    model: gpt-5.6-terra
+    reasoning_effort: xhigh
+    schema: report_feature_pack.v2
+  semantic_judge:
+    executor: codex
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+  embedding:
+    backend: sentence_transformers
+    model: Qwen/Qwen3-Embedding-0.6B
+    revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+    output_dimension: 1024
+    max_sequence_tokens: 8192
+    batch_size: 4
+    normalize_embeddings: true
+    dtype: float32
+    cache_by_content_hash: true
+    formal_cache:
+      user: panyue
+      module: agent
+      name: market_research_training_v3_embeddings
+    compatible_v2_cache:
+      user: panyue
+      module: agent
+      name: market_research_training_v2_embeddings
+      require_content_hash_identity: true
+      require_model_revision_identity: true
+      require_normalization_identity: true
+      expected_source_config_hash: 01841322314e7bfa30510a83c83bec92001b428fc61f4e36bf9551b0961102c9
+      expected_dataset_hash: f6c19d5bbafce271b7ea260ac9d847a5887ebf417fc90956074d5c8cdc1bc1fe
+      expected_teacher_migration_manifest_hash: fcc9009ef2783cf621c99541fbd39cdce71aea7336b84282d86b525917eb02c8
+      expected_result_hash: 9f96ddc98f5df2ebe9f9d8a08e99a934baab52fed920c13613e56b2331e5e747
+      expected_backend: aliyuncs_rtx5000
+      expected_input_count: 200778
+    local_model_cache:
+      user: panyue
+      module: agent
+      name: market_research_training_embedding_models
+    preferred_execution:
+      backend: local_mps
+      device: mps
+      process_count: 1
+      max_resident_models: 1
+    capacity_gate:
+      protocol_version: local_embedding_capacity.v1
+      fixture_text_count: 128
+      warmup_count: 8
+      max_estimated_fold_wall_minutes: 30
+      max_process_rss_mb: 8192
+      max_system_memory_percent: 80
+      max_abs_repeat_delta: 1.0e-5
+      verdicts:
+        - LOCAL_ACCEPTED
+        - REMOTE_GPU_REQUIRED
+    remote_fallback:
+      enabled_after_capacity_verdict_only: true
+      backend: aliyuncs_rtx5000
+      device: cuda
+      process_count: 1
+      gpu_slots:
+        - 0
+        - 1
+      gpu_reserve_mb: 8192
+      automatic_start_allowed: false
+      selected_gpu_strategy: max_free_memory_then_index
+      batch_size: 64
+      shard_text_count: 4096
+      worker_threads: 8
+      max_abs_repeat_delta: 1.0e-5
+      cross_device_canary_count: 32
+      max_cross_device_cosine_distance: 5.0e-4
+      bulk_teacher_runtime: remote_cuda
+      dynamic_generated_runtime: local_mps
+
+representations:
+  version: report_multiview_representation.v1
+  embedding_aggregation:
+    chunker: deterministic_paragraph_sentence_pack.v1
+    max_non_whitespace_chars_per_chunk: 6000
+    overlap_chars: 0
+    aggregate: non_whitespace_character_weighted_normalized_mean
+    tail_truncation_allowed: false
+  semantic:
+    teacher_source: all_meaningful_feature_pack_atoms
+    alpha_source: report_text
+    metric: squared_l2_unit_vector
+  logic:
+    teacher_fields:
+      - conflict_cards
+      - causal_edges
+      - complete_chains
+      - alternatives_considered
+      - logic_gaps
+      - invalidation_conditions
+      - reversal_signals
+    alpha_sources:
+      - report_text
+      - causal_refs
+      - conflict_refs
+      - claim_attribution
+      - invalidation_conditions
+    metric: squared_l2_unit_vector
+  evidence:
+    teacher_fields:
+      - evidence_items
+      - data_coverage_map
+      - evidence_conflicts
+      - missing_data
+    alpha_sources:
+      - report_text
+      - evidence_refs
+      - claim_attribution
+    metric: squared_l2_unit_vector
+  style:
+    compiler: deterministic_style_vector.v1
+    metric: squared_l2_unit_vector
+    fit_scaler: false
+    parser:
+      character_count: unicode_non_whitespace
+      paragraph_split: nonempty_lines
+      sentence_split: chinese_english_terminal_characters
+      heading_parser: markdown_and_chinese_numbered
+      numeric_parser: signed_decimal_percent_with_optional_unit.v1
+      enumeration_parser: markdown_chinese_arabic.v1
+      quotation_parser: chinese_english_quote_pairs.v1
+    lexicons:
+      evidence: [数据显示, 数据表明, 根据, 统计, 同比, 环比, 升至, 降至]
+      causal: [因为, 因此, 导致, 驱动, 传导, 使得, 从而, 由于]
+      transition: [但是, 然而, 同时, 此外, 另一方面, 进一步, 相比之下]
+      uncertainty: [可能, 或许, 尚不确定, 仍待, 有待, 不排除, 风险]
+      certainty: [表明, 确认, 判断, 预计, 将, 明确, 核心]
+      condition: [如果, 若, 当, 除非, 前提, 条件, 一旦]
+      conclusion: [综上, 因此, 总体而言, 由此判断, 结论, 基准情形]
+    features:
+      - {name: paragraphs_per_1000_chars, cap: 20.0}
+      - {name: sentences_per_1000_chars, cap: 80.0}
+      - {name: mean_sentence_chars, cap: 120.0}
+      - {name: sentence_length_std, cap: 120.0}
+      - {name: mean_paragraph_chars, cap: 800.0}
+      - {name: heading_density_per_1000, cap: 20.0}
+      - {name: numeric_density_per_1000, cap: 120.0}
+      - {name: evidence_marker_density_per_1000, cap: 40.0}
+      - {name: causal_connector_density_per_1000, cap: 40.0}
+      - {name: transition_density_per_1000, cap: 40.0}
+      - {name: uncertainty_density_per_1000, cap: 40.0}
+      - {name: certainty_density_per_1000, cap: 40.0}
+      - {name: condition_density_per_1000, cap: 40.0}
+      - {name: enumeration_density_per_1000, cap: 40.0}
+      - {name: quotation_density_per_1000, cap: 40.0}
+      - {name: conclusion_density_per_1000, cap: 40.0}
+
+loss:
+  schema_version: rich_loss_bundle.v3
+  macro_formula: L_alpha+L_reaction_residual+L_diversity
+  macro_weights:
+    alpha: 1.0
+    reaction_residual: 1.0
+    diversity: 1.0
+  alpha_precision:
+    representation_count: 4
+    representation_combiner: arithmetic_mean_equal_weight
+    report_assignment: dynamic_nearest_alpha
+    persistent_alpha_role: false
+  reaction:
+    solver: projected_gradient_simplex.v1
+    nonnegative: true
+    sum_to_one: true
+    initialization: uniform
+    max_iterations: 512
+    tolerance: 1.0e-7
+    epsilon: 1.0e-8
+    step_size: inverse_twice_largest_eigenvalue
+    solve_alpha_only_baseline: true
+    llm_computation_allowed: false
+    fully_uncovered_rule: max_head_cosine_le_zero
+  diversity:
+    common_theme: normalized_mean_teacher_atom
+    residualize_common_theme: true
+    zero_common_theme_action: zero_projection_and_audit
+    alpha_pair_penalty: off_diagonal_squared_cosine
+    beta_pair_penalty: off_diagonal_squared_cosine
+    degenerate_residual_pair_penalty: 1.0
+    beta_collapse: one_minus_normalized_responsibility_entropy
+    zero_beta_responsibility_penalty: 1.0
+    combiner: arithmetic_mean_equal_weight
+  macro_total_visible_to_backward: false
+  component_tradeoff_weights_trainable: false
+
+prompt_gate:
+  version: prefusion_generic_method_rule_gate.v2
+  max_rule_chars: 640
+  min_support_atoms: 2
+  min_support_documents: 2
+  min_support_topics_when_available: 2
+  single_topic_action: DEFER_CROSS_TOPIC_EVIDENCE
+  forbidden_content:
+    document_id: true
+    node_id: true
+    hash: true
+    path_or_url: true
+    date_or_year: true
+    numeric_literal: true
+    asset_code: true
+    named_entity: true
+    historical_exact_sentence: true
+    concrete_market_event: true
+    fixed_topic_or_role: true
+  entity_detector_version: financial_named_entity_guard.v1
+  generic_financial_allowlist_version: generic_financial_concepts.v1
+  exact_ngram_length: 12
+  max_teacher_sequence_similarity: 0.82
+  max_existing_rule_cosine_similarity: 0.92
+  semantic_redundancy_action: pass_to_rule_fusion
+  teacher_sequence_metric: normalized_sequence_matcher_and_exact_char_ngram
+  semantic_redundancy_scope: existing_same_layer_and_current_candidates
+  support_atom_rule: positive_joint_residual_only
+  require_four_part_method_rule: true
+  require_independent_error_atoms: true
+  rejected_patch_action: reject_entire_window_step
+  deferred_pool_enabled: true
+  post_fusion:
+    version: postfusion_rule_set_gate.v1
+    require_exact_once_source_coverage: true
+    require_absorption_rationale: true
+    require_semantic_fidelity: true
+    require_semantic_core_low_correlation: true
+    require_four_part_method_rule: true
+    max_rules_per_node: 4
+    rejected_action: reject_entire_window_step
+
+training:
+  mode: prompt_network_train_validate_infer
+  outer_loop: multi_epoch_chronological
+  max_epochs: 20
+  epoch_start_state: current_best_accepted_checkpoint
+  optimizer:
+    zero_grad: clear_transient_gradient_packets
+    backward: layered_beta_alpha_workflow
+    step: prefusion_gate_then_thirteen_luna_rule_fusion_then_atomic_rule_set_swap
+    max_patch_per_node_window: 1
+    momentum_enabled: false
+    learning_rate_enabled: false
+    memory_half_life_enabled: false
+  early_stopping:
+    monitor: mean_two_validation_window_total_loss
+    improvement: strict_lower
+    patience: 3
+    rejected_state_action: rollback_best
+    max_epoch_action: AWAITING_MAX_EPOCH_ALIGNMENT
+  annual_warm_start:
+    enabled_after_first_fold: true
+    source: previous_year_accepted_checkpoint
+    retain_training_method_rules: true
+    retain_realtime_memory: false
+  call_contract:
+    workflow_forward_per_window: 8
+    alpha_forward_per_window: 4
+    beta_forward_per_window: 1
+    forward_per_window: 13
+    backward_per_train_window: 13
+    backward_per_validation_window: 13
+    backward_per_inference_window: 0
+    rule_fusion_per_train_window: 13
+    rule_fusion_per_validation_window: 13
+    rule_fusion_per_inference_window: 0
+    train_window_total: 39
+    validation_window_total: 39
+    inference_window_total: 13
+    complete_fold_calls_per_epoch: 468
+    first_fold_calls_per_epoch: 429
+    initial_migration_rule_fusion_calls: 13
+    inference_year_calls: 156
+
+evaluation:
+  business_score:
+    logic: 0.30
+    core_conflict: 0.50
+    data_coverage: 0.20
+  logic_score:
+    causal_edge_match: 0.50
+    complete_chain_match: 0.30
+    condition_and_failure_match: 0.20
+  evidence_matching:
+    exact_text_required: false
+    normalized_field_compatibility: true
+    alias_normalization: true
+    embedding_similarity: true
+  annual_statistics:
+    year: 2022
+    monthly_coverage: 12
+    compare_validation_generalization_gap: true
+
+checkpoint:
+  schema_version: agent_prompt_network_checkpoint.v3
+  annual_role: annual_accepted
+  serving_year: 2022
+  write_mode: atomic_tmp_fsync_os_replace
+  training_resume_filename: training.active.resume.json
+  inference_resume_filename: inference_2022.active.resume.json
+  annual_checkpoint_filename: annual_accepted.v3.json
+  delete_training_resume_after_annual_checkpoint: true
+  preserve_resume_audit_reference: true
+  fail_on_identity_mismatch: true
+  resume_granularity:
+    - epoch
+    - phase
+    - window
+    - workflow_barrier
+    - anonymous_fusion
+    - alpha_barrier
+    - beta_forward
+    - embedding_and_loss
+    - beta_backward_barrier
+    - alpha_backward_barrier
+    - workflow_backward_barrier
+    - prefusion_gate
+    - rule_fusion_barrier
+    - postfusion_gate
+    - optimizer_step
+  identity_fields:
+    - spec_version
+    - config_hash
+    - dataset_hash
+    - teacher_hash
+    - agents_profile_hash
+    - prompt_template_hash
+    - workflow_model
+    - alpha_model
+    - beta_model
+    - backward_model
+    - rule_fusion_model
+    - reasoning_efforts
+    - output_contract_hash
+    - sandbox_contract_hash
+    - tool_contract_hash
+    - embedding_model_revision
+    - representation_hash
+    - loss_hash
+    - prompt_gate_hash
+    - rule_fusion_hash
+    - topology_hash
+  serving_contract:
+    prompt_update_cutoff: "2020-12-31T23:59:59+08:00"
+    validation_label_cutoff: "2021-12-31T23:59:59+08:00"
+    serving_start: "2022-01-01T00:00:00+08:00"
+    serving_end: "2022-12-31T23:59:59+08:00"
+
+migration:
+  v3_0_read_only:
+    enabled: true
+    source_run_root: .data/cache/panyue_agent_market_research_training_v3_runtime/8f971ef858a4bf7ebd61cd0415850a006f08c76a358990334c153cfa9e11af4f
+    expected_identity: 8f971ef858a4bf7ebd61cd0415850a006f08c76a358990334c153cfa9e11af4f
+    expected_config_hash: 5af38113be71723cf293035781085e6ffb266193d33902df15e9a56ff898036b
+    expected_source_tree_file_count: 368
+    expected_source_tree_hash: 59026eac35192e0e91204964369eb428dce3b6aafa9479b7c9c44eabfb77d3d0
+    expected_run_manifest_file_hash: 355dfc1d7d13b4c4565e792c34538005abb41038c388a2f1d5ac185a20f81d4b
+    expected_training_resume_file_hash: e7a4378c964166de2c4c8ccddbb49393eb898a1a84797e871692c9f661938b2b
+    source_read_only: true
+    migrate_training_cursor: false
+    migrate_prompt_state: false
+    migrate_call_cache: false
+  v2_candidate_rules:
+    enabled: true
+    protocol_version: v2_rules_to_v3_luna_fused_initial_rule_sets.v2
+    source_spec_path: factor/panyue/agent_market_research_training/SPEC_v2.1.2.md
+    source_run_root: .data/cache/panyue_agent_market_research_training_v2_runtime/c2df8023f407227900785156e23995bda9d7f24c89286dbd7537bd869042c895
+    source_resume_filename: active.resume.json
+    expected_source_identity: c2df8023f407227900785156e23995bda9d7f24c89286dbd7537bd869042c895
+    expected_source_checkpoint_hash: d2aa7f0247f2057e95bee230503ac58e9aa6a241f396efce7d0e554790cac35b
+    expected_source_resume_file_hash: 279da8739fe2f2d6add066d124f62d4740422a82d6812a7e47ff85d743278092
+    expected_source_spec_file_hash: 4fb61ac63154d0822646f7ecbf361ac43ad2b79e6b6423c7360c7a6be2fb2fe3
+    expected_source_prompt_node_count: 12
+    expected_active_rule_count: 91
+    expected_attempted_patch_count: 96
+    source_read_only: true
+    migrate_training_cursor: false
+    migrate_prompt_state_directly: false
+    migrate_call_cache: false
+    semantic_operator_map:
+      boundary_ontology: evidence_coverage
+      epistemic_provenance: evidence_coverage
+      causal_counterfactual: causal_integrity
+      dialectical_constraint: core_conflict
+      temporal_dynamics: regime_dynamics
+      system_hierarchy: cross_asset_transmission
+      falsification_residual: falsification
+      synthesis_decision: epistemic_synthesis
+    generation_target_policy: broadcast_identical_to_all_alpha
+    beta_source_policy: no_direct_v2_generation_rule
+    evidence_support_source: v2_direction_positive_residual_atom_ids
+    minimum_support_atoms: 2
+    minimum_support_documents: 2
+    minimum_support_topics: 2
+    semantic_dedup_threshold: 0.92
+    forbidden_legacy_terms:
+      - PublicInputView
+      - semantic_node_id
+      - semantic_layer
+      - generation_layer
+      - node_id
+      - document_hash
+      - alpha
+      - beta
+      - peer
+      - head
+      - rich_loss
+      - target月
+      - 目标月
+    source_specific_terms:
+      - G20
+      - FOMC
+      - QFII
+      - PMI
+      - PPI
+      - 包商
+      - 中美
+      - 中央经济工作会议
+      - 民营企业
+      - 新型基建
+    fixed_topic_terms:
+      - 地产
+      - 商品
+      - 黄金
+      - 美元
+      - 汇率
+      - 利率
+      - 信用
+      - 科技
+      - 贸易
+      - 风格轮动
+      - 市值轮动
+      - 股权质押
+      - 人口结构
+      - 小微企业
+      - 海外资产
+      - 主题拥挤度
+    normalization_replacements:
+      PublicInputView: 当前可见资料集
+      document_hash: 来源引用
+      document hash: 来源引用
+      semantic_node_id: 方法输出来源
+      semantic节点: 方法分析结果
+      语义节点: 方法分析结果
+      generation层节点: 报告生成结果
+      generation层: 报告生成阶段
+      alpha_text: 正式报告正文
+      alpha正文: 正式报告正文
+      alpha: 研究结论
+      beta: 核心矛盾
+      peer: 其他研究视角
+      head: 报告视角
+      rich_loss_slice: 误差诊断切片
+      rich_loss: 误差诊断
+      target月: 当前评价窗口
+      目标月: 当前评价窗口
+    method_rule_scaffold:
+      evidence_coverage:
+        information_structure: 证据来源、统计口径、覆盖范围或可复核程度存在差异与缺口的信息结构时
+        evidence_inference_boundary: 仅把可追溯原文与可复算数据登记为证据；覆盖判断、可靠性分级与缺口影响均标为推断
+        invalidation: 若来源无法复核、口径不可比、覆盖声明无法由逐项审计支持或新增资料改变证据面，则撤销原判断并重新盘点
+      causal_integrity:
+        information_structure: 多条观测被连接为机制解释但中间环节、竞争归因或时滞尚未闭合的信息结构时
+        evidence_inference_boundary: 观测事实与已验证关系单独登记；传导机制、方向、时滞及反事实结果均明确标为推断
+        invalidation: 若关键中介未出现、竞争解释获得更强判别证据、时序顺序反向或前提不成立，则降级或撤销该因果链
+      core_conflict:
+        information_structure: 相反力量共同作用且主导约束、化解条件或切换路径尚不明确的信息结构时
+        evidence_inference_boundary: 各方力量的观测依据分别登记；主导性、约束强弱与化解路径均作为条件化推断
+        invalidation: 若约束变量失去绑定性、相反力量不再共存、仲裁指标不可观测或主导力量发生切换，则重建矛盾定义
+      regime_dynamics:
+        information_structure: 跨时点信号需要区分状态延续、边际变化、事前预警与事后确认的信息结构时
+        evidence_inference_boundary: 当时可见观测与后续确认分开保存；状态识别、持续性和拐点判断均保持时点化推断
+        invalidation: 若后续观测未达到预设裁决条件、时序链断裂、状态指标相互冲突或资料窗口不足，则保持悬置并重估状态
+      falsification:
+        information_structure: 判断依赖未验证假设、不可复算指标、单一叙事或缺少反向证据的信息结构时
+        evidence_inference_boundary: 反例、修正记录与可复算失败单独作为证据；可证伪性评价与结论降级均标为推断
+        invalidation: 若不存在可观测裁决条件、反例检索范围不足、代理指标失真或替代解释无法区分，则不得保留确定性结论
+      cross_asset_transmission:
+        information_structure: 不同资产、行业、宏观变量与价格反应之间存在层级映射或传导关系的信息结构时
+        evidence_inference_boundary: 各层观测和映射口径分别登记；跨层传导、风险溢价与配置含义均作为待验证推断
+        invalidation: 若对象层级不可比、传导中介缺失、计价口径不一致或价格反应与机制方向持续背离，则撤销映射
+      epistemic_synthesis:
+        information_structure: 多来源结论需要在证据强弱、竞争解释、未知边界和行动条件之间收敛的信息结构时
+        evidence_inference_boundary: 共识事实、分歧事实与未知分别呈现；综合排序、决策倾向和行动建议均标为条件化推断
+        invalidation: 若关键证据簇遗漏、开放问题未登记、反向力量被抹平或行动条件不可观测，则退回分项分析而不强行收敛
+      alpha_shared:
+        information_structure: 多个匿名方法分析结果需要合成为完整研究报告且存在冲突、遗漏或证据强弱差异的信息结构时
+        evidence_inference_boundary: 报告只把可追溯事实写为证据；综合判断、情景排序、市场映射与行动含义均明确为推断
+        invalidation: 若材料覆盖未闭合、证据无法支撑判断、冲突未给裁决条件或结论不能被后续观测检验，则重写相关段落
+    output_filename: v2_rule_candidate_migration.v2.json
+
+runtime:
+  environment: local_codex_cli
+  artifacts:
+    user: panyue
+    module: agent
+    name: market_research_training_v3_runtime
+  run_config_snapshot_format: json
+  hash_algorithm: sha256
+  stage_order:
+    - validate
+    - readiness
+    - embedding_equivalence
+    - rule_migration
+    - initial_rule_fusion
+    - fixture
+    - sandbox_canary
+    - codex_canary
+    - align
+    - await_human_approval
+    - train
+    - annual_checkpoint
+    - infer_2022
+    - evaluate_2022
+    - post_2022_align
+  formal_training_approval:
+    required: true
+    filename: formal_training_approval.v3.json
+    bind_fields:
+      - spec_hash
+      - config_hash
+      - fixture_report_hash
+      - sandbox_canary_hash
+      - codex_canary_hash
+      - align_report_hash
+    missing_action: AWAITING_V3_FORMAL_TRAINING_APPROVAL
+  resource_guard:
+    enabled: true
+    min_system_available_percent: 20
+    max_process_tree_rss_mb: 12288
+    probe_unavailable_action: fail_closed
+    budget_exceeded_action: fail_closed
+  concurrency:
+    fail_fast_barrier: true
+    preserve_completed_node_ledgers: true
+    barrier_start_timeout_seconds: 60
+  provider_circuit:
+    enabled: true
+    scope: run_wide
+    action: consume_current_attempt_then_pause
+    paused_status: AWAITING_PROVIDER_RECOVERY
+    recovery_canary_passes: 5
+  secrets:
+    configured_values_allowed: false
+    environment_variable_names: []
+
+preflight:
+  schema_version: v3_preflight_bundle.v1
+  data_readiness_filename: data_readiness.v3.json
+  embedding_compatibility_filename: embedding_compatibility.v3.json
+  status_filename: preflight_status.v3.json
+
+canary:
+  schema_version: v3_1_real_codex_canary.v2
+  output_filename: codex_canary.v3.json
+  use_fixture_inputs: true
+  backward_diagnostic_only: true
+  expected_logical_call_count: 39
+  prompt_checkpoint_write_allowed: false
+
+alignment:
+  schema_version: v3_1_spec_alignment.v2
+  report_path: factor/panyue/agent_market_research_training/ALIGN_REPORT_v3.1.0.md
+  required_stop_status: AWAITING_V3_FORMAL_TRAINING_APPROVAL
+  formal_training_started: false
+
+acceptance:
+  schema_version: v3_1_preformal_acceptance.v2
+  output_filename: fixture_acceptance.v3.json
+  real_sandbox_canary_required: true
+  required_checks:
+    - forward_concurrency_8_4_1
+    - backward_barriers_1_4_8
+    - rule_fusion_barrier_13
+    - train_call_count_39
+    - inference_call_count_13
+    - alpha_public_internal_term_gate
+    - downstream_source_identity_absent
+    - sidecar_credit_reconstruction
+    - four_complete_alpha_reports
+    - exactly_four_beta_conflicts
+    - style_blueprint_required
+    - deterministic_three_loss_components
+    - no_raw_eight_text_global_orthogonality
+    - beta_responsibility_simplex_closure
+    - hidden_teacher_forward_read_zero
+    - sandbox_denies_project_raw_target_future
+    - command_and_script_ledgers_complete
+    - compact_profile_contract
+    - full_agents_not_in_request
+    - tool_capability_open_no_hard_count_cap
+    - prompt_patch_memory_gate
+    - initial_rules_luna_fused
+    - rule_fusion_source_coverage_and_low_correlation
+    - validation_prompt_hash_unchanged
+    - backward_failure_atomic_no_step
+    - resume_no_duplicate_calls
+    - v2_v3_0_artifact_hash_unchanged
+    - v3_run_identity_distinct
+
+experiments:
+  v3_1_compact_profile_luna_rule_fusion:
+    enabled: true
+    overrides: {}
+  v3_codex_luna_forward_sol_backward:
+    enabled: false
+    overrides: {}
+  alpha_shell_enabled_ablation:
+    enabled: false
+    overrides:
+      harness.sandbox.alpha_shell_enabled: true
+      models.alpha.shell_tool_enabled: true
+  deepseek_v4_pro:
+    enabled: false
+    overrides:
+      models.workflow.model: DeepSeek-V4-Pro
+  glm_5_2:
+    enabled: false
+    overrides:
+      models.workflow.model: GLM-5.2
+  kimi_k3:
+    enabled: false
+    overrides:
+      models.workflow.model: Kimi-K3
+
+factor_backtest:
+  enabled: false
+  reason: no_quantitative_cross_sectional_factor_output

@@ -10,6 +10,65 @@ update:
   overlap_days: 5
 
 datasets:
+  global_index_info:
+    mode: asset_list_snapshot
+    endpoint: index-list
+    dedup_keys: [symbol]
+    storage_filename: snapshot.parquet
+    asset_type: index
+
+  global_benchmark_eod:
+    mode: symbol_eod
+    endpoint: historical-price-eod/full
+    depends_on: [global_index_info]
+    universe_dataset: global_index_info
+    universe_filename: snapshot.parquet
+    explicit_universe:
+      - symbol: SOXX
+        asset_type: etf_proxy
+        benchmark_role: phlx_semiconductor_proxy
+    required_symbols: ["^IXIC", SOXX]
+    required_raw_fields: [open, high, low, close, volume, change, changePercent, vwap]
+    required_finite_fields: [close]
+    start_date: "2010-01-01"
+    date_col: date
+    dedup_keys: [symbol, date]
+    symbol_window_years: 12
+    symbol_workers: 4
+    sleep: 0.15
+    per_symbol_incremental: true
+    emit_fetch_manifest: true
+    progress_contract: true
+    manifest_full_stats: true
+    allow_empty_symbols: true
+    require_complete_universe: true
+    required_start_date: "2010-01-01"
+    required_start_tolerance_days: 10
+    required_end_tolerance_days: 10
+
+  global_benchmark_dividend_adjusted_eod:
+    mode: symbol_eod
+    endpoint: historical-price-eod/dividend-adjusted
+    symbols: ["^IXIC", SOXX]
+    required_symbols: ["^IXIC", SOXX]
+    required_raw_fields: [adjOpen, adjHigh, adjLow, adjClose, volume]
+    required_finite_fields: [adjClose]
+    start_date: "2010-01-01"
+    date_col: date
+    dedup_keys: [symbol, date]
+    symbol_window_years: 12
+    symbol_workers: 2
+    sleep: 0.15
+    per_symbol_incremental: true
+    emit_fetch_manifest: true
+    progress_contract: true
+    manifest_full_stats: true
+    allow_empty_symbols: false
+    require_complete_universe: true
+    required_start_date: "2010-01-01"
+    required_start_tolerance_days: 10
+    required_end_tolerance_days: 10
+
   us_acs_info:
     mode: snapshot
     dedup_keys: [symbol]
@@ -20,8 +79,151 @@ datasets:
     preserve_existing_symbols: true
     exclude_fmp_etf_list: true
     screener_limit: 10000
+    fail_on_screener_limit: true
     delisted_max_pages: 1000
     delisted_page_limit: 100
+    fail_on_delisted_page_cap: true
+
+  us_security_master_snapshot:
+    mode: security_master_snapshot
+    endpoint: profile-bulk
+    parts: [0, 1, 2, 3]
+    dedup_keys: [symbol]
+    storage_filename: snapshot.parquet
+    exchanges: [NASDAQ, NYSE, AMEX]
+    exclude_fmp_etf_list: true
+    delisted_max_pages: 1000
+    delisted_page_limit: 100
+    fail_on_delisted_page_cap: true
+
+  us_security_profile_snapshot:
+    mode: profile_bulk_snapshot
+    endpoint: profile-bulk
+    parts: [0, 1, 2, 3]
+    depends_on: [us_security_master_snapshot]
+    source_dataset: us_security_master_snapshot
+    source_filename: snapshot.parquet
+    universe_dataset: us_security_master_snapshot
+    universe_filename: snapshot.parquet
+    storage_filename: snapshot.parquet
+    date_col: as_of_date
+    dedup_keys: [symbol]
+    required_raw_fields: [symbol, cik, isin, cusip, isEtf, isAdr, isFund]
+
+  global_symbol_change_event:
+    mode: reference_snapshot
+    endpoint: symbol-change
+    params:
+      limit: 10000
+    fail_on_limit: true
+    storage_filename: snapshot.parquet
+    date_col: date
+    date_fields: [date]
+    symbol_fields: [oldSymbol, newSymbol]
+    required_raw_fields: [date, companyName, oldSymbol, newSymbol]
+    dedup_keys: [date, companyName, oldSymbol, newSymbol]
+
+  global_merger_acquisition_event:
+    mode: paginated_reference_snapshot
+    endpoint: mergers-acquisitions-latest
+    page_limit: 1000
+    max_pages: 40
+    storage_filename: snapshot.parquet
+    date_col: transactionDate
+    date_fields: [transactionDate]
+    symbol_fields: [symbol]
+    required_raw_fields: [symbol, companyName, cik, targetedCompanyName, targetedCik, transactionDate, link]
+    dedup_keys: [symbol, companyName, cik, targetedCik, transactionDate, acceptedDate, link]
+
+  us_acs_lifecycle_event:
+    mode: sec_lifecycle
+    endpoint: sec-filings-search/symbol
+    depends_on: [us_acs_info]
+    universe_dataset: us_acs_info
+    universe_filename: snapshot.parquet
+    start_date: "2010-01-01"
+    date_col: ann_date
+    dedup_keys: [symbol, source_accession, event_type]
+    explicit_candidates: [HGEN, GMBLZ]
+    required_symbols: [HGEN, GMBLZ]
+    required_candidate_statuses:
+      HGEN: exit_candidate
+      GMBLZ: non_common
+    candidate_discovery:
+      static_delisted_date: true
+      provider_name: true
+      five_letter_symbol: true
+    selector_version: sec-lifecycle-selector-v2
+    document_url_resolver_version: sec-filing-index-primary-v2
+    discovery_anchor_pre_days: 366
+    discovery_anchor_post_days: 91
+    k_anchor_pre_days: 183
+    k_anchor_post_days: 31
+    k_pre_per_anchor: 2
+    k_post_per_anchor: 1
+    status_filings_max: 2
+    k_filings_max: 3
+    identity_filings_max: 2
+    identity_recent_days: 800
+    required_discovery_anchors:
+      HGEN: "2023-07-26"
+    required_accessions:
+      HGEN: [0001214659-23-009927]
+    lifecycle_forms: [8-K, 8-K/A, 6-K, 6-K/A, "25", 25-NSE]
+    identity_forms: [S-1, S-1/A, S-3, S-3/A, F-1, F-1/A, F-3, F-3/A, 424B4, 10-K, 10-K/A, 20-F, 20-F/A, 40-F, 40-F/A]
+    identity_filings_per_form: 1
+    filing_page_limit: 1000
+    filing_max_pages: 50
+    symbol_workers: 4
+    sleep: 0.15
+    sec_sleep: 0.12
+    sec_min_request_interval: 0.125
+    sec_user_agent_env: SEC_USER_AGENT
+    sec_max_retries: 6
+    sec_timeout: 90
+    sec_max_bytes: 67108864
+    source_bytes_dir: source_bytes
+    review_ledger_filename: review_ledger.jsonl
+    emit_fetch_manifest: true
+    progress_contract: true
+    allow_empty_symbols: true
+    require_complete_universe: true
+    required_raw_fields:
+      - symbol
+      - cik
+      - event_type
+      - extraction_status
+      - accepted_at_et
+      - source_filing_date
+      - ann_date
+      - effective_suspend_date
+      - source_accession
+      - source_form_type
+      - source_url
+      - source_sha256
+      - source_exchange
+      - successor_symbol
+      - successor_exchange
+      - security_title
+      - security_type
+      - extraction_rule_version
+      - extraction_reason
+      - parser_extraction_status
+      - parser_extraction_reason
+      - parser_effective_suspend_date
+      - parser_security_title
+      - parser_security_type
+      - parser_extraction_rule_version
+      - review_decision
+      - review_reviewer
+      - review_reviewed_at_utc
+      - review_rationale
+      - review_ledger_entry_sha256
+      - review_ledger_sha256
+      - document_selection_rule_version
+      - document_selection_plan_sha256
+      - selection_tier
+      - selection_rank
 
   us_exchange_calendar:
     mode: exchange_calendar
@@ -29,6 +231,7 @@ datasets:
     market_hours_endpoint: exchange-market-hours
     exchanges: [NASDAQ, NYSE, AMEX]
     start_date: "2005-01-01"
+    future_days: 400
     date_col: date
     dedup_keys: [queryExchange, date]
     sleep: 0.15
@@ -41,6 +244,117 @@ datasets:
     symbol_window_years: 12
     symbol_workers: 1
     sleep: 0.15
+
+  us_acs_eod_non_split_adjusted:
+    mode: symbol_eod
+    endpoint: historical-price-eod/non-split-adjusted
+    depends_on: [us_acs_info]
+    universe_dataset: us_acs_info
+    universe_filename: snapshot.parquet
+    required_raw_fields: [adjOpen, adjHigh, adjLow, adjClose, volume]
+    required_finite_fields: [adjClose]
+    start_date: "2005-01-01"
+    date_col: date
+    dedup_keys: [symbol, date]
+    symbol_window_years: 12
+    symbol_workers: 4
+    sleep: 0.15
+    per_symbol_incremental: true
+    emit_fetch_manifest: true
+    progress_contract: true
+    manifest_full_stats: true
+    allow_empty_symbols: true
+    require_complete_universe: true
+    required_symbols: [AAPL, IBM, MSFT]
+    required_start_date: "2005-01-01"
+    required_start_tolerance_days: 10
+    required_end_tolerance_days: 10
+
+  global_split_event:
+    mode: calendar_event
+    endpoint: splits-calendar
+    start_date: "2005-01-01"
+    date_col: date
+    date_fields: [date]
+    numeric_fields: [numerator, denominator]
+    dedup_keys: [symbol, date, numerator, denominator, splitType]
+    required_raw_fields: [symbol, date, numerator, denominator, splitType]
+    calendar_window_days: 30
+    calendar_window_row_cap: 950
+    calendar_workers: 4
+    require_nonempty: true
+
+  us_main_board_registration_event:
+    mode: calendar_event
+    endpoint: sec-filings-search/form-type
+    extra_params:
+      formType: 8-A12B
+      limit: 1000
+    start_date: "2004-01-01"
+    date_col: filingDate
+    date_fields: [filingDate, acceptedDate]
+    dedup_keys: [symbol, cik, filingDate, acceptedDate, formType, link]
+    required_raw_fields: [symbol, cik, filingDate, acceptedDate, formType, link]
+    calendar_window_days: 15
+    calendar_window_row_cap: 100000
+    calendar_window_max_pages: 20
+    drop_exact_duplicates: true
+    window_overflow_tolerance_days: 1
+    window_filter_out_of_range: true
+    calendar_workers: 8
+
+  us_main_board_registration_class:
+    mode: sec_registration_class
+    source_raw_dir: us_main_board_registration_event
+    base_form: 8-A12B
+    filter_to_universe: true
+    universe_dataset: us_acs_info
+    sec_user_agent: "AlchemistQuantHub research panyue005@icloud.com"
+    sec_min_interval_seconds: 0.30
+    max_document_failures: 600
+    storage_filename: snapshot.parquet
+    date_col: filingDate
+    date_fields: [filingDate]
+    symbol_fields: [symbol]
+    required_raw_fields: [symbol, cik, filingDate, formType, link, documentUrl, registeredClassText, exchangeText]
+    dedup_keys: [symbol, cik, filingDate, link]
+
+  us_main_board_certification_event:
+    mode: calendar_event
+    endpoint: ipos-disclosure
+    extra_params:
+      limit: 1000
+    start_date: "2016-01-01"
+    date_col: effectivenessDate
+    date_fields: [filingDate, acceptedDate, effectivenessDate]
+    dedup_keys: [symbol, cik, filingDate, effectivenessDate, form, url]
+    required_raw_fields: [symbol, cik, filingDate, acceptedDate, effectivenessDate, form, url]
+    calendar_window_days: 15
+    calendar_window_row_cap: 100000
+    calendar_window_max_pages: 20
+    drop_exact_duplicates: true
+    window_overflow_tolerance_days: 1
+    window_filter_out_of_range: true
+    calendar_workers: 8
+
+  us_acs_dividend_event:
+    mode: calendar_event
+    endpoint: dividends-calendar
+    universe_dataset: us_acs_info
+    universe_filename: snapshot.parquet
+    filter_to_universe: true
+    start_date: "2005-01-01"
+    date_col: date
+    date_fields: [date, recordDate, paymentDate, declarationDate]
+    numeric_fields: [adjDividend, dividend, yield]
+    dedup_keys: [symbol, date, recordDate, paymentDate, declarationDate, frequency]
+    required_raw_fields: [symbol, date, recordDate, paymentDate, declarationDate, adjDividend, dividend, yield, frequency]
+    calendar_window_days: 1
+    calendar_window_row_cap: 2000
+    calendar_workers: 4
+    update_overlap_days: 45
+    emit_fetch_manifest: true
+    require_nonempty: false
 
   us_acs_mkt_cap:
     mode: symbol_mkt_cap

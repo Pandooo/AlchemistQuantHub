@@ -5,7 +5,8 @@ class-base ``MatrixRunner`` 走同一份 raw 读取 / loader ops / 去重实现 
 
 ``load_raw_frame(build_spec, project_root=...)`` 是唯一入口, 消费 ``build_spec`` 里的
 ``raw_dataset`` (RawCatalog 名) 或 ``raw_cache_dir`` (.data/raw 相对路径) + ``loader``
-(melt / derive / rename / unit_scale / dropna / dedup 等) + ``date_col`` + ``unique_key``。
+(recursive / melt / derive / rename / unit_scale / dropna / dedup 等) + ``date_col`` +
+``unique_key``。
 
 全量铁律: 不预切时间窗 (start 仅测试/增量用), 消费端 get_matrix 切片。
 """
@@ -13,6 +14,8 @@ class-base ``MatrixRunner`` 走同一份 raw 读取 / loader ops / 去重实现 
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +24,14 @@ import pandas as pd
 
 class MatrixBuildError(RuntimeError):
     """Raised when a registry-backed or class-based matrix build cannot be executed."""
+
+
+@dataclass(frozen=True)
+class RawFrameBatch:
+    """一个 raw parquet 文件中的有界 pandas batch。"""
+
+    source_path: Path
+    frame: pd.DataFrame
 
 
 def load_raw_frame(
@@ -53,6 +64,7 @@ def load_raw_frame(
         start=start,
         row_filters=loader_row_filters(loader),
         require_files=require_files,
+        recursive=bool(loader.get("recursive", False)),
     )
     date_col = str(raw_spec.date_col) if raw_spec is not None else str(build_spec.get("date_col") or "")
     if start is not None and date_col and date_col in df.columns and not df.empty:
@@ -76,6 +88,70 @@ def load_raw_frame(
     return apply_loader_ops(df, loader, date_col=date_col)
 
 
+def iter_raw_frame_batches(
+    build_spec: dict[str, Any],
+    *,
+    project_root: Path,
+    file_stems: tuple[str, ...] | list[str] | None = None,
+    batch_size: int = 100_000,
+) -> Iterator[RawFrameBatch]:
+    """按文件/row-group 流式装载 raw，避免大型事件表一次进入 pandas。
+
+    流式接口故意不支持跨 batch ``unique_key`` 去重；需要该语义的 matrix 应先
+    在源端建立稳定分区，或使用普通 ``load_raw_frame`` 全量路径。
+    """
+    if int(batch_size) <= 0:
+        raise MatrixBuildError("batch_size 必须为正整数")
+    raw_spec = None
+    if build_spec.get("raw_dataset"):
+        from quant_core.data.raw_layer import RawCatalog
+
+        raw_spec = RawCatalog(raw_root=project_root / ".data" / "raw").get(str(build_spec["raw_dataset"]))
+    loader = dict(build_spec.get("loader") or {})
+    if build_spec.get("row_filter") and not loader.get("row_filter"):
+        loader["row_filter"] = build_spec["row_filter"]
+    columns = loader.get("select_columns")
+    if isinstance(columns, tuple):
+        columns = list(columns)
+    unique_key = tuple(raw_spec.unique_key) if raw_spec is not None else tuple(build_spec.get("unique_key") or ())
+    if unique_key:
+        raise MatrixBuildError("iter_raw_frame_batches 不支持跨 batch unique_key 去重")
+    raw_cache_dir = str(raw_spec.cache_dir) if raw_spec is not None else str(build_spec["raw_cache_dir"])
+    dataset_dir = project_root / ".data" / "raw" / raw_cache_dir
+    selected_stems = set(map(str, file_stems or ()))
+    files = sorted(path for path in dataset_dir.glob("*.parquet") if path.is_file())
+    if selected_stems:
+        files = [path for path in files if path.stem in selected_stems]
+    if not files:
+        raise MatrixBuildError(f"raw 目录无匹配 parquet: {dataset_dir}")
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    date_col = str(raw_spec.date_col) if raw_spec is not None else str(build_spec.get("date_col") or "")
+    row_filters = loader_row_filters(loader)
+    for path in files:
+        parquet = pq.ParquetFile(path)
+        available = set(parquet.schema_arrow.names)
+        read_columns = None if columns is None else [column for column in columns if column in available]
+        for batch in parquet.iter_batches(
+            batch_size=int(batch_size),
+            columns=read_columns,
+        ):
+            table = pa.Table.from_batches([batch])
+            frame = table.to_pandas()
+            if columns is not None:
+                for column in columns:
+                    if column not in frame.columns:
+                        frame[column] = pd.NA
+                frame = frame.loc[:, columns]
+            if row_filters:
+                frame = apply_row_filters(frame, row_filters)
+            frame = apply_loader_ops(frame, loader, date_col=date_col)
+            if not frame.empty:
+                yield RawFrameBatch(source_path=path, frame=frame)
+
+
 def read_raw_files(
     dataset_dir: Path,
     *,
@@ -83,8 +159,16 @@ def read_raw_files(
     start: pd.Timestamp | None,
     row_filters: list[dict[str, Any]] | None,
     require_files: bool,
+    recursive: bool = False,
 ) -> pd.DataFrame:
-    files = sorted(dataset_dir.glob("*.parquet"))
+    """读取 raw parquet 分区。
+
+    ``recursive=False`` 保持既有的单层年度分区契约；只有显式声明
+    ``loader.recursive=true`` 的数据源才递归读取类似
+    ``history/year=YYYY``、``recent/date=YYYY-MM-DD`` 的嵌套分区。
+    """
+    candidates = dataset_dir.rglob("*.parquet") if recursive else dataset_dir.glob("*.parquet")
+    files = sorted(path for path in candidates if path.is_file())
     if start is not None:
         selected: list[Path] = []
         for path in files:

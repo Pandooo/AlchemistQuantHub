@@ -14,7 +14,9 @@
 用法:
     .venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py \\
         factor/{user}/{name} \\
-        [--smoke-bars 5]
+        [--smoke-bars 5] \\
+        [--smoke-start YYYY-MM-DD --smoke-end YYYY-MM-DD] \\
+        [--ids-file path/to/ids.txt --max-ids N]
 
 退出码: 0=3/3 PASS / 1=因子目录不存在 / 2=load Factor 失败 / 3=有 FAIL
 """
@@ -34,15 +36,15 @@ ROOT = Path(__file__).resolve().parents[5]  # agent/skills/factor/<skill>/script
 sys.path.insert(0, str(ROOT))
 
 # ★ 全部用 quant_core.factor 顶层 API, 不自写 importlib
-from quant_core.factor import (
+from quant_core.factor import (  # noqa: E402
     BaseFactor,
     FactorClassRegistry,
     execute_factor,
     load_factor_classes,
     validate_factor,
 )
-from quant_core.factor.runner import make_loader, topological_layers
-from quant_core.utils.round_manager import (
+from quant_core.factor.runner import make_loader, topological_layers  # noqa: E402
+from quant_core.utils.round_manager import (  # noqa: E402
     get_current_round_dir,
     next_round_dir,
     save_round_metadata,
@@ -137,6 +139,126 @@ def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]
     return start, end
 
 
+def _parse_explicit_smoke_window(
+    start: str | None,
+    end: str | None,
+) -> tuple[str, str] | None:
+    """校验成对提供的显式 smoke 窗口并规范为 ISO 日期。"""
+    if (start is None) != (end is None):
+        raise ValueError("--smoke-start 与 --smoke-end 必须成对提供")
+    if start is None:
+        return None
+    try:
+        start_ts = pd.Timestamp(start).normalize()
+        end_ts = pd.Timestamp(end).normalize()
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"显式 smoke 日期无效: {error}") from error
+    if end_ts < start_ts:
+        raise ValueError("--smoke-end 不得早于 --smoke-start")
+    return str(start_ts.date()), str(end_ts.date())
+
+
+def _read_ids_file(
+    path: str | Path,
+    *,
+    max_ids: int | None = None,
+) -> tuple[str, ...]:
+    """读取逗号或空白分隔的 symbol，保序并拒绝重复值。"""
+    source = Path(path).expanduser().resolve()
+    tokens = tuple(
+        token
+        for token in re.split(r"[,\s]+", source.read_text(encoding="utf-8"))
+        if token
+    )
+    if not tokens:
+        raise ValueError(f"ids-file 为空: {source}")
+    if len(set(tokens)) != len(tokens):
+        raise ValueError(f"ids-file 含重复 symbol: {source}")
+    if max_ids is not None:
+        if max_ids <= 0:
+            raise ValueError("--max-ids 必须为正整数")
+        tokens = tokens[:max_ids]
+    return tokens
+
+
+def _required_local_score_warmups(
+    layers: list[list[type[BaseFactor]]],
+) -> dict[str, int]:
+    """计算显式 smoke 时各本地因子 score 需要向前保留的交易日数。
+
+    execute_factor 会以所有依赖可用区间的交集构造执行日历。因此只要下游含本地
+    factor 依赖，该本地 score 就必须覆盖下游的 ``max(dependency.window)`` 整段，
+    而不只是它自身在下游声明的窗口；再沿本地拓扑向上递归传播。
+    """
+    classes = [factor_cls for layer in layers for factor_cls in layer]
+    local_codes = {factor_cls.factor_code for factor_cls in classes}
+    warmups = {factor_cls.factor_code: 0 for factor_cls in classes}
+    for layer in reversed(layers):
+        for factor_cls in layer:
+            dependencies = factor_cls.definition().dependencies
+            consumer_warmup = max(
+                (max(int(dependency.window), 1) for dependency in dependencies),
+                default=1,
+            ) - 1
+            consumer_offset = warmups[factor_cls.factor_code]
+            for dependency in dependencies:
+                if dependency.field not in local_codes:
+                    continue
+                warmups[dependency.field] = max(
+                    warmups[dependency.field],
+                    consumer_offset + consumer_warmup,
+                )
+    return warmups
+
+
+def _factor_run_starts(
+    layers: list[list[type[BaseFactor]]],
+    smoke_start: str,
+    calendar_dates: pd.DatetimeIndex,
+) -> dict[str, str]:
+    """把本地拓扑预热交易日数映射为每个 Factor 的实际执行起点。"""
+    calendar = (
+        pd.DatetimeIndex(pd.to_datetime(calendar_dates))
+        .normalize()
+        .unique()
+        .sort_values()
+    )
+    requested = pd.Timestamp(smoke_start).normalize()
+    anchor_pos = int(calendar.searchsorted(requested, side="left"))
+    if anchor_pos >= len(calendar):
+        raise ValueError(f"显式 smoke 起点晚于交易日历水位: {requested.date()}")
+    warmups = _required_local_score_warmups(layers)
+    starts: dict[str, str] = {}
+    for factor_code, bars in warmups.items():
+        if anchor_pos < bars:
+            raise ValueError(
+                f"显式 smoke 缺少本地拓扑预热历史: factor={factor_code}, "
+                f"required={bars}, available={anchor_pos}"
+            )
+        starts[factor_code] = str(calendar[anchor_pos - bars].date())
+    return starts
+
+
+def _load_construct_trading_calendar(
+    factor_classes: list[type[BaseFactor]],
+) -> pd.DatetimeIndex:
+    """按 Factor.market 加载 construct 预热使用的标准交易日历。"""
+    markets = {str(factor_cls.market).upper() for factor_cls in factor_classes}
+    if markets and all(market.startswith("CN") for market in markets):
+        region = "cn"
+    elif markets and all(market.startswith("HK") for market in markets):
+        region = "hk"
+    else:
+        raise ValueError(f"显式 smoke 暂不支持混合/未知市场交易日历: {sorted(markets)}")
+    from quant_core.data.matrix import MatrixAdapter
+
+    field = f"ricequant_{region}_all_market_trading_calendar_1d_is_open"
+    calendar = MatrixAdapter().load_panel(field)
+    if calendar.empty:
+        raise ValueError(f"标准交易日历为空: {field}")
+    return pd.DatetimeIndex(pd.to_datetime(calendar.index)).normalize()
+
+
 def _required_warmup_bars(factor_classes: list[type[BaseFactor]]) -> dict[str, int]:
     """估算每个本文件 factor 的最小预热长度, 覆盖本地 factor 依赖链."""
     code_to_cls = {cls.factor_code: cls for cls in factor_classes}
@@ -228,7 +350,7 @@ def cp1_dry_load(factor_values: pd.DataFrame, factor_cls, errors: list, warns: l
     """数据加载 dry-load: shape > 0 + universe 覆盖 + 非全 NaN."""
     fv = factor_values
     if fv is None or fv.empty:
-        errors.append(f"CP1 factor_values 为空 (dependencies 全部 load 失败)")
+        errors.append("CP1 factor_values 为空 (dependencies 全部 load 失败)")
         return "FAIL"
     n_dates, n_symbols = fv.shape
     if n_dates < 1:
@@ -247,11 +369,11 @@ def cp2_smoke_calc(factor_values: pd.DataFrame, factor_cls, errors: list, warns:
     fv = factor_values
     cs_std = fv.std(axis=1)
     if (cs_std == 0).all():
-        errors.append(f"CP2 因子横截面 std 全为 0 (常数因子 — calc 退化)")
+        errors.append("CP2 因子横截面 std 全为 0 (常数因子 — calc 退化)")
         return "FAIL"
     null_pct = fv.isna().mean().mean() * 100
     if null_pct >= 100:
-        errors.append(f"CP2 factor_values 全 NaN (calc 实现异常)")
+        errors.append("CP2 factor_values 全 NaN (calc 实现异常)")
         return "FAIL"
     if (cs_std == 0).mean() > 0.5:
         warns.append(f"CP2 {(cs_std == 0).mean()*100:.0f}% 日期横截面 std=0")
@@ -264,8 +386,32 @@ def main() -> None:
     parser.add_argument("factor_dir", help="因子目录路径 (含 exploration/factor.py)")
     parser.add_argument("--smoke-bars", type=int, default=5,
                         help="CP2 smoke 区间 bar 数 (默认 5; 从 SPEC start 起取首 N 个可用 bar)")
-    parser.add_argument("--universe", default=None, help="universe 名 (留空=全市场)")
+    parser.add_argument(
+        "--smoke-start",
+        default=None,
+        help="显式 smoke 起始日；模型类因子可对齐首个真实 artifact 服务月",
+    )
+    parser.add_argument(
+        "--smoke-end",
+        default=None,
+        help="显式 smoke 截止日；必须与 --smoke-start 成对提供",
+    )
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--universe", default=None, help="universe 名 (留空=全市场)")
+    scope.add_argument(
+        "--ids-file",
+        default=None,
+        help="逗号或空白分隔的 symbol 文件；适合动态/外部同源 universe",
+    )
+    parser.add_argument(
+        "--max-ids",
+        type=int,
+        default=None,
+        help="仅对 --ids-file 保序取前 N 个 symbol，控制 smoke 成本",
+    )
     args = parser.parse_args()
+    if args.max_ids is not None and args.ids_file is None:
+        parser.error("--max-ids 只能与 --ids-file 一起使用")
 
     factor_dir = Path(args.factor_dir)
     if not factor_dir.is_absolute():
@@ -318,17 +464,47 @@ def main() -> None:
         print(f"❌ factor_code 与 matrix 命名冲突: {type(e).__name__}: {e}", file=sys.stderr)
         sys.exit(3)
 
-    smoke_start, smoke_end = _infer_smoke_window(
-        factor_classes,
-        factor_dir / "SPEC.md",
-        args.smoke_bars,
-        registry,
-    )
-    print(f"\n=== CP1-2 execute_factor smoke ===")
+    try:
+        explicit_smoke_window = _parse_explicit_smoke_window(
+            args.smoke_start,
+            args.smoke_end,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    if explicit_smoke_window is None:
+        smoke_start, smoke_end = _infer_smoke_window(
+            factor_classes,
+            factor_dir / "SPEC.md",
+            args.smoke_bars,
+            registry,
+        )
+    else:
+        smoke_start, smoke_end = explicit_smoke_window
+    factor_run_starts = {
+        factor_cls.factor_code: smoke_start for factor_cls in factor_classes
+    }
+    if explicit_smoke_window is not None:
+        try:
+            factor_run_starts = _factor_run_starts(
+                layers,
+                smoke_start,
+                _load_construct_trading_calendar(factor_classes),
+            )
+        except ValueError as error:
+            parser.error(str(error))
+    print("\n=== CP1-2 execute_factor smoke ===")
     print(f"  smoke window: {smoke_start} ~ {smoke_end}")
     print(f"  topology layers: {[[cls.factor_code for cls in layer] for layer in layers]}")
-    ids = None
-    if args.universe:
+    ids: list[str] | None = None
+    ids_file: Path | None = None
+    if args.ids_file:
+        ids_file = Path(args.ids_file).expanduser().resolve()
+        try:
+            ids = list(_read_ids_file(ids_file, max_ids=args.max_ids))
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        print(f"  ids file: {ids_file} ({len(ids)} symbols)")
+    elif args.universe:
         from quant_core.data import Universe
         ids = Universe(args.universe).members_for_date(smoke_start) or None
         if ids is None:
@@ -349,6 +525,9 @@ def main() -> None:
             for cls in layer:
                 print(f"\n--- 跑 {cls.factor_code} ({cls.__name__}) ---")
                 print(f"  frequency: {cls.frequency or '(default=D)'}")
+                run_start = factor_run_starts[cls.factor_code]
+                if run_start != smoke_start:
+                    print(f"  local-score warmup: {run_start} ~ {smoke_start}")
                 deps = [d.field for d in cls.definition().dependencies]
                 print(f"  deps: {deps}")
                 try:
@@ -360,7 +539,7 @@ def main() -> None:
                     factor_values = execute_factor(
                         cls,
                         ids=ids,
-                        start=smoke_start,
+                        start=run_start,
                         end=smoke_end,
                         data_loader=loader,
                         universe=universe_arg,
@@ -372,16 +551,22 @@ def main() -> None:
                     print(f"  ❌ execute_factor smoke 失败: {type(e).__name__}: {e}", file=sys.stderr)
                     per_factor_results[cls.factor_code] = {
                         "factor_class": cls.__name__,
+                        "run_start": run_start,
                         "checkpoints": {"execute_factor": f"FAIL: {type(e).__name__}: {e}"},
                         "n_pass": 0, "n_fail": 1, "n_warn": 0,
                     }
                     continue
 
+                output_dates = pd.DatetimeIndex(pd.to_datetime(factor_values.index)).normalize()
+                audit_values = factor_values.loc[
+                    (output_dates >= pd.Timestamp(smoke_start))
+                    & (output_dates <= pd.Timestamp(smoke_end))
+                ]
                 errs: list[str] = []
                 wrns: list[str] = []
                 cps = {
-                    "CP1_dry_load": cp1_dry_load(factor_values, cls, errs, wrns),
-                    "CP2_smoke_calc": cp2_smoke_calc(factor_values, cls, errs, wrns),
+                    "CP1_dry_load": cp1_dry_load(audit_values, cls, errs, wrns),
+                    "CP2_smoke_calc": cp2_smoke_calc(audit_values, cls, errs, wrns),
                 }
                 for cp, status in cps.items():
                     print(f"  {cp}: {status}")
@@ -396,6 +581,7 @@ def main() -> None:
                 per_factor_results[cls.factor_code] = {
                     "factor_class": cls.__name__,
                     "frequency": cls.frequency,
+                    "run_start": run_start,
                     "checkpoints": cps,
                     "warns": wrns,
                     "errors": errs,
@@ -417,7 +603,7 @@ def main() -> None:
             line += f" {mark:<7}"
         print(f"  {line}")
     print(f"\n总判定: {total_pass} PASS, {total_fail} FAIL, {total_warn} WARN (跨 {len(factor_classes)} 类)")
-    print(f"\n★ 注: 因子值 / IC / 分组 / 8 字段产物归 /auto-factor-replicate:backtest score+analysis 阶段.")
+    print("\n★ 注: 因子值 / IC / 分组 / 8 字段产物归 /auto-factor-replicate:backtest score+analysis 阶段.")
 
     # 落 _checkpoints.json
     out_path = factor_dir / "exploration" / "_checkpoints.json"
@@ -428,6 +614,9 @@ def main() -> None:
         "smoke_bars": args.smoke_bars,
         "smoke_start": smoke_start,
         "smoke_end": smoke_end,
+        "factor_run_starts": factor_run_starts,
+        "ids_file": _rel(ids_file) if ids_file is not None else None,
+        "smoke_id_count": len(ids) if ids is not None else None,
         "topology_layers": [[cls.factor_code for cls in layer] for layer in layers],
         "per_factor": per_factor_results,
         "summary": f"{total_pass} PASS / {total_fail} FAIL / {total_warn} WARN 跨 {len(factor_classes)} 类 (CP0-2 smoke)",
@@ -447,6 +636,9 @@ def main() -> None:
             "smoke_bars": args.smoke_bars,
             "smoke_start": smoke_start,
             "smoke_end": smoke_end,
+            "ids_file": _rel(ids_file) if ids_file is not None else None,
+            "smoke_id_count": len(ids) if ids is not None else None,
+            "factor_run_starts": factor_run_starts,
             "n_factor_classes": len(factor_classes),
             "summary": f"{total_pass} PASS / {total_fail} FAIL / {total_warn} WARN",
         },

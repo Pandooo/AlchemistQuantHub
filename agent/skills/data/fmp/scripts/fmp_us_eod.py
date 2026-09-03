@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import shutil
 import sys
@@ -37,6 +38,20 @@ DEFAULT_EXCHANGES = ("NASDAQ", "NYSE", "AMEX")
 INFO_DATASET = "us_acs_info"
 EOD_DATASET = "us_acs_eod"
 EOD_NUMERIC_COLUMNS = ("open", "high", "low", "close", "volume", "change", "changePercent", "vwap")
+NOMINAL_EOD_DATASET = "us_acs_eod_non_split_adjusted"
+NOMINAL_EOD_NUMERIC_COLUMNS = ("adjOpen", "adjHigh", "adjLow", "adjClose", "volume")
+PRICE_CONTRACTS: dict[str, dict[str, Any]] = {
+    "adjusted": {
+        "dataset": EOD_DATASET,
+        "endpoint": "historical-price-eod/full",
+        "numeric_columns": EOD_NUMERIC_COLUMNS,
+    },
+    "nominal": {
+        "dataset": NOMINAL_EOD_DATASET,
+        "endpoint": "historical-price-eod/non-split-adjusted",
+        "numeric_columns": NOMINAL_EOD_NUMERIC_COLUMNS,
+    },
+}
 
 
 def parse_csv(value: str) -> list[str]:
@@ -45,7 +60,7 @@ def parse_csv(value: str) -> list[str]:
 
 def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(path)
 
@@ -66,11 +81,15 @@ def normalize_dates(df: pd.DataFrame, column: str = "date") -> pd.DataFrame:
     return out
 
 
-def normalize_eod_frame(df: pd.DataFrame) -> pd.DataFrame:
+def normalize_eod_frame(
+    df: pd.DataFrame,
+    *,
+    numeric_columns: tuple[str, ...] = EOD_NUMERIC_COLUMNS,
+) -> pd.DataFrame:
     out = normalize_dates(df, "date")
     if "symbol" in out.columns:
         out["symbol"] = out["symbol"].astype(str)
-    for column in EOD_NUMERIC_COLUMNS:
+    for column in numeric_columns:
         if column in out.columns:
             out[column] = pd.to_numeric(out[column], errors="coerce").astype("float64")
     return out
@@ -288,17 +307,25 @@ def iter_date_windows(start: str, end: str, *, window_years: int) -> list[tuple[
     return windows
 
 
-def fetch_symbol_history(symbol: str, start: str, end: str, *, window_years: int) -> pd.DataFrame:
+def fetch_symbol_history(
+    symbol: str,
+    start: str,
+    end: str,
+    *,
+    window_years: int,
+    endpoint: str = "historical-price-eod/full",
+    numeric_columns: tuple[str, ...] = EOD_NUMERIC_COLUMNS,
+) -> pd.DataFrame:
     frames: list[pd.DataFrame] = []
     for window_start, window_end in iter_date_windows(start, end, window_years=window_years):
         data = request(
-            "historical-price-eod/full",
+            endpoint,
             {"symbol": symbol, "from": window_start, "to": window_end},
             max_retries=8,
             timeout=90,
         )
         if isinstance(data, str):
-            raise RuntimeError(f"{symbol} historical-price-eod/full 返回 CSV 文本")
+            raise RuntimeError(f"{symbol} {endpoint} 返回 CSV 文本")
         rows = data if isinstance(data, list) else [data]
         if not rows:
             continue
@@ -321,7 +348,7 @@ def fetch_symbol_history(symbol: str, start: str, end: str, *, window_years: int
         df["symbol"] = symbol
     if "date" not in df.columns:
         raise RuntimeError(f"{symbol} 缺少 date 列: {list(df.columns)}")
-    df = normalize_eod_frame(df)
+    df = normalize_eod_frame(df, numeric_columns=numeric_columns)
     df = df.drop_duplicates(subset=["symbol", "date"], keep="last")
     return df.sort_values(["symbol", "date"]).reset_index(drop=True)
 
@@ -333,13 +360,87 @@ def pull_one_symbol_cache(
     start: str,
     end: str,
     symbol_window_years: int,
+    endpoint: str = "historical-price-eod/full",
+    numeric_columns: tuple[str, ...] = EOD_NUMERIC_COLUMNS,
+    incremental_overlap_days: int = 10,
 ) -> tuple[str, int, str | None]:
-    df = fetch_symbol_history(symbol, start, end, window_years=symbol_window_years)
-    if df.empty:
-        if cache_path.exists():
-            cache_path.unlink()
+    existing = pd.DataFrame()
+    fetch_start = pd.Timestamp(start).normalize()
+    end_ts = pd.Timestamp(end).normalize()
+    cache_meta_path = cache_path.with_suffix(".meta.json")
+    cache_meta = load_json(cache_meta_path, {})
+    if cache_path.exists():
+        existing = normalize_eod_frame(
+            pd.read_parquet(cache_path),
+            numeric_columns=numeric_columns,
+        )
+        if not existing.empty:
+            cached_min = existing["date"].min()
+            cached_max = existing["date"].max()
+            coverage_start = pd.to_datetime(
+                cache_meta.get("requested_start"),
+                errors="coerce",
+            )
+            has_start_coverage = (
+                pd.notna(coverage_start) and coverage_start <= fetch_start
+            ) or cached_min <= fetch_start + pd.Timedelta(days=7)
+            if has_start_coverage and cached_max >= end_ts:
+                return "completed", int(len(existing)), None
+            if has_start_coverage:
+                fetch_start = max(
+                    fetch_start,
+                    cached_max - pd.Timedelta(days=max(0, incremental_overlap_days)),
+                )
+
+    fetched = fetch_symbol_history(
+        symbol,
+        fetch_start.date().isoformat(),
+        end,
+        window_years=symbol_window_years,
+        endpoint=endpoint,
+        numeric_columns=numeric_columns,
+    )
+    if fetched.empty and existing.empty:
+        atomic_write_json(
+            cache_meta_path,
+            {
+                "symbol": symbol,
+                "requested_start": start,
+                "requested_end": end,
+                "endpoint": endpoint,
+                "rows": 0,
+                "updated_at": pd.Timestamp.utcnow().isoformat(),
+            },
+        )
         return "empty", 0, None
-    df.to_parquet(cache_path, index=False, compression="snappy")
+    frames = [frame for frame in (existing, fetched) if not frame.empty]
+    df = pd.concat(frames, ignore_index=True, sort=False)
+    df = normalize_eod_frame(df, numeric_columns=numeric_columns)
+    df = df.drop_duplicates(subset=["symbol", "date"], keep="last")
+    df = df.sort_values(["symbol", "date"]).reset_index(drop=True)
+    tmp = cache_path.with_suffix(cache_path.suffix + f".{os.getpid()}.tmp")
+    df.to_parquet(tmp, index=False, compression="snappy")
+    tmp.replace(cache_path)
+    prior_start = cache_meta.get("requested_start")
+    atomic_write_json(
+        cache_meta_path,
+        {
+            "symbol": symbol,
+            "requested_start": min(
+                [value for value in (prior_start, start) if value],
+                default=start,
+            ),
+            "requested_end": max(
+                [value for value in (cache_meta.get("requested_end"), end) if value],
+                default=end,
+            ),
+            "endpoint": endpoint,
+            "rows": int(len(df)),
+            "date_min": df["date"].min().date().isoformat(),
+            "date_max": df["date"].max().date().isoformat(),
+            "updated_at": pd.Timestamp.utcnow().isoformat(),
+        },
+    )
     return "completed", int(len(df)), None
 
 
@@ -361,6 +462,10 @@ def pull_by_symbol(
     force_symbols: bool,
     symbol_window_years: int,
     symbol_workers: int,
+    dataset: str = EOD_DATASET,
+    endpoint: str = "historical-price-eod/full",
+    numeric_columns: tuple[str, ...] = EOD_NUMERIC_COLUMNS,
+    incremental_overlap_days: int = 10,
 ) -> dict[str, Any]:
     if "symbol" not in info.columns:
         raise RuntimeError("info 缺少 symbol 列")
@@ -374,7 +479,7 @@ def pull_by_symbol(
     state = load_json(
         state_path,
         {
-            "dataset": EOD_DATASET,
+            "dataset": dataset,
             "mode": "symbol",
             "start": start,
             "end": end,
@@ -384,8 +489,11 @@ def pull_by_symbol(
         },
     )
     if (
-        state.get("fetch_strategy") != "symbol_windowed_v1"
+        state.get("fetch_strategy") != "symbol_windowed_incremental_v2"
         or int(state.get("symbol_window_years") or 0) != symbol_window_years
+        or state.get("dataset") != dataset
+        or state.get("endpoint") != endpoint
+        or tuple(state.get("numeric_columns") or ()) != tuple(numeric_columns)
     ):
         state["migrated_from"] = {
             "fetch_strategy": state.get("fetch_strategy", "single_request"),
@@ -398,8 +506,12 @@ def pull_by_symbol(
         state["completed"] = []
         state["empty"] = []
         state["errors"] = {}
-    state["fetch_strategy"] = "symbol_windowed_v1"
+    state["fetch_strategy"] = "symbol_windowed_incremental_v2"
+    state["dataset"] = dataset
+    state["endpoint"] = endpoint
+    state["numeric_columns"] = list(numeric_columns)
     state["symbol_window_years"] = symbol_window_years
+    state["incremental_overlap_days"] = incremental_overlap_days
     state["symbol_workers_last"] = symbol_workers
     state["start"] = start
     state["end"] = end
@@ -473,6 +585,9 @@ def pull_by_symbol(
                 start=start,
                 end=end,
                 symbol_window_years=symbol_window_years,
+                endpoint=endpoint,
+                numeric_columns=numeric_columns,
+                incremental_overlap_days=incremental_overlap_days,
             )
             futures[future] = (i, symbol)
             if sleep and i < len(symbols):
@@ -502,10 +617,16 @@ def fetch_eod_bulk(date_value: str) -> pd.DataFrame:
     return normalize_eod_frame(df)
 
 
-def write_year_partition_parts(df: pd.DataFrame, parts_dir: Path, *, part_prefix: str) -> int:
+def write_year_partition_parts(
+    df: pd.DataFrame,
+    parts_dir: Path,
+    *,
+    part_prefix: str,
+    numeric_columns: tuple[str, ...] = EOD_NUMERIC_COLUMNS,
+) -> int:
     if df.empty:
         return 0
-    df = normalize_eod_frame(df)
+    df = normalize_eod_frame(df, numeric_columns=numeric_columns)
     written = 0
     for year, chunk in df.groupby(df["date"].dt.year):
         year_dir = parts_dir / str(int(year))
@@ -545,6 +666,9 @@ def stitch_symbol_cache(
     start: str,
     end: str,
     allowed_symbols: set[str] | None = None,
+    dataset: str = EOD_DATASET,
+    numeric_columns: tuple[str, ...] = EOD_NUMERIC_COLUMNS,
+    batch_symbols: int = 200,
 ) -> dict[str, Any]:
     cache_dir = output_dir / "_symbol_cache"
     if not cache_dir.exists():
@@ -554,7 +678,28 @@ def stitch_symbol_cache(
         shutil.rmtree(parts_dir)
     parts_dir.mkdir(parents=True, exist_ok=True)
 
+    if batch_symbols <= 0:
+        raise ValueError("batch_symbols 必须为正整数")
     cache_files = sorted(cache_dir.glob("*.parquet"))
+    staged: dict[int, list[pd.DataFrame]] = {}
+
+    def flush(batch_id: int) -> None:
+        for year, frames in staged.items():
+            if not frames:
+                continue
+            year_dir = parts_dir / str(year)
+            year_dir.mkdir(parents=True, exist_ok=True)
+            chunk = pd.concat(frames, ignore_index=True, sort=False)
+            chunk = normalize_eod_frame(chunk, numeric_columns=numeric_columns)
+            chunk = chunk.drop_duplicates(["symbol", "date"], keep="last")
+            chunk = chunk.sort_values(["symbol", "date"], kind="mergesort")
+            chunk.to_parquet(
+                year_dir / f"batch_{batch_id:06d}.parquet",
+                index=False,
+                compression="snappy",
+            )
+        staged.clear()
+
     for i, path in enumerate(cache_files, start=1):
         df = pd.read_parquet(path)
         if df.empty:
@@ -563,10 +708,22 @@ def stitch_symbol_cache(
             df = df[df["symbol"].astype(str).isin(allowed_symbols)].copy()
             if df.empty:
                 continue
-        write_year_partition_parts(df, parts_dir, part_prefix=f"symbol_{i:06d}_{path.stem}")
+        df = normalize_eod_frame(df, numeric_columns=numeric_columns)
+        for year, chunk in df.groupby(df["date"].dt.year):
+            staged.setdefault(int(year), []).append(chunk)
+        if i % batch_symbols == 0:
+            flush(i // batch_symbols)
         if i % 200 == 0:
             print(f"[fmp-us-eod] staged {i}/{len(cache_files)} symbol files")
-    summary = finalize_year_partitions(output_dir, parts_dir, start=start, end=end)
+    flush((len(cache_files) + batch_symbols - 1) // batch_symbols)
+    summary = finalize_year_partitions(
+        output_dir,
+        parts_dir,
+        start=start,
+        end=end,
+        dataset=dataset,
+        numeric_columns=numeric_columns,
+    )
     summary["stitch_symbol_filter"] = {
         "allowed_symbols": int(len(allowed_symbols)) if allowed_symbols is not None else None,
     }
@@ -574,21 +731,37 @@ def stitch_symbol_cache(
     return summary
 
 
-def finalize_year_partitions(output_dir: Path, parts_dir: Path, *, start: str, end: str) -> dict[str, Any]:
-    year_stats: dict[str, dict[str, Any]] = {}
+def finalize_year_partitions(
+    output_dir: Path,
+    parts_dir: Path,
+    *,
+    start: str,
+    end: str,
+    merge_existing: bool = False,
+    dataset: str = EOD_DATASET,
+    numeric_columns: tuple[str, ...] = EOD_NUMERIC_COLUMNS,
+) -> dict[str, Any]:
+    prior_summary = load_json(output_dir / "run_summary.json", {})
+    year_stats: dict[str, dict[str, Any]] = (
+        dict(prior_summary.get("years", {})) if merge_existing else {}
+    )
     for year_dir in sorted(parts_dir.iterdir()):
         if not year_dir.is_dir():
             continue
         part_files = sorted(year_dir.glob("*.parquet"))
         if not part_files:
             continue
+        out = output_dir / f"{year_dir.name}.parquet"
         chunks = [pd.read_parquet(path) for path in part_files]
-        df = pd.concat(chunks, ignore_index=True)
-        df = normalize_eod_frame(df)
+        if merge_existing and out.exists():
+            chunks.insert(0, pd.read_parquet(out))
+        df = pd.concat(chunks, ignore_index=True, sort=False)
+        df = normalize_eod_frame(df, numeric_columns=numeric_columns)
         df = df.drop_duplicates(subset=["symbol", "date"], keep="last")
         df = df.sort_values(["symbol", "date"]).reset_index(drop=True)
-        out = output_dir / f"{year_dir.name}.parquet"
-        df.to_parquet(out, index=False, compression="snappy")
+        tmp = out.with_suffix(out.suffix + f".{os.getpid()}.tmp")
+        df.to_parquet(tmp, index=False, compression="snappy")
+        tmp.replace(out)
         year_stats[year_dir.name] = {
             "rows": int(len(df)),
             "symbols": int(df["symbol"].nunique()),
@@ -598,12 +771,23 @@ def finalize_year_partitions(output_dir: Path, parts_dir: Path, *, start: str, e
         }
         print(f"[fmp-us-eod] year {year_dir.name}: {len(df)} rows -> {out}")
     shutil.rmtree(parts_dir)
+    prior_start = prior_summary.get("start") if merge_existing else None
+    prior_end = prior_summary.get("end") if merge_existing else None
+    summary_start = min(
+        [value for value in (prior_start, start) if value],
+        default=start,
+    )
+    summary_end = max(
+        [value for value in (prior_end, end) if value],
+        default=end,
+    )
     summary = {
-        "dataset": EOD_DATASET,
+        "dataset": dataset,
         "source": "fmp",
-        "start": start,
-        "end": end,
+        "start": summary_start,
+        "end": summary_end,
         "generated_at": pd.Timestamp.utcnow().isoformat(),
+        "merge_existing": bool(merge_existing),
         "years": year_stats,
         "rows": int(sum(item["rows"] for item in year_stats.values())),
     }
@@ -618,6 +802,12 @@ def main() -> int:
     parser.add_argument("--raw-root", default=".data/raw/fmp", help="FMP raw source 根目录")
     parser.add_argument("--exchanges", default=",".join(DEFAULT_EXCHANGES))
     parser.add_argument("--mode", choices=["auto", "symbol", "date"], default="auto")
+    parser.add_argument(
+        "--price-basis",
+        choices=sorted(PRICE_CONTRACTS),
+        default="adjusted",
+        help="adjusted=FMP full 复权行情; nominal=non-split-adjusted 原始价量",
+    )
     parser.add_argument("--threshold-years", type=int, default=15)
     parser.add_argument("--include-etf", action="store_true")
     parser.add_argument("--include-fund", action="store_true")
@@ -636,19 +826,31 @@ def main() -> int:
     parser.add_argument("--symbols-limit", type=int, default=None, help="调试: 只处理前 N 个 symbol")
     parser.add_argument("--symbol-window-years", type=int, default=12, help="symbol 路由内部日期窗口年数, 避免 FMP 单次 5000 行上限")
     parser.add_argument("--symbol-workers", type=int, default=1, help="symbol 路由并发 worker 数; 默认 1")
+    parser.add_argument("--incremental-overlap-days", type=int, default=10, help="symbol 缓存日更时回看并覆盖的自然日数")
     parser.add_argument("--sleep", type=float, default=0.15)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--force-symbols", action="store_true")
     args = parser.parse_args()
 
     raw_root = Path(args.raw_root)
-    output_dir = raw_root / EOD_DATASET
+    price_contract = PRICE_CONTRACTS[args.price_basis]
+    eod_dataset = str(price_contract["dataset"])
+    eod_endpoint = str(price_contract["endpoint"])
+    eod_numeric_columns = tuple(price_contract["numeric_columns"])
+    output_dir = raw_root / eod_dataset
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if args.stitch_only:
         info = load_or_build_info(args, raw_root)
         allowed_symbols = set(str(s) for s in info["symbol"].dropna().drop_duplicates())
-        summary = stitch_symbol_cache(output_dir, start=args.start, end=args.end, allowed_symbols=allowed_symbols)
+        summary = stitch_symbol_cache(
+            output_dir,
+            start=args.start,
+            end=args.end,
+            allowed_symbols=allowed_symbols,
+            dataset=eod_dataset,
+            numeric_columns=eod_numeric_columns,
+        )
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
 
@@ -661,6 +863,8 @@ def main() -> int:
 
     trading_dates = get_trading_dates(args.start, args.end, args.ref_symbol)
     selected_mode = choose_mode(args.mode, trading_dates, args.threshold_years)
+    if args.price_basis == "nominal" and selected_mode == "date":
+        raise RuntimeError("nominal 口径没有可用的按日批量端点，请使用 --mode symbol 或 --mode auto 的长历史路由")
     print(
         f"[fmp-us-eod] route mode={selected_mode} trading_dates={len(trading_dates)} "
         f"threshold={args.threshold_years * 250} symbols={info['symbol'].nunique()}"
@@ -678,16 +882,35 @@ def main() -> int:
             force_symbols=args.force_symbols,
             symbol_window_years=args.symbol_window_years,
             symbol_workers=args.symbol_workers,
+            dataset=eod_dataset,
+            endpoint=eod_endpoint,
+            numeric_columns=eod_numeric_columns,
+            incremental_overlap_days=args.incremental_overlap_days,
         )
         if not args.no_stitch and not state.get("errors"):
-            summary = stitch_symbol_cache(output_dir, start=args.start, end=args.end, allowed_symbols=allowed_symbols)
+            summary = stitch_symbol_cache(
+                output_dir,
+                start=args.start,
+                end=args.end,
+                allowed_symbols=allowed_symbols,
+                dataset=eod_dataset,
+                numeric_columns=eod_numeric_columns,
+            )
             print(json.dumps(summary, ensure_ascii=False, indent=2))
         elif state.get("errors"):
             print(f"[fmp-us-eod] 有 {len(state['errors'])} 个 symbol 错误; 修复/重跑后再 stitch", file=sys.stderr)
     else:
         pull_by_date(info, output_dir, trading_dates=trading_dates, sleep=args.sleep, symbols_limit=args.symbols_limit)
         if not args.no_stitch:
-            summary = finalize_year_partitions(output_dir, output_dir / "_year_parts_date", start=args.start, end=args.end)
+            summary = finalize_year_partitions(
+                output_dir,
+                output_dir / "_year_parts_date",
+                start=args.start,
+                end=args.end,
+                merge_existing=True,
+                dataset=eod_dataset,
+                numeric_columns=eod_numeric_columns,
+            )
             print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 

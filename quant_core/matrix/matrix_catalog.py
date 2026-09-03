@@ -14,8 +14,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pandas as pd
-
 from quant_core.matrix import store
 
 _MD_SECTION_HEADINGS = ("## 1.", "## 2.", "## 3.", "## 4.")
@@ -156,33 +154,41 @@ class MatrixCatalog:
         return {"4.1": parse_lines(sub_4_1), "4.2": parse_lines(sub_4_2)}
 
     def inspect(self, matrix_name: str) -> dict:
-        matrix_dir = store.matrix_dir(self.matrix_root, matrix_name)
-        parquet = self.matrix_root / f"{matrix_name}.parquet"  # 迁移窗口 legacy
-        md = self.matrix_root / f"{matrix_name}.md"
-        if store.exists(matrix_dir):
-            df = store.read_all(matrix_dir)
-            parquet_path = str(matrix_dir)
-            size_bytes = sum(f.stat().st_size for f in store.list_data_files(matrix_dir))
-        elif parquet.exists():
-            df = pd.read_parquet(parquet)
-            parquet_path = str(parquet)
-            size_bytes = parquet.stat().st_size
-        else:
-            raise FileNotFoundError(f"{matrix_dir} 不存在 (目录式与旧单文件均未找到)")
+        # ``inspect`` 只报告物理元数据，不能为了查看 shape 把完整 matrix 物化。
+        # 千万级文本/事件 matrix 可达数十 GiB；旧实现的 ``read_all`` 会令一个
+        # 只读检查命令触发 OOM。MatrixAdapter.inspect() 通过 Parquet footer 逐文件
+        # 累加行数，并保留目录式与 legacy 单文件兼容语义。
+        from quant_core.matrix.matrix_query import MatrixAdapter
+
+        metadata = MatrixAdapter(
+            matrix_root=self.matrix_root,
+            auto_update=False,
+        ).inspect(matrix_name, warn_stale=False)
+        rows = int(metadata["rows"])
+        cols = int(metadata["cols"])
+        index_levels = int(metadata["index_nlevels"])
         result = {
             "matrix_name": matrix_name,
-            "parquet_path": parquet_path,
-            "md_path": str(md) if md.exists() else None,
-            "shape": list(df.shape),
-            "index_type": type(df.index).__name__,
-            "index_levels": getattr(df.index, "nlevels", 1),
-            "columns_type": type(df.columns).__name__,
-            "columns_levels": getattr(df.columns, "nlevels", 1),
-            "dtypes": {str(k): str(v) for k, v in df.dtypes.items()} if df.shape[1] < 50 else {},
-            "size_bytes": size_bytes,
+            "parquet_path": metadata["parquet_path"],
+            "md_path": metadata["md_path"],
+            "shape": [rows, cols],
+            "index_type": "MultiIndex" if index_levels > 1 else "Index",
+            "index_levels": index_levels,
+            "columns_type": "Index",
+            "columns_levels": 1,
+            # Footer-only inspection intentionally does not materialize pandas
+            # dtypes. The key remains for CLI/output compatibility.
+            "dtypes": {},
+            "size_bytes": int(metadata["size_bytes"]),
+            "rows": rows,
+            "cols": cols,
+            "mtime": float(metadata["mtime"]),
+            "n_data_files": int(metadata["n_data_files"]),
+            "n_day_files": int(metadata["n_day_files"]),
+            "watermark": metadata["watermark"],
+            "event_state_snapshot": bool(metadata["event_state_snapshot"]),
+            "non_pit": bool(metadata["non_pit"]),
+            "non_pit_warning": metadata["non_pit_warning"],
         }
-        if df.index.is_monotonic_increasing and df.shape[0] > 0:
-            result["first_index"] = str(df.index[0])
-            result["last_index"] = str(df.index[-1])
         result["alternatives"] = self.alternatives_of(matrix_name)
         return result

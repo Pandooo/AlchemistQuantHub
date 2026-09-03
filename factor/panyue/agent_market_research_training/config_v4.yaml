@@ -1,0 +1,346 @@
+schema_version: agent_market_research_skill_bundle_network.v4.0.0
+
+project:
+  project_id: agent_market_research_training
+  factor_code: AGENT_MARKET_RESEARCH_TRAINING
+  spec_version: 4.1.0
+  research_only: true
+  timezone: Asia/Shanghai
+  default_experiment: v4_annual_pit_topic_registry
+  config_mutability: frozen_per_run
+  cache_namespace: market_research_training_v4
+  formal_training_requires_human_approval: true
+  pre_training_stop_status: AWAITING_V4_FORMAL_TRAINING_APPROVAL
+  post_inference_stop_status: AWAITING_POST_2022_ALIGNMENT
+  invalidated_predecessor_runs:
+    - config_hash: 140da914082cbb09ed6099e5a7699cf43f9260be47bdcec4dbf7622e7a92f737
+      reason: annual_independent_clustering_instead_of_cumulative_snapshot
+
+approvals:
+  cp0_topic_ontology:
+    status: approved_with_refinements
+    artifact: factor/panyue/agent_market_research_training/approvals/TOPIC_ONTOLOGY_APPROVAL_v4.0.0.json
+    checkpoint: CP0_TOPIC_ONTOLOGY_APPROVAL
+
+safety:
+  fail_closed: true
+  matrix_adapter_only: true
+  raw_consumption_allowed: false
+  keep_ann: true
+  require_ann_strictly_before_target: true
+  hidden_target_isolation: true
+  visual_payload_allowed: false
+  unknown_is_model_axis: false
+  unknown_loss_allowed: false
+  unknown_backward_allowed: false
+  drop_noise_visible: false
+  immutable_paths:
+    - safety
+    - data.matrix_contract
+    - data.topic_registry.axis
+    - data.topic_registry.fit_cutoff
+    - data.topic_registry.clustering_mode
+    - data.topic_registry.snapshot_mapping_key
+    - workflow.topology
+    - loss.weights
+    - harness.information_boundaries
+
+data:
+  matrix_contract:
+    index_names: [ann_date, biz_date, document_id]
+    column_axis: topic_code
+    cell_type: one_report_channel_text
+    empty_cell_policy: preserve
+    primary_projection_only: true
+    # CP0 之后由研究员冻结：静态三 Matrix 采用「出生快照 primary Topic」。
+    # 保持 ann=biz=publish，早期报告不带入后续快照的未来 taxonomy；
+    # 20 篇跨快照重分类只留在 Registry 审计，不回写 Matrix。
+    projection_policy: birth_snapshot_primary
+    # SPEC v4.4.0 §4.5 ③：文本完整性处置清单唯一事实源，
+    # hash 自封 + config 双 sha256 绑定；发布投影时 fail closed 校验。
+    # v4.1.1 因决策 6 重跑重基线计数（1724→1589），33 篇已非 train-eligible 为备案空操作。
+    # v4.1.2 因决策 5⑤ 处置外 58 篇空壳并入（demote 168→226，1589→1531，备案 33 不变）。
+    # v4.1.3 因决策 5⑥ 标题党残篇 111174 并入（demote 226→227，1531→1530，备案 33 不变）。
+    text_integrity_disposition:
+      path: approvals/TEXT_INTEGRITY_DISPOSITION_v4.1.3.json
+      content_sha256: 92fd031813c265a047037daf35ef54cdddae466a6258ffd75c8fe9e095421964
+      file_sha256: 99e2672df7b19aec7af141cb7a2e825915b3fb673c7a0f2b2a390042d8019db0
+    # SPEC v4.4.4 §0 决策 5⑦b：UNKNOWN 目录内容指纹修订工件（当前仅 662 一篇，
+    # basis 为决策 5④ 人工覆盖），hash 自封 + config 双 sha256 绑定；
+    # UNKNOWN 指纹门仅在 (document_id, 目录指纹→修订指纹) 命中时放行，其余 fail closed。
+    unknown_catalog_content_hash_amendment:
+      path: approvals/UNKNOWN_CATALOG_CONTENT_HASH_AMENDMENT_v4.1.0.json
+      content_sha256: b58a325d9ff76323ef1533a8e52ee99342d77d37b36cf16c75523b89bd61fe63
+      file_sha256: ebc8a387a4a81e74303d02499e4a254c4fcd7c0cf6e9574d5b949940f192d40a
+  source_matrices:
+    title: mac_cn_doc_research_pit_title
+    body: mac_cn_doc_research_pit_body
+    summary: mac_cn_doc_research_pit_summary
+    source_identity: mac_cn_doc_research_word_pit_text
+  output_matrices:
+    title: mac_cn_doc_researchv4_pit_title
+    body: mac_cn_doc_researchv4_pit_body
+    summary: mac_cn_doc_researchv4_pit_summary
+  topic_registry:
+    schema_version: annual_pit_topic_registry.v4
+    fit_cutoff: "2021-07-01T00:00:00"
+    first_slice_year: 2016
+    annual_time_field: ann_date
+    clustering_mode: cumulative_expanding_pit_snapshot
+    snapshot_reclusters_all_visible_documents: true
+    historical_labels_may_change_between_snapshots: true
+    snapshot_mapping_key: [snapshot_year, document_id]
+    min_cluster_documents: 3
+    min_cluster_documents_scope: cumulative_snapshot
+    classification_scope: all_visible_train_eligible_documents_per_snapshot
+    frozen_axis_count: 8
+    axis:
+      - axis_order: 1
+        topic_code: CN_EQ_STRATEGY
+        label: A股市场策略与行情点评
+        definition: A股指数、风格、市场状态、策略配置、行情变化及其驱动。
+        includes: [A股趋势, 市场状态, 周月策略, 异动点评, 风格配置]
+        excludes: [纯行业个股深度, 纯宏观数据解读, 工作周报]
+      - axis_order: 2
+        topic_code: CN_MACRO
+        label: 中国宏观数据与事件研究
+        definition: 中国增长、通胀、政策、经济数据和国内宏观事件的机制与影响。
+        includes: [增长, 通胀, 财政政策, 货币政策, 国内经济数据]
+        excludes: [以债券定价为核心的利率策略, 纯A股行情点评]
+      - axis_order: 3
+        topic_code: GLOBAL_MACRO
+        label: 海外宏观数据与事件研究
+        definition: 海外经济、央行政策、国际数据、地缘与全球宏观事件。
+        includes: [美联储, 海外增长, 全球通胀, 国际事件, 海外央行]
+        excludes: [国内宏观, 单一A股行业公司]
+      - axis_order: 4
+        topic_code: CN_RATES
+        label: 国内固收与利率策略
+        definition: 中国债券、利率、国债期货、收益率曲线与固收组合研究。
+        includes: [国债期货, 债市观点, 收益率曲线, 利率框架, 债券组合]
+        excludes: [仅讨论广义宏观而无利率定价主线, 纯资金操作流水]
+      - axis_order: 5
+        topic_code: FUNDING_LIQUIDITY
+        label: 资金面、回购与融资研究
+        definition: 银行间资金、回购、质押、融资约束和流动性状态及风险。
+        includes: [资金面, 回购, 质押券, 融资天花板, 流动性预警]
+        excludes: [仅给出货币政策观点而无资金传导分析]
+      - axis_order: 6
+        topic_code: EXECUTION_MICROSTRUCTURE
+        label: 交易执行与市场微观结构
+        definition: 成交机制、交易成本、活跃度、限价、报价、清算与成交量预测。
+        includes: [成交基准, 交易成本, X-Bond, 限价指令, 清算, 微观结构]
+        excludes: [纯系统需求, 纯任务流程, 不含市场机制的操作说明]
+      - axis_order: 7
+        topic_code: EQUITY_SECTOR_COMPANY
+        label: 权益行业与个股研究
+        definition: A股行业、公司、财报、新股和个股投资逻辑的专题研究。
+        includes: [行业框架, 公司调研, 财报点评, 新股, 个股建议]
+        excludes: [全市场策略, 仅公募基金行为与风格]
+      - axis_order: 8
+        topic_code: FUND_STYLE
+        label: 基金研究与资产风格
+        definition: 基金池、基金标签、持仓行为、风格识别、主题基金与基金评价。
+        includes: [公募基金, 基金池, 基金标签, 风格识别, 主题基金]
+        excludes: [名称中含基金但实际指主权或复苏基金, 一般A股策略]
+    noise:
+      weekly_work_report_policy: DROP_NOISE_ALL
+      weekly_work_title_substrings:
+        - 周度工作报告
+        - 周工作报告
+        - 工作周报
+        - 周度工作总结
+        - 周工作总结
+      deterministic_noise_titles:
+        - 周度任务说明报告
+      qoder_value_gate_states: [RESEARCH_ELIGIBLE, UNKNOWN, DROP_NOISE]
+    unknown:
+      state_code: UNKNOWN
+      participates_in_model_axis: false
+      participates_in_loss: false
+      participates_in_backward: false
+      visible_layers: [student_workflow, inference_workflow]
+      access_mode: read_only_pit
+      isolated_gradient_ledger: true
+  annual_aggregation:
+    ordering: snapshot_year_asc_ann_date_asc_document_id_asc
+    corpus_mode: cumulative_expanding_snapshot
+    batch_documents: 32
+    max_document_digest_chars: 3200
+    max_section_digest_chars: 520
+    body_fallback_chars: 2400
+    reconcile_digest_chars: 800
+    batch_worker_count: 4
+    canary_year: 2016
+    canary_documents: 8
+    map_schema: annual_topic_batch.v1
+    reduce_schema: annual_topic_reconcile.v1
+    resume_by_request_hash: true
+    preserve_all_attempt_ledgers: true
+  windows:
+    history_months: 6
+    target_horizon_months: 1
+    first_model_year: 2021
+    # 研究员决策（DATA_COVERAGE_AUDIT_v4.0.0 §3 方案 B）：有效语料真实起点为
+    # 2016-06-26，首个 train-update 目标月延后到 2017-01，首窗历史 2016-07-01
+    # 起被完整覆盖。六个月历史窗与一个月目标窗均未缩短。
+    train_update_start: "2017-01-01"
+    train_update_end_exclusive: "2021-07-01"
+    historical_test_start: "2021-07-01"
+    historical_test_end_exclusive: "2022-01-01"
+    unseen_start: "2022-01-01"
+    unseen_end_exclusive: "2023-01-01"
+    annual_warm_start: previous_accepted_checkpoint
+
+workflow:
+  topology:
+    workflow_nodes: 8
+    beta_heads: 4
+    alpha_heads: 4
+    workflow_to_beta: full
+    workflow_to_alpha: full
+    beta_to_alpha: paired
+    execution: barrier_parallel
+  workflow_nodes:
+    - evidential_coverage
+    - causal_integrity
+    - core_conflict
+    - regime_dynamics
+    - falsifiability
+    - cross_asset_transmission
+    - historical_analogue_analysis
+    - epistemic_narrative_synthesis
+  beta_method_anchors:
+    - constraint_and_scarcity
+    - opposing_forces_and_feedback
+    - expectations_pricing_reality_gap
+    - regime_switch_and_failure_boundary
+  alpha_initial_bundle_policy: identical_except_node_id_and_beta_binding
+
+models:
+  topic_aggregation:
+    executor: qodercli
+    model: DeepSeek-V4-Flash
+    expected_cli_version: 1.1.15
+    permission_mode: dont_ask
+    tools_enabled: false
+    session_persistence: false
+    output_format: json
+    timeout_seconds: 900
+    max_attempts: 3
+    max_model_request_retries: 3
+    max_output_tokens: 32000
+  # forward / loss / backward 全部节点执行器；研究员决策：由 codex/gpt-5.6-sol
+  # 切换到 qodercli DeepSeek-V4-Flash。
+  #
+  # executor 只是适配器名 (exploration_v4/executors.py 注册表: qodercli / claude /
+  # codex)，换 CLI agent 只改这里与各 role 的 executor/model，不改 harness 代码。
+  # 每个 role 的工具面由自己的 tools 列表声明：[] = 硬禁用（权限模式自动降为
+  # dont_ask，任何工具调用被自动拒绝）；[default] = 放开该 CLI 全部内置工具；
+  # 其余为显式白名单。声明了非空 tools 的 role 会强制要求外层沙箱生效。
+  node_runtime:
+    executor: qodercli
+    executable: qodercli
+    model: DeepSeek-V4-Flash
+    expected_cli_version: 1.1.15
+    client_home: ~/.qoder
+    # 无工具角色：自动拒绝一切需要授权的工具调用，等价于硬断工具面。
+    permission_mode: dont_ask
+    # 有工具角色：必须放开授权才能真正调用 TensorTool，
+    # 因此该类角色强制要求外层 Seatbelt 生效，沙箱不可用时 fail closed 而不是裸跑。
+    tool_permission_mode: bypass_permissions
+    session_persistence: false
+    output_format: json
+    timeout_seconds: 1800
+    max_attempts: 3
+    max_model_request_retries: 3
+    max_output_tokens: 32000
+    # 信息封闭由三层保证: workspace-only cwd + 工具白名单 + 不加载任何 setting/MCP。
+    # macOS 本地另有外层 Seatbelt 限定文件读写边界 (项目目录 / raw 不可见)；
+    # 云端 Linux 无 sandbox-exec 时退化为 workspace_only，此时有工具角色拒绝启动。
+    sandbox_mode: outer_seatbelt_when_available
+  # Student Workflow 是唯一需要主动取数的层，工具面对准 TensorTool。
+  workflow:
+    executor: qodercli
+    model: DeepSeek-V4-Flash
+    tools: [Bash, Read, Glob, Grep]
+  # 下列角色的输入在 SPEC 中已被信息边界完全限定，工具面保持关闭。
+  beta: {executor: qodercli, model: DeepSeek-V4-Flash, tools: []}
+  alpha: {executor: qodercli, model: DeepSeek-V4-Flash, tools: []}
+  target_pass: {executor: qodercli, model: DeepSeek-V4-Flash, tools: []}
+  evaluator: {executor: qodercli, model: DeepSeek-V4-Flash, tools: []}
+  optimizer: {executor: qodercli, model: DeepSeek-V4-Flash, tools: []}
+  embedding:
+    backend: sentence_transformers
+    model: Qwen/Qwen3-Embedding-0.6B
+    revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+    output_dimension: 1024
+    normalize_embeddings: true
+    dtype: float32
+    formal_backend: aliyuncs_rtx5000pro
+    topic_audit_role: descriptive_cohesion_overlap_drift_only
+    label_override_allowed: false
+
+harness:
+  config_first_argument_required: true
+  reject_module_level_business_constants: true
+  information_boundaries:
+    student_workflow: [model_topic_history, unknown_pit_read_only, stateless_news]
+    student_beta: [workflow_outputs]
+    student_alpha: [workflow_outputs, paired_beta]
+    target_pass: [target_tensor_only]
+    evaluator: [completed_student_outputs, completed_target_outputs]
+    optimizer: [rich_loss_atoms_only]
+  tools:
+    policy: capability_open_information_closed
+    hard_call_limit: null
+    advisory_threshold_start: 30
+    advisory_expansion: geometric
+    continue_while_progress: true
+
+loss:
+  weights:
+    semantic_mse: 1
+    reaction: 1
+    beta_correlation: 1
+  unknown_claim_policy: exclude_from_loss_and_atoms
+  deterministic_aggregation: true
+
+training:
+  # 研究员冻结：单个 model_year 最多 10 个 epoch，historical-test 连续 3 次
+  # 未严格改善即停在当前 accepted checkpoint。
+  max_epochs: 10
+  early_stopping:
+    patience: 3
+    # 跑满 max_epochs 仍未触发 patience 停止时，不自动接受也不自动续跑，
+    # 硬停等人工对齐（与 pre/post training 停止态同级）。
+    max_epoch_action: AWAITING_MAX_EPOCH_ALIGNMENT
+  provider_safety_budget:
+    # 安全闸门而非目标预算。单窗全链 138 次物理 activation；
+    # 一个 epoch = 54 train-update + 6 historical-test = 60 窗 ≈ 8,280 次，
+    # 10 epoch ≈ 82,800 次，2022 只读推理 12 窗 ≈ 528 次，计划量约 83.3k。
+    # 超过 100,000 视为跑飞，fail closed 停下等人工复核吞吐与成本。
+    max_physical_turns: 100000
+    action: AWAITING_PROVIDER_BUDGET_ALIGNMENT
+
+checkpoint:
+  schema_version: skill_bundle_checkpoint.v4
+  bundle_count: 16
+  atomic_bundle_gate: 16_of_16
+  epoch_resume_required: true
+  annual_warm_start_required: true
+  identity_fields:
+    - config_hash
+    - topic_registry_version
+    - annual_topic_cluster_ledger_hash
+    - unknown_catalog_hash
+    - feature_matrix_hashes
+    - bundle_hashes
+    - harness_manifest_hash
+    - model_protocol_hash
+
+cloud:
+  formal_training_backend: aliyuncs_gpu
+  dispatch_mode: detached
+  local_wait_for_completion: false
+  gpu_resident_training_pack: true

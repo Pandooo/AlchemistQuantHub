@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import inspect
+import logging
+from calendar import monthrange
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Iterator
 
 import pandas as pd
 
@@ -1391,6 +1392,229 @@ def _fetch_trading_calendar(fetcher: RqFetcher, dataset, cfg, years=None, skip_c
                       metadata={"rows": len(combined), "snapshot": True, "filename": "calendar.parquet"})
 
 
+def _fetch_stock_news_monthly(
+    fetcher: RqFetcher,
+    dataset,
+    cfg,
+    years=None,
+    skip_check=None,
+    incremental_start=None,
+):
+    """个股新闻舆情：按完整自然月、分股票批次拉取。
+
+    API 的年数据预计约 470 万行。这里仅在内存中聚合一个自然月，并让
+    pipeline 将完整月分区原子替换，避免 Mode A 的全年 concat 峰值。当前
+    开放月份每次都从月初重拉；已完成月份默认复用，``--force`` 才重拉。
+    """
+
+    rq = fetcher.quota.rq
+    api_name = str(cfg.get("api", "news.get_stock_news"))
+    api_func = fetcher._resolve_api(rq, api_name)
+    batch_size = int(cfg.get("batch_size", 100))
+    if batch_size <= 0:
+        raise ValueError(f"{dataset}: batch_size 必须为正整数")
+
+    today = date.today()
+    start_year = int(cfg.get("start_year", 2017))
+    end_year = min(int(cfg.get("end_year", today.year)), today.year)
+    selected_years = sorted(
+        int(year)
+        for year in (years if years is not None else range(start_year, end_year + 1))
+        if start_year <= int(year) <= end_year
+    )
+    if not selected_years:
+        return
+
+    requested_start = pd.Timestamp(
+        incremental_start or cfg.get("start_date") or f"{selected_years[0]}-01-01"
+    ).date()
+    configured_end = cfg.get("end_date")
+    requested_end = min(
+        pd.Timestamp(configured_end).date() if configured_end else today,
+        today,
+    )
+    if requested_start > requested_end:
+        raise ValueError(
+            f"{dataset}: start_date 晚于 end_date: "
+            f"{requested_start} > {requested_end}"
+        )
+
+    codes = cfg.get("_codes") or fetcher.quota.get_all_codes(
+        str(cfg.get("asset_type", "CS"))
+    )
+    codes = sorted({str(code) for code in codes if str(code).strip()})
+    if not codes:
+        raise RuntimeError(f"{dataset}: 未取得股票 universe")
+
+    fields = list(cfg.get("fields") or ())
+    dedup_keys = list(cfg.get("dedup_keys") or ())
+    existing = set(cfg.get("_existing_partition_files") or ())
+    force = bool(cfg.get("_force"))
+    refresh_open_month = bool(cfg.get("refresh_open_month", True))
+    fail_on_empty_partition = bool(cfg.get("fail_on_empty_partition", True))
+    required = {
+        "secu_code",
+        "datetime",
+        "news_id",
+        "original_time",
+        *fields,
+    }
+
+    for year in selected_years:
+        for month in range(1, 13):
+            month_start = date(year, month, 1)
+            month_end = date(year, month, monthrange(year, month)[1])
+            if month_end < requested_start or month_start > requested_end:
+                continue
+            query_start = month_start
+            query_end = min(month_end, requested_end)
+            partition_name = f"{year:04d}-{month:02d}.parquet"
+            is_open_month = (year, month) == (today.year, today.month)
+            if (
+                partition_name in existing
+                and not force
+                and not (refresh_open_month and is_open_month)
+            ):
+                continue
+
+            parts: list[pd.DataFrame] = []
+            capture_ts = pd.Timestamp.now(tz="UTC")
+            for batch in _chunk_list(codes, batch_size):
+                if fetcher.quota.should_stop():
+                    raise RuntimeError(f"{dataset}: 全部 RiceQuant 账号配额耗尽")
+                retries = 0
+                while True:
+                    try:
+                        kwargs = {"fields": fields} if fields else {}
+                        frame = api_func(
+                            batch,
+                            start_date=query_start.isoformat(),
+                            end_date=query_end.isoformat(),
+                            **kwargs,
+                        )
+                        break
+                    except Exception as exc:
+                        fetcher.quota.check_network_error(exc)
+                        if (
+                            fetcher.quota.is_quota_error(exc)
+                            and retries < 4
+                            and fetcher.quota.handle_api_quota_error()
+                        ):
+                            retries += 1
+                            rq = fetcher.quota.rq
+                            api_func = fetcher._resolve_api(rq, api_name)
+                            continue
+                        raise RuntimeError(
+                            f"{dataset} {year:04d}-{month:02d} "
+                            f"batch 拉取失败"
+                        ) from exc
+
+                if frame is None or frame.empty:
+                    continue
+                frame = fetcher.structurer.structure(frame)
+                missing = sorted(required - set(frame.columns))
+                if missing:
+                    raise ValueError(
+                        f"{dataset} {year:04d}-{month:02d}: API 缺字段 {missing}"
+                    )
+                frame["datetime"] = pd.to_datetime(
+                    frame["datetime"], errors="raise"
+                )
+                frame["original_time"] = pd.to_datetime(
+                    frame["original_time"], errors="coerce"
+                )
+                frame["news_id"] = pd.to_numeric(
+                    frame["news_id"], errors="raise"
+                ).astype("Int64")
+                indicator_fields = (
+                    "news_emotion_indicator",
+                    "company_emotion_indicator",
+                )
+                for column in indicator_fields:
+                    frame[column] = pd.to_numeric(
+                        frame[column], errors="coerce"
+                    ).astype("Int64")
+                weight_fields = (
+                    "news_neutral_weight",
+                    "news_positive_weight",
+                    "news_negative_weight",
+                    "company_relevance",
+                    "company_neutral_weight",
+                    "company_positive_weight",
+                    "company_negative_weight",
+                )
+                for column in weight_fields:
+                    frame[column] = pd.to_numeric(
+                        frame[column], errors="coerce"
+                    ).astype("Float64")
+                for column in ("secu_code", "title", "url", "source"):
+                    frame[column] = frame[column].astype("string")
+                frame["pit_valid"] = (
+                    frame["original_time"].isna()
+                    | (frame["datetime"] >= frame["original_time"])
+                )
+                frame["capture_ts"] = capture_ts
+                frame["source_api"] = api_name
+                frame["query_start"] = query_start.isoformat()
+                frame["query_end"] = query_end.isoformat()
+                if dedup_keys:
+                    frame = frame.drop_duplicates(
+                        subset=dedup_keys,
+                        keep="last",
+                    )
+                df_bytes = int(frame.memory_usage(deep=True).sum())
+                fetcher.quota.record(
+                    api_name,
+                    dataset,
+                    len(batch),
+                    len(frame),
+                    df_bytes,
+                )
+                parts.append(frame)
+
+            if not parts:
+                if fail_on_empty_partition:
+                    raise RuntimeError(
+                        f"{dataset} {partition_name}: 全市场月份返回空结果，"
+                        "拒绝把异常响应标记为已完成"
+                    )
+                yield FetchResult(
+                    df=pd.DataFrame(),
+                    year=year,
+                    dataset=dataset,
+                    metadata={
+                        "partition_filename": partition_name,
+                        "query_start": query_start.isoformat(),
+                        "query_end": query_end.isoformat(),
+                        "empty_partition": True,
+                    },
+                )
+                continue
+
+            combined = pd.concat(parts, ignore_index=True)
+            if dedup_keys:
+                combined = combined.drop_duplicates(
+                    subset=dedup_keys,
+                    keep="last",
+                )
+                combined = combined.sort_values(dedup_keys).reset_index(drop=True)
+            pit_violations = int((~combined["pit_valid"]).sum())
+            yield FetchResult(
+                df=combined,
+                year=year,
+                dataset=dataset,
+                metadata={
+                    "rows": len(combined),
+                    "partition_filename": partition_name,
+                    "full_partition": True,
+                    "query_start": query_start.isoformat(),
+                    "query_end": query_end.isoformat(),
+                    "universe_size": len(codes),
+                    "pit_violation_count": pit_violations,
+                },
+            )
+
+
 # ── Custom Handler 注册表 ───────────────────────────────────────────
 
 CUSTOM_HANDLERS = {
@@ -1403,5 +1627,6 @@ CUSTOM_HANDLERS = {
     "fetch_etf_components_snapshot": _fetch_etf_components_snapshot,
     "fetch_opt_commission": _fetch_opt_commission,
     "fetch_opt_dominant_month": _fetch_opt_dominant_month,
+    "fetch_stock_news_monthly": _fetch_stock_news_monthly,
     "fetch_trading_calendar": _fetch_trading_calendar,
 }

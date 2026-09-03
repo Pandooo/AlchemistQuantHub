@@ -29,6 +29,7 @@ matrix **构建代码的 class-base 事实源** —— 每个 matrix 由一个 `
 |---|---|---|---|
 | 声明式装载 (raw 机械 pivot) | 不覆盖 (返回 None) | `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)` | `.data/matrix` |
 | 预成形 frame (事件长表/规范化/派生/因子/owner 中间产物) | 覆盖, 返回 frame 或 dict(多产出) | `dependencies` + transform 代码; 可选 `derivation`/`owner_code`/`rebuild_hint` | `.data/matrix` |
+| 大型事件流 (千万级文本/事件) | 覆盖, 返回 `MatrixFrameStream` | 每个 raw row-group 内矢量变换；全量构建原子落盘 | `.data/matrix` |
 
 > 描述符值 (raw_direct/raw_state/source_normalized/factor) 仍可声明作 .md 标签, 但
 > **非必填、不校验、不分派**。runner 统一委托 `MatrixBuilder.build_class_frame` 落盘。
@@ -94,6 +95,10 @@ class MyMatrix(BaseMatrix):
 - 类属性 → `.data/matrix/*.md` 4 节由 `quant_core.matrix.md_meta_from_matrix_class` 映射, 现有
   `md_generator.MatrixMd` 渲染 (不新写渲染逻辑)。
 - 覆盖 `build()` 的类若有 raw 依赖, 应在 dependency 声明 `fields` (md §2 raw_fields 渲染)。
+- 千万级事件/文本表无法安全一次装入 pandas 时，可返回
+  `MatrixFrameStream(frames=...)`。每个 frame 仍必须做批内矢量计算，不允许逐行
+  Python 处理；runner 会按公告日暂存分片、历史年块/热年日文件流式归并，并在
+  完成后原子替换目标目录。当前该形态只支持全量 `build --force`。
 - 运行: `MatrixRunner().run(MyMatrix)` 或 `.venv/bin/python3 -m quant_core.matrix build <matrix_name>`。
 
 ## 三步飞轮 (映射 auto-data)
@@ -136,6 +141,7 @@ class MyMatrix(BaseMatrix):
 - ❌ **在 `build()` 内逐日/逐 bar/逐行循环** (`iterrows` / `.apply(axis=1)` / `.map(lambda)`) —
   matrix 构建是全量矢量计算 (pandas/numpy 面板操作一次成形), 逐 bar 防前视是 factor
   `execute_factor` 的事; 代码归一用 `normalize_symbol_series` (unique 值矢量化)。
+  `MatrixFrameStream` 只放宽“整表同时驻留内存”，不放宽批内逐行禁令。
 - ❌ `matrix_name` 用计算值 (f-string/拼接) — 必须是字符串字面量 (AST 分派/审计事实源依赖字面量)。
 - ❌ 多产出类的 `outputs` 用生成式/推导式 — 必须类体内**内联展开** (逐项字面量调用, 如
   `outputs = (_make_output("name_a", ...), _make_output("name_b", ...))`), 产出名才能被

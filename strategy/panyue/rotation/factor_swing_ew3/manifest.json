@@ -1,0 +1,35 @@
+{
+  "name": "factor_swing_ew3",
+  "author": "panyue",
+  "category": "rotation",
+  "status": "draft",
+  "created_at": "2026-07-07",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "self_research",
+    "workflow_kind": "strategy_combination",
+    "entry_command": "/auto-strategy-replicate:strategy factor_swing_ew3",
+    "skills": [
+      "auto-strategy-replicate:backtest",
+      "auto-strategy-replicate:standard"
+    ]
+  },
+  "source": {
+    "type": "standard_factor_result",
+    "path": ".data/factor/result",
+    "files": [
+      "43 AI 因子槽位 score.parquet (对齐 factor_momentum_tracking SPEC 5.1a)"
+    ],
+    "standardization_note": "三腿组合 (R12 动量 / EXNAV_RGM / RAWNAV_XS) 持仓层等权; 成员逻辑内联, 消费 standard result 域 raw score (P3)。"
+  },
+  "strategy_codes": [
+    "FSR_300_EW3_K15_W20"
+  ],
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "FSR_300_EW3_K15_W20",
+  "strategy_name": "三策略等权组合-沪深300",
+  "path": "strategy/panyue/rotation/factor_swing_ew3",
+  "spec_path": "strategy/panyue/rotation/factor_swing_ew3/SPEC.md",
+  "origin": "self_designed"
+}

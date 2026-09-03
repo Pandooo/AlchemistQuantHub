@@ -5,7 +5,7 @@ import type { TableColumnsType } from 'antd';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../api/client';
 import { ChartRenderer } from '../../../components/chart/ChartRenderer';
 
@@ -340,7 +340,6 @@ const ChartBox: React.FC<{
 
 const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const queryClient = useQueryClient();
   const [forceToken, setForceToken] = useState<number | null>(null);
 
   const selectedPool = searchParams.get('pool') || 'all_market';

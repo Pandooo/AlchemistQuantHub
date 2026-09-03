@@ -82,12 +82,23 @@ backtest **不创建新轮次**, 直接复用 construct 在 `rounds/r{N}/` 已�
 
 ### §1.3 回测区间对齐 (不可跳过)
 
-1. Read SPEC.md §4 "回测区间与预期", 提取起止日期 + 初始资金 + benchmark
-2. StrategyRunner 从 SPEC.md 自动解析 §4/§5/§6 参数 (无需手动提取)
-3. 验证可用 matrix 数据覆盖 SPEC 区间 (允许预热略晚, 不得早于或缩短)
+1. Read SPEC.md §4 "回测区间与预期", 提取固定起止日期，或读取明确声明的动态截止日策略 + 初始资金 + benchmark
+2. 默认由 StrategyRunner 从 SPEC.md 自动解析 §4/§5/§6 参数；若 SPEC 明确声明 factor/cell 级动态截止日，strategy 模块可实现 `resolve_strategy_backtest_windows(strategy_classes=..., spec_path=...)`，由主入口在启动进程池前一次性解析并把每个 `end_date` 显式传给 StrategyRunner
+3. 验证可用 matrix 数据覆盖固定区间或每个动态解析区间；动态策略必须输出可审计的市场水位、因子水位、最后信号日和实际结束日
 4. 不一致 → **停止**, AskUserQuestion 报告偏差
 
-> **禁止凭臆想设定回测区间** — 唯一合法来源是 SPEC.md §4. StrategyRunner 自动从 SPEC 解析参数.
+> **禁止凭臆想设定回测区间** — 固定日期或动态解析公式都必须先写入 SPEC。动态钩子只能实现 SPEC 已确认的确定性公式，不能静默缩短区间或根据回测结果选择终点；未声明钩子的策略仍完全沿用 StrategyRunner 的固定日期行为。
+
+### §1.4 `--skip-existing` 与净值中继的边界
+
+`--skip-existing` 只用于**任务级断点续跑**：发现某个 `strategies/{code}/summary.json` 已存在时跳过该账户，继续运行尚未完成的其他账户。它不读取期末现金、持仓、策略上下文或待执行订单，**不是净值中继参数**。
+
+当前通用 backtest skill 尚未提供可审计的跨截止日状态中继。虽然底层 `RQAlphaPlusRunner` 有 `init_positions`，但只有初始持仓不足以恢复现金、单位净值基数、策略内部状态、停牌递延队列及边界公司行动。任何“从旧截止日继续到新截止日”的需求必须满足以下二选一：
+
+1. 从 SPEC 起始日完整重放到新截止日；或
+2. 由具体策略声明并实现完整的 relay checkpoint，且通过“全区间一次性回测 vs 前段+中继后段”的交易、持仓、费用和 NAV 一致性回归。
+
+没有合格 checkpoint 时必须 fail closed；禁止仅用 `init_positions`、目标权重或重新归一化的后段 NAV 做近似拼接。
 
 ---
 
@@ -137,11 +148,13 @@ strategy_classes = load_strategy_classes("exploration/strategy.py")
 # → [Strategy, VariantA, VariantB, ...]  (Strategy 排首位)
 
 runner = StrategyRunner()
+run_windows = _resolve_declared_run_windows(strategy_classes, spec_path)  # 主入口内部可选模块钩子
 for strategy_cls in strategy_classes:
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
     # StrategyRunner 自动: 解析 SPEC → prepare() → RQAlphaPlusRunner → StrategyResult
-    result = runner.run(strategy_cls, spec_md_path=spec_path)
+    window = run_windows.get(strategy_cls.strategy_code, {})
+    result = runner.run(strategy_cls, spec_md_path=spec_path, **window)
     save_strategy_artifacts(result, strat_dir)   # nav.csv / portfolio.parquet / trades.csv / ...
     run_sanity_check(result, strat_dir)          # 写入 BACKTEST_REPORT 末段
 ```

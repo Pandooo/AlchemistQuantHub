@@ -1,0 +1,591 @@
+{
+  "target": "mamba_factorvae",
+  "target_type": "factor",
+  "packed_at": "2026-06-19T20:17:01.032254",
+  "deps": {
+    "name": "mamba_factorvae",
+    "target_type": "factor",
+    "target_dir": "factor/panyue/mamba_factorvae",
+    "user": "panyue",
+    "entry_cmd": "agent/skills/factor/backtest/scripts/run_factor.py --factor-py factor/panyue/mamba_factorvae/exploration/factor.py --round-dir {ROUND_DIR} --spec-md factor/panyue/mamba_factorvae/SPEC.md && run_python agent/skills/factor/backtest/scripts/run_backtest.py --round-dir {ROUND_DIR} --factor-py factor/panyue/mamba_factorvae/exploration/factor.py --spec-md factor/panyue/mamba_factorvae/SPEC.md",
+    "runner_script": "agent/skills/factor/backtest/scripts/run_factor.py",
+    "matrix_deps": [
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_total_turnover",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_total_turnover.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_total_turnover.md",
+        "size_mb": 91.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_vwap_1d_vwap",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_vwap_1d_vwap.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_vwap_1d_vwap.md",
+        "size_mb": 91.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_volume",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_volume.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_volume.md",
+        "size_mb": 91.8,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_turnover_1d_today",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_turnover_1d_today.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_turnover_1d_today.md",
+        "size_mb": 87.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_vol_mean",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_vol_mean.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_vol_mean.md",
+        "size_mb": 84.4,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_vol_std",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_vol_std.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_vol_std.md",
+        "size_mb": 84.4,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_sdvhhi",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_sdvhhi.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_sdvhhi.md",
+        "size_mb": 84.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_sdvvol",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_sdvvol.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_sdvvol.md",
+        "size_mb": 84.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_vol_close_pct",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_vol_close_pct.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_vol_close_pct.md",
+        "size_mb": 84.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_vol_morning_pct",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_vol_morning_pct.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_vol_morning_pct.md",
+        "size_mb": 84.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_ret_kurt",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_ret_kurt.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_ret_kurt.md",
+        "size_mb": 84.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_ret_mean",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_ret_mean.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_ret_mean.md",
+        "size_mb": 84.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_ret_skew",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_ret_skew.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_ret_skew.md",
+        "size_mb": 84.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_ret_std",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_ret_std.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_ret_std.md",
+        "size_mb": 84.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_rskew",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_rskew.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_rskew.md",
+        "size_mb": 84.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_rvol",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_rvol.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_rvol.md",
+        "size_mb": 84.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_up_vol_ratio",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_up_vol_ratio.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_up_vol_ratio.md",
+        "size_mb": 84.1,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_vwap_close_ratio",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_vwap_close_ratio.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_vwap_close_ratio.md",
+        "size_mb": 83.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_high_low_range",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_high_low_range.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_high_low_range.md",
+        "size_mb": 80.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_intraday_ret",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_intraday_ret.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_intraday_ret.md",
+        "size_mb": 80.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_extreme_ret_sum",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_extreme_ret_sum.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_extreme_ret_sum.md",
+        "size_mb": 77.6,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_body_pct",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_body_pct.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_body_pct.md",
+        "size_mb": 74.7,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_overnight_ret",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_overnight_ret.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_overnight_ret.md",
+        "size_mb": 68.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_lower_shadow",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_lower_shadow.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_lower_shadow.md",
+        "size_mb": 66.5,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_upper_shadow",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_upper_shadow.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_upper_shadow.md",
+        "size_mb": 66.4,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_valuation_1d_market_cap",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_market_cap.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_market_cap.md",
+        "size_mb": 59.8,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_close",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.md",
+        "size_mb": 52.6,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_high",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_high.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_high.md",
+        "size_mb": 52.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_open",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_open.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_open.md",
+        "size_mb": 51.6,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_low",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_low.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_low.md",
+        "size_mb": 51.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "mamba_fvae_intraday_jump_count",
+        "layer": "matrix",
+        "path": ".data/matrix/mamba_fvae_intraday_jump_count.parquet",
+        "metadata_path": ".data/matrix/mamba_fvae_intraday_jump_count.md",
+        "size_mb": 10.8,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "factor_class.dependencies"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_adj_factor",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_adj_factor.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_adj_factor.md",
+        "size_mb": 3.4,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 3000,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_universe_1d_all_market_member",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_universe_1d_all_market_member.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_universe_1d_all_market_member.md",
+        "size_mb": 3.0,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_cs_basicinfo_listed_date",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_cs_basicinfo_listed_date.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_cs_basicinfo_listed_date.md",
+        "size_mb": 2.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_suspended",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_suspended.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_suspended.md",
+        "size_mb": 2.1,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_cs_st",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_cs_st.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_cs_st.md",
+        "size_mb": 0.6,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "spec"
+        ],
+        "patterns": []
+      }
+    ],
+    "gpu_packages": [
+      "torch>=2.6"
+    ],
+    "total_data_mb": 2348.4,
+    "cache_dir": null,
+    "cache_size_mb": 0.0,
+    "round_dir": "factor/panyue/mamba_factorvae/rounds/r1",
+    "spec_path": "factor/panyue/mamba_factorvae/SPEC.md"
+  },
+  "code_files": 214,
+  "code_size_mb": 0.4,
+  "data_linked": [
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_total_turnover.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_vwap_1d_vwap.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_volume.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_turnover_1d_today.parquet",
+    ".data/matrix/mamba_fvae_intraday_vol_mean.parquet",
+    ".data/matrix/mamba_fvae_intraday_vol_std.parquet",
+    ".data/matrix/mamba_fvae_intraday_sdvhhi.parquet",
+    ".data/matrix/mamba_fvae_intraday_sdvvol.parquet",
+    ".data/matrix/mamba_fvae_intraday_vol_close_pct.parquet",
+    ".data/matrix/mamba_fvae_intraday_vol_morning_pct.parquet",
+    ".data/matrix/mamba_fvae_intraday_ret_kurt.parquet",
+    ".data/matrix/mamba_fvae_intraday_ret_mean.parquet",
+    ".data/matrix/mamba_fvae_intraday_ret_skew.parquet",
+    ".data/matrix/mamba_fvae_intraday_ret_std.parquet",
+    ".data/matrix/mamba_fvae_intraday_rskew.parquet",
+    ".data/matrix/mamba_fvae_intraday_rvol.parquet",
+    ".data/matrix/mamba_fvae_intraday_up_vol_ratio.parquet",
+    ".data/matrix/mamba_fvae_intraday_vwap_close_ratio.parquet",
+    ".data/matrix/mamba_fvae_intraday_high_low_range.parquet",
+    ".data/matrix/mamba_fvae_intraday_intraday_ret.parquet",
+    ".data/matrix/mamba_fvae_intraday_extreme_ret_sum.parquet",
+    ".data/matrix/mamba_fvae_intraday_body_pct.parquet",
+    ".data/matrix/mamba_fvae_intraday_overnight_ret.parquet",
+    ".data/matrix/mamba_fvae_intraday_lower_shadow.parquet",
+    ".data/matrix/mamba_fvae_intraday_upper_shadow.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_valuation_1d_market_cap.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_high.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_open.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_low.parquet",
+    ".data/matrix/mamba_fvae_intraday_jump_count.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_adj_factor.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_universe_1d_all_market_member.parquet",
+    ".data/matrix/ricequant_cn_cs_basicinfo_listed_date.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_suspended.parquet",
+    ".data/matrix/ricequant_cn_cs_st.parquet"
+  ],
+  "data_layers": {
+    "matrix": 36
+  },
+  "include_cache": false
+}

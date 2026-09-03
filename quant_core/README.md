@@ -37,6 +37,7 @@ quant_core/
 │   ├── matrix_updater.py         MatrixUpdater (OTV/OTTV/OTIV 增量; 3 交易日 overload 窗口)
 │   ├── auditor.py / delete.py    MatrixAuditor / delete_matrix 治理抓手
 │   ├── raw_to_matrix.py          5 形态 raw → matrix 转换
+│   ├── raw_loader.py             raw 分区装载；默认单层，显式 loader.recursive=true 支持嵌套分区
 │   ├── matrix_governance.py      ★ base (raw_direct/raw_state/source_normalized/factor) / temp matrix 准入 + temp 缺失/过期错误
 │   ├── matrix_catalog.py         ★ 反向检索 (M1.5a); catalog_builder.py CATALOG 重建
 │   ├── md_generator.py           ★ 4 节 .md 渲染 (factor 类: §1 含 owner_code/rebuild_hint, §2 渲染上游 matrix)
@@ -70,6 +71,8 @@ quant_core/
 ├── strategy/                     ★ 引擎抽象 + 策略契约 (0 数据耦合)
 │   ├── strategy_base.py          class-based StrategyBase (init/handle_bar/...; 0 数据依赖)
 │   ├── rqalpha_runner.py         ★ RQAlphaPlusRunner: 包装 rqalpha.run_func, 通过 rqalpha Mod 字符串延迟加载数据桥接
+│   ├── holding_plan.py           业务无关的目标持仓事件流 + 显式 PositionSizer
+│   ├── relay.py / relay_mod.py   ★ 日终引擎检查点 + 增量续算/回滚 + 完整历史拼接
 │   ├── backtest_runner.py        BacktestRunner ABC
 │   ├── nav_frame.py              净值序列 + 派生指标
 │   ├── examples/                 buy_and_hold.py / golden_cross.py
@@ -116,7 +119,7 @@ quant_core ←─→ 各模块结果可比
   ★ 资产打分器 (IC/IR/Grouping/Linear/NN/Tree/Combine)  广义化
   ★ 组合优化器 (MV/RP/TE/cvxpy/IndexEnh)                广义化
   标准化数据 adapter (raw → matrix → 查询 + dq + align)
-  ★ BacktestRunner (RQAlphaPlus 引擎)
+  ★ BacktestRunner (RQAlphaPlus 引擎 + HoldingPlan 通用精确中继)
   标准化运行时 (Runner ABC + settings 派生 cache root + GPU 并行规划 + 模型权重登记)
   ★ raw 层抽象 (RawCatalog + RawLoader)                 M1.5a
   ★ matrix 反向检索 + dq + align + 形态视图 + PIT       M1.5a
@@ -177,6 +180,9 @@ from quant_core.data import (
 from quant_core.strategy import (
     StrategyBase, RQAlphaPlusRunner, BacktestResult,
     NavFrame, BacktestRunner,
+    HoldingEvent, HoldingPlan, TargetType, PositionSizer, EqualWeightSizer,
+    HoldingPlanBacktestRunner, BacktestHistory, BacktestUpdateResult,
+    RelayAction, RelayDecision,
     render_strategy_backtest_charts, render_strategy_backtest_charts_from_files,
 )
 # 数据→rqalpha 引擎桥接 (策略代码不 import, 仅运维/测试时用)
@@ -207,13 +213,13 @@ from quant_core.runtime import (
 | 模块 | 职责 | 不做 |
 |------|------|------|
 | factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/<author>/) |
-| matrix | matrix 层统一模块 (2026-07-02 收束, 2026-07-09 移除 temp_matrix 双根): 标准增删改查入口 (MatrixAdapter 统一查询 `.data/matrix/`; MatrixBuilder 统一构建 base/factor matrix; MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 治理抓手; 写后同步 CATALOG/StateIndex) + 底层实现 (raw_to_matrix / form_handlers / catalog / governance 3 类 base: raw_direct/raw_state/source_normalized + PIT query / md_generator) + class-base 注册层 (BaseMatrix / MatrixRunner / MatrixClassRegistry)；`MatrixPreloadBundle` 可把完整物理双索引帧发布为本机只读 mmap，让 spawn worker 共用一份页缓存，PIT 投影仍统一由 `MatrixAdapter.get_matrix(T=...)` 执行。v2 manifest 将逐帧 `source_identity` 与 `MatrixPreloadFrameSemantics` 分离，强制承载 `index_nlevels`、`watermark`、`event_state_snapshot`、`non_pit` 与 `non_pit_warning`；缺字段或与物理索引不符直接失败，磁盘与 preload 均保留同一 non-PIT 警告语义。旧参数名 `frame_identities` 暂留 deprecation alias（须同时提供 v2 semantics）；未发布的 v1 bundle 因无法可靠推断 non-PIT/event-state 元数据而 fail-closed 拒绝 attach，需本地重建 | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry; 不做数据接入脚本 |
+| matrix | matrix 层统一模块 (2026-07-02 收束, 2026-07-09 移除 temp_matrix 双根): 标准增删改查入口 (MatrixAdapter 统一查询 `.data/matrix/`; MatrixBuilder 统一构建 base/factor matrix; MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 治理抓手; 写后同步 CATALOG/StateIndex) + 底层实现 (raw_to_matrix / form_handlers / catalog / governance 3 类 base: raw_direct/raw_state/source_normalized + PIT query / md_generator；raw_loader 默认保持单层分区，只有显式 `loader.recursive=true` 才读取嵌套 raw 分区) + class-base 注册层 (BaseMatrix / MatrixRunner / MatrixClassRegistry)；千万级事件/文本类可返回 `MatrixFrameStream`，由 runner 按 row-group 有界转换、分区归并并原子替换，消费侧以 `MatrixAdapter.iter_frame_batches()` 有界扫描，并用首个物理 index 的 Parquet row-group min/max 做保守剪枝、footer 证据不足时自动退回全读；`MatrixAdapter.get_matrix(..., keep_ann=True)` 可保留 `MultiIndex(ann_date,biz_date[,row_identity...])`，文档/事件长表可增加行身份层，省略 keep_ann 时 fail closed；`MatrixCatalog.inspect()` 与 CLI `matrix inspect` 只扫描 Parquet footer，不物化完整 matrix；`MatrixPreloadBundle` 可把完整物理 PIT 帧发布为本机只读 mmap，让 spawn worker 共用一份页缓存，PIT 投影仍统一由 `MatrixAdapter.get_matrix(T=...)` 执行。v2 manifest 将逐帧 `source_identity` 与 `MatrixPreloadFrameSemantics` 分离，强制承载 `index_nlevels`、`watermark`、`event_state_snapshot`、`non_pit` 与 `non_pit_warning`；缺字段或与物理索引不符直接失败，磁盘与 preload 均保留同一 non-PIT 警告语义。旧参数名 `frame_identities` 暂留 deprecation alias（须同时提供 v2 semantics）；未发布的 v1 bundle 因无法可靠推断 non-PIT/event-state 元数据而 fail-closed 拒绝 attach，需本地重建 | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry; 不做数据接入脚本 |
 | data/matrix, data/adapter | deprecated shim → `quant_core.matrix` re-export (旧 import / 旧 CLI 向后兼容); data/adapter 仅 cache_writer 留守为实现事实源 | 不新增实现代码; 新代码不引用 |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
 | data/align | 五方一致性审计 | 不强制阻塞流程 (生成警告) |
 | data/views | 形态查询 helper | 不做新形态定义 (在 form_handlers/) |
-| strategy | 引擎 + StrategyBase + WeightFrame | 不写具体策略 (在 strategy/) |
+| strategy | 引擎 + StrategyBase + 业务无关 HoldingPlan 精确中继 | 不写具体策略 / 因子 / 域 / 选股逻辑 (在 strategy/) |
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry + 模型 manifest PIT 审计 | 不做业务调度 / 不启动进程 (gateway / skill 的事) |

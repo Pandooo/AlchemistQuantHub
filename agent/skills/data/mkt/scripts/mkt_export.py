@@ -2,7 +2,8 @@
 """MKT 库通用一键导出脚本（自包含，单文件部署，参考 gild_export.py 架构）。
 
 将此文件复制到 MKT Oracle 库 (10.70.13.71:1521/rsdb) 可达的环境中执行。
-Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运 → 本地 `skills/shennan-mkt/scripts/mkt_import.py` 归档。
+Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运 → 本地
+`agent/skills/data/mkt/scripts/mkt_import.py` 归档。
 
 支持多数据集注册 (DATASETS dict), 后续 MKT 库新增表只需在 DATASETS 注册并补 SQL 即可。
 当前注册:
@@ -202,6 +203,7 @@ ORDER BY TRADE_CODE, DT"""
 DATASETS = {
     "edbinfo": {
         "desc": "EDB 指标字典全量 (MKT.EDBINFO, TRADE_CODE/SEC_NAME/UNIT/REMARK/CATEGORY_ID)",
+        "source_table": "MKT.EDBINFO",
         "type": "snapshot",
         "sql_fn": _sql_edbinfo,
         "path": "edb/edbinfo/snapshot",
@@ -210,6 +212,7 @@ DATASETS = {
     },
     "edbdata": {
         "desc": "EDB 全量指标值 (MKT.EDBDATA 3列窄表, 按年分块; 选择性下沉 matrix 阶段)",
+        "source_table": "MKT.EDBDATA",
         "type": "by_year",
         "sql_fn": _sql_edbdata,
         "sql_fn_quarter": _sql_edbdata_quarter,
@@ -224,12 +227,13 @@ DATASETS = {
     },
     "rsk": {
         "desc": "Barra CNE5 风险因子暴露+风险项 (T_BARRA_CNE5S_LOCALID_RSK, 28列)",
+        "source_table": "MKT.T_BARRA_CNE5S_LOCALID_RSK",
         "type": "by_year",
         "sql_fn": _sql_rsk,
         "sql_fn_quarter": _sql_rsk_quarter,  # v2: 季度分块查询
         "path": "cn_eq_barra_cne5/rsk/{year}",
         "date_col": "trade_date",
-        "merge_key": ["trade_code", "trade_date"],
+        "merge_key": ["trade_code", "trade_date", "estu"],
         "params": "year_substr",
         "chunksize": 300000,  # 流式读写, 防止 OOM (单年 ~1.2M 行)
         "min_days_per_year": 200,  # 覆盖完整性校验: 年天数 < 200 视为 FAILED
@@ -237,6 +241,7 @@ DATASETS = {
     },
     "dret": {
         "desc": "Barra CNE5 每日个股因子收益 (T_BARRA_CNE5_LOCALID_DRET, 7列)",
+        "source_table": "MKT.T_BARRA_CNE5_LOCALID_DRET",
         "type": "by_year",
         "sql_fn": _sql_dret,
         "sql_fn_quarter": _sql_dret_quarter,
@@ -254,9 +259,13 @@ DATASETS = {
 # 后处理
 # =============================================================================
 def _convert_dates(df: pd.DataFrame) -> pd.DataFrame:
-    """V_DATE VARCHAR(10) → datetime, 自动兼容 'YYYY-MM-DD' / 'YYYYMMDD'。"""
+    """Oracle VARCHAR 日期/时间 → datetime。
+
+    - V_DATE: 'YYYY-MM-DD' / 'YYYYMMDD'
+    """
     for col in df.columns:
-        if col.upper() in DATE_COL_NAMES and df[col].dtype == object:
+        upper = col.upper()
+        if upper in DATE_COL_NAMES and df[col].dtype == object:
             df[col] = pd.to_datetime(df[col], errors="coerce")
     return df
 
@@ -425,7 +434,7 @@ def export_incremental(engine, key, dataset, staging, lookback_days, dry_run=Fal
 
     result = _sql_to_incremental(sql_template, lookback_days)
     if result is None:
-        print(f"  WARNING: SQL 未匹配 SUBSTR(V_DATE,1,4)=:year 增量改写, 跳过")
+        print("  WARNING: SQL 未匹配 SUBSTR(V_DATE,1,4)=:year 增量改写, 跳过")
         return [], failed_coverage
 
     new_sql, date_col = result
@@ -449,7 +458,7 @@ def export_incremental(engine, key, dataset, staging, lookback_days, dry_run=Fal
         return [(rel_path, 0)], failed_coverage
 
     print(f"  增量模式 (→ incr.parquet): 最近 {lookback_days} 天")
-    print(f"  执行查询...", end="", flush=True)
+    print("  执行查询...", end="", flush=True)
     t0 = time.time()
     try:
         if chunksize:
@@ -525,7 +534,7 @@ def export_by_year(engine, key, dataset, staging, year_start, year_end,
         print(f"  [DRY-RUN] 按季度模式={quarterly}, SQL (year):")
         print(f"    {sql_template.strip()[:300]}...")
         if quarterly:
-            print(f"  季度 SQL:")
+            print("  季度 SQL:")
             print(f"    {dataset['sql_fn_quarter']().strip()[:300]}...")
         return [(dataset["path"].format(year="YYYY") + ".parquet", 0)], []
 
@@ -633,8 +642,9 @@ def create_manifest(staging, file_results, targets, incremental=False, lookback_
         "lookback_days": lookback_days if incremental else None,
         "incr_meta": dict(_INCR_META) if incremental else {},
         "tables": {
-            "rsk": "MKT.T_BARRA_CNE5S_LOCALID_RSK",
-            "dret": "MKT.T_BARRA_CNE5_LOCALID_DRET",
+            key: DATASETS[key].get("source_table", "")
+            for key in targets
+            if key in DATASETS
         },
         "datasets_exported": targets,
         "datasets": {},
@@ -667,7 +677,7 @@ def create_manifest(staging, file_results, targets, incremental=False, lookback_
 def package_and_split(staging, output, max_bytes):
     output.mkdir(parents=True, exist_ok=True)
     tar_gz_path = output / "mkt_export.tar.gz"
-    print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
+    print("\n[打包] 创建 tar.gz...", end="", flush=True)
     t0 = time.time()
     with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
         tar.add(str(staging), arcname="mkt")
@@ -701,7 +711,7 @@ def package_and_split(staging, output, max_bytes):
 def main():
     parser = argparse.ArgumentParser(description="MKT 库通用一键导出")
     parser.add_argument("--list", action="store_true", help="列出可用数据集")
-    parser.add_argument("--only", nargs="+", help="仅导出指定数据集 (rsk / dret)")
+    parser.add_argument("--only", nargs="+", help="仅导出指定数据集（用 --list 查看）")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
     parser.add_argument("--year-start", type=int, default=YEAR_START)
@@ -739,7 +749,7 @@ def main():
 
     is_incr = args.incremental is not None
     print("=" * 60)
-    print(f"MKT 库导出")
+    print("MKT 库导出")
     print(f"  数据集: {', '.join(targets)}")
     if is_incr:
         print(f"  模式: 增量 (最近 {args.incremental} 天, 自动禁用 quarterly)")
@@ -762,6 +772,7 @@ def main():
     if not args.dry_run:
         import oracledb
         from sqlalchemy import create_engine, text
+
         if ORACLE_CLIENT_DIR:
             oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
         else:
@@ -769,7 +780,7 @@ def main():
         engine = create_engine(CONN_STR, pool_size=1)
         with engine.connect() as conn:
             conn.execute(text("SELECT 1 FROM DUAL"))
-        print(f"[Oracle] 已连接 MKT")
+        print("[Oracle] 已连接 MKT")
     else:
         engine = None
         print("[DRY-RUN 模式]")
@@ -816,7 +827,7 @@ def main():
     if all_failed_coverage:
         print(f"\n{'⚠️ ' * 20}")
         print(f"[覆盖校验失败] {len(all_failed_coverage)} 年覆盖不完整 (已移至 .FAILED_coverage):")
-        for ds_key, year, path, msg in all_failed_coverage:
+        for ds_key, year, _path, msg in all_failed_coverage:
             print(f"  {ds_key} {year}: {msg}")
         print(f"{'⚠️ ' * 20}")
         print(f"建议: 检查 Oracle session 日志 + 用 --force-years {' '.join(str(y) for _, y, _, _ in all_failed_coverage)} 重搬")
@@ -844,7 +855,7 @@ def main():
     parts = package_and_split(STAGING_DIR, OUTPUT_DIR, max_bytes)
 
     print(f"\n{'='*60}")
-    print(f"导出完成!")
+    print("导出完成!")
     total_pkg = sum(p.stat().st_size for p in parts)
     print(f"  压缩包: {len(parts)} 个, 共 {total_pkg / 1024 / 1024:.1f} MB")
     print(f"\n输出: {OUTPUT_DIR}/")
@@ -852,7 +863,10 @@ def main():
         print(f"  {p.name} ({p.stat().st_size / 1024 / 1024:.1f} MB)")
     if failed:
         print(f"\nWARNING: 失败: {failed}")
-    print(f"\n请将上述文件逐个邮件发送, 本地用 scripts/mkt_import.py 归档到 .cache/mkt/。")
+    print(
+        "\n请将上述文件逐个邮件发送, 本地用 "
+        "agent/skills/data/mkt/scripts/mkt_import.py 归档到 .data/raw/mkt/。"
+    )
 
     shutil.rmtree(STAGING_DIR)
 

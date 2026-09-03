@@ -44,6 +44,28 @@ produces:
 
 不要直接改 `.data/state_index.sqlite`，不要手写 `.data/factor/result/...`，不要手动删改 `analysis_*` 目录来伪造状态。
 
+### Windows 内部 AI score 交接包
+
+当内部 AI 因子以 `Z:\data\Factor\<factor_name>\data\<date>.csv` 逐日落地、需要从 Windows 机器回传时，使用 standalone 脚本：
+
+```powershell
+py export_internal_ai_scores.py --dry-run
+py export_internal_ai_scores.py --output D:\handoff\internal_ai_factor_scores.zip --verify
+```
+
+脚本源文件位于 `agent/skills/data/factor-standard/scripts/export_internal_ai_scores.py`，复制到 Windows 任意目录即可运行，不依赖 AQH、pandas 或第三方包。当前清单以用户于 2026-08-18 下载确认的 29 个合法因子为准，要求全部存在且至少有一个 CSV；包内 `manifest.json` 记录精确因子名、日期覆盖、逐文件大小与 SHA-256。`--allow-missing` 只能由用户明确接受不完整交接时使用。
+
+该脚本只生成数据交接包，不直接写 `.data/factor/result`。回传后使用同目录导入器分两步处理：
+
+```bash
+.venv/bin/python3 agent/skills/data/factor-standard/scripts/import_internal_ai_scores.py \
+  prepare /path/to/internal_ai_factor_scores.zip
+.venv/bin/python3 agent/skills/data/factor-standard/scripts/import_internal_ai_scores.py \
+  install logs/runs/internal_ai_score_import_<ts>/import_plan.json --sync-lifecycle
+```
+
+`prepare` 会核对 ZIP 成员、manifest 计数、逐文件大小/SHA-256、CSV 字段、日期唯一性、代码轴和数值类型，再在 `logs/runs` 生成逐因子 date×symbol Parquet。股票轴中低于 0.1% 的历史非标准代码会原样保留并显式写入 `non_stock_symbols` 审计字段（域成员交集会自然排除），超过阈值或完全没有有效 A 股代码则 fail closed。`install` 只通过 `FactorStandardPipeline.seed_factor_from_score()` 写 standard result；包内存在尚未 standardize 的因子时会在写入前失败，须先走 `/auto-factor-replicate:standard --origin third_party_score` 建立代码事实源。`--sync-lifecycle` 表示以本包为当前合法 internal AI 全集：包内实体设为 registered，其他 `INTERNAL_AI_*` 实体设为 retired；必须有用户明确的池变更指令才可使用。
+
 ## 调度决策表
 
 | 用户意图 | 先做 | CLI |

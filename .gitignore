@@ -49,6 +49,9 @@ agent/skills/data/**/references/**/*.json
 # 数据源认证态 (cookies / tokens), 任何 *.json 含敏感信息
 agent/skills/data/**/.auth_state.json
 agent/skills/data/**/.session.json
+# 浏览器驱动型 skill 的运行态: 真实 Chrome profile (含登录 session cookie) + 截图
+agent/skills/data/**/.chrome_profile/
+agent/skills/data/**/screenshots/
 
 # 事实源 .data/ — 全量 gitignored (2026-06-10 起 .md 文档退出 git, 治理随数据池走 oss_sync / aqh data pull)
 .data/
@@ -98,11 +101,31 @@ htmlcov/
 .rclone.conf
 *.rclone.lock
 
-# factor|strategy 一级目录即 research (author 直隔离); 个人研究过程不入主仓库 git
-factor/*
-!factor/README.md
-strategy/*
-!strategy/README.md
+# factor|strategy 一级目录即 research (author 直隔离)
+# 2026-09-02 起改为「文档型文件入 git, 非文档型排除」:
+#   入库 — 代码 (.py) / 文档 (.md) / 脚本 (.sh) / 配置 (.yaml|.yml) / manifest.json
+#          (manifest.json 是 CLAUDE.md 要求的 pipeline_method 声明, 由 StateIndex 聚合)
+#   排除 — parquet / pt / npz / npy / png / csv / jsonl / log / html 等运行产物与模型权重,
+#          以及除 manifest 外的 json (score_summary / warnings / params / leakage_audit
+#          等逐轮产物)。这些仍走 handoff-pack 点对点交付。
+# 写法说明: 先 ** 全排除, 再用 !**/ 放行目录 (否则 git 不会下降到子目录),
+#           最后按扩展名逐项放行。
+factor/**
+!factor/**/
+!factor/**/*.py
+!factor/**/*.md
+!factor/**/*.sh
+!factor/**/*.yaml
+!factor/**/*.yml
+!factor/**/manifest.json
+strategy/**
+!strategy/**/
+!strategy/**/*.py
+!strategy/**/*.md
+!strategy/**/*.sh
+!strategy/**/*.yaml
+!strategy/**/*.yml
+!strategy/**/manifest.json
 
 # ops 一级目录即个人算子 (author 直隔离); 个人算子不入主仓库 git (见 ops/README.md)
 ops/*
@@ -114,3 +137,14 @@ agent/gateway/cc_hooks/.state/*.json
 
 # Gangtise skill 凭证 (AK/SK 明文, 绝不入 git; 每人本地各自配置)
 agent/skills/data/gangtise-*/scripts/.authorization
+
+# MAC Oracle 独立导出凭据（仅 example 模板入库）
+agent/skills/data/mkt/scripts/mac_export_config.json
+
+# 聚源 (gild) Oracle 远端导出凭据（仅 example 模板入库）
+# 数据字典账号凭据走 config/settings.yaml 的 data_sources.gild, 已由上方规则排除
+agent/skills/data/gild/scripts/gild_export_config.json
+
+# 合并冲突残留
+*.orig
+*.rej

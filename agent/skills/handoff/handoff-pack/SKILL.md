@@ -1,6 +1,6 @@
 ---
 name: handoff-pack
-description: 研究交付打包工具。把 research 项目 (因子/策略) 连同 matrix 依赖打成自描述 tar.gz 点对点交付给同事 (research 被 gitignore, git 无法分享)。base matrix 默认走 contract 轻交付。触发词：/handoff-pack、打包研究、分享研究、研究交付、交付给同事
+description: 研究交付打包工具。把 research 项目 (因子/策略) 连同 matrix 依赖打成自描述 tar.gz 点对点交付给同事 (research 文档型文件已入 git, 但 matrix 数据依赖 / 运行产物 / ops 个人算子仍在 git 之外)。base matrix 默认走 contract 轻交付。触发词：/handoff-pack、打包研究、分享研究、研究交付、交付给同事
 argument-hint: <factor/<author>/<name> | strategy/<author>/<cat>/<name> | 裸名> [--data-mode hybrid|bundle|contract] [--include-rounds] [--include-result] [--extra-matrix NAME]
 allowed-tools: [Read, Glob, Grep, Bash]
 phase: forward
@@ -12,7 +12,10 @@ depends-on:
 # handoff-pack — 研究交付打包
 
 > 把一个 research 项目 (因子/策略) 连同 matrix 数据依赖打成单个自描述 `tar.gz`,
-> 点对点交付给同事 (research 目录被 gitignore, git 无法分享)。
+> 点对点交付给同事。**2026-09-03 起 research 的文档型文件 (`.py` `.md` `.sh`
+> `.yaml` + `manifest.json`) 已入 git**, 同事可直接 pull; 本 skill 交付的是仍在
+> git 之外的部分 —— matrix 数据依赖、运行产物 (parquet / pt / 逐轮 results)、
+> `ops/<user>` 个人算子, 以及一份带校验和与区间声明的自描述快照。
 > 设计决策记录: [DESIGN.md](../DESIGN.md)。三步飞轮: 本 skill = forward, 接收侧 unpack 验收门 = align。
 
 ## 用途

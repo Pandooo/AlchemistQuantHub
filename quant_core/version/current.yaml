@@ -1,8 +1,20 @@
 # quant_core 当前版本
-core_version: 1.1.0a4
-released_at: '2026-07-08'
+core_version: 1.2.0a0
+released_at: '2026-08-16'
 status: alpha
-changelog: "data.align 审计重构 — 五方一致 (registry.yaml/raw/parquet/.md/CATALOG) 退役, 改为 matrix 三方对齐 (class↔.md↔.parquet) + raw README↔parquet 质检。matrix class-base 硬注册后, audit() 走 meta_sync.extract_matrix_meta (AST 抽类属性, 不执行代码) × store (目录式单日存储水位) 做三个事实层一致性: matrix_not_built/matrix_no_class/missing_md/missing_parquet/md_section_missing/md_class_drift (多产出 override 免误报), deep 模式补 md_time_stale + MatrixAuditor 布局/temp + raw 字段漂移/空表。删除 registry.yaml/RawCatalog/MatrixCatalog 依赖 (旧 audit 对目录式布局超时不可用); 保留 4 函数名 (audit/audit_md_4_sections/regenerate_md_alternatives/write_report) 兼容 data-align skill + scaffold check_matrix; AlignReport 字段改 (n_matrix_classes/data/md + n_raw_datasets, 删 registry 计数)。默认结构级秒级返回 (浅层 iterdir + 有界深度 raw 遍历, 避免千文件×千目录 stat 退化)。非数据契约变更。另 (DQ/align 报告落点迁出 .data): data.dq.write_report 默认 root .data/dq_reports → logs/dq_reports/dq, data.align.write_report 默认 root → logs/dq_reports/align (报告不落 .data 避免污染数据源/被 OSS 同步, logs/ 为 gitignore 非持久化, 按 <type> 分组), 纯默认值变更、签名与显式传 root 行为零改动、非破坏性, 配合 auto-data:dq (dq_check→logs/dq_reports/dq, provenance_check→logs/dq_reports/provenance) 与 auto-data:align skill 同步迁移; compatibility.yaml 补齐 a3/a4 条目 (纯新增, 非破坏)"
+changelog: 'data.align 审计重构 — 五方一致 (registry.yaml/raw/parquet/.md/CATALOG) 退役, 改为
+  matrix 三方对齐 (class↔.md↔.parquet) + raw README↔parquet 质检。matrix class-base 硬注册后,
+  audit() 走 meta_sync.extract_matrix_meta (AST 抽类属性, 不执行代码) × store (目录式单日存储水位) 做三个事实层一致性:
+  matrix_not_built/matrix_no_class/missing_md/missing_parquet/md_section_missing/md_class_drift
+  (多产出 override 免误报), deep 模式补 md_time_stale + MatrixAuditor 布局/temp + raw 字段漂移/空表。删除
+  registry.yaml/RawCatalog/MatrixCatalog 依赖 (旧 audit 对目录式布局超时不可用); 保留 4 函数名 (audit/audit_md_4_sections/regenerate_md_alternatives/write_report)
+  兼容 data-align skill + scaffold check_matrix; AlignReport 字段改 (n_matrix_classes/data/md
+  + n_raw_datasets, 删 registry 计数)。默认结构级秒级返回 (浅层 iterdir + 有界深度 raw 遍历, 避免千文件×千目录
+  stat 退化)。非数据契约变更。另 (DQ/align 报告落点迁出 .data): data.dq.write_report 默认 root .data/dq_reports
+  → logs/dq_reports/dq, data.align.write_report 默认 root → logs/dq_reports/align (报告不落
+  .data 避免污染数据源/被 OSS 同步, logs/ 为 gitignore 非持久化, 按 <type> 分组), 纯默认值变更、签名与显式传 root
+  行为零改动、非破坏性, 配合 auto-data:dq (dq_check→logs/dq_reports/dq, provenance_check→logs/dq_reports/provenance)
+  与 auto-data:align skill 同步迁移; compatibility.yaml 补齐 a3/a4 条目 (纯新增, 非破坏)'
 _proposed:
-  core_version: 1.2.0a0
-  reason: "score 回测新增共享 Executor、只读 mmap matrix preload 与逐 bar PIT 消费能力；spawn worker 不再重复读取远端 matrix。preload v2 将来源身份与 index/watermark/event-state/non-PIT 语义分离并 fail-closed，磁盘与 mmap 警告一致。等权 running-total 加速保持显式 opt-in，默认成交语义不变。"
+  core_version: 1.2.0a1
+  reason: 'rqalpha_bridge 非破坏性修复：停牌/ST 单日查询复用按日期缓存的全市场 PIT 截面，避免逐证券重复读取；分红事件的 8 位日期结构由 uint64 改为 int64，规避 NumPy 1.26 对 divmod(uint64, int) 提升为 float64 后触发 RQAlpha datetime.date 类型异常。公开接口、配置与回测口径均不变。'

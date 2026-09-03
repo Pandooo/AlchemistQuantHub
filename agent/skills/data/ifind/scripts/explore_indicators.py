@@ -28,8 +28,6 @@ from pathlib import Path
 import requests
 import websockets
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(PROJECT_ROOT))
 
 BFF_BASE = "https://quantapi.10jqka.com.cn/quantapigw/data_browser_web"
 CDP_URL = "http://localhost:9222"

@@ -48,8 +48,9 @@ import os
 import re
 import shutil
 import tempfile
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import pandas as pd
 
@@ -96,6 +97,7 @@ def overload_cutoff(
 # ---------------------------------------------------------------------------
 # 路径与列举
 # ---------------------------------------------------------------------------
+
 
 def matrix_dir(root: str | Path, name: str) -> Path:
     """matrix 名 → 目录路径 (不校验存在性)。"""
@@ -261,6 +263,7 @@ def list_matrices(root: str | Path) -> list[str]:
 # 读
 # ---------------------------------------------------------------------------
 
+
 def _index_columns_from_schema(schema) -> list[str]:
     """从 parquet pandas metadata 解析 index 列名 (物理列名)。"""
     meta = schema.metadata or {}
@@ -414,6 +417,104 @@ def read_between(
     return _read_range(dir_path, lo, hi, columns)
 
 
+def iter_frame_batches_between(
+    dir_path: str | Path,
+    start_day: str | pd.Timestamp,
+    end_day: str | pd.Timestamp,
+    *,
+    columns: list[str] | None = None,
+    batch_size: int = 100_000,
+):
+    """按覆盖日剪枝并逐 parquet batch 返回保留 pandas index 的 frame。
+
+    这是大型事件/文本 matrix 的有界内存消费底座；与 ``read_between`` 相同，
+    年块命中后仍执行精确行级过滤。
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    if int(batch_size) <= 0:
+        raise ValueError("batch_size 必须为正整数")
+    lo_ts = pd.Timestamp(start_day)
+    hi_ts = pd.Timestamp(end_day)
+    lo = lo_ts.normalize().strftime("%Y-%m-%d")
+    hi = hi_ts.normalize().strftime("%Y-%m-%d")
+    files = [path for path in list_data_files(dir_path) if _file_overlaps(path, lo, hi)]
+    for path in files:
+        parquet = pq.ParquetFile(path)
+        schema = parquet.schema_arrow
+        row_groups = _row_groups_overlapping(parquet, lo_ts, hi_ts)
+        if row_groups == []:
+            continue
+        read_columns = None
+        if columns is not None:
+            index_columns = _index_columns_from_schema(schema)
+            available = set(schema.names)
+            read_columns = [column for column in list(columns) + index_columns if column in available]
+        for batch in parquet.iter_batches(
+            batch_size=int(batch_size),
+            columns=read_columns,
+            row_groups=row_groups,
+        ):
+            table = pa.Table.from_batches([batch])
+            frame = table.to_pandas()
+            if frame.empty:
+                continue
+            if isinstance(frame.index, pd.MultiIndex):
+                axis = pd.DatetimeIndex(pd.to_datetime(frame.index.get_level_values(0)))
+            elif isinstance(frame.index, pd.DatetimeIndex):
+                axis = frame.index
+            else:
+                raise ValueError(f"{path} 流式日期查询要求日期 index，实际 {type(frame.index).__name__}")
+            mask = (axis >= lo_ts) & (axis <= hi_ts)
+            if bool(mask.any()):
+                yield frame.loc[mask].sort_index(kind="stable")
+
+
+def _row_groups_overlapping(
+    parquet,
+    lo_ts: pd.Timestamp,
+    hi_ts: pd.Timestamp,
+) -> list[int] | None:
+    """用首个物理 index 的 footer min/max 剪枝；证据不足时返回 None 全读。
+
+    ``None`` 是保守 fallback，避免统计缺失、时区不一致或异常 footer 造成漏行；
+    空列表才表示所有 row group 均有完整证据且与查询区间无交集。
+    """
+
+    axis = _index_axis_column(parquet.schema_arrow)
+    if axis is None:
+        return None
+    try:
+        column_index = parquet.schema_arrow.names.index(axis)
+    except ValueError:
+        return None
+
+    lower = pd.Timestamp(lo_ts)
+    upper = pd.Timestamp(hi_ts)
+    if lower > upper:
+        return []
+    selected: list[int] = []
+    try:
+        for row_group in range(parquet.metadata.num_row_groups):
+            stats = parquet.metadata.row_group(row_group).column(column_index).statistics
+            if stats is None or not stats.has_min_max:
+                return None
+            minimum = pd.Timestamp(stats.min)
+            maximum = pd.Timestamp(stats.max)
+            aware = tuple(
+                timestamp.tzinfo is not None
+                for timestamp in (lower, upper, minimum, maximum)
+            )
+            if len(set(aware)) != 1:
+                return None
+            if maximum.value >= lower.value and minimum.value <= upper.value:
+                selected.append(row_group)
+    except Exception:
+        return None
+    return selected
+
+
 def last_file_schema(dir_path: str | Path):
     """末数据文件 parquet schema (列裁剪 / 列漂移合并用)。"""
     import pyarrow.parquet as pq
@@ -448,6 +549,7 @@ def index_nlevels(dir_path: str | Path) -> int | None:
 # ---------------------------------------------------------------------------
 # 切分
 # ---------------------------------------------------------------------------
+
 
 def split_by_day(df: pd.DataFrame) -> dict[str, pd.DataFrame] | None:
     """按形态识别日期轴并切分为 {YYYY-MM-DD: 子 DataFrame}。
@@ -484,6 +586,7 @@ def _day_labels(days: pd.DatetimeIndex):
 # 写
 # ---------------------------------------------------------------------------
 
+
 def _validate_day(day: str) -> str:
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", day):
         raise ValueError(f"非法日文件名 {day!r}, 必须是 YYYY-MM-DD")
@@ -491,9 +594,7 @@ def _validate_day(day: str) -> str:
 
 
 def _atomic_to_parquet(df: pd.DataFrame, target: Path) -> None:
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f"._tmp_{target.stem}_", suffix=".parquet", dir=target.parent
-    )
+    fd, tmp_name = tempfile.mkstemp(prefix=f"._tmp_{target.stem}_", suffix=".parquet", dir=target.parent)
     os.close(fd)
     tmp = Path(tmp_name)
     try:
@@ -547,7 +648,7 @@ def _day_run_lengths(df: pd.DataFrame) -> list[tuple[str, int, int]] | None:
     order = np.argsort(starts)
     uniq, starts = uniq[order], starts[order]
     ends = list(starts[1:]) + [len(labels)]
-    return [(str(u), int(s), int(e - s)) for u, s, e in zip(uniq, starts, ends)]
+    return [(str(u), int(s), int(e - s)) for u, s, e in zip(uniq, starts, ends, strict=True)]
 
 
 def write_full(
@@ -612,6 +713,129 @@ def write_full(
             # 线程并行写近线性加速
             with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
                 list(pool.map(_write_one, jobs))
+    except Exception:
+        shutil.rmtree(building, ignore_errors=True)
+        raise
+
+    if target.exists():
+        shutil.rmtree(target)
+    os.replace(building, target)
+    return target
+
+
+def _merge_parquet_fragments(
+    fragments: list[Path],
+    target: Path,
+) -> None:
+    """按 fragment 顺序流式合并为单 parquet，峰值为一个 row group。"""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    if not fragments:
+        raise ValueError(f"{target} 没有可合并 fragment")
+    base_schema = pq.read_schema(fragments[0])
+    writer = pq.ParquetWriter(target, base_schema)
+    try:
+        for fragment in fragments:
+            parquet = pq.ParquetFile(fragment)
+            schema = parquet.schema_arrow
+            if not schema.equals(base_schema, check_metadata=False):
+                raise ValueError(f"流式 matrix frame schema 漂移: {fragment}: expected={base_schema}, actual={schema}")
+            for row_group in range(parquet.metadata.num_row_groups):
+                table = parquet.read_row_group(row_group)
+                if not table.schema.equals(base_schema):
+                    table = pa.Table.from_arrays(
+                        [table[column].cast(base_schema.field(column).type) for column in base_schema.names],
+                        schema=base_schema,
+                    )
+                writer.write_table(table)
+    finally:
+        writer.close()
+
+
+def write_full_stream(
+    dir_path: str | Path,
+    frames: Iterable[pd.DataFrame],
+    *,
+    manifest_factory: Callable[[], Mapping[str, Any]] | None = None,
+) -> Path:
+    """有界内存全量落盘大型事件 matrix。
+
+    输入 frame 可跨日且无需全局排序；先按 ann/date 日写入临时 fragments，
+    再以 row-group 流式归并为「历史年块 + 水位年逐日」标准布局。整个目标目录
+    最后统一替换，不向消费者暴露半成品。
+    """
+    target = Path(dir_path)
+    building = target.parent / f"{target.name}{BUILDING_SUFFIX}"
+    if building.exists():
+        shutil.rmtree(building)
+    fragments_root = building / "_fragments"
+    fragments_root.mkdir(parents=True)
+    part_number = 0
+    row_count = 0
+    try:
+        for frame in frames:
+            if not isinstance(frame, pd.DataFrame):
+                raise TypeError(f"MatrixFrameStream 只能产生 pandas.DataFrame，收到 {type(frame).__name__}")
+            if frame.empty:
+                continue
+            ordered = frame.sort_index(kind="stable")
+            parts = split_by_day(ordered)
+            if parts is None:
+                raise ValueError("MatrixFrameStream 要求 DatetimeIndex 或首层为日期的 MultiIndex")
+            for day, sub in parts.items():
+                day_str = str(day)
+                if day_str != NAT_DAY:
+                    _validate_day(day_str)
+                day_dir = fragments_root / day_str
+                day_dir.mkdir(parents=True, exist_ok=True)
+                part_path = day_dir / f"part-{part_number:08d}.parquet"
+                sub.sort_index(kind="stable").to_parquet(part_path)
+                part_number += 1
+                row_count += len(sub)
+        if row_count == 0:
+            raise ValueError("MatrixFrameStream 未产生任何非空记录")
+
+        day_dirs = sorted(path for path in fragments_root.iterdir() if path.is_dir())
+        real_years = sorted({path.name[:4] for path in day_dirs if path.name != NAT_DAY})
+        hot_year = real_years[-1] if real_years else None
+        historical: dict[str, list[Path]] = {}
+        hot_days: dict[str, list[Path]] = {}
+        nat_fragments: list[Path] = []
+        for day_dir in day_dirs:
+            fragments = sorted(day_dir.glob("part-*.parquet"))
+            if day_dir.name == NAT_DAY:
+                nat_fragments.extend(fragments)
+            elif day_dir.name[:4] == hot_year:
+                hot_days[day_dir.name] = fragments
+            else:
+                historical.setdefault(day_dir.name[:4], []).extend(fragments)
+
+        for year, fragments in sorted(historical.items()):
+            _merge_parquet_fragments(fragments, building / f"{year}.parquet")
+        for day, fragments in sorted(hot_days.items()):
+            _merge_parquet_fragments(fragments, building / f"{day}.parquet")
+        if nat_fragments:
+            _merge_parquet_fragments(
+                nat_fragments,
+                building / f"{NAT_DAY}.parquet",
+            )
+
+        shutil.rmtree(fragments_root)
+        if manifest_factory is not None:
+            manifest = dict(manifest_factory())
+            manifest.setdefault("rows", row_count)
+            manifest.setdefault("data_files", len(list_data_files(building)))
+            (building / "_build_manifest.json").write_text(
+                json.dumps(
+                    manifest,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
     except Exception:
         shutil.rmtree(building, ignore_errors=True)
         raise

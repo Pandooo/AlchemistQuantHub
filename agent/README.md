@@ -31,6 +31,7 @@ agent/
 │   ├── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
 │   └── handoff/                     研究交付 pack / unpack (gitignore 的 research + matrix 依赖点对点交付; 设计 DESIGN.md)
 ├── subagents/                       Claude/Codex 共用 subagent profile
+├── mcp/                             自托管 MCP 服务 (aqh-obsidian: .data vault 语义检索, 见 mcp/README.md)
 └── gateway/                         调度网关
     ├── scheduler.py
     └── task_queue.py                M3 升级

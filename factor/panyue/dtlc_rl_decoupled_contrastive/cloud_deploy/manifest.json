@@ -1,0 +1,467 @@
+{
+  "target": "dtlc_rl_decoupled_contrastive",
+  "target_type": "factor",
+  "packed_at": "2026-07-04T23:02:06.739880",
+  "deps": {
+    "name": "dtlc_rl_decoupled_contrastive",
+    "target_type": "factor",
+    "target_dir": "factor/panyue/dtlc_rl_decoupled_contrastive",
+    "user": "panyue",
+    "entry_cmd": "agent/skills/factor/backtest/scripts/run_factor.py --factor-py factor/panyue/dtlc_rl_decoupled_contrastive/exploration/factor.py --round-dir {ROUND_DIR} --spec-md factor/panyue/dtlc_rl_decoupled_contrastive/SPEC.md && run_python agent/skills/factor/backtest/scripts/run_backtest.py --round-dir {ROUND_DIR} --factor-py factor/panyue/dtlc_rl_decoupled_contrastive/exploration/factor.py --spec-md factor/panyue/dtlc_rl_decoupled_contrastive/SPEC.md",
+    "runner_script": "agent/skills/factor/backtest/scripts/run_factor.py",
+    "matrix_deps": [
+      {
+        "name": "wind_cn_eq_index_1d_s_dq_close",
+        "layer": "matrix",
+        "path": ".data/matrix/wind_cn_eq_index_1d_s_dq_close.parquet",
+        "metadata_path": ".data/matrix/wind_cn_eq_index_1d_s_dq_close.md",
+        "size_mb": 251.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_indx_quote_1d_close",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_indx_quote_1d_close.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_indx_quote_1d_close.md",
+        "size_mb": 126.1,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_volume",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_volume.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_volume.md",
+        "size_mb": 92.0,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_turnover_1d_today",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_turnover_1d_today.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_turnover_1d_today.md",
+        "size_mb": 88.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "remote_hy_scores_v3",
+        "layer": "matrix",
+        "path": ".data/matrix/remote_hy_scores_v3.parquet",
+        "metadata_path": ".data/matrix/remote_hy_scores_v3.md",
+        "size_mb": 74.1,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "ast",
+          "regex"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm.md",
+        "size_mb": 72.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_close_adj",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_close_adj.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_close_adj.md",
+        "size_mb": 69.7,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_high_adj",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_high_adj.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_high_adj.md",
+        "size_mb": 69.4,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr.md",
+        "size_mb": 69.1,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_open_adj",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_open_adj.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_open_adj.md",
+        "size_mb": 68.7,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_low_adj",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_low_adj.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_low_adj.md",
+        "size_mb": 68.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_valuation_1d_a_share_market_val",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_a_share_market_val.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_a_share_market_val.md",
+        "size_mb": 59.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_close",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.md",
+        "size_mb": 52.8,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm.md",
+        "size_mb": 45.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_fin_is_all_operating_revenue",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_fin_is_all_operating_revenue.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_fin_is_all_operating_revenue.md",
+        "size_mb": 6.6,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_fin_is_all_profit_from_operation",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_fin_is_all_profit_from_operation.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_fin_is_all_profit_from_operation.md",
+        "size_mb": 6.6,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share.md",
+        "size_mb": 6.5,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_profit_1d_roic_q",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_profit_1d_roic_q.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_profit_1d_roic_q.md",
+        "size_mb": 6.4,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_profit_1d_roe_q",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_profit_1d_roe_q.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_profit_1d_roe_q.md",
+        "size_mb": 6.3,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_eq_stock_quote_1d_adj_factor",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_adj_factor.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_eq_stock_quote_1d_adj_factor.md",
+        "size_mb": 3.4,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "ast.string_constant",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_cs_basicinfo_listed_date",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_cs_basicinfo_listed_date.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_cs_basicinfo_listed_date.md",
+        "size_mb": 2.9,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 1,
+        "sources": [
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_macro_yield_1d_tenor",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_macro_yield_1d_tenor.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_macro_yield_1d_tenor.md",
+        "size_mb": 0.7,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_macro_shibor_1d_tenor",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_macro_shibor_1d_tenor.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_macro_shibor_1d_tenor.md",
+        "size_mb": 0.2,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_indx_turnover_1d_rate",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_indx_turnover_1d_rate.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_indx_turnover_1d_rate.md",
+        "size_mb": 0.1,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_indx_valuation_1d_pb",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_indx_valuation_1d_pb.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_indx_valuation_1d_pb.md",
+        "size_mb": 0.1,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "ricequant_cn_macro_money_supply_1d_indicator",
+        "layer": "matrix",
+        "path": ".data/matrix/ricequant_cn_macro_money_supply_1d_indicator.parquet",
+        "metadata_path": ".data/matrix/ricequant_cn_macro_money_supply_1d_indicator.md",
+        "size_mb": 0.0,
+        "exists": true,
+        "metadata_exists": true,
+        "window": 2800,
+        "sources": [
+          "ast.string_constant",
+          "factor_class.dependencies",
+          "spec"
+        ],
+        "patterns": []
+      }
+    ],
+    "gpu_packages": [
+      "torch>=2.6"
+    ],
+    "total_data_mb": 1247.5,
+    "cache_dir": null,
+    "cache_size_mb": 0.0,
+    "round_dir": "factor/panyue/dtlc_rl_decoupled_contrastive/rounds/r2",
+    "spec_path": "factor/panyue/dtlc_rl_decoupled_contrastive/SPEC.md"
+  },
+  "code_files": 246,
+  "code_size_mb": 0.5,
+  "data_linked": [
+    ".data/matrix/wind_cn_eq_index_1d_s_dq_close.parquet",
+    ".data/matrix/ricequant_cn_indx_quote_1d_close.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_volume.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_turnover_1d_today.parquet",
+    ".data/matrix/remote_hy_scores_v3.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_close_adj.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_high_adj.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_open_adj.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_low_adj.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_valuation_1d_a_share_market_val.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_fin_is_all_operating_revenue.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_fin_is_all_profit_from_operation.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_profit_1d_roic_q.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_profit_1d_roe_q.parquet",
+    ".data/matrix/ricequant_cn_eq_stock_quote_1d_adj_factor.parquet",
+    ".data/matrix/ricequant_cn_cs_basicinfo_listed_date.parquet",
+    ".data/matrix/ricequant_cn_macro_yield_1d_tenor.parquet",
+    ".data/matrix/ricequant_cn_macro_shibor_1d_tenor.parquet",
+    ".data/matrix/ricequant_cn_indx_turnover_1d_rate.parquet",
+    ".data/matrix/ricequant_cn_indx_valuation_1d_pb.parquet",
+    ".data/matrix/ricequant_cn_macro_money_supply_1d_indicator.parquet"
+  ],
+  "data_layers": {
+    "matrix": 26
+  },
+  "include_cache": false
+}

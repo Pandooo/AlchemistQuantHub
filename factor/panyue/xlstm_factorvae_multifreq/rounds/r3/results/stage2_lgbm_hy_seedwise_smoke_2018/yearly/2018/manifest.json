@@ -1,0 +1,74 @@
+{
+  "year": 2018,
+  "model": "hy_lgbm_seedwise",
+  "source": "tmp/树模型 train3_stylenet.py + multiseeds_stylenet.py",
+  "target_horizon": 10,
+  "train_years": [
+    2018
+  ],
+  "feature_count_per_seed": 198,
+  "seed_meta": [
+    {
+      "seed_idx": 0,
+      "source_seed": 990203,
+      "train_years": [
+        2018
+      ],
+      "feature_count": 198,
+      "serving_rows": 1344033,
+      "num_trees": 200
+    },
+    {
+      "seed_idx": 1,
+      "source_seed": 3407,
+      "train_years": [
+        2018
+      ],
+      "feature_count": 198,
+      "serving_rows": 1344033,
+      "num_trees": 200
+    },
+    {
+      "seed_idx": 2,
+      "source_seed": 1729,
+      "train_years": [
+        2018
+      ],
+      "feature_count": 198,
+      "serving_rows": 1344033,
+      "num_trees": 200
+    },
+    {
+      "seed_idx": 3,
+      "source_seed": 1447,
+      "train_years": [
+        2018
+      ],
+      "feature_count": 198,
+      "serving_rows": 1344033,
+      "num_trees": 200
+    },
+    {
+      "seed_idx": 4,
+      "source_seed": 42,
+      "train_years": [
+        2018
+      ],
+      "feature_count": 198,
+      "serving_rows": 1344033,
+      "num_trees": 200
+    }
+  ],
+  "params": {
+    "objective": "regression",
+    "boosting_type": "gbdt",
+    "num_leaves": 200,
+    "min_data_in_leaf": 1000,
+    "subsample": 0.5,
+    "colsample_bytree": 0.8,
+    "learning_rate": 0.1,
+    "num_boost_round": 200,
+    "holdout_tail_dates": 12,
+    "weak_only": false
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "year": 2025,
+  "mode": "score_only_oos_to_serving",
+  "feature_mode": "score_only",
+  "feature_count_xgb1": 5,
+  "feature_count_xgb2": 12,
+  "target_horizon": 10,
+  "train_years": [
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+  ],
+  "serving_dates": [
+    "2025-01-02",
+    "2025-12-31"
+  ],
+  "xgb1": {
+    "folds": [
+      {
+        "train_samples": 5087527,
+        "valid_samples": 306272,
+        "best_iteration": 0,
+        "best_score": 0.9081610834477815,
+        "fold": 0,
+        "predict_dates": [
+          "2017-01-03",
+          "2019-08-08"
+        ],
+        "fit_dates": [
+          "2019-08-09",
+          "2024-08-29"
+        ],
+        "valid_dates": [
+          "2024-08-30",
+          "2024-12-02"
+        ]
+      },
+      {
+        "train_samples": 4680223,
+        "valid_samples": 306272,
+        "best_iteration": 0,
+        "best_score": 0.9082398607407758,
+        "fold": 1,
+        "predict_dates": [
+          "2019-08-09",
+          "2022-04-22"
+        ],
+        "fit_dates": [
+          "2017-01-03",
+          "2024-08-29"
+        ],
+        "valid_dates": [
+          "2024-08-30",
+          "2024-12-02"
+        ]
+      },
+      {
+        "train_samples": 4210378,
+        "valid_samples": 279642,
+        "best_iteration": 14,
+        "best_score": 0.9359127620572858,
+        "fold": 2,
+        "predict_dates": [
+          "2022-04-25",
+          "2024-12-02"
+        ],
+        "fit_dates": [
+          "2017-01-03",
+          "2022-01-19"
+        ],
+        "valid_dates": [
+          "2022-01-20",
+          "2022-04-22"
+        ]
+      }
+    ],
+    "final": {
+      "train_samples": 7128885,
+      "valid_samples": 306272,
+      "best_iteration": 1,
+      "best_score": 0.908246702394957
+    }
+  },
+  "xgb2": {
+    "train_samples": 7128885,
+    "valid_samples": 306272,
+    "best_iteration": 0,
+    "best_score": 0.9083966275353957
+  }
+}

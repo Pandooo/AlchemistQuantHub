@@ -16,6 +16,8 @@ import ResearchProgress from '../../components/shared/ResearchProgress';
 import StrategyTracking from './StrategyTracking';
 
 const StrategyBacktest = React.lazy(() => import('./StrategyBacktest'));
+const AiFactorDomainMonitorResults = React.lazy(() => import('./AiFactorDomainMonitorResults'));
+const AiFactorMomentumTimingResearch = React.lazy(() => import('./AiFactorMomentumTimingResearch'));
 
 const { Text } = Typography;
 
@@ -66,6 +68,14 @@ const DEFAULT_STRATEGY_NAME = 'factor_momentum_tracking';
 
 const isHorseRacingStrategy = (s?: ResearchStrategy | StrategyDetail | null) =>
   s?.name === 'factor_momentum_tracking';
+
+const isAiFactorDomainMonitor = (s?: ResearchStrategy | StrategyDetail | null) =>
+  s?.name === 'ai_factor_domain_monitor'
+  || s?.strategy_code === 'AI_FACTOR_DOMAIN_MONITOR_V1';
+
+const isFactorDomainMonitor = (s?: ResearchStrategy | StrategyDetail | null) =>
+  s?.name === 'factor_domain_monitor'
+  || s?.strategy_code === 'FACTOR_DOMAIN_MONITOR_V1';
 
 const StrategyResearch: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -283,6 +293,14 @@ const StrategyResearch: React.FC = () => {
                   { key: 'code', label: '代码' },
                   ...(detailData.align ? [{ key: 'align', label: '对齐报告' }] : []),
                   ...(detailData.rounds && detailData.rounds.length > 0 ? [{ key: 'rounds', label: `轮次 (${detailData.rounds.length})` }] : []),
+                  ...(isFactorDomainMonitor(detailData || selectedStrategy) ? [{ key: 'factor-domain-results', label: '多维结果', icon: <BarChartOutlined /> }] : []),
+                  ...(isAiFactorDomainMonitor(detailData || selectedStrategy) ? [{ key: 'multi-domain-results', label: '多维结果', icon: <BarChartOutlined /> }] : []),
+                  ...(
+                    isAiFactorDomainMonitor(detailData || selectedStrategy)
+                    || isFactorDomainMonitor(detailData || selectedStrategy)
+                      ? [{ key: 'momentum-timing', label: '动量研究', icon: <LineChartOutlined /> }]
+                      : []
+                  ),
                 ]}
                 style={{ marginBottom: 0 }}
               />
@@ -295,6 +313,34 @@ const StrategyResearch: React.FC = () => {
               <StrategyTracking strategyKey={selectedKey} />
             ) : detailTab === 'rounds' ? (
               <RoundsViewer itemName={selectedKey} apiPrefix="/strategy" />
+            ) : detailTab === 'multi-domain-results' ? (
+              <Suspense fallback={<div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>}>
+                <AiFactorDomainMonitorResults />
+              </Suspense>
+            ) : detailTab === 'factor-domain-results' ? (
+              <Suspense fallback={<div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>}>
+                <AiFactorDomainMonitorResults
+                  apiBase="/strategy/factor-domain-monitor"
+                  pageTitle="传统因子 + current AI · 多域监控结果"
+                  factorTitle="因子"
+                  showCategoryFilter
+                />
+              </Suspense>
+            ) : detailTab === 'momentum-timing' ? (
+              <Suspense fallback={<div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>}>
+                <AiFactorMomentumTimingResearch
+                  apiBase={
+                    isFactorDomainMonitor(detailData || selectedStrategy)
+                      ? '/strategy/factor-domain-monitor'
+                      : '/strategy/ai-factor-domain-monitor'
+                  }
+                  pageTitle={
+                    isFactorDomainMonitor(detailData || selectedStrategy)
+                      ? '传统因子 + current AI · 指标十分位动量研究'
+                      : 'AI 因子 · 指标四分位动量研究'
+                  }
+                />
+              </Suspense>
             ) : (
               <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
                 {detailTab === 'spec' && (

@@ -1848,8 +1848,8 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
         "validation_status": "accepted_with_residual",
         "validation_scope": "third-party original score ingested; no reproducible calc code available",
         "residual_explanation": (
-            "ABCM research replication differs from the purchased Huayuan original score; "
-            "preserve as score-only standard asset."
+            "External original score has no reproducible local calculation path; "
+            "preserve the validated delivery as a score-only standard asset."
         ),
     })
 

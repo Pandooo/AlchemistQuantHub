@@ -24,10 +24,12 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import yaml
+
+from data.pipeline.base.cache_path import IFIND_CACHE
 
 CDP_URL = "http://localhost:9222"
 SEARCH_API = "https://quantapi.10jqka.com.cn/quantapigw/macro_service/search/associate"
@@ -202,7 +204,7 @@ def run(categories: list[str] | None = None, dry_run: bool = False):
     config_codes = _load_config_codes()
     target_cats = categories or list(config_codes.keys())
 
-    tree_dir = PROJECT_ROOT / ".cache" / "ifind" / "edb_tree"
+    tree_dir = IFIND_CACHE / "edb_tree"
 
     print("=" * 60)
     print("增量构建 EDB 指标树 (search → parent_id → get_zb_node)")

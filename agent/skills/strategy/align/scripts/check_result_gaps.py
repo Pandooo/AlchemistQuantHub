@@ -12,9 +12,6 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
-
 
 def parse_backtest_table(report_path: str | Path) -> list[dict]:
     """

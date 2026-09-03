@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -37,6 +38,7 @@ import time
 import traceback
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import pandas as pd
 
@@ -60,13 +62,102 @@ ORACLE_CLIENT_DIR = None  # 如需指定: "/path/to/oracle/client"
 if _HAS_ORACLE:
     oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
 
-# 聚源落地库连接 (Oracle 11.x)
-CONN_STR = (
-    "oracle+oracledb://gild:gild_2020nfjj@"
-    "(DESCRIPTION="
-    "(ADDRESS=(PROTOCOL=TCP)(HOST=10.70.13.30)(PORT=1521))"
-    "(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME=hqdbadg)))"
-)
+# 聚源落地库连接 (Oracle 11.x) — 凭据不硬编码, 运行时解析 (见 resolve_conn_str)。
+# 本脚本自包含, 会被 cp 到远端 Oracle 环境执行, 因此不依赖 AQH 的 config 层。
+CONFIG_FILE_NAME = "gild_export_config.json"   # 与本脚本同目录 / CWD, 模板见 .example
+CONFIG_PATH_ENV = "GILD_EXPORT_CONFIG"         # 显式指定配置文件路径
+DEFAULT_ORACLE_PORT = 1521
+
+_CONN_HINT = f"""聚源 Oracle 连接凭据未配置。任选一种 (优先级从高到低):
+
+  1) 命令行直接给完整连接串:
+       python3 gild_export.py --conn-str 'oracle+oracledb://<user>:<pwd>@(DESCRIPTION=...)' ...
+
+  2) 配置文件 (默认在本脚本同目录或当前目录找 {CONFIG_FILE_NAME}, 或 --config <path>):
+       {{
+         "user": "<用户名>",
+         "password": "<密码>",
+         "host": "<主机 IP>",
+         "port": {DEFAULT_ORACLE_PORT},
+         "service_name": "<服务名>"
+       }}
+     模板见 {CONFIG_FILE_NAME.replace(".json", ".example.json")};
+     该文件已被 AQH .gitignore 排除, 复制到远端后请自行创建 (chmod 600)。
+
+  3) 环境变量:
+       export GILD_ORACLE_USER=<用户名>
+       export GILD_ORACLE_PASSWORD=<密码>
+       export GILD_ORACLE_HOST=<主机 IP>
+       export GILD_ORACLE_SERVICE_NAME=<服务名>
+       export GILD_ORACLE_PORT={DEFAULT_ORACLE_PORT}          # 可选
+       # 或整串: export GILD_ORACLE_CONN_STR='oracle+oracledb://...'
+
+--list / --dry-run 不连库, 无需凭据。"""
+
+
+def _read_json_config(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"聚源导出配置文件不存在: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"配置文件顶层必须是 JSON object: {path}")
+    return data
+
+
+def _discover_config_path(explicit: str | None) -> Path | None:
+    """定位配置文件: --config > 环境变量 > 脚本同目录 > 当前目录。"""
+    if explicit:
+        return Path(explicit).expanduser()
+    if os.environ.get(CONFIG_PATH_ENV):
+        return Path(os.environ[CONFIG_PATH_ENV]).expanduser()
+    for candidate in (Path(__file__).resolve().parent / CONFIG_FILE_NAME,
+                      Path.cwd() / CONFIG_FILE_NAME):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None) -> str:
+    """解析 Oracle 连接串。优先级: --conn-str > 配置文件 > 环境变量。"""
+    if conn_str:
+        return conn_str
+
+    cfg: dict = {}
+    path = _discover_config_path(config_path)
+    if path is not None:
+        cfg = _read_json_config(path)
+        print(f"[配置] 读取 {path}")
+
+    env_map = {
+        "conn_str": "GILD_ORACLE_CONN_STR",
+        "user": "GILD_ORACLE_USER",
+        "password": "GILD_ORACLE_PASSWORD",
+        "host": "GILD_ORACLE_HOST",
+        "port": "GILD_ORACLE_PORT",
+        "service_name": "GILD_ORACLE_SERVICE_NAME",
+    }
+    for key, env_name in env_map.items():
+        if not cfg.get(key) and os.environ.get(env_name):
+            cfg[key] = os.environ[env_name]
+
+    if cfg.get("conn_str"):
+        return str(cfg["conn_str"])
+
+    missing = [k for k in ("user", "password", "host", "service_name")
+               if not str(cfg.get(k) or "").strip()]
+    if missing:
+        print(f"\n[凭据] 缺少字段: {', '.join(missing)}\n", file=sys.stderr)
+        print(_CONN_HINT, file=sys.stderr)
+        sys.exit(1)
+
+    port = int(cfg.get("port") or DEFAULT_ORACLE_PORT)
+    # quote_plus: 用户名/密码含 @ : / 等字符时不会破坏 URL 结构
+    return (
+        f"oracle+oracledb://{quote_plus(str(cfg['user']))}:{quote_plus(str(cfg['password']))}@"
+        "(DESCRIPTION="
+        f"(ADDRESS=(PROTOCOL=TCP)(HOST={cfg['host']})(PORT={port}))"
+        f"(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME={cfg['service_name']})))"
+    )
 
 # 年份范围 (时序数据按年导出)
 YEAR_START = 1990
@@ -4820,6 +4911,10 @@ def main():
     parser.add_argument("--incremental", "-i", type=int, nargs="?", const=10,
                         default=None, metavar="DAYS",
                         help="增量模式: 仅导出最近 N 天 (默认 10)")
+    parser.add_argument("--conn-str", default=None,
+                        help="Oracle 连接串 (最高优先级; 否则读配置文件/环境变量)")
+    parser.add_argument("--config", default=None, metavar="PATH",
+                        help=f"凭据配置文件路径 (默认找脚本同目录/当前目录的 {CONFIG_FILE_NAME})")
     args = parser.parse_args()
 
     if args.list:
@@ -4850,12 +4945,15 @@ def main():
     print(f"  分片: {args.max_mb} MB")
     print("=" * 60)
 
+    # 先解析凭据再清 staging: 凭据缺失时直接退出, 不破坏上一轮 staging 产物
+    conn_str = None if args.dry_run else resolve_conn_str(args.conn_str, args.config)
+
     if STAGING_DIR.exists():
         shutil.rmtree(STAGING_DIR)
     STAGING_DIR.mkdir(parents=True)
 
     if not args.dry_run:
-        engine = create_engine(CONN_STR, pool_size=1)
+        engine = create_engine(conn_str, pool_size=1)
         with engine.connect() as conn:
             conn.execute(text("SELECT 1 FROM DUAL"))
         print(f"[Oracle] 已连接")

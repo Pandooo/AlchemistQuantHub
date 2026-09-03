@@ -17,14 +17,40 @@
 | `gild_cn_eq_stock_fininfo_wind` | 内部衍生 (聚源→wind schema) | `.data/raw/gild/cn_eq_stock_fininfo_wind/` | `sources/gild/cn_eq_stock_fininfo_wind/` | active |
 | `cn_eq_barra_cne6` | 内部计算 (gild_wind, 日频) | `.data/raw/internal/` | `sources/internal/cn_eq_barra_cne6/` | active |
 | `cn_eq_stock_ms_1d` | 内部计算 (RiceQuant 1min → 日频微观结构) | `.data/matrix/` | `sources/internal/cn_eq_stock_ms_1d/` | active |
+| `mac_cn_doc_article_pit_text` | 内部 MAC Oracle | `.data/raw/mac/` → `.data/matrix/mac_cn_doc_article_pit_text/` | `agent/skills/data/mkt/scripts/mac_export.py` + `matrix/mac/article_text_pit.py` | active |
 | `cn_eq_brokerreport` | gangtise | `literature/catalog/gangtise/` | `sources/gangtise/cn_eq_brokerreport/` | active |
 | `mysteel (17 子目录)` | Mysteel Client API | `.data/raw/mysteel/cn_{spot|fut}_{variety}/{indicator}/` | skill 管理 (按需) | active |
 | `fmp_us_acs_info` | FMP | `.data/raw/fmp/us_acs_info/` | `sources/fmp/` | active |
 | `fmp_us_acs_eod` | FMP | `.data/raw/fmp/us_acs_eod/` | `sources/fmp/` | active |
+| `fmp_us_acs_eod_non_split_adjusted` | FMP `historical-price-eod/non-split-adjusted` | `.data/raw/fmp/us_acs_eod_non_split_adjusted/` | `sources/fmp/` + FMP skill 断点脚本 | active |
+| `fmp_us_acs_dividend_event` | FMP `dividends-calendar` | `.data/raw/fmp/us_acs_dividend_event/` | `sources/fmp/` | active |
 | `fmp_us_acs_mkt_cap` | FMP | `.data/raw/fmp/us_acs_mkt_cap/` | `sources/fmp/` | active |
+| `fmp_us_acs_float` | FMP `shares-float` | `.data/raw/fmp/us_acs_float/` | FMP skill | active snapshot |
+| `fmp_us_security_master_snapshot` | FMP `profile-bulk` parts 0..3 + delisted | `.data/raw/fmp/us_security_master_snapshot/` | `sources/fmp/` | active snapshot |
+| `fmp_us_security_profile_snapshot` | FMP `profile-bulk` parts 0..3 | `.data/raw/fmp/us_security_profile_snapshot/` | `sources/fmp/` | active snapshot |
+| `fmp_global_split_event` | FMP | `.data/raw/fmp/global_split_event/` | `sources/fmp/` | active |
 | `fmp_us_exchange_calendar` | FMP | `.data/raw/fmp/us_exchange_calendar/` | `sources/fmp/` | active |
+| `fmp_us_acs_lifecycle_event` | FMP 候选/filing 索引 + SEC accession 原文 | `.data/raw/fmp/us_acs_lifecycle_event/` | `sources/fmp/` | active |
+| `fmp_global_index_info` | FMP | `.data/raw/fmp/global_index_info/` | `sources/fmp/` | active |
+| `fmp_global_benchmark_eod` | FMP | `.data/raw/fmp/global_benchmark_eod/` | `sources/fmp/` | active |
 
-### ricequant (117 数据集, 11 Phase, 2.42 亿行)
+### fmp — 美股/全球市场
+
+| 模块 | 来源 | 输出/用途 | 备注 |
+|------|------|-----------|------|
+| `us_acs_info` / `us_acs_eod` / `us_acs_mkt_cap` | FMP | 美股候选、日线与历史市值 raw | provider 静态 `delistedDate`/active flag 及未来最后有限行情日不得铺成历史生命周期状态 |
+| `us_acs_eod_non_split_adjusted` | FMP | 2005+ 未复权 OHLCV；本地拆股因子独立对账、penny stock 原始价格输入 | 原生字段名为 `adjOpen/adjHigh/adjLow/adjClose`，但端点语义是未拆股回溯调整；按 symbol 断点与覆盖区间日更 |
+| `us_acs_float` | FMP | 当前 outstanding/float/free-float 快照 | NON_PIT，不得回填历史；历史 shares 优先用 market cap / close 推算矩阵 |
+| `us_security_master_snapshot` / `us_security_profile_snapshot` | FMP | 当前全证券分类、ADR 与 CIK/CUSIP/ISIN 对照 | 主表以 Profile Bulk 四分片加退市目录构建，避开 screener 10,000 行截断；Profile raw 本地复用主表；NON_PIT，历史身份仍需 PIT 官方源 |
+| `global_split_event` | FMP `splits-calendar` | 2005+ 全市场股本比例事件；派生价格与量股复权因子 | 首次 30 日窗全量；日更从 raw 水位回看 5 日；ticker 非永久 ID |
+| `us_acs_dividend_event` | FMP `dividends-calendar` | 2005+ 美股现金分红；派生 RQAlpha 现金账务与现金全收益 | 单日连续窗口；按当前美股目录过滤；日更回看 45 日吸收修订；ticker 非永久 ID |
+| `us_acs_lifecycle_event` | FMP candidate + `sec-filings-search/symbol`；同 accession SEC 原文字节 | PIT 生命周期事件 raw；下游 `exit_signal`、`non_primary`、`non_common` 三 matrix | `acceptedDate` 可空且仅审计，`ann_date=filingDate`；append-only `review_ledger.jsonl` 保留 parser 原值与逐条/整账本 SHA；未裁定、孤儿/重复 key、证据 SHA 或 required coverage 异常一律 fail-closed |
+| `us_exchange_calendar` | FMP NASDAQ/NYSE/AMEX calendar | 严格 T+1 official-session 轴 | 早收市仍是 session，三所取并集 |
+| `global_index_info` / `global_benchmark_eod` | FMP | 全球指数目录与 benchmark EOD | `SOXX` 仅为 PHLX Semiconductor/SOX ETF proxy |
+
+`us_acs_lifecycle_event` 的退出信号只有在 `next_session(filingDate) < effective_suspend_date` 时生成；`HGEN` 因下一 session 已是 2023-07-26 生效日而无提前退出，`non_primary` 自该日生效；`GMBLZ` 依据 SEC 官方 title 标为 `non_common`。人工审核账本必须绑定 symbol、accession、event type 与 SEC 原文字节 SHA，缺失或不匹配不得发布。
+
+### ricequant (140 个配置数据集, 14 个 Phase 项，含 1b/1c)
 
 | Phase | 名称 | 数据集 | 文件数 | 行数 | 代表性数据集 |
 |-------|------|--------|--------|------|-------------|
@@ -41,8 +67,9 @@
 | 8 | 风险因子 | 1/8 | 10 | 4.4M | risk_factor_exposure_1d (BARRA 10 风格因子 + 行业 dummy, 待扩展: specific_return/risk, stock_beta, factor_return/covariance, descriptor, style) |
 | 9 | 货币市场 | 2/2 | 46 | 11K | macro_yield_curve, macro_shibor |
 | 10 | 宏观经济 | 0/4 | 0 | 0 | 待拉取: reserve_ratio, money_supply, factors, exchange_rate |
+| 11 | 另类数据-个股新闻舆情 | 1/1 | 6 | 1.38M | [[raw/ricequant/cn_cs_news_sentiment/README|cn_cs_news_sentiment]]；2024-07~2024-12 已落地，2025+ 受供应商授权上限约束；只供无 Topic 被动检索 |
 
-管线代码: `data_pipeline/sources/ricequant/`, 配置: `config.yaml` (11 Phase, 160 数据集定义), CLI: `cli.py`.
+管线代码: `data/pipeline/sources/ricequant/`，配置: `config.yaml`，CLI: `cli.py`。
 
 脚本搬运数据集 (聚源 JYDB / Wind / MKT) 见下方分节.
 
@@ -152,13 +179,14 @@
 | `wind_cn_eq_opt_iv_1d` | `.data/raw/wind/cn_eq_opt_iv_1d/` | 中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY, 8 列, ETF 期权+股指期权, 2015-02-09+) — ATM IV 曲线备用源 |
 | `wind_cn_eq_opt_valuation_1d` | `.data/raw/wind/cn_eq_opt_valuation_1d/` | 中国期权每日估值宽表 (WINDCHINAOPTIONVALUATION JOIN CHINAOPTIONDESCRIPTION, 22 列: IV+5 Greeks+理论价+合约静态, ETF+股指期权, 2015-02-09+) — **dim4 主 IV 源 + 精准 Delta 源**, 管线就绪待内网 export |
 
-### MKT (深南内部 Oracle 落地库, 走 `/auto_data:shennan-mkt`) / mysteel (外部 API)
+### MKT / MAC (深南内部 Oracle 落地库, 走 `/auto-data:mkt`) / mysteel (外部 API)
 
 > MKT 数据搬运: 远端执行 `scripts/mkt_*_export.py` (落地脚本, 拷到内网) → 邮件回传 → 本地 `skills/shennan-mkt/scripts/mkt_import.py` 导入
 
 | 数据集 | 缓存路径 | 说明 |
 |--------|---------|------|
 | `mkt_cn_eq_barra_cne5` | `.data/raw/mkt/cn_eq_barra_cne5/rsk/` | Barra CNE5 官方因子: 暴露+风险项 (rsk, 2000~2027). `scripts/mkt_export.py --only rsk` 搬运 (P1 -i N 增量已上线). ⚠️ dret 源端仅 2000~2001 无法用, 已删 |
+| `mac_cn_doc_article_pit_text` | `.data/raw/mac/{article,article_body,component,text,topic,topic_item}/` → `.data/matrix/mac_cn_doc_article_pit_text/` | MAC 正式 Article 原生文本事件长表；`MultiIndex(ann_date,biz_date,document_id)`，前两层均取根 Article `V_PUBLISH_TIME`；只含 v1/v2/v3 文本关系图与源生 HTML 纯文本，不含图片/OCR/视觉转录；消费必须 `keep_ann=True` |
 | `mysteel_cn_spot_i_price` | `.data/raw/mysteel/cn_spot_i/price/` | 铁矿石现货 (2 个指标) |
 | `mysteel_cn_spot_i_margin` | `.data/raw/mysteel/cn_spot_i/margin/` | 铁矿石进口利润 PB粉/超特粉/巴混 (3 个指标) |
 | `mysteel_cn_spot_i_shipping_out` | `.data/raw/mysteel/cn_spot_i/shipping_out/` | 铁矿石日均疏港量 41港/45港 (2 个指标) |

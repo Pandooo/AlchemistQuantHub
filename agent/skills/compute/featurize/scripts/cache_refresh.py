@@ -26,6 +26,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
+# parents[1] = skill 根 (agent/skills/compute/featurize); 同级脚本不从 ROOT 重拼
+# "skills/compute-featurize/..." —— 那是 compute/ 域层拆分前的旧布局。
+SKILL_ROOT = Path(__file__).resolve().parents[1]
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -43,7 +46,7 @@ def _load_config() -> dict:
 
 def _run_upload() -> int:
     """调用 dataset_upload.py 执行上传，返回其 exit code。"""
-    upload_script = ROOT / "skills" / "compute-featurize" / "scripts" / "dataset_upload.py"
+    upload_script = SKILL_ROOT / "scripts" / "dataset_upload.py"
     python = ROOT / ".venv" / "bin" / "python3"
 
     name = f"alch-cache-{datetime.now().strftime('%Y%m%d')}"

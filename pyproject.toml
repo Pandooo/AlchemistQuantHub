@@ -37,15 +37,16 @@ dependencies = [
   "rqalpha>=5.4",
   # rqalpha 5.6.5 的 versioneer 在构建期 import pkg_resources, 提前装入 venv
   "setuptools<80",
-  # rqdatac/rqdatac-fund 无 linux x86_64 wheel (CI 与池侧同坑) — 该平台排除, 拉数只在授权网络工作站
+  # rqdatac 及其 fund/news 扩展无 linux x86_64 wheel (CI 与池侧同坑) — 该平台排除, 拉数只在授权网络工作站
   "rqdatac>=3.5.1.1; sys_platform != 'linux' or platform_machine != 'x86_64'",
   "pdfplumber>=0.11.9",
   "ddddocr>=1.6.1",
-  "mcp[cli]>=1.0",
+  "mcp[cli]>=1.27,<2",
   # torch 在 linux x86_64 PyPI 只有 CUDA 形态 (nvidia 依赖 ~8G) — 该平台排除;
   # CPU 服务器手工装 CPU wheel: uv pip install torch --index-url https://mirrors.aliyun.com/pytorch-wheels/cpu (或 download.pytorch.org/whl/cpu)
   "torch>=2.11.0; sys_platform != 'linux' or platform_machine != 'x86_64'",
   "rqdatac-fund>=1.0.43; sys_platform != 'linux' or platform_machine != 'x86_64'",
+  "rqdatac-news>=0.1.1; sys_platform != 'linux' or platform_machine != 'x86_64'",
   "pymysql>=1.2.0",
   "factor-reader>=0.1.0",
   "psycopg[binary]>=3.3.4",
@@ -58,6 +59,10 @@ ml = [
   "torch>=2.5; sys_platform != 'linux' or platform_machine != 'x86_64'",
   "lightgbm>=4.5",
   "xgboost>=2.1",
+]
+embedding = [
+  # Agent 市场研究的 train-only 本地冻结 embedding 选型与推理
+  "sentence-transformers>=5.1",
 ]
 dev = [
   "pytest>=8.0",

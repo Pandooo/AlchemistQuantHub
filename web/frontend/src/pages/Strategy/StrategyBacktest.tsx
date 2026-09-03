@@ -322,7 +322,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
     return false;
   }, []);
 
-  const handleChartClick = useCallback((e: Highcharts.PointerEventObject) => {
+  const handleChartClick = useCallback((e: Highcharts.ChartClickEventObject) => {
     if (e.xAxis?.[0]) {
       const clickDate = new Date(e.xAxis[0].value);
       setHoldingsDate(clickDate.toISOString().slice(0, 10));
@@ -426,6 +426,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
       series,
     };
   }, [factorsData]);
+  void factorAreaOptions; // 预留图表当前按产品要求隐藏，保留已验证配置供后续恢复。
 
   // ── Excess Return vs Excess MDD Scatter ──
   const WAVE_MAP = useMemo(() => {

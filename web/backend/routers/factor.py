@@ -31,6 +31,15 @@ from quant_core.factor import (
     extract_meta,
     sync_meta,
 )
+from web.backend.storage.agent_training_monitor import (
+    training_head_text_snapshot,
+    training_monitor_snapshot,
+    training_prompt_catalog_snapshot,
+)
+from web.backend.storage.agent_training_monitor_v4 import (
+    training_monitor_snapshot_v4,
+    training_v4_call_detail,
+)
 
 router = APIRouter(tags=["factor"])
 
@@ -586,6 +595,95 @@ async def research_detail(factor_name: str):
         align = align_path.read_text(encoding="utf-8")
 
     return {**match, "spec": spec, "code": code, "align": align}
+
+
+@router.get("/research-detail/{factor_name}/training-monitor")
+async def research_training_monitor(factor_name: str):
+    """读取市场研究 Agent 专项的完整训练监控；不触发训练或写入。"""
+    match = _find_research_factor(factor_name)
+    if not match:
+        raise HTTPException(status_code=404, detail="research factor 不存在")
+    if match.get("name") != "agent_market_research_training":
+        raise HTTPException(status_code=404, detail="该研究专项没有训练监控页面")
+    try:
+        return training_monitor_snapshot()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.get("/research-detail/{factor_name}/training-monitor/head-texts")
+async def research_training_head_texts(
+    factor_name: str,
+    epoch: int,
+    phase: str,
+    window_id: str,
+):
+    """按需读取单窗口 V3 Alpha 报告/Beta 矛盾或 V2 头原文。"""
+    match = _find_research_factor(factor_name)
+    if not match:
+        raise HTTPException(status_code=404, detail="research factor 不存在")
+    if match.get("name") != "agent_market_research_training":
+        raise HTTPException(status_code=404, detail="该研究专项没有训练监控页面")
+    try:
+        return training_head_text_snapshot(
+            epoch=epoch,
+            phase=phase,
+            window_id=window_id,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/research-detail/{factor_name}/training-monitor/prompts")
+async def research_training_prompts(factor_name: str):
+    """按需读取 V3 的 13 Forward + 13 Backward 完整系统 Prompt。"""
+    match = _find_research_factor(factor_name)
+    if not match:
+        raise HTTPException(status_code=404, detail="research factor 不存在")
+    if match.get("name") != "agent_market_research_training":
+        raise HTTPException(status_code=404, detail="该研究专项没有训练监控页面")
+    try:
+        return training_prompt_catalog_snapshot()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/research-detail/{factor_name}/training-monitor-v4")
+async def research_training_monitor_v4(factor_name: str):
+    """读取市场研究 Agent v4 Skill Bundle 网络的只读监控快照；不触发训练或写入。"""
+    match = _find_research_factor(factor_name)
+    if not match:
+        raise HTTPException(status_code=404, detail="research factor 不存在")
+    if match.get("name") != "agent_market_research_training":
+        raise HTTPException(status_code=404, detail="该研究专项没有训练监控页面")
+    try:
+        return training_monitor_snapshot_v4()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.get("/research-detail/{factor_name}/training-monitor-v4/call")
+async def research_training_monitor_v4_call(factor_name: str, scope: str, identity_hash: str):
+    """按需读取单次 v4 成功 activation 的完整 input(request) / output(payload) 与修复历史。"""
+    match = _find_research_factor(factor_name)
+    if not match:
+        raise HTTPException(status_code=404, detail="research factor 不存在")
+    if match.get("name") != "agent_market_research_training":
+        raise HTTPException(status_code=404, detail="该研究专项没有训练监控页面")
+    try:
+        return training_v4_call_detail(scope=scope, identity_hash=identity_hash)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _resolve_research_factor_py(factor_name: str) -> Path:

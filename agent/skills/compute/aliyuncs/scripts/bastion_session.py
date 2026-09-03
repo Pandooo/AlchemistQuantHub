@@ -105,8 +105,13 @@ def alive(pid: int | None) -> bool:
     try:
         os.kill(pid, 0)
         return True
-    except OSError:
-        return False
+    except OSError as exc:
+        # A managed local sandbox may deny ``kill(pid, 0)`` with EPERM even
+        # though the detached PTY daemon is still present.  EPERM proves that
+        # a process occupies the PID; only ESRCH (or another lookup failure)
+        # means the session is gone.  Treating every OSError as death caused a
+        # freshly authenticated remote shell to be reported as disconnected.
+        return exc.errno == errno.EPERM
 
 
 # ---------------------------------------------------------------------------

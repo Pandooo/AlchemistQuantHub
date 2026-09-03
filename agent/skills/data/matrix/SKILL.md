@@ -57,6 +57,9 @@ matrix 构建代码收敛到 git 层 `matrix/` 子项目 (按数据源组织, �
 - **禁止**在 `build()` 内 `df.to_parquet` —— return frame 交 `MatrixRunner` 落盘。
 - **全量矢量计算**: build 一次拿全量 raw, pandas/numpy 面板操作一次成形; 禁止逐日/逐行循环
   (`iterrows`/`.apply(axis=1)`/`.map(lambda)`); 代码归一用 `normalize_symbol_series`。
+  千万级事件/文本表允许用 `ctx.iter_raw_batches()` 按 parquet row-group 读取并返回
+  `MatrixFrameStream`；每个 batch 仍须矢量处理，runner 负责全量原子落盘。该路径
+  当前只支持全量 build，不支持增量 update。
   `matrix_name` 必须是字符串字面量 (AST 分派依赖)。
 - 运行: `MatrixRunner().run(Cls)` 或 `.venv/bin/python3 -m quant_core.matrix build <matrix_name>`。
 
@@ -200,7 +203,8 @@ builder.build_factor_frame(
 4. **factor 类** base matrix 先确认: owner_code、derivation/transform_desc、upstream_matrices; 构建走 `build_factor_frame()`。
 5. 消费侧遇到缺失 base matrix, 先用 CLI `build --from-registry <name>` 或 `MatrixBuildExecutor.build(name)` 按 registry 显式重建；`ensure` / `MatrixBuilder.ensure()` 仅作 deprecated 兼容。factor matrix 不走 registry, 由 owner 管线脚本重建。
 6. 如果旧 matrix 名无法匹配 registry, 不硬塞旧名; 回到 raw 语义生成 canonical matrix 名, 然后修改消费侧 dependency。
-7. 构建只调用 `MatrixBuilder` 或 CLI `build` / `ensure`。
+7. 构建只调用 `MatrixBuilder` 或 CLI `build` / `ensure`；大型事件流也必须由
+   `MatrixFrameStream` 交给 runner，禁止在 class 内自行写 parquet。
 8. 消费只调用 `MatrixAdapter` 或 CLI `get`。
 9. 更新只让血缘更新流程 (data-pipeline-update, `/auto-data` 内联) 产出 plan, 执行 matrix 节点时调用 `MatrixBuildExecutor`。factor matrix 更新由 owner 脚本驱动, 不走血缘更新流程。
 10. 删除先 dry-run, base matrix 未 deprecated 不删。

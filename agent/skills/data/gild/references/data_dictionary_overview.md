@@ -1,6 +1,6 @@
 # 聚源数据库 (JYDB) 数据字典总览
 
-> 数据字典网站: https://dd.gildata.com/ (用户名: nfjjsjk05, 密码: gildata@123)
+> 数据字典网站: https://dd.gildata.com/ (账号配置见 `config/settings.yaml` 的 `data_sources.gild.dict_username/dict_password`, 模板在 `config/settings.example.yaml`; 凭据不入 git)
 > 产品 ID: 8 (聚源新版数据库), 共 32 个一级分类
 
 ## 编码体系

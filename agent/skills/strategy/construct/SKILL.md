@@ -391,6 +391,11 @@ AQH 支持单文件多策略, 适合 SPEC.8 声明的对照实验 / 参数化变
 
 #### Checkpoint 2: 完整区间跑通 (代码通)
 
+若 SPEC 明确声明 factor/cell 级动态截止日，strategy 模块可提供
+`resolve_strategy_backtest_windows(strategy_classes=..., spec_path=...)`。checkpoint
+入口先调用该确定性钩子，CP2/CP3 使用主 Strategy 类解析出的实际结束日；CP1 仍只跑
+起始后的短区间，且不得超过动态结束日。未声明钩子的策略继续使用 SPEC 固定日期。
+
 | 维度 | 说明 |
 |---|---|
 | **执行** | SPEC §4 完整起止区间, 跑 StrategyRunner.run(spec_md_path=..., constraints=BacktestConstraints.optimistic()) (CP2 用乐观无约束, 排除约束误触发掩盖代码 bug) |

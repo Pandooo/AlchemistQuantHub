@@ -1,0 +1,83 @@
+{
+  "year": 2020,
+  "mode": "score_variance_weak_oos_to_serving",
+  "feature_count_xgb1": 990,
+  "feature_count_xgb2": 997,
+  "serving_dates": [
+    "2020-01-02",
+    "2020-12-31"
+  ],
+  "xgb1": {
+    "folds": [
+      {
+        "train_samples": 304180,
+        "valid_samples": 210852,
+        "best_iteration": 9,
+        "best_score": 0.8523389519816684,
+        "fold": 0,
+        "predict_dates": [
+          "2019-01-02",
+          "2019-04-24"
+        ],
+        "fit_dates": [
+          "2019-04-25",
+          "2019-08-30"
+        ],
+        "valid_dates": [
+          "2019-09-02",
+          "2019-12-02"
+        ]
+      },
+      {
+        "train_samples": 308787,
+        "valid_samples": 210852,
+        "best_iteration": 6,
+        "best_score": 0.8537102149972339,
+        "fold": 1,
+        "predict_dates": [
+          "2019-04-25",
+          "2019-08-12"
+        ],
+        "fit_dates": [
+          "2019-01-02",
+          "2019-08-30"
+        ],
+        "valid_dates": [
+          "2019-09-02",
+          "2019-12-02"
+        ]
+      },
+      {
+        "train_samples": 308399,
+        "valid_samples": 207336,
+        "best_iteration": 14,
+        "best_score": 0.8906889079184028,
+        "fold": 2,
+        "predict_dates": [
+          "2019-08-13",
+          "2019-12-02"
+        ],
+        "fit_dates": [
+          "2019-01-02",
+          "2019-05-17"
+        ],
+        "valid_dates": [
+          "2019-05-20",
+          "2019-08-12"
+        ]
+      }
+    ],
+    "final": {
+      "train_samples": 564351,
+      "valid_samples": 210852,
+      "best_iteration": 10,
+      "best_score": 0.8503468316495
+    }
+  },
+  "xgb2": {
+    "train_samples": 564351,
+    "valid_samples": 210852,
+    "best_iteration": 10,
+    "best_score": 0.8503488135102983
+  }
+}

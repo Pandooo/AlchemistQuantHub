@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.4.0",
+  "strategy_version": "0.13.0",
+  "source_round": "r6",
+  "domains": [
+    "csi300",
+    "csi500",
+    "csi1000"
+  ],
+  "rebalance_frequencies": [
+    "weekly",
+    "monthly"
+  ],
+  "lookback": "1_calendar_year_including_current",
+  "percentile_method": "self_time_series_average_rank_pct",
+  "signal_bins": [
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "signal_labels": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "forward_return": "completed_next_execution_or_latest_mark_to_market_excess",
+  "bucket_weighting": "equal_weight",
+  "bucket_missing_policy": "independent_cash_zero_return",
+  "monotonicity_sample": "complete_period_and_all_four_buckets_active",
+  "minimum_classification_periods": 12,
+  "expected_studies": 276,
+  "actual_studies": 276,
+  "source_sha256": {
+    "metric_cube": "34e541ad862626be0285a002a945e59381a59909d8ca56fa51e0991df4d19cf3",
+    "sleeve_nav": "5816b67e9c43aa3ba00ec95da73b290be15bb214d5591e4f5d5c98e45ce688ff",
+    "ic_series": "890493d2380e4b80137f8846de6375ceb92f5a40efee6a0861c916ebdab67c95",
+    "score_spearman": "2a08f324ad442b65573f5c3c3620adec0dadc6c24ad5118771921b4f234c5dc7"
+  },
+  "row_counts": {
+    "signals": 1311615,
+    "bucket_nav": 188736,
+    "monotonicity": 34028,
+    "summary": 276,
+    "indicator_ic": 360217
+  },
+  "classification_counts": {
+    "stable_momentum": 3,
+    "stable_reversal": 5,
+    "unstable": 268
+  },
+  "result_start": "2021-01-18",
+  "result_end": "2026-08-17",
+  "indicator_ic": {
+    "frequency": "daily_trading_day",
+    "feature": "own_one_calendar_year_historical_percentile",
+    "lookback": "1_calendar_year_including_signal_date",
+    "minimum_history_observations": 4,
+    "percentile_method": "average_rank_pct",
+    "post_percentile_standardization": "none_spearman_rank_invariant",
+    "method": "cross_sectional_spearman_average_rank",
+    "minimum_factors": 3,
+    "entry_lag": "next_trading_day_close",
+    "forward_days": {
+      "weekly": 5,
+      "monthly": 20
+    },
+    "future_active_policy": "complete_window_all_days_active",
+    "period_series_policy": "latest_realized_value_asof_signal_date",
+    "cumulative": "arithmetic_cumsum_raw_ic",
+    "cumulative_win_rate": "expanding_share_raw_ic_strictly_greater_than_zero",
+    "aggregation": "equal_weight_child_ic_on_same_signal_date_no_fill"
+  }
+}

@@ -38,15 +38,16 @@ import sys
 import time
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-SCREENSHOTS_DIR = PROJECT_ROOT / "skills" / "ifind" / "screenshots"
-CHROME_PROFILE_DIR = PROJECT_ROOT / "skills" / "ifind" / ".chrome_profile"
+# parents[1] = skill 根 (agent/skills/data/ifind); 不从 parents[3] 重拼
+# "skills/ifind/..." —— 那是 data/ 域层插入前的旧布局, 会写到
+# agent/skills/skills/ifind/ 这个游离目录去。
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+SCREENSHOTS_DIR = SKILL_ROOT / "screenshots"
+CHROME_PROFILE_DIR = SKILL_ROOT / ".chrome_profile"
 
 IFIND_URL = "https://quantapi.10jqka.com.cn/gwstatic/static/ds_web/super-command-web/index.html#/TopicReport/Component"
 CDP_PORT = 9222
 CDP_URL = f"http://localhost:{CDP_PORT}"
-
-sys.path.insert(0, str(PROJECT_ROOT))
 
 
 # ─── 工具函数 ─────────────────────────────────────────────

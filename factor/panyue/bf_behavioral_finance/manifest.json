@@ -1,0 +1,33 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "bf_behavioral_finance",
+  "factor_code": "BF_BEHAVIORAL_FINANCE",
+  "factor_name": "行为金融选股因子",
+  "path": "factor/panyue/bf_behavioral_finance",
+  "spec_path": "factor/panyue/bf_behavioral_finance/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "行为金融学在量化选股中的应用（中信建投）",
+  "status": "research_retracted_rewrite_required",
+  "research_retraction": {
+    "retracted_at": "2026-06-03T00:00:00+08:00",
+    "reason": "当前 factor.py 依赖非法派生 matrix ricequant_cn_eq_stock_quote_1d_limit_hit；该 matrix 已删除。研究主题保留，当前实现和历史 round 结论不得作为 standard gate 依据。",
+    "invalid_matrix": "ricequant_cn_eq_stock_quote_1d_limit_hit",
+    "required_rewrite": "基于原始字段 matrix close/open/high/low/limit_up/limit_down/volume 在 factor 消费端显式实现涨跌停/一字板/可交易性逻辑，不得隐藏到 matrix。"
+  }
+}

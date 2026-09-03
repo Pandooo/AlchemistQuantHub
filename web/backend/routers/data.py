@@ -16,17 +16,197 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 from threading import Lock
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, MatrixCatalog
 from quant_core.matrix import store
 from quant_core.runtime.paths import data_root, factor_result_root
 from web.backend.agent_runtime import AgentEngine, extract_agent_text, get_default_agent_engine, run_one_shot
+from web.backend.storage.mac_reports import (
+    get_report,
+    list_reports,
+    resolve_mac_static_asset,
+)
+from web.backend.storage.training_features import (
+    feature_summary,
+    get_training_feature,
+    list_training_features,
+)
+from web.backend.storage.professional_phrases import (
+    get_professional_phrase,
+    list_professional_phrases,
+    phrase_summary,
+)
 
 router = APIRouter(tags=["data"])
+
+
+@router.get("/mac-reports")
+async def mac_reports(
+    document_type: Literal["all", "article", "report"] = "all",
+    uploader: str = Query(default="", max_length=80),
+    recovery_status: Literal[
+        "all",
+        "root_only",
+        "support_augmented",
+        "support_recovered",
+        "missing",
+    ] = "all",
+    report_root_resolution: Literal[
+        "all",
+        "structure",
+        "text_fallback",
+        "orphan_children_fallback",
+        "missing_structure_root_id",
+        "missing_structure",
+    ] = "all",
+    q: str = Query(default="", max_length=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+):
+    """分页查看 MAC article/report 轻量索引。"""
+    try:
+        return list_reports(
+            document_type=document_type,
+            uploader=uploader,
+            recovery_status=recovery_status,
+            report_root_resolution=report_root_resolution,
+            query=q,
+            page=page,
+            page_size=page_size,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/mac-static/{asset_path:path}", response_class=FileResponse)
+async def mac_static_asset(asset_path: str):
+    """只读返回 importer 白名单内且 hash 复核通过的 MAC 图片。"""
+    try:
+        candidate, content_type, sha256 = resolve_mac_static_asset(asset_path)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="MAC static asset 不存在")
+    return FileResponse(
+        candidate,
+        media_type=content_type,
+        headers={
+            "Content-Security-Policy": (
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+                if content_type == "image/svg+xml"
+                else "default-src 'none'"
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "ETag": f'"{sha256}"',
+        },
+    )
+
+
+@router.get("/mac-reports/{document_id}")
+async def mac_report_detail(document_id: str):
+    """读取单篇已组装正文；不执行抽取、写入或 LLM 调用。"""
+    try:
+        return get_report(document_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/training-features/summary")
+async def training_feature_summary():
+    """读取最近一次训练特征构建摘要。"""
+    try:
+        return feature_summary()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/training-features")
+async def training_features(
+    status: Literal["all", "valid", "failed", "pending"] = "all",
+    selected: Literal["all", "selected", "unselected"] = "selected",
+    publish_year: int | None = Query(default=None, ge=1900, le=2200),
+    report_type: str = Query(default="", max_length=80),
+    q: str = Query(default="", max_length=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+):
+    """分页读取标签样本与扁平特征轻量索引。"""
+    try:
+        return list_training_features(
+            status=status,
+            selected=selected,
+            publish_year=publish_year,
+            report_type=report_type,
+            query=q,
+            page=page,
+            page_size=page_size,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/training-features/{document_id}")
+async def training_feature_detail(document_id: str):
+    """按文档读取八段标签、证据、因果、矛盾、结论和审计。"""
+    try:
+        return get_training_feature(document_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/professional-phrases/summary")
+async def professional_phrase_summary():
+    """读取专业短语全量抽取与资产构建进度。"""
+    try:
+        return phrase_summary()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/professional-phrases")
+async def professional_phrases(
+    decision: Literal[
+        "all", "accepted", "borderline", "rejected"
+    ] = "all",
+    phrase_type: Literal[
+        "all", "alias", "expression", "jargon", "reject"
+    ] = "all",
+    support_state: str = Query(default="", max_length=80),
+    q: str = Query(default="", max_length=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+):
+    """分页读取专业短语、裁决、支持强度与使用边界。"""
+    try:
+        return list_professional_phrases(
+            decision=decision,
+            phrase_type=phrase_type,
+            support_state=support_state,
+            query=q,
+            page=page,
+            page_size=page_size,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/professional-phrases/{phrase_id}")
+async def professional_phrase_detail(phrase_id: str):
+    """读取单个专业短语及完整原文证据。"""
+    try:
+        return get_professional_phrase(phrase_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 # locate-hint 进程内 LRU: key=md5(problem)[:12], value=完整 response dict.
 # 仅供 URL ?hint=<id> 刷新页面恢复用; web 后端重启后失效.

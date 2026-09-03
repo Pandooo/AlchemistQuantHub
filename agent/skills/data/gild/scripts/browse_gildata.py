@@ -21,17 +21,61 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-RAW_DIR = PROJECT_ROOT / "skills" / "gild" / "references" / "_raw"
+# parents[1] = skill 根 (agent/skills/data/gild); 不从 parents[3] 重拼
+# "skills/gild/..." —— 那是 data/ 域层插入前的旧布局, 会写到
+# agent/skills/skills/gild/ 这个游离目录去。
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+RAW_DIR = SKILL_ROOT / "references" / "_raw"
+# SKILL_ROOT = agent/skills/data/gild → parents[3] 回到项目根 (同 gild_import.py 的 parents[5])
+PROJECT_ROOT = SKILL_ROOT.parents[3]
 
 BASE_URL = "https://dd.gildata.com"
 PRODUCT_ID = 8  # JYDB
-USERNAME = "nfjjsjk05"
-PASSWORD = "gildata@123"
+
+# 数据字典账号凭据不入 git: 走 config/settings.yaml (已被 .gitignore 排除) 或环境变量。
+_CRED_HINT = """聚源数据字典凭据未配置。二选一:
+
+  1) config/settings.yaml (推荐; 该文件已被 .gitignore 排除, 不会进 git):
+       data_sources:
+         gild:
+           dict_username: "<数据字典用户名>"
+           dict_password: "<数据字典密码>"
+     模板见 config/settings.example.yaml 的 data_sources.gild 段。
+
+  2) 环境变量 (优先级高于 settings.yaml):
+       export AQH__DATA_SOURCES__GILD__DICT_USERNAME='<数据字典用户名>'
+       export AQH__DATA_SOURCES__GILD__DICT_PASSWORD='<数据字典密码>'
+
+数据字典网站: https://dd.gildata.com/"""
+
+
+def _load_credentials() -> tuple[str, str]:
+    """读取数据字典账号。优先级: 环境变量 > config/settings.yaml。"""
+    user = os.environ.get("AQH__DATA_SOURCES__GILD__DICT_USERNAME", "").strip()
+    pwd = os.environ.get("AQH__DATA_SOURCES__GILD__DICT_PASSWORD", "").strip()
+
+    if not (user and pwd):
+        try:
+            if str(PROJECT_ROOT) not in sys.path:
+                sys.path.insert(0, str(PROJECT_ROOT))
+            from data.pipeline.base.config import get_config
+
+            cfg = get_config()
+            user = user or str(cfg.get("data_sources", "gild", "dict_username", default="") or "").strip()
+            pwd = pwd or str(cfg.get("data_sources", "gild", "dict_password", default="") or "").strip()
+        except Exception as exc:  # 配置层不可用时不掩盖真实原因
+            print(f"[配置] 读取 config/settings.yaml 失败: {exc}", file=sys.stderr)
+
+    if not (user and pwd):
+        print(_CRED_HINT, file=sys.stderr)
+        sys.exit(1)
+    return user, pwd
 
 
 def _ensure_dirs():
@@ -43,6 +87,8 @@ def _login(max_attempts=10):
     import requests
     import ddddocr
 
+    username, password = _load_credentials()
+
     ocr = ddddocr.DdddOcr(show_ad=False)
     s = requests.Session()
 
@@ -52,13 +98,16 @@ def _login(max_attempts=10):
 
         s.post(
             f"{BASE_URL}/api/authentication",
-            data=(
-                f"j_username={USERNAME}"
-                f"&j_password={PASSWORD.replace('@', '%40')}"
-                f"&j_captcha={captcha_code}"
-                f"&j_paa="
-                f"&remember-me=false"
-                f"&submit=Login"
+            # urlencode 统一转义, 密码含 @ & = + 等字符也能正确提交
+            data=urlencode(
+                {
+                    "j_username": username,
+                    "j_password": password,
+                    "j_captcha": captcha_code,
+                    "j_paa": "",
+                    "remember-me": "false",
+                    "submit": "Login",
+                }
             ),
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
@@ -68,7 +117,7 @@ def _login(max_attempts=10):
             print(f"[登录] 成功 (尝试 {attempt + 1})")
             return s
 
-    print("[登录] 失败，已尝试 {max_attempts} 次")
+    print(f"[登录] 失败，已尝试 {max_attempts} 次 (验证码识别失败, 或凭据不正确)")
     sys.exit(1)
 
 

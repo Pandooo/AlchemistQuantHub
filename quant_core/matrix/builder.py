@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import pandas as pd
 
 from quant_core.matrix import store
+from quant_core.matrix.base import MatrixFrameStream
 from quant_core.matrix.matrix_updater import MatrixUpdater
 from quant_core.matrix.md_generator import (
     AlternativeRefs,
@@ -106,6 +108,50 @@ class MatrixBuilder:
             rebuild_catalog_after=rebuild_catalog_after,
         )
 
+    def build_class_stream(
+        self,
+        *,
+        frame_stream: MatrixFrameStream,
+        matrix_name: str,
+        md_meta: dict[str, Any],
+        owner_code: str | None = None,
+        rebuild_hint: str | None = None,
+        upstream_matrices: Iterable[str] | None = None,
+        user: str = "agent",
+        version: str = "v1",
+        rebuild_catalog_after: bool = True,
+    ) -> Path:
+        """有界内存写入大型预成形事件 matrix，保持全量构建原子性。"""
+        upstream_list = list(upstream_matrices or md_meta.get("upstream_matrices") or [])
+        meta: dict[str, Any] = {
+            **md_meta,
+            "owner_code": owner_code or md_meta.get("owner_code") or "",
+            "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint") or "",
+            "upstream_matrices": upstream_list,
+        }
+        if upstream_list and not meta.get("raw_fields"):
+            meta["raw_fields"] = upstream_list
+        self.matrix_root.mkdir(parents=True, exist_ok=True)
+        path = store.write_full_stream(
+            store.matrix_dir(self.matrix_root, matrix_name),
+            frame_stream.frames,
+            manifest_factory=frame_stream.manifest_factory,
+        )
+        start = store.coverage_start(path)
+        watermark = store.watermark(path)
+        if start is not None and watermark is not None:
+            meta["time_range"] = f"{start.date()} - {watermark.date()}"
+        _write_matrix_md(
+            matrix_name=matrix_name,
+            matrix_root=self.matrix_root,
+            md_meta=meta,
+            user=user,
+            version=version,
+        )
+        if rebuild_catalog_after:
+            post_matrix_operation(self.matrix_root)
+        return path
+
     def append_frame(
         self,
         *,
@@ -129,8 +175,7 @@ class MatrixBuilder:
         matrix_dir = store.matrix_dir(self.matrix_root, matrix_name)
         if not store.exists(matrix_dir):
             raise ValueError(
-                f"matrix {matrix_name!r} 尚无目录式存储 (未迁移或未 build), "
-                "增量前请先 build (或迁移脚本落位)"
+                f"matrix {matrix_name!r} 尚无目录式存储 (未迁移或未 build), 增量前请先 build (或迁移脚本落位)"
             )
         written = store.append_days(matrix_dir, matrix_df, since=since)
         if not written:
@@ -333,8 +378,7 @@ def _write_matrix_md(
         alternatives=AlternativeRefs(
             same_type_diff_source=md_meta.get("same_type_diff_source")
             or auto_alternatives_4_1(matrix_name, matrix_root),
-            same_source_other=md_meta.get("same_source_other")
-            or auto_alternatives_4_2(matrix_name, matrix_root),
+            same_source_other=md_meta.get("same_source_other") or auto_alternatives_4_2(matrix_name, matrix_root),
         ),
     )
     return md.write(matrix_root)

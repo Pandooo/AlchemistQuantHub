@@ -2,14 +2,21 @@ import React from 'react';
 import { Routes, Route, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { Menu } from 'antd';
 import {
-  PartitionOutlined, TableOutlined,
+  ExperimentOutlined, FileTextOutlined, PartitionOutlined, TableOutlined,
+  TagsOutlined,
 } from '@ant-design/icons';
 import DataView from './DataView';
 import DataPanel from './DataPanel';
+import DataReports from './DataReports';
+import DataTrainingFeatures from './DataTrainingFeatures';
+import DataProfessionalPhrases from './DataProfessionalPhrases';
 
 const SIDEBAR_ITEMS = [
   { key: '/data/view', label: '视图', icon: <PartitionOutlined /> },
   { key: '/data/panel', label: '面板', icon: <TableOutlined /> },
+  { key: '/data/reports', label: '报告回放', icon: <FileTextOutlined /> },
+  { key: '/data/training-features', label: '训练特征', icon: <ExperimentOutlined /> },
+  { key: '/data/professional-phrases', label: '专业短语', icon: <TagsOutlined /> },
 ];
 
 const DataPage: React.FC = () => {
@@ -42,6 +49,9 @@ const DataPage: React.FC = () => {
           <Route index element={<Navigate to="view" replace />} />
           <Route path="view" element={<DataView />} />
           <Route path="panel" element={<DataPanel />} />
+          <Route path="reports" element={<DataReports />} />
+          <Route path="training-features" element={<DataTrainingFeatures />} />
+          <Route path="professional-phrases" element={<DataProfessionalPhrases />} />
         </Routes>
       </div>
     </div>

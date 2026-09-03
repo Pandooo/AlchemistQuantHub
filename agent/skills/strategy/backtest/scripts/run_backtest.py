@@ -57,6 +57,7 @@ def _benchmark_code_candidates(code: str) -> list[str]:
 
 def _series_perf_stats(series, annualizer: int) -> dict[str, float]:
     import math
+
     import pandas as pd
 
     s = pd.to_numeric(series, errors="coerce").dropna()
@@ -70,7 +71,11 @@ def _series_perf_stats(series, annualizer: int) -> dict[str, float]:
     annualized_return = (1.0 + cum_return) ** (annualizer / max(len(s) - 1, 1)) - 1.0
     dd = (s / s.cummax() - 1.0).min()
     max_drawdown = float(dd) if math.isfinite(dd) else 0.0
-    return {"cum_return": float(cum_return), "annualized_return": float(annualized_return), "max_drawdown": max_drawdown}
+    return {
+        "cum_return": float(cum_return),
+        "annualized_return": float(annualized_return),
+        "max_drawdown": max_drawdown,
+    }
 
 
 def _relative_nav(strategy_nav, benchmark_nav):
@@ -89,6 +94,26 @@ def _relative_nav(strategy_nav, benchmark_nav):
     return ((joined["strategy"] / joined["benchmark"]) / base).reindex(strategy_nav.index)
 
 
+def _select_matrix_series(frame, code: str, field: str):
+    """按统一证券代码候选从 matrix 中选列并规范日期索引。"""
+    import pandas as pd
+
+    columns_by_text = {str(col): col for col in frame.columns}
+    selected_col = next(
+        (columns_by_text[candidate] for candidate in _benchmark_code_candidates(code) if candidate in columns_by_text),
+        None,
+    )
+    if selected_col is None and len(frame.columns) == 1:
+        selected_col = frame.columns[0]
+    if selected_col is None:
+        sample = ", ".join(map(str, list(frame.columns[:8])))
+        raise ValueError(f"{field} 找不到基准列 {code}; 可用列样例: {sample}")
+    series = pd.to_numeric(frame[selected_col], errors="coerce")
+    series.index = pd.DatetimeIndex(pd.to_datetime(series.index)).normalize()
+    series = series.groupby(level=0).last().sort_index()
+    return series, selected_col
+
+
 def attach_declared_benchmark_nav(result, strategy_cls) -> dict[str, Any]:
     """用策略类声明的 benchmark close matrix 生成基准净值.
 
@@ -96,10 +121,12 @@ def attach_declared_benchmark_nav(result, strategy_cls) -> dict[str, Any]:
     benchmark_code/benchmark_field，回测产物和图表统一消费 NavFrame.benchmark_nav。
     """
     import math
+
     import pandas as pd
 
     from quant_core.data.matrix import MatrixAdapter
 
+    benchmark_kind = str(getattr(strategy_cls, "benchmark_kind", "official_index") or "official_index").strip()
     benchmark_code = str(getattr(strategy_cls, "benchmark_code", "") or "").strip()
     benchmark_field = str(getattr(strategy_cls, "benchmark_field", "") or "").strip()
     benchmark_name = str(getattr(strategy_cls, "benchmark_name", "") or "").strip()
@@ -127,41 +154,73 @@ def attach_declared_benchmark_nav(result, strategy_cls) -> dict[str, Any]:
     if frame is None or frame.empty:
         raise ValueError(f"{benchmark_field} 在 {start} ~ {end} 内无基准数据")
 
-    columns_by_text = {str(col): col for col in frame.columns}
-    selected_col = None
-    for candidate in _benchmark_code_candidates(benchmark_code):
-        if candidate in columns_by_text:
-            selected_col = columns_by_text[candidate]
-            break
-    if selected_col is None and len(frame.columns) == 1:
-        selected_col = frame.columns[0]
-    if selected_col is None:
-        sample = ", ".join(map(str, list(frame.columns[:8])))
-        raise ValueError(
-            f"{benchmark_field} 找不到基准列 {benchmark_code}; 可用列样例: {sample}"
+    if benchmark_kind == "official_index":
+        series, selected_col = _select_matrix_series(frame, benchmark_code, benchmark_field)
+        series = series.dropna()
+        if series.empty:
+            raise ValueError(f"{benchmark_field}.{selected_col} 基准 close 全为空")
+        aligned = series.reindex(nav_dates).ffill()
+        if aligned.dropna().empty:
+            raise ValueError(f"{benchmark_field}.{selected_col} 无法对齐策略净值日期")
+        first = float(aligned.dropna().iloc[0])
+        if not math.isfinite(first) or first <= 0.0:
+            raise ValueError(f"{benchmark_field}.{selected_col} 首个有效基准 close 非法: {first}")
+        benchmark_nav = aligned / first
+        benchmark_columns = [str(selected_col)]
+        weight_field = ""
+        weight_lag = 0
+    elif benchmark_kind == "free_float_composite":
+        components = tuple(getattr(strategy_cls, "benchmark_components", ()) or ())
+        weight_field = str(getattr(strategy_cls, "benchmark_weight_field", "") or "").strip()
+        weight_lag = int(getattr(strategy_cls, "benchmark_weight_lag", 0) or 0)
+        if len(components) < 2 or not weight_field or weight_lag != 1:
+            raise ValueError(
+                f"{strategy_cls.strategy_code} 组合基准声明非法: "
+                f"components={components}, weight_field={weight_field!r}, "
+                f"weight_lag={weight_lag}"
+            )
+        close_columns: dict[str, Any] = {}
+        close_panel: dict[str, Any] = {}
+        for component in components:
+            series, selected_col = _select_matrix_series(frame, str(component), benchmark_field)
+            close_panel[str(component)] = series.reindex(nav_dates).ffill()
+            close_columns[str(component)] = selected_col
+        close_df = pd.DataFrame(close_panel, index=nav_dates)
+
+        weight_frame = adapter.get_matrix(weight_field, start=start, end=end, warn_stale=False)
+        if weight_frame is None or weight_frame.empty:
+            raise ValueError(f"{weight_field} 在 {start} ~ {end} 内无基准权重数据")
+        weight_panel: dict[str, Any] = {}
+        for component in components:
+            series, _ = _select_matrix_series(weight_frame, str(component), weight_field)
+            weight_panel[str(component)] = series.reindex(nav_dates).ffill()
+        raw_weights = pd.DataFrame(weight_panel, index=nav_dates).shift(weight_lag)
+        weights = raw_weights.div(raw_weights.sum(axis=1), axis=0)
+        component_returns = close_df.pct_change(fill_method=None)
+        valid = (
+            component_returns.notna().all(axis=1) & raw_weights.notna().all(axis=1) & raw_weights.gt(0.0).all(axis=1)
         )
+        composite_return = (weights * component_returns).sum(axis=1).where(valid)
+        composite_return.iloc[0] = 0.0
+        missing_dates = composite_return.index[composite_return.isna()]
+        if len(missing_dates):
+            sample = ", ".join(date.strftime("%Y-%m-%d") for date in missing_dates[:5])
+            raise ValueError(f"{strategy_cls.strategy_code} 组合基准缺少收盘价或 T-1 权重: {sample}")
+        benchmark_nav = (1.0 + composite_return).cumprod()
+        benchmark_columns = [str(close_columns[str(code)]) for code in components]
+    else:
+        raise ValueError(f"未知 benchmark_kind: {benchmark_kind}")
 
-    series = pd.to_numeric(frame[selected_col], errors="coerce").dropna()
-    if series.empty:
-        raise ValueError(f"{benchmark_field}.{selected_col} 基准 close 全为空")
-    series.index = pd.DatetimeIndex(pd.to_datetime(series.index)).normalize()
-    series = series.groupby(level=0).last().sort_index()
-
-    aligned = series.reindex(nav_dates).ffill()
-    if aligned.dropna().empty:
-        raise ValueError(f"{benchmark_field}.{selected_col} 无法对齐策略净值日期")
-    first = float(aligned.dropna().iloc[0])
-    if not math.isfinite(first) or first <= 0.0:
-        raise ValueError(f"{benchmark_field}.{selected_col} 首个有效基准 close 非法: {first}")
-
-    benchmark_nav = aligned / first
     benchmark_nav.index = nav.index
     result.nav.benchmark_nav = benchmark_nav.astype(float)
     return {
+        "benchmark_kind": benchmark_kind,
         "benchmark_code": benchmark_code,
         "benchmark_name": benchmark_name or benchmark_code,
         "benchmark_field": benchmark_field,
-        "benchmark_column": str(selected_col),
+        "benchmark_columns": benchmark_columns,
+        "benchmark_weight_field": weight_field,
+        "benchmark_weight_lag": weight_lag,
         "benchmark_start": start,
         "benchmark_end": end,
     }
@@ -175,12 +234,14 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
 
     nav = result.nav.nav
     if len(nav):
-        nav_df = pd.DataFrame({
-            "date": nav.index,
-            "unit_net_value": nav.values,
-            "daily_return": nav.pct_change().fillna(0.0).values,
-            "drawdown": (nav / nav.cummax() - 1).values,
-        })
+        nav_df = pd.DataFrame(
+            {
+                "date": nav.index,
+                "unit_net_value": nav.values,
+                "daily_return": nav.pct_change().fillna(0.0).values,
+                "drawdown": (nav / nav.cummax() - 1).values,
+            }
+        )
         nav_df.to_csv(strat_dir / "nav.csv", index=False)
 
     if len(result.portfolio):
@@ -197,11 +258,12 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
             return v.isoformat()
         return v
 
-    safe_summary = {k: _safe(v) for k, v in result.summary.items()
-                    if isinstance(v, (str, int, float, bool, type(None))) or hasattr(v, "isoformat")}
-    (strat_dir / "summary.json").write_text(
-        json.dumps(safe_summary, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    safe_summary = {
+        k: _safe(v)
+        for k, v in result.summary.items()
+        if isinstance(v, (str, int, float, bool, type(None))) or hasattr(v, "isoformat")
+    }
+    (strat_dir / "summary.json").write_text(json.dumps(safe_summary, indent=2, ensure_ascii=False), encoding="utf-8")
 
     if result.nav.benchmark_nav is not None and len(result.nav.benchmark_nav):
         bnav = result.nav.benchmark_nav
@@ -210,24 +272,28 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
         )
 
     nav_summary = result.nav.summary()
-    stat_all = {**nav_summary,
-                "annualized_returns": safe_summary.get("annualized_returns"),
-                "total_returns": safe_summary.get("total_returns"),
-                "turnover": safe_summary.get("turnover"),
-                "trades": len(result.trades),
-                "portfolio_rows": len(result.portfolio)}
+    stat_all = {
+        **nav_summary,
+        "annualized_returns": safe_summary.get("annualized_returns"),
+        "total_returns": safe_summary.get("total_returns"),
+        "turnover": safe_summary.get("turnover"),
+        "trades": len(result.trades),
+        "portfolio_rows": len(result.portfolio),
+    }
     if result.nav.benchmark_nav is not None and len(result.nav.benchmark_nav):
         bnav = pd.to_numeric(result.nav.benchmark_nav, errors="coerce").reindex(nav.index).ffill()
         rel_nav = _relative_nav(nav, bnav)
         bstats = _series_perf_stats(bnav, result.nav.annualizer)
         xstats = _series_perf_stats(rel_nav, result.nav.annualizer)
-        stat_all.update({
-            "benchmark_cum_return": bstats["cum_return"],
-            "benchmark_annualized_return": bstats["annualized_return"],
-            "excess_cum_return": xstats["cum_return"],
-            "excess_annualized_return": xstats["annualized_return"],
-            "excess_max_drawdown": xstats["max_drawdown"],
-        })
+        stat_all.update(
+            {
+                "benchmark_cum_return": bstats["cum_return"],
+                "benchmark_annualized_return": bstats["annualized_return"],
+                "excess_cum_return": xstats["cum_return"],
+                "excess_annualized_return": xstats["annualized_return"],
+                "excess_max_drawdown": xstats["max_drawdown"],
+            }
+        )
     pd.DataFrame([stat_all]).to_csv(strat_dir / "statistic_all.csv", index=False)
 
     if len(nav) >= 2:
@@ -235,7 +301,7 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
         yearly.columns = ["start_nav", "end_nav"]
         yearly["annual_return"] = yearly["end_nav"] / yearly["start_nav"] - 1
         rets = nav.pct_change().fillna(0.0)
-        yearly["volatility"] = rets.groupby(rets.index.year).std() * (252 ** 0.5)
+        yearly["volatility"] = rets.groupby(rets.index.year).std() * (252**0.5)
         yearly["sharpe"] = yearly["annual_return"] / yearly["volatility"].replace(0, float("nan"))
         dd = nav / nav.cummax() - 1
         yearly["max_drawdown"] = dd.groupby(dd.index.year).min()
@@ -243,9 +309,7 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
             bnav = pd.to_numeric(result.nav.benchmark_nav, errors="coerce").reindex(nav.index).ffill()
             b_yearly = bnav.groupby(bnav.index.year).agg(["first", "last"])
             b_yearly.columns = ["benchmark_start_nav", "benchmark_end_nav"]
-            yearly["benchmark_annual_return"] = (
-                b_yearly["benchmark_end_nav"] / b_yearly["benchmark_start_nav"] - 1
-            )
+            yearly["benchmark_annual_return"] = b_yearly["benchmark_end_nav"] / b_yearly["benchmark_start_nav"] - 1
             rel_nav = _relative_nav(nav, bnav)
             x_yearly = rel_nav.groupby(rel_nav.index.year).agg(["first", "last"])
             x_yearly.columns = ["excess_start_nav", "excess_end_nav"]
@@ -257,6 +321,7 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
 
 def render_charts(result, strat_dir: Path) -> None:
     from agent.skills.strategy.backtest.scripts.charts import render_charts as _render
+
     _render(result, strat_dir)
 
 
@@ -318,6 +383,7 @@ def _save_factor_log(strategy_cls, round_dir: Path) -> None:
     if not log:
         return
     import pandas as pd
+
     panel_dir = round_dir / "results" / "panel"
     panel_dir.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(log, columns=["month_end", "top_k", "top_k_sharpe"])
@@ -326,14 +392,79 @@ def _save_factor_log(strategy_cls, round_dir: Path) -> None:
     print(f"  factor log → {out} ({len(df)} rows)")
 
 
-def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) -> dict:
+def _save_declared_research_frames(strategy_cls, strat_dir: Path) -> None:
+    """保存策略 prepare() 显式声明的确定性研究表。"""
+    import pandas as pd
+
+    frames = getattr(strategy_cls, "_research_frames", None)
+    if not frames:
+        return
+    if not isinstance(frames, dict):
+        raise TypeError(f"{strategy_cls.strategy_code}._research_frames 必须是 dict")
+    for name, frame in frames.items():
+        if not isinstance(name, str) or not name or not isinstance(frame, pd.DataFrame):
+            raise TypeError(f"{strategy_cls.strategy_code}._research_frames 含非法项: {name!r}")
+        frame.to_parquet(strat_dir / f"{name}.parquet", index=False)
+
+
+def _resolve_declared_run_windows(
+    strategy_classes: list[type],
+    spec_path: Path,
+) -> dict[str, dict[str, Any]]:
+    """调用策略模块的可选日期钩子，并校验每个 cell 的显式运行窗口。"""
+    if not strategy_classes:
+        return {}
+    module = sys.modules.get(strategy_classes[0].__module__)
+    hook = getattr(module, "resolve_strategy_backtest_windows", None) if module else None
+    if not callable(hook):
+        return {}
+    declared = hook(strategy_classes=strategy_classes, spec_path=spec_path)
+    if not isinstance(declared, dict):
+        raise TypeError("resolve_strategy_backtest_windows 必须返回 dict")
+
+    resolved: dict[str, dict[str, Any]] = {}
+    for strategy_cls in strategy_classes:
+        code = str(strategy_cls.strategy_code)
+        raw = declared.get(code)
+        if not isinstance(raw, dict):
+            raise ValueError(f"动态回测窗口缺少策略: {code}")
+        window = dict(raw)
+        start_date = str(window.get("start_date") or getattr(strategy_cls, "backtest_start_date", "") or "")
+        end_date = str(window.get("end_date") or getattr(strategy_cls, "backtest_end_date", "") or "")
+        if not end_date:
+            raise ValueError(f"动态回测窗口未解析 end_date: {code}")
+        try:
+            end_value = datetime.strptime(end_date, "%Y-%m-%d")
+            start_value = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
+        except ValueError as exc:
+            raise ValueError(f"动态回测窗口日期格式非法: {code}={window}") from exc
+        if start_value is not None and end_value < start_value:
+            raise ValueError(f"动态回测窗口结束早于开始: {code}={window}")
+        if start_date:
+            window["start_date"] = start_date
+        window["end_date"] = end_date
+        strategy_cls._resolved_backtest_window = dict(window)
+        resolved[code] = window
+    return resolved
+
+
+def run_single_strategy(
+    strategy_cls,
+    round_dir: Path,
+    runner,
+    spec_path: Path,
+    run_window: dict[str, Any] | None = None,
+) -> dict:
     from agent.skills.strategy.backtest.scripts.sanity_check import run_all_checks
 
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    start_date = getattr(strategy_cls, "backtest_start_date", "") or ""
-    end_date = getattr(strategy_cls, "backtest_end_date", "") or ""
+    resolved_window = dict(run_window or {})
+    if resolved_window:
+        strategy_cls._resolved_backtest_window = dict(resolved_window)
+    start_date = resolved_window.get("start_date") or getattr(strategy_cls, "backtest_start_date", "") or ""
+    end_date = resolved_window.get("end_date") or getattr(strategy_cls, "backtest_end_date", "") or ""
     run_kwargs = {}
     if start_date:
         run_kwargs["start_date"] = start_date
@@ -345,13 +476,15 @@ def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) 
         result = runner.run(strategy_cls, spec_md_path=spec_path, **run_kwargs)
         benchmark_meta = attach_declared_benchmark_nav(result, strategy_cls)
         stat_all = save_strategy_artifacts(result, strat_dir)
+        _save_declared_research_frames(strategy_cls, strat_dir)
         render_charts(result, strat_dir)
         _save_factor_log(strategy_cls, round_dir)
         sanity_report = run_all_checks(result)
         write_single_report(strategy_cls.strategy_code, stat_all, sanity_report, strat_dir)
         return {
             "strategy_code": strategy_cls.strategy_code,
-            "status": "PASS", "elapsed": time.time() - t0,
+            "status": "PASS",
+            "elapsed": time.time() - t0,
             "start_date": start_date or None,
             "end_date": end_date or None,
             "benchmark": benchmark_meta,
@@ -365,17 +498,27 @@ def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) 
     except Exception as e:
         return {
             "strategy_code": strategy_cls.strategy_code,
-            "status": "FAIL", "elapsed": time.time() - t0,
+            "status": "FAIL",
+            "elapsed": time.time() - t0,
             "start_date": start_date or None,
             "end_date": end_date or None,
             "benchmark": {},
-            "stat_all": {}, "has_suspect": False, "has_warn": False,
-            "suspect_breaches": [], "warn_breaches": [],
+            "stat_all": {},
+            "has_suspect": False,
+            "has_warn": False,
+            "suspect_breaches": [],
+            "warn_breaches": [],
             "error": f"{type(e).__name__}: {e}",
         }
 
 
-def _run_strategy_by_code(strategy_py: str, code: str, round_dir: str, spec_path: str) -> dict:
+def _run_strategy_by_code(
+    strategy_py: str,
+    code: str,
+    round_dir: str,
+    spec_path: str,
+    run_window: dict[str, Any] | None,
+) -> dict:
     """子进程 worker: 按 strategy_code 重新加载类后跑单策略.
 
     类工厂动态生成的 Strategy 类不可跨进程 pickle, 故传 code 在子进程内重载.
@@ -384,44 +527,63 @@ def _run_strategy_by_code(strategy_py: str, code: str, round_dir: str, spec_path
     from quant_core.strategy.registry import load_strategy_classes
 
     classes = {c.strategy_code: c for c in load_strategy_classes(Path(strategy_py))}
-    return run_single_strategy(classes[code], Path(round_dir), StrategyRunner(), Path(spec_path))
+    return run_single_strategy(
+        classes[code],
+        Path(round_dir),
+        StrategyRunner(),
+        Path(spec_path),
+        run_window,
+    )
 
 
 def _worker_star(payload: tuple) -> dict:
     try:
         return _run_strategy_by_code(*payload)
     except Exception as e:  # worker 兜底, 保证结果行不丢
-        return {"strategy_code": payload[1], "status": "FAIL", "elapsed": 0.0,
-                "start_date": None, "end_date": None, "benchmark": None, "stat_all": {},
-                "has_suspect": False, "has_warn": False,
-                "suspect_breaches": [], "warn_breaches": [],
-                "error": f"{type(e).__name__}: {e}"}
+        window = payload[4] if len(payload) > 4 and isinstance(payload[4], dict) else {}
+        return {
+            "strategy_code": payload[1],
+            "status": "FAIL",
+            "elapsed": 0.0,
+            "start_date": window.get("start_date"),
+            "end_date": window.get("end_date"),
+            "benchmark": None,
+            "stat_all": {},
+            "has_suspect": False,
+            "has_warn": False,
+            "suspect_breaches": [],
+            "warn_breaches": [],
+            "error": f"{type(e).__name__}: {e}",
+        }
 
 
 def write_summary_csv(results: list[dict], round_dir: Path) -> None:
     import pandas as pd
+
     rows = []
     for r in results:
         s = r.get("stat_all") or {}
-        rows.append({
-            "strategy_code": r["strategy_code"],
-            "status": r["status"],
-            "start_date": r.get("start_date"),
-            "end_date": r.get("end_date"),
-            "benchmark_code": (r.get("benchmark") or {}).get("benchmark_code"),
-            "benchmark_field": (r.get("benchmark") or {}).get("benchmark_field"),
-            "annualized_return": s.get("annualized_return"),
-            "benchmark_annualized_return": s.get("benchmark_annualized_return"),
-            "excess_annualized_return": s.get("excess_annualized_return"),
-            "excess_max_drawdown": s.get("excess_max_drawdown"),
-            "sharpe": s.get("sharpe"),
-            "max_drawdown": s.get("max_drawdown"),
-            "calmar": s.get("calmar"),
-            "turnover": s.get("turnover"),
-            "trades": s.get("trades"),
-            "suspect": r["has_suspect"],
-            "elapsed_sec": round(r["elapsed"], 2),
-        })
+        rows.append(
+            {
+                "strategy_code": r["strategy_code"],
+                "status": r["status"],
+                "start_date": r.get("start_date"),
+                "end_date": r.get("end_date"),
+                "benchmark_code": (r.get("benchmark") or {}).get("benchmark_code"),
+                "benchmark_field": (r.get("benchmark") or {}).get("benchmark_field"),
+                "annualized_return": s.get("annualized_return"),
+                "benchmark_annualized_return": s.get("benchmark_annualized_return"),
+                "excess_annualized_return": s.get("excess_annualized_return"),
+                "excess_max_drawdown": s.get("excess_max_drawdown"),
+                "sharpe": s.get("sharpe"),
+                "max_drawdown": s.get("max_drawdown"),
+                "calmar": s.get("calmar"),
+                "turnover": s.get("turnover"),
+                "trades": s.get("trades"),
+                "suspect": r["has_suspect"],
+                "elapsed_sec": round(r["elapsed"], 2),
+            }
+        )
     (round_dir / "strategies").mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(round_dir / "strategies" / "_summary.csv", index=False)
 
@@ -469,13 +631,17 @@ def write_round_report(results: list[dict], round_dir: Path, spec_path: Path) ->
         lines.append("")
         lines.append(f"详见 [{link}]({link}){err}")
         lines.append("")
-    lines.extend([
-        "## §3 下一步",
-        "",
-        ("- ❌ SUSPECT 触发 — 阻止 standard 入库, 路由排查 / 显式覆盖"
-         if any_suspect else
-         "- ✅ 无 SUSPECT — 可询问用户进入 `/auto-strategy-replicate:align` (有研报) 或 `/auto-strategy-replicate:standard`"),
-    ])
+    lines.extend(
+        [
+            "## §3 下一步",
+            "",
+            (
+                "- ❌ SUSPECT 触发 — 阻止 standard 入库, 路由排查 / 显式覆盖"
+                if any_suspect
+                else "- ✅ 无 SUSPECT — 可询问用户进入 `/auto-strategy-replicate:align` (有研报) 或 `/auto-strategy-replicate:standard`"
+            ),
+        ]
+    )
     (round_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -503,8 +669,11 @@ def main() -> int:
     parser.add_argument("--round", dest="round_name", help="复用指定 r{N}, 默认用最新")
     parser.add_argument("--only", help="fnmatch 过滤 strategy_code (如 'FMT_H3_*')")
     parser.add_argument("--jobs", type=int, default=1, help="跨 Strategy 进程并行数 (默认 1 串行)")
-    parser.add_argument("--skip-existing", action="store_true",
-                        help="跳过 strategies/{code}/summary.json 已存在的类 (断点续跑)")
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help=("跳过 strategies/{code}/summary.json 已存在的类 (仅任务级断点续跑，不恢复账户状态或中继 NAV)"),
+    )
     args = parser.parse_args()
 
     sdir = Path(args.strategy_dir)
@@ -542,16 +711,14 @@ def main() -> int:
 
     if args.only:
         patterns = [p.strip() for p in args.only.split(",") if p.strip()]
-        strategy_classes = [c for c in strategy_classes
-                            if any(fnmatch.fnmatch(c.strategy_code, p) for p in patterns)]
+        strategy_classes = [c for c in strategy_classes if any(fnmatch.fnmatch(c.strategy_code, p) for p in patterns)]
         if not strategy_classes:
             print(f"--only '{args.only}' 未匹配任何 strategy_code", file=sys.stderr)
             return 2
     if args.skip_existing:
         before = len(strategy_classes)
         strategy_classes = [
-            c for c in strategy_classes
-            if not (round_dir / "strategies" / c.strategy_code / "summary.json").exists()
+            c for c in strategy_classes if not (round_dir / "strategies" / c.strategy_code / "summary.json").exists()
         ]
         print(f"--skip-existing: 跳过 {before - len(strategy_classes)} 个已完成类")
         if not strategy_classes:
@@ -559,12 +726,27 @@ def main() -> int:
             return 0
 
     print(f"=== strategy.backtest — {round_dir.name} ===")
-    print(f"strategies ({len(strategy_classes)}): "
-          f"{[c.strategy_code for c in strategy_classes[:6]]}{'...' if len(strategy_classes) > 6 else ''}")
+    print(
+        f"strategies ({len(strategy_classes)}): "
+        f"{[c.strategy_code for c in strategy_classes[:6]]}{'...' if len(strategy_classes) > 6 else ''}"
+    )
     print()
 
-    payloads = [(str(strategy_py), c.strategy_code, str(round_dir), str(spec_path))
-                for c in strategy_classes]
+    try:
+        run_windows = _resolve_declared_run_windows(strategy_classes, spec_path)
+    except Exception as exc:
+        print(f"动态回测窗口解析失败: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    payloads = [
+        (
+            str(strategy_py),
+            c.strategy_code,
+            str(round_dir),
+            str(spec_path),
+            run_windows.get(c.strategy_code),
+        )
+        for c in strategy_classes
+    ]
     t_start = time.time()
     results = []
 
@@ -573,14 +755,18 @@ def main() -> int:
             r = _worker_star(payload)
             avg = (time.time() - t_start) / i
             eta = (len(payloads) - i) * avg / 60
-            print(f"[{i}/{len(payloads)}] {r['strategy_code']}  {r['status']}  "
-                  f"elapsed={r['elapsed']:.0f}s  suspect={r['has_suspect']}  "
-                  f"| ETA ~{eta:.1f} 分", flush=True)
+            print(
+                f"[{i}/{len(payloads)}] {r['strategy_code']}  {r['status']}  "
+                f"elapsed={r['elapsed']:.0f}s  suspect={r['has_suspect']}  "
+                f"| ETA ~{eta:.1f} 分",
+                flush=True,
+            )
             if r["status"] == "FAIL":
                 print(f"  error: {r['error']}", flush=True)
             results.append(r)
     else:
         import multiprocessing as mp
+
         ctx = mp.get_context("spawn")
         # maxtasksperchild=1: 一进程一回测, 跑完即销毁 — 防 rqalpha 进程级全局态
         # (Environment 单例 / instype_singledispatch 闭包 / lru_cache) 跨策略残留,
@@ -589,9 +775,12 @@ def main() -> int:
             for i, r in enumerate(pool.imap_unordered(_worker_star, payloads), 1):
                 avg = (time.time() - t_start) / i
                 eta = (len(payloads) - i) * avg / 60
-                print(f"[{i}/{len(payloads)}] {r['strategy_code']}  {r['status']}  "
-                      f"elapsed={r['elapsed']:.0f}s  suspect={r['has_suspect']}  "
-                      f"| ETA ~{eta:.1f} 分", flush=True)
+                print(
+                    f"[{i}/{len(payloads)}] {r['strategy_code']}  {r['status']}  "
+                    f"elapsed={r['elapsed']:.0f}s  suspect={r['has_suspect']}  "
+                    f"| ETA ~{eta:.1f} 分",
+                    flush=True,
+                )
                 if r["status"] == "FAIL":
                     print(f"  error: {r['error']}", flush=True)
                 results.append(r)
@@ -601,6 +790,20 @@ def main() -> int:
     write_summary_csv(results, round_dir)
     write_round_report(results, round_dir, spec_path)
     update_round_metadata(round_dir, results)
+
+    module = sys.modules.get(strategy_classes[0].__module__) if strategy_classes else None
+    round_hook = getattr(module, "build_round_artifacts", None) if module else None
+    if callable(round_hook) and any(r["status"] == "PASS" for r in results):
+        try:
+            hook_result = round_hook(
+                round_dir=round_dir,
+                strategy_classes=strategy_classes,
+                results=results,
+            )
+            print(f"round research artifacts: {hook_result}")
+        except Exception as exc:
+            print(f"round research artifacts FAIL: {type(exc).__name__}: {exc}")
+            return 3
 
     print()
     try:

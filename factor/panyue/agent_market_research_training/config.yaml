@@ -1,0 +1,1097 @@
+schema_version: agent_context_network.v1.7.0
+
+project:
+  project_id: agent_market_research_training
+  factor_code: AGENT_MARKET_RESEARCH_TRAINING
+  spec_version: "1.7.0"
+  corpus_semantics_version: "1.2.1"
+  study_horizon:
+    timezone: Asia/Shanghai
+    sealed_years:
+      - 2022
+      - 2023
+      - 2024
+    end_exclusive: "2025-01-01 00:00:00"
+    latest_news_as_of: "2024-12-31"
+  default_experiment: flash_baseline
+  research_only: true
+  config_mutability: frozen
+  formal_run_requires_all_matrices: true
+  cache_identity:
+    - config_hash
+    - dataset_hash
+    - checkpoint_hash
+    - model_vintage
+
+safety:
+  fail_closed: true
+  matrix_adapter_only: true
+  keep_ann: true
+  require_strictly_prior_ann_date: true
+  target_payload_isolation: true
+  exact_and_near_duplicate_isolation: true
+  visual_training_payload_allowed: false
+  raw_consumption_allowed: false
+  tools_allowed: true
+  tools_workspace_nodes_only: true
+  local_data_snapshot_only: true
+  tool_audit_required: true
+  passive_market_data_mcp_allowed: true
+  passive_market_data_auto_injection_allowed: false
+  sealed_year_context_update_allowed: false
+  immutable_keys:
+    - safety
+    - project.study_horizon
+    - data.matrix_contract
+    - data.market_tools.smartag_news
+    - network.layers
+    - network.nodes_per_layer
+    - network.alpha_head_count
+    - network.beta_head_count
+    - network.nodes_per_beta_head
+    - network.layer_2_head_membership
+    - network.beta_projection
+    - network.connectivity
+    - network.execution
+    - network.trainable_topology
+    - initializer.universal_operator_basis
+    - models.workspace.retry_feedback
+    - models.workspace.workers
+    - models.decoder.retry_feedback
+    - loss.weights
+
+data:
+  matrix_contract:
+    index_names:
+      - ann_date
+      - biz_date
+      - document_id
+    column_axis: topic_code
+    cell_type: text
+    empty_cell_policy: preserve
+  matrices:
+    title: mac_cn_doc_research_pit_title
+    body: mac_cn_doc_research_pit_body
+    summary: mac_cn_doc_research_pit_summary
+    reference: mac_cn_doc_research_pit_reference
+  matrix_status:
+    title: ready_2594x5
+    body: ready_2594x5
+    summary: ready_2594x5
+    reference: ready_2594x5
+  context_compiler:
+    version: uniform_pit_token_budget.v1
+    channel_token_budget: 12000
+    total_token_budget: 48000
+    recency_bands_days:
+      - [0, 3]
+      - [3, 7]
+      - [7, 14]
+      - [14, 30]
+    topic_filter: target_primary_and_optional_secondary
+    oversize_policy: deterministic_head_tail
+  market_tools:
+    smartag_news:
+      enabled: true
+      exposure: gateway_opt_in
+      auto_inject_into_context: false
+      workspace_node_access: true
+      tool_name: search_market_news
+      corpus_matrix: ricequant_cn_market_news_pit_search
+      source: ricequant_smartag
+      raw_dataset_root: ricequant/cn_news_smartag
+      raw_main_table: news_info
+      raw_event_label_table: news_event_label
+      raw_event_dictionary_table: event_dictionary
+      operation_field: operation
+      operation_semantics:
+        A: insert
+        U: replace_visible_revision
+        D: tombstone
+      event_order:
+        - news_ts
+        - capture_ts
+        - source_path_rel
+        - source_file_sha256
+        - source_row_number
+      ann_date: news_ts
+      biz_date: news_original_ts
+      document_id_template: "ricequant:smartag:news:{news_id}"
+      title_priority:
+        - news_title_cn
+        - news_title
+      contains_full_body: false
+      topic_tagging: false
+      llm_labeling: false
+      vendor_emotion_as_training_label: false
+      missing_news_original_ts_action: quarantine
+      news_ts_before_original_ts_action: quarantine
+      late_event_label_action: ignore_for_that_news_version
+      mcp:
+        default_transport: stdio
+        http_host: 127.0.0.1
+        http_port: 8765
+        stateless_http: true
+        json_response: true
+      search:
+        contract_version: smartag_market_news_search.v1
+        timezone: Asia/Shanghai
+        as_of_required: true
+        lookback_days_required: true
+        min_lookback_days: 1
+        max_lookback_days: 3650
+        keywords_optional: true
+        default_match_mode: all
+        allowed_match_modes:
+          - all
+          - any
+        default_limit: 20
+        max_limit: 100
+        max_result_chars: 30000
+        max_item_title_chars: 300
+        max_item_summary_chars: 1200
+        max_event_tags: 8
+        max_keywords: 8
+        max_keyword_chars: 64
+        scan_batch_size: 100000
+        candidate_reserve_multiplier: 4
+        keyword_normalization: nfkc_ascii_lower_whitespace_collapse
+        chinese_match: literal_substring
+        no_keyword_mode: important
+        api_market_breadth_enabled: true
+        api_market_breadth_field: related_security_count
+        stateful_session: false
+        implicit_now_allowed: false
+      result_hash_required: true
+      source_adapters:
+        smartag:
+          enabled: true
+          search_enabled: true
+          status: ready_with_declared_gaps
+          raw_dataset_root: ricequant/cn_news_smartag
+          corpus_matrix: ricequant_cn_market_news_pit_search
+          ann_date: news_ts
+          biz_date: news_original_ts
+          contains_summary: true
+          available_start_date: "2014-01-01"
+          available_end_date: "2024-06-30"
+          observed_data_spans:
+            - start_date: "2014-01-01"
+              end_date: "2022-12-31"
+            - start_date: "2023-01-31"
+              end_date: "2024-06-30"
+          known_delivery_gaps:
+            - start_date: "2023-01-01"
+              end_date: "2023-01-30"
+            - start_date: "2024-07-01"
+              end_date: "2024-07-31"
+          coverage_gap_reason: missing_vendor_delivery
+          delivery_marker_semantics: delivery_filename_not_business_month
+          coverage_truth_field: news_ts
+        ricequant_stock_news:
+          enabled: true
+          search_enabled: true
+          status: ready_for_frozen_study_horizon
+          raw_dataset_root: ricequant/cn_cs_news_sentiment
+          corpus_matrix: ricequant_cn_stock_news_pit_search
+          source_api: news.get_stock_news
+          start_date: "2024-07-01"
+          available_end_date: "2024-12-31"
+          desired_end: frozen_study_horizon
+          coverage_gap_reason: none_within_frozen_study_horizon
+          source_limit_after_study_end: provider_entitlement_limit
+          partition_pattern: "{year}-{month}.parquet"
+          ann_date: datetime
+          biz_date: original_time
+          document_identity: news_id
+          association_key: secu_code
+          association_aggregation: sorted_unique
+          contains_summary: false
+          pit_invalid_action: quarantine
+          topic_tagging: false
+          vendor_emotion_as_training_label: false
+  registry:
+    topic_registry_version: null
+    document_registry_version: null
+    unknown_topic_code: UNKNOWN
+    max_topics_per_document: 2
+    allow_primary_topic: true
+    allow_secondary_topic: true
+    backfill_new_topic_before_effective_from: false
+  sample:
+    schema_version: report_event_sample.v1
+    target_cadence: report_event
+    context_days: 30
+    window_left_closed: true
+    window_right_open: true
+    target_visibility: after_generation_only
+    input_modality: text_only
+  semantic_cleaning_and_labeling:
+    executor: qodercli
+    model: DeepSeek-V4-Flash
+    reasoning_effort: none
+    input_unit: deterministic_source_span
+    output_schema: document_annotation.v1
+    cleaned_text_mode: extractive_keep_spans
+    freeform_text_rewrite_allowed: false
+    raw_write_allowed: false
+    require_complete_span_coverage: true
+    unknown_span_allowed: false
+    staging_required: true
+  split:
+    policy: fixed_calendar
+    timestamp_semantics: asia_shanghai_wall_time_naive
+    development_start: "2016-06-26 00:00:00"
+    training_end: "2021-03-31 23:59:59"
+    early_stop_validation_start: "2021-04-01 00:00:00"
+    early_stop_validation_end: "2021-06-30 23:59:59"
+    historical_test_start: "2021-07-01 00:00:00"
+    development_end: "2021-12-31 23:59:59"
+    corpus_start: "2016-06-26 00:00:00"
+    corpus_end: "2022-12-31 23:59:59"
+    order_by: publish_ts
+    keep_same_timestamp_group_together: true
+    keep_duplicate_cluster_together: true
+    sealed_validation_year: 2022
+    later_walk_forward_step_years: 1
+    minimum_sealed_years_before_rl: 3
+
+target:
+  extractor_schema: report_feature_pack.v1
+  sections: 8
+  extractor_prompt_version: financial_report_eight_section_compression.v1
+  expose_to_generation:
+    - primary_topic_code
+    - secondary_topic_code
+    - target_asof
+    - generic_task
+  hidden_from_generation:
+    - target_document_id
+    - target_title
+    - target_body
+    - target_summary
+    - target_reference
+    - target_embedding
+    - exact_duplicates
+    - near_duplicates
+
+network:
+  architecture_version: context_network_2x8_universal_relative_affinity_beta_residual.v3
+  layers: 2
+  nodes_per_layer: 8
+  alpha_head_count: 4
+  beta_head_count: 4
+  nodes_per_beta_head: 8
+  layer_2_head_membership:
+    H01:
+      - layer2_node01
+      - layer2_node02
+      - layer2_node03
+      - layer2_node04
+      - layer2_node05
+      - layer2_node06
+      - layer2_node07
+      - layer2_node08
+    H02:
+      - layer2_node01
+      - layer2_node02
+      - layer2_node03
+      - layer2_node04
+      - layer2_node05
+      - layer2_node06
+      - layer2_node07
+      - layer2_node08
+    H03:
+      - layer2_node01
+      - layer2_node02
+      - layer2_node03
+      - layer2_node04
+      - layer2_node05
+      - layer2_node06
+      - layer2_node07
+      - layer2_node08
+    H04:
+      - layer2_node01
+      - layer2_node02
+      - layer2_node03
+      - layer2_node04
+      - layer2_node05
+      - layer2_node06
+      - layer2_node07
+      - layer2_node08
+  beta_projection:
+    version: relative_affinity_beta_residual_projection.v1
+    prototype_source: train_target_report_representation
+    cluster_count: 4
+    cluster_algorithm: seeded_spherical_kmeans.v1
+    cluster_names_predefined: false
+    topic_labels_used_as_supervision: false
+    residualize_topic_mean: false
+    temperature: 1.0
+    affinity: cosine
+    affinity_centering: per_node_mean_across_heads
+    node_axis_standardization: population_zscore_ddof0
+    normalize_over: layer_2_nodes
+    beta_residual_anchor: unit_train_only_prototype
+    beta_residual_scale: 1.0
+    degenerate_standardization_action: fail_closed
+    aggregation: beta_residual_plus_batched_matrix_multiply_then_l2
+    all_layer_2_nodes_visible_to_each_head: true
+    trainable_numeric_weights: false
+  connectivity: full
+  execution:
+    layer_mode: barrier_parallel
+    layer_workers: 8
+    require_full_layer_before_next: true
+    head_mode: dense_vectorized_parallel_batch
+    head_parallel_count: 4
+  trainable_topology: false
+  main_agent_is_inference_node: false
+  node_state:
+    immutable_contract_trainable: false
+    trainable_context_trainable: true
+    ephemeral_workspace_persisted: false
+  layer_1:
+    role: universal_first_order_problem_transformation
+    input: problem_plus_visible_materials
+    predefined_domain_roles: false
+  layer_2:
+    role: universal_second_order_problem_transformation
+    input: same_problem_plus_all_layer_1_outputs
+    operator_core_tied_to_layer_1: true
+    learned_rules_tied_to_layer_1: false
+  readout:
+    version: deterministic_report_plan_readout.v2
+    trainable: false
+    output_schema: report_plan.v1
+  decoder:
+    trainable: false
+    input_schema: report_plan.v1
+    output_schema: market_research_report.v1
+
+models:
+  workspace:
+    executor: qodercli
+    model: DeepSeek-V4-Flash
+    expected_cli_version: "1.1.15"
+    sampling_seed_supported: false
+    tools:
+      - Bash
+      - mcp__aqh_market_data__search_market_news
+    builtin_tools:
+      - Bash
+    allowed_tools:
+      - Bash
+      - mcp__aqh_market_data__search_market_news
+    allowed_mcp_server_names:
+      - aqh_market_data
+    strict_mcp_config: true
+    mcp:
+      server_name: aqh_market_data
+      command: .venv/bin/python3
+      module: factor.panyue.agent_market_research_training.exploration.market_data_mcp
+      transport: stdio
+      tool_name: search_market_news
+    tool_policy:
+      local_data:
+        command: python3 bin/query_local_data.py
+        snapshot_file: data/context_snapshot.json
+        audit_file: audit/local_data_queries.jsonl
+        max_calls_per_node_sample: 1
+        max_result_chars: 30000
+        project_root_visible: false
+        raw_visible: false
+        target_payload_visible: false
+      market_news:
+        audit_file: audit/market_news_queries.jsonl
+        max_calls_per_node_sample: 1
+        max_result_chars: 30000
+        require_resolved_as_of_strictly_before_target: true
+      persist_tool_result_body_in_checkpoint: false
+    session_persistence: false
+    permission_mode: dont_ask
+    output_format: json
+    max_output_tokens: 8192
+    timeout_seconds: 600
+    max_attempts: 12
+    retry_feedback:
+      enabled: true
+      schema_version: qoder_retry_feedback.v1
+      source: previous_attempt_only
+      error_detail_policy: validator_message_or_status
+      include_failed_payload: false
+      include_tool_result_body: false
+      reset_tool_state_each_attempt: true
+      redact_source_document_ids: true
+      redact_urls: true
+      redact_paths: true
+      redact_long_hashes: true
+      redact_long_numeric_identifiers: true
+      max_error_chars: 512
+    max_model_request_retries: 1
+    workers: 8
+    cwd_mode: sample_scoped_node_workspace
+  decoder:
+    executor: qodercli
+    model: DeepSeek-V4-Flash
+    expected_cli_version: "1.1.15"
+    sampling_seed_supported: false
+    tools: []
+    session_persistence: false
+    permission_mode: dont_ask
+    output_format: json
+    max_output_tokens: 8192
+    timeout_seconds: 600
+    max_attempts: 2
+    retry_feedback:
+      enabled: true
+      schema_version: qoder_retry_feedback.v1
+      source: previous_attempt_only
+      error_detail_policy: validator_message_or_status
+      include_failed_payload: false
+      include_tool_result_body: false
+      reset_tool_state_each_attempt: true
+      redact_source_document_ids: true
+      redact_urls: true
+      redact_paths: true
+      redact_long_hashes: true
+      redact_long_numeric_identifiers: true
+      max_error_chars: 512
+    max_model_request_retries: 1
+    workers: 1
+    cwd_mode: isolated_node_workspace
+  control:
+    runtime:
+      timeout_seconds: 1200
+      max_attempts: 2
+      workers: 24
+      expected_cli_version: "1.1.15"
+      max_output_tokens: 8192
+      max_model_request_retries: 1
+    data_cleaner_labeler:
+      executor: qodercli
+      model: DeepSeek-V4-Flash
+      reasoning_effort: none
+    optimizer:
+      executor: qodercli
+      model: DeepSeek-V4-Flash
+      reasoning_effort: none
+    target_extractor:
+      executor: qodercli
+      model: DeepSeek-V4-Flash
+      reasoning_effort: none
+    semantic_judge:
+      executor: qodercli
+      model: DeepSeek-V4-Flash
+      reasoning_effort: none
+  embedding:
+    model: Qwen/Qwen3-Embedding-0.6B
+    revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+    status: frozen_train_only_selection
+    backend: sentence_transformers
+    device: cuda
+    output_dimension: 1024
+    max_sequence_tokens: 8192
+    batch_size: 4
+    normalize_embeddings: true
+    frozen_within_experiment: true
+    fit_scope: train_only
+    formal_execution:
+      backend: aliyuncs_rtx5000
+      worker_device: cuda
+      process_count: 1
+      gpu_slots:
+        - 0
+        - 1
+      gpu_reserve_mb: 8192
+      cpu_scope: fixture_selftest_parity_only
+      h20_fallback_allowed: false
+      insufficient_capacity_action: fail_closed
+      existing_gpu_process_action: coexist_read_only
+      environment:
+        python_version: "3.11"
+        torch_version: "2.11.0"
+        torch_cuda_build: cu128
+        sentence_transformers_version: "5.6.1"
+        transformers_version: "5.14.1"
+        numpy_version: "2.4.4"
+        pandas_version: "2.3.3"
+        pyyaml_version: "6.0.2"
+    selection_result:
+      status: frozen_v1_6_0_selection
+      expected_train_record_count: 798
+      selection_hash: 9499436fa5c92f5209b69d9580ec3b2e6bc56fd5e146a41200b1e9538786549f
+      selection_protocol_hash: 4a0bc7a4c948a2b4e6ae33ee047f09a0e0f64b26668954cdc1fcd1534eb85cf6
+      source_config_hash: e1ea9303eb622dfaa915b74175f2fb98a6d6a97c5b20833c4e904e5567d91924
+      dataset_hash: f292be76dbd42f78005636959cb3d3117d586a8e038990ee008eed6aa232eb72
+      train_record_count: 798
+      test_or_sealed_document_count: 0
+      max_abs_repeat_delta: 0.0
+      maximin_quality: 0.15353695200027037
+      same_document_mrr: 0.15353695200027037
+      same_document_recall_at_1: 0.11403508771929824
+      topic_macro_purity_at_5: 0.5793139901034638
+      prior_v1_5_1:
+        selection_hash: 043db98e610d92511a3f2f9767bfbbd332124a968a963c4ad94cdfd42eabe065
+        dataset_hash: af139a73023a6ffca20c28d4b13011c190bfdac48b27d5c209ff7766aaef3ece
+        train_record_count: 892
+    selection:
+      protocol_version: embedding_selection.v1
+      split: train
+      input_views:
+        query: title
+        document: summary
+      candidates:
+        - model: Qwen/Qwen3-Embedding-0.6B
+          revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+          estimated_peak_rss_mb: 4096
+          estimated_peak_vram_mb: 6144
+        - model: BAAI/bge-m3
+          revision: 5617a9f61b028005a4858fdac845db406aefb181
+          estimated_peak_rss_mb: 6144
+          estimated_peak_vram_mb: 8192
+      quality_metrics:
+        - same_document_mrr
+        - same_document_recall_at_1
+        - topic_macro_purity_at_5
+      deterministic_repeat_count: 2
+      max_abs_repeat_delta: 1.0e-6
+      winner_rule: maximin_quality_then_lexicographic_then_runtime
+      test_or_sealed_data_allowed: false
+      execution:
+        backend: aliyuncs_rtx5000
+        worker_device: cuda
+        process_count: 2
+        gpu_slots:
+          - 0
+          - 1
+        gpu_reserve_mb: 8192
+        worker_threads: 4
+        insufficient_capacity_action: fail_closed
+        existing_gpu_process_action: coexist_read_only
+        resume_completed_candidates: true
+        environment:
+          python_version: "3.11"
+          torch_version: "2.11.0"
+          torch_cuda_build: cu128
+          sentence_transformers_version: "5.6.1"
+          transformers_version: "5.14.1"
+          numpy_version: "2.4.4"
+          pandas_version: "2.3.3"
+          pyyaml_version: "6.0.2"
+      determinism:
+        seed: 0
+        deterministic_algorithms: true
+        cudnn_benchmark: false
+        allow_tf32: false
+
+initializer:
+  version: universal_context_initializer.v2
+  prompt_template_version: node_prompt_template.v3
+  seed_spec_version: "1.5.0"
+  master_seed:
+    algorithm: sha256_uint64_first_16_hex
+    fields:
+      - project_id
+      - seed_spec_version
+      - dataset_hash
+      - initializer_version
+  node_seed:
+    algorithm: hmac_sha256_uint64_first_16_hex
+    message_template: "layer={layer}|node={node}|universal_context_initializer.v2"
+  seed_controls:
+    - beta_clustering_initialization
+    - tie_break
+    - bootstrap_order
+    - replay_order
+    - backward_assignment_tie_break
+  seed_as_behavior_instruction: false
+  universal_operator_basis:
+    version: universal_epistemic_operator_basis.v1
+    layer_semantics: same_operator_core
+    layer_1_input_transform: problem_plus_visible_materials
+    layer_2_input_transform: same_problem_plus_all_layer_1_outputs
+    learned_rules_shared_across_layers: false
+    domain_lexicon_gate_required: true
+    forbidden_prompt_terms:
+      - 流动性
+      - 估值
+      - 市场
+      - 资产
+      - 股票
+      - 债券
+      - 利率
+      - 汇率
+      - 商品
+      - 宏观
+      - 政策
+      - 行业
+      - 产业
+      - 盈利
+      - 仓位
+      - 风险偏好
+      - 定价
+      - 交易
+      - 投资
+      - 金融
+    operators:
+      - operator_id: boundary_ontology
+        operator_core: 界定对象、边界、层级、状态变量与不变量；区分问题本体、观测表征和命名方式。
+        positive_operations: 明确范围、单位、关系和不随表述改变的结构。
+        forbidden_shortcuts: 不把名称当作本质，不在边界未定时直接求解。
+        allowed_output_fields: [evidence, conclusions, unresolved_conflicts]
+      - operator_id: epistemic_provenance
+        operator_core: 区分观察、陈述、推断与假设；追踪来源、可证程度、覆盖空缺和尺度兼容性。
+        positive_operations: 建立来源链、可信层级、缺口和互相冲突的观测。
+        forbidden_shortcuts: 不用权威语气替代证据，不把未知量伪装成事实。
+        allowed_output_fields: [evidence, unresolved_conflicts]
+      - operator_id: causal_counterfactual
+        operator_core: 寻找产生差异的生成机制；检验必要与充分关系、干预、反事实和替代路径。
+        positive_operations: 给出可检验的关系、条件、失效情形和竞争机制。
+        forbidden_shortcuts: 不把先后顺序直接当作因果，不省略中间机制。
+        allowed_output_fields: [causal_edges, causal_chains]
+      - operator_id: dialectical_constraint
+        operator_core: 同时表示相反作用、约束、支配关系和转化条件；定位当前瓶颈。
+        positive_operations: 比较相反力量、约束强度、主导条件和反转信号。
+        forbidden_shortcuts: 不把并列现象冒充核心矛盾，不静默消解冲突。
+        allowed_output_fields: [conflicts, causal_edges, unresolved_conflicts]
+      - operator_id: temporal_dynamics
+        operator_core: 重建顺序、滞后、持续、衰减、循环、路径依赖和状态跃迁。
+        positive_operations: 区分瞬时与长期、领先与滞后、连续变化与结构跃迁。
+        forbidden_shortcuts: 不把不同时间尺度混为同一关系，不用终态覆盖过程。
+        allowed_output_fields: [causal_edges, causal_chains, conclusions]
+      - operator_id: system_hierarchy
+        operator_core: 连接局部与整体、层级与尺度；检查反馈、耦合、涌现、替代和外溢。
+        positive_operations: 识别跨层反馈、相互依赖、局部最优和整体约束。
+        forbidden_shortcuts: 不把局部规律无条件外推到整体，不忽略反馈回路。
+        allowed_output_fields: [conflicts, causal_edges, causal_chains]
+      - operator_id: falsification_residual
+        operator_core: 构造最强反例、竞争解释、失效条件和未知残差；禁止用不可证伪叙述填补空白。
+        positive_operations: 寻找能推翻当前解释的观测、边界和替代模型。
+        forbidden_shortcuts: 不为维持既有结论而筛除反例，不把残差强行解释。
+        allowed_output_fields: [conflicts, conclusions, unresolved_conflicts]
+      - operator_id: synthesis_decision
+        operator_core: 压缩为最小充分模型；排列结论优先级、条件、可检验预测和下一步选择，并保留未消解项。
+        positive_operations: 合并兼容关系、保留冲突、给出条件化结论和后续检验。
+        forbidden_shortcuts: 不用信息堆叠替代综合，不输出无条件的绝对结论。
+        allowed_output_fields: [conclusions, unresolved_conflicts]
+  layer_1:
+    operator_count: 8
+    operator_source: universal_operator_basis
+    prompt_contains_source_text: false
+  layer_2:
+    operator_count: 8
+    operator_source: universal_operator_basis
+    operator_core_tied_to_layer_1: true
+    prompt_contains_source_text: false
+  specialization_probe:
+    gate_version: initialization_trainability_g0.v3
+    source: fixed_train_only
+    repeats: 3
+    confidence_level: 0.95
+    primary_measure: behavior_output
+    prompt_embedding_diagnostic_only: true
+    initial_candidate_index: 0
+    candidate_policy: single_universal_basis_fail_closed
+    deterministic_quality_contract_required: true
+    node_liveness_required: true
+    node_liveness_min_nonempty_repeats_per_probe: 1
+    layer_1_between_must_exceed_within_node_noise: true
+    layer_operator_core_identity_required: true
+    prompt_domain_lexicon_gate_required: true
+    four_head_noncollapse_required: true
+    head_noncollapse_min_cosine_distance: 1.0e-6
+    layer_2_positive_node_ablation_required: true
+    node_ablation_min_cosine_distance: 1.0e-6
+    prompt_patch_trainability_required: true
+    retry_recoverability_audit_required: true
+    teacher_target_coverage_allowed: false
+    strict_beta_orthogonality_stage: checkpoint_acceptance
+    failure_action: fail_closed
+  reinitialize_when_checkpoint_exists: false
+
+training:
+  mode: context_train_and_infer
+  outer_loop: multi_epoch_chronological
+  epoch_start_state: current_best_accepted_epoch_state
+  early_stopping:
+    validation_split: early_stop_validation
+    improvement_verdict: ACCEPTED
+    patience: 3
+    non_improving_epoch_policy: rollback_to_best
+    restore_best_on_stop: true
+    safety_max_epochs: 20
+    safety_cap_action: awaiting_max_epoch_alignment
+  batch_unit: natural_month
+  sample_forward_repeats: 1
+  optimizer_step_frequency: natural_month
+  max_patch_per_node_step: 1
+  acceptance_replay_samples: 4
+  replay_shortage_policy: attribution_only_no_step
+  replay_shortage_cross_month_fill: false
+  replay_shortage_sampling_with_replacement: false
+  prompt_gradient_schema: prompt_gradient.v1
+  gradient_summary:
+    preserve_event_frequency: true
+    actionable_event_required_for_patch: true
+    positive_match_role: preservation_constraint_only
+    actionable_loss_prefixes:
+      - unsupported_
+      - missing_
+      - duplicate_contribution
+      - propagated_unsupported_
+      - propagated_missing_
+      - propagated_duplicate_contribution
+  prompt_patch_schema: prompt_patch.v1
+  gradient_buffer_reset: every_natural_month
+  patch_must_be_atomic: true
+  patch_may_contain_sample_specific_identifiers: false
+  momentum_enabled: false
+  learning_rate_enabled: false
+  memory_enabled: false
+  half_life_enabled: false
+  annual_warm_start:
+    policy: previous_accepted_checkpoint
+    first_fold_policy: deterministic_initializer
+    carry_fields:
+      - node_prompts
+      - universal_operator_basis
+      - beta_projection
+      - checkpoint_lineage
+    reset_fields:
+      - gradient_buffer
+      - replay_cursor
+      - node_workspace
+      - tool_runtime_state
+      - optimizer_runtime
+      - transient_behavior_centers
+    require_parent_role: annual_accepted
+    missing_parent_action: fail_closed_except_first_fold
+  checkpoint_acceptance:
+    repeats_per_sample_per_checkpoint: 3
+    interleave_old_and_new: true
+    bootstrap_resamples: 2000
+    confidence_level: 0.95
+    mean_delta_loss_must_be_below: 0.0
+    confidence_interval_upper_bound_must_be_below: 0.0
+    component_regression_tolerance: 0.0
+    severe_failure_rate_tolerance: 0.0
+    schema_gate_required: true
+    pit_gate_required: true
+    citation_gate_required: true
+    memorization_gate_required: true
+    inconclusive_keeps_old_checkpoint: true
+    joint_patch_fallback: deterministic_backward_elimination
+    subset_removal_order: weakest_individual_mean_delta_then_node_id
+    accept_first_largest_passing_subset: true
+
+loss:
+  formula: L_fit+L_residual+L_orth
+  weights:
+    fit: 1.0
+    residual: 1.0
+    orth: 1.0
+  fit:
+    target: eight_section_feature_pack
+    method: structured_semantic_alignment
+  residual:
+    target: explainable_target_information
+    innovation_residual_backpropagated: false
+  orth:
+    target: four_stable_beta_head_behavior_independence
+    head_count: 4
+    remove_global_common_components: 1
+    subtract_within_node_sampling_variance: true
+  component_tradeoff_allowed: false
+
+evaluation:
+  business_score:
+    formula: 0.20*S_data+0.30*S_logic+0.50*S_conflict
+    weights:
+      data_coverage: 0.20
+      logic_reconstruction: 0.30
+      core_conflict: 0.50
+  logic_score:
+    formula: 0.50*S_edge+0.30*S_chain+0.20*S_condition
+    weights:
+      causal_edge: 0.50
+      complete_chain: 0.30
+      condition_and_failure: 0.20
+  evidence_matching:
+    exact_text_equality_required: false
+    semantic_candidate_generation: true
+    embedding_candidate_generation: true
+    deterministic_entity_time_unit_direction_gate: true
+    one_to_one_assignment: true
+  blind_preference:
+    enabled: true
+    version_identity_hidden: true
+    confidence_level: 0.95
+    win_rate_lower_bound_must_exceed: 0.50
+  specialization_gate:
+    initialization_gate: G0_INIT_TRAINABILITY.v3
+    strict_beta_orthogonality_stage: checkpoint_acceptance
+    teacher_target_coverage_stage: checkpoint_acceptance
+    adds_loss_term: false
+
+checkpoint:
+  schema_version: context_checkpoint.v1.6
+  annual_role: annual_accepted
+  write_mode: atomic_replace
+  resume_granularity:
+    - sample
+    - natural_month_step
+    - epoch_validation
+    - best_state
+  save_forward_state_after_each_sample: true
+  save_context_state_after_each_month_step: true
+  delete_resume_after_formal_checkpoint: true
+  fail_on_identity_mismatch: true
+  required_identity_fields:
+    - config_hash
+    - dataset_hash
+    - checkpoint_hash
+    - model_vintage
+    - tool_contract_hash
+    - beta_projection_manifest_hash
+  required_pit_fields:
+    - train_asof
+    - label_cutoff
+    - serving_start
+    - serving_end
+  required_lineage_fields:
+    - checkpoint_role
+    - serving_year
+    - parent_checkpoint_id
+    - parent_checkpoint_hash
+
+canary:
+  enabled: true
+  required_before_initialize: true
+  protocol_version: model_vintage_canary.v1
+  same_model_name_drift_action: split_model_vintage_and_fail_closed
+
+runtime:
+  environment: local_qodercli
+  provider_circuit_breaker:
+    enabled: true
+    protocol_version: provider_transport_circuit.v1
+    scope: run_wide
+    trigger:
+      envelope_type: result
+      envelope_subtype: error_during_execution
+      is_error: true
+      result_must_be_empty: true
+      input_tokens_must_equal: 0
+      output_tokens_must_equal: 0
+      permission_denial_count_must_equal: 0
+      error_substrings:
+        - other side closed
+        - Network attempt failed
+    action: consume_current_attempt_then_pause
+    paused_status: AWAITING_PROVIDER_RECOVERY
+    recovery:
+      required_canary_passes: 5
+      require_manifest_newer_than_open: true
+      same_config_model_tool_identity_required: true
+    migration:
+      enabled: true
+      policy: verified_runtime_control_only
+      source_experiment: flash_baseline
+      source_runtime_protocol_version: qoder_json_runtime.v1.6.1-p2
+      source_config_hash: 26f5ff4fcfa36b2e8f12f6cd5f8ede4b0e5fbfe449337e0012a284faf7c4ebcb
+      source_runtime_protocol_hash: 95ebad7001960447b87ce816c6910af22d41b2a191a85ca4ed609841e5691633
+      source_dataset_hash: f292be76dbd42f78005636959cb3d3117d586a8e038990ee008eed6aa232eb72
+      source_context_hash: 6d6a62e4c94c0f5025126f77f4376cca8c62932da88cc68062e88eb89ca42810
+      expected_successful_node_count: 82
+      expected_legacy_outage_node_count: 6
+      minimum_consecutive_transient_tail: 11
+      legacy_outage_budget_policy: preserve_source_attempts_start_new_p3_segment
+      source_embedding_job_id: b521b755a8b02e3772d6c67465389d44b0d916ccfcb524b9f366f7479a348277
+      source_embedding_input_count: 25992
+      source_embedding_result_hash: 79e31fe649db834b258aa6ecd55d4fe9388303fe4e653c20545562fac59c7ee3
+      source_embedding_vector_sha256: 1761634bbde69ac52c98bcb1b87b397160ef0ca6dfd1babddc3491d6796369d5
+      approved_non_circuit_deltas:
+        - path: project.corpus_semantics_version
+          source_value: "1.2.0"
+          target_value: "1.2.1"
+          approval: approvals/TEXT_INTEGRITY_DISPOSITION_v4.1.0.json
+          approval_content_sha256: 6406af258a0945139f8a40b4bdab201149eb6a56d388b7fb1040c1403d7f3abe
+        - path: schema_version
+          source_value: agent_context_network.v1.6.1
+          target_value: agent_context_network.v1.7.0
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: project.spec_version
+          source_value: "1.6.1"
+          target_value: "1.7.0"
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: data.semantic_cleaning_and_labeling.executor
+          source_value: codex
+          target_value: qodercli
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: data.semantic_cleaning_and_labeling.model
+          source_value: gpt-5.6-terra
+          target_value: DeepSeek-V4-Flash
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: data.semantic_cleaning_and_labeling.reasoning_effort
+          source_value: xhigh
+          target_value: none
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.workspace.expected_cli_version
+          source_value: "1.1.9"
+          target_value: "1.1.15"
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.decoder.expected_cli_version
+          source_value: "1.1.9"
+          target_value: "1.1.15"
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.data_cleaner_labeler.executor
+          source_value: codex
+          target_value: qodercli
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.data_cleaner_labeler.model
+          source_value: gpt-5.6-terra
+          target_value: DeepSeek-V4-Flash
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.data_cleaner_labeler.reasoning_effort
+          source_value: xhigh
+          target_value: none
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.optimizer.executor
+          source_value: codex
+          target_value: qodercli
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.optimizer.model
+          source_value: gpt-5.6-sol
+          target_value: DeepSeek-V4-Flash
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.optimizer.reasoning_effort
+          source_value: xhigh
+          target_value: none
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.target_extractor.executor
+          source_value: codex
+          target_value: qodercli
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.target_extractor.model
+          source_value: gpt-5.6-terra
+          target_value: DeepSeek-V4-Flash
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.target_extractor.reasoning_effort
+          source_value: xhigh
+          target_value: none
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.semantic_judge.executor
+          source_value: codex
+          target_value: qodercli
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.semantic_judge.model
+          source_value: gpt-5.6-sol
+          target_value: DeepSeek-V4-Flash
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.semantic_judge.reasoning_effort
+          source_value: xhigh
+          target_value: none
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.runtime.expected_cli_version
+          source_absent: true
+          target_value: "1.1.15"
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.runtime.max_output_tokens
+          source_absent: true
+          target_value: 8192
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+        - path: models.control.runtime.max_model_request_retries
+          source_absent: true
+          target_value: 1
+          approval: approvals/CONTROL_PLANE_QODERCLI_v1.7.0.json
+          approval_content_sha256: 6d55248683d06f54084f6d35642aeb5352e1a4583a9ddd73c82f8bb02a8f540c
+  resource_guard:
+    enabled: true
+    min_system_available_percent: 20
+    max_process_tree_rss_mb: 12288
+    terra_estimated_peak_rss_mb: 6144
+    matrix_build_parallelism: 1
+    embedding_max_resident_models_per_process: 1
+    embedding_candidate_processes: 2
+    embedding_gpu_reserve_mb: 8192
+    probe_unavailable_action: fail_closed
+    budget_exceeded_action: fail_closed
+  stage_order:
+    - validate
+    - readiness
+    - initialize_or_load
+    - train
+    - historical_test
+    - seal
+    - sealed_inference
+    - evaluate
+    - align
+  formal_stop_after:
+    serving_year: 2022
+    stage: align
+    status: AWAITING_POST_2022_ALIGNMENT
+  allowed_stages_before_all_matrices_ready:
+    - validate
+    - readiness
+    - fixture_dry_run
+  run_config_snapshot_format: json
+  hash_algorithm: sha256
+  secrets:
+    configured_values_allowed: false
+    environment_variable_names: []
+
+experiments:
+  flash_baseline:
+    mode: native_retrain
+    overrides: {}
+  deepseek_v4_pro_transfer:
+    mode: transfer
+    source_checkpoint_experiment: flash_baseline
+    overrides:
+      models.workspace.model: DeepSeek-V4-Pro
+  glm_5_2_transfer:
+    mode: transfer
+    source_checkpoint_experiment: flash_baseline
+    overrides:
+      models.workspace.model: GLM-5.2
+  kimi_k3_transfer:
+    mode: transfer
+    source_checkpoint_experiment: flash_baseline
+    overrides:
+      models.workspace.model: Kimi-K3
+
+factor_backtest:
+  enabled: false
+  reason: no_quantitative_cross_sectional_factor_output
+  rebalance_period: 1
+  entry_lag: 1
+  winsorize_sigma: null
+  standardize: none
+  n_groups: 2
+  direction: high
+  min_listing_days: null
+  exclude_st: false
+  exclude_suspended: false
+  exclude_untradeable: false

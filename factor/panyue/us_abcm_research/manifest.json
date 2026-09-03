@@ -1,0 +1,40 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "us_abcm_research",
+  "factor_code": "US_ABCM_RGRU_COMBINED",
+  "factor_name": "ABCM式GRU深度学习合成因子(美股)",
+  "path": "factor/panyue/us_abcm_research",
+  "spec_path": "factor/panyue/us_abcm_research/SPEC.md",
+  "origin": "self_built",
+  "status": "r3_feature_training_code_aligned_atri_excluded_fresh_pack_pending",
+  "source_report": "基于 abcm_research faithful r3 daily/weekly Stage-1 训练语义迁移至美股；US 输入固定为 [open,high,low,close,volume,ohlc4]",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "abcm_us_r3_daily_weekly_faithful",
+    "workflow_kind": "self_built",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "align",
+      "backtest",
+      "standard",
+      "experience"
+    ]
+  },
+  "review_gates": [
+    "SPEC 0.3.14 冻结 exact 6D [open,high,low,close,volume,ohlc4]，并将 research_excluded_symbols=[ATRI] 锁入 pack/scaler/train/serving/formal 契约；raw/matrix 不修改",
+    "物理训练依赖 exact 5 张：cash-adjusted open/high/low/close + non-split-adjusted actual volume；supporting calendar 不计入模型特征",
+    "daily/weekly 使用独立 _ex_atri variant、pack、scaler、checkpoint、serving 与 formal；pack schema=4，checkpoint/resume schema=4，serving schema=3；旧 pack/权重即使 shape 兼容也禁止复用",
+    "2019 是 clean cold-start pre-roll，仅产 2020 warm-start 所需 checkpoint；2020-2026 才可产 serving/formal",
+    "同名 daily/weekly Stage-1 的模型、初始化、双标签、mask、10+1 年窗、val 裁尾、Adam、seed、完整日期域 shuffle、早停与 P14 工程语义已对齐 A 股 faithful",
+    "定向回归 48/48 PASS：US ABCM alignment/data gates 44/44，FMP EOD integrity audit 4/4；覆盖六维依赖、ATRI 过滤（含 KNN parity 诊断入口）、其他 symbol fp32 硬门、官方 session 正式范围边界、pack 双加载器拒绝 ATRI、2019 发布拒绝与 P14 selftest",
+    "SPEC validate/post-check 均无 FAIL；仅保留 self_built/历史长 SPEC 的来源标注与冗余 legacy 数据表 WARN",
+    "用户已授权本次 US ABCM research 排除 ATRI；过滤发生在 max_symbols、标签、KNN、scaler 和 pack 构建之前，schema 4 pack 与推理加载器均拒绝含 ATRI 的 symbol 轴；fresh daily/weekly pack 与 GPU 长训练尚未启动",
+    "当前 BaseFactor runtime 继续注册 weekly；daily 已落训练产物路径但不新增未经用户裁决的 factor_code，后续需决定独立注册或组合规则",
+    "标准 DQ 保留源 matrix 统计，在 research 工作副本先过滤 ATRI 再执行 fp32/OHLC/窗口门；全量真实 matrix 门 PASS，ATRI 之外无 finite64→fp32 溢出，任一后续溢出仍为硬错误",
+    "FMP full EOD 全量 20,491,522 行扫描：共 42 个联合尺度候选（含已 confirmed 的 ATRI，其余 41 个仍待复核）、14 条非正 OHLC、1,196 条 OHLC 顺序异常；未经逐标的公司行为和外部锚点复核不得自动修复或排除"
+  ]
+}

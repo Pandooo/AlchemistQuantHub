@@ -1,0 +1,12 @@
+{
+  "contract_fingerprint": "7d4e53912ea4d73baf130e9441f5174088c441acf1414e877798b13ffa34ec29",
+  "data_contract_fingerprint": "a216fa447bfac8ea7fd85d125d4d722a9393ce0ae02914513ebf393141128996:all:strict",
+  "effective_end": "2026-06-24",
+  "end_date": "2026-06-24",
+  "executor_version": "1",
+  "holding_plan_fingerprint": "67afe781e1c39b150a46de343bed00fa1b078e1a5abdbd4ae7788ae61892ce57",
+  "last_action": "FULL_REPLAY",
+  "requested_end": "2026-06-24",
+  "schema_version": 1,
+  "start_date": "2019-12-31"
+}

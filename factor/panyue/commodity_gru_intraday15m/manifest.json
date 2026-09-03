@@ -1,0 +1,120 @@
+{
+  "name": "commodity_gru_intraday15m",
+  "author": "panyue",
+  "type": "factor_research",
+  "status": "research",
+  "version": "0.3.0-ablation",
+  "factor_code": "COMMODITY_GRU_INTRADAY15M",
+  "factor_name": "商品期货15m动态日内GRU截面因子",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "commodity_gru_intraday15m",
+    "workflow_kind": "self_built_variant",
+    "entry_command": "/auto-factor-replicate:construct factor/panyue/commodity_gru_intraday15m",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard"
+    ]
+  },
+  "source_projects": [
+    "factor/panyue/xlstm_factorvae_multifreq",
+    "factor/panyue/rnn_multifreq_factor"
+  ],
+  "data_contract": {
+    "asset_class": "cn_commodity_futures",
+    "raw_sources": [
+      "ricequant/cn_fut_contract_quote_1m",
+      "ricequant/cn_fut_index_quote_1m"
+    ],
+    "bar_size_minutes": 15,
+    "lookback_days": 30,
+    "dynamic_bar_mask": true,
+    "price_adjustment": "ratio back-adjusted continuous main contract",
+    "main_switch_lag_days": 2,
+    "spread_features": [
+      "same_15m_main_next_maturity_log_spread",
+      "same_15m_main_oi_rank2_log_spread"
+    ],
+    "baseline_feature_set": "full",
+    "standardization_note": "research builder may read raw; standard入库前迁移到data pipeline或standard artifacts"
+  },
+  "serving_policy": {
+    "serve_start": "2020-01-01",
+    "serve_end": "2025-12-31",
+    "train_window_years": 10,
+    "train_valid_split": "time_ordered_9_1",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "parallel_seeds_per_asof_year": 5,
+    "checkpoint_year_basis": "asof_year",
+    "train_asof_start_year": 2019,
+    "train_asof_end_year": 2024,
+    "infer_start_year": 2020,
+    "infer_end_year": 2025,
+    "last_trained_asof_year": 2024,
+    "infer_2025_checkpoint_asof_year": 2024,
+    "no_2025_asof_training": true,
+    "no_2026_training": true
+  },
+  "model_policy": {
+    "architecture": "commodity_masked_gru_alpha_risk",
+    "checkpoint_version": 3,
+    "score_output": "alpha_factors.mean(dim=1)",
+    "alpha_heads": 3,
+    "risk_heads": 3,
+    "risk_r2_loss_weight": 1.0,
+    "orth_loss_weight": 0.5,
+    "rankic_loss_weight": 1.0,
+    "soft_rank_tau": 0.1,
+    "early_stop_metric": "val_rankic",
+    "incompatible_with": [
+      "0.1.0-r1 scalar-head checkpoints",
+      "0.1.0-r1 seed_*.resume.pt",
+      "0.2.0-r2 checkpoints when ablation env changes d_in/head/horizon"
+    ]
+  },
+  "ablation_policy": {
+    "status": "queued_after_r2_baseline",
+    "target_portfolio": "top3_bottom3_long_short",
+    "max_frequency": "weekly",
+    "target_max_drawdown_abs_lt": 0.1,
+    "target_annualized_return_gt": 0.3,
+    "candidate_alpha_heads": [
+      1,
+      3,
+      5,
+      8
+    ],
+    "candidate_risk_heads": [
+      0,
+      3
+    ],
+    "candidate_horizon_days": [
+      5,
+      10,
+      20
+    ],
+    "candidate_feature_sets": [
+      "full",
+      "no_spread",
+      "price_volume_oi",
+      "spread_next_only",
+      "spread_oi2_only",
+      "full_plus_micro"
+    ],
+    "entry_script": "cloud_deploy/win26_ablation_after_r2.ps1",
+    "summary_artifact": "rounds/ablation_logs/ablation_summary.csv"
+  },
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "path": "factor/panyue/commodity_gru_intraday15m",
+  "spec_path": "factor/panyue/commodity_gru_intraday15m/SPEC.md"
+}

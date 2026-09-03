@@ -73,6 +73,12 @@ data_sources:
     enabled: false
     base_url: ""
     token_env: GILD_TOKEN
+    # 数据字典 (https://dd.gildata.com/) 账号 — browse_gildata.py 用;
+    # 真实凭据只写 settings.yaml 或环境变量 AQH__DATA_SOURCES__GILD__DICT_{USERNAME,PASSWORD}
+    dict_username: ""
+    dict_password: ""
+    # 落地 Oracle 库凭据不在此处: gild_export.py 是自包含远端脚本, 走
+    # agent/skills/data/gild/scripts/gild_export_config.json (见同目录 .example)
   ricequant:
     enabled: false
     license_env: RQDATA_LICENSE
@@ -85,6 +91,18 @@ data_sources:
     api_key_env: FMP_API_KEY
     base_url: "https://financialmodelingprep.com/stable"
     mcp_url: "https://financialmodelingprep.com/mcp"
+  wrds:
+    enabled: false
+    host: "wrds-pgdata.wharton.upenn.edu"
+    port: 9737
+    dbname: "wrds"
+    username: ""                # 可写本地用户名；密码不得写 settings.yaml
+    username_env: WRDS_USERNAME
+    password_env: WRDS_PASSWORD  # 也可使用 ~/.pgpass 或 PGPASSFILE
+    sslmode: require
+    connect_timeout_seconds: 30
+    statement_timeout_ms: 300000
+    application_name: "aqh-crsp"
   ifind:
     enabled: false
   wind:

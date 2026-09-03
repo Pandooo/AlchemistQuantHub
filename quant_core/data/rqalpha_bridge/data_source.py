@@ -81,10 +81,14 @@ _BAR_DTYPE_WITH_LIMIT = np.dtype([
 
 # rqalpha dividend ndarray 期望字段 (见 sys_accounts position_model._handle_dividend_book_closure)
 _DIVIDEND_DTYPE = np.dtype([
-    ("announcement_date", np.uint64),
-    ("ex_dividend_date", np.uint64),
-    ("book_closure_date", np.uint64),
-    ("payable_date", np.uint64),
+    # Keep 8-digit dates signed.  NumPy 1.26 promotes divmod(uint64, int)
+    # to float64, while RQAlpha's _int_to_date passes the divmod results
+    # directly to datetime.date and therefore crashes.  int64 remains an
+    # exact integer on both NumPy 1.x and 2.x.
+    ("announcement_date", np.int64),
+    ("ex_dividend_date", np.int64),
+    ("book_closure_date", np.int64),
+    ("payable_date", np.int64),
     ("dividend_cash_before_tax", np.float64),
     ("round_lot", np.uint32),
 ])
@@ -1061,7 +1065,7 @@ class MatrixDataSource(AbstractDataSource):
                 ts = pd.to_datetime(sub[col])
                 arr[col] = (
                     ts.dt.year * 10000 + ts.dt.month * 100 + ts.dt.day
-                ).fillna(0).to_numpy(dtype=np.uint64)
+                ).fillna(0).to_numpy(dtype=np.int64)
             else:
                 arr[col] = 0
         arr["dividend_cash_before_tax"] = sub.get(
@@ -1093,6 +1097,56 @@ class MatrixDataSource(AbstractDataSource):
         return arr
 
     # ---- 停牌 / ST (按 constraints 路由) -------------------------
+    def _constraint_matrix_flags(
+        self,
+        matrix_name: str,
+        order_book_id: str,
+        date_list: Sequence[DateLike],
+    ) -> list[bool]:
+        """Return matrix-backed boolean flags without repeated daily I/O.
+
+        The ordinary disk adapter already materializes full matrices for the
+        bar path, so keep one full constraint panel in the datasource cache
+        and slice it in memory.  Strict preload workers retain the per-date
+        PIT snapshot path because their physical bundle contract must be
+        projected with the current cutoff.  Multi-date strict calls keep one
+        bounded range query instead of expanding into one read per date.
+        """
+        idx = pd.DatetimeIndex(
+            [pd.Timestamp(date).normalize() for date in date_list]
+        )
+        if not getattr(self.adapter, "is_preloaded", False):
+            frame = self._load_matrix_by_name(matrix_name)
+            if frame is None or order_book_id not in frame.columns:
+                return [False] * len(idx)
+            values = frame[order_book_id].reindex(idx)
+            return [not pd.isna(value) and bool(value) for value in values]
+
+        if idx.nunique() == 1:
+            snapshot = self._matrix_snapshot(matrix_name, idx[0])
+            value = snapshot.get(order_book_id, np.nan)
+            flag = not pd.isna(value) and bool(value)
+            return [flag] * len(idx)
+
+        try:
+            frame = self.adapter.get_matrix(
+                matrix_name,
+                T=idx.max(),
+                start=idx.min().strftime("%Y-%m-%d"),
+                end=idx.max().strftime("%Y-%m-%d"),
+                columns=[order_book_id],
+                warn_stale=False,
+            )
+        except FileNotFoundError:
+            if getattr(self.adapter, "strict_preload", False):
+                raise
+            self._missing_matrices.add(matrix_name)
+            return [False] * len(idx)
+        if order_book_id not in frame.columns:
+            return [False] * len(idx)
+        values = frame[order_book_id].reindex(idx)
+        return [not pd.isna(value) and bool(value) for value in values]
+
     def is_suspended(self, order_book_id: str, dates: Sequence[DateLike]):
         date_list = list(dates)
         n = len(date_list)
@@ -1102,25 +1156,7 @@ class MatrixDataSource(AbstractDataSource):
         if cfg.mode == "matrix":
             if not cfg.field or not date_list:
                 return [False] * n
-            idx = pd.DatetimeIndex([pd.Timestamp(d).normalize() for d in date_list])
-            try:
-                df = self.adapter.get_matrix(
-                    cfg.field,
-                    T=idx.max(),
-                    start=idx.min().strftime("%Y-%m-%d"),
-                    end=idx.max().strftime("%Y-%m-%d"),
-                    columns=[order_book_id],
-                    warn_stale=False,
-                )
-            except FileNotFoundError:
-                if getattr(self.adapter, "strict_preload", False):
-                    raise
-                self._missing_matrices.add(cfg.field)
-                return [False] * n
-            if order_book_id not in df.columns:
-                return [False] * n
-            s = df[order_book_id].reindex(idx)
-            return [bool(v) and not pd.isna(v) for v in s]
+            return self._constraint_matrix_flags(cfg.field, order_book_id, date_list)
         if cfg.mode == "derived_zero_volume":
             df = self._load_field("CS", "volume")
             if df is None or order_book_id not in df.columns:
@@ -1139,25 +1175,7 @@ class MatrixDataSource(AbstractDataSource):
         if cfg.mode == "matrix":
             if not cfg.field or not date_list:
                 return [False] * n
-            idx = pd.DatetimeIndex([pd.Timestamp(d).normalize() for d in date_list])
-            try:
-                df = self.adapter.get_matrix(
-                    cfg.field,
-                    T=idx.max(),
-                    start=idx.min().strftime("%Y-%m-%d"),
-                    end=idx.max().strftime("%Y-%m-%d"),
-                    columns=[order_book_id],
-                    warn_stale=False,
-                )
-            except FileNotFoundError:
-                if getattr(self.adapter, "strict_preload", False):
-                    raise
-                self._missing_matrices.add(cfg.field)
-                return [False] * n
-            if order_book_id not in df.columns:
-                return [False] * n
-            s = df[order_book_id].reindex(idx)
-            return [bool(v) and not pd.isna(v) for v in s]
+            return self._constraint_matrix_flags(cfg.field, order_book_id, date_list)
         raise ValueError(f"st.mode 未知: {cfg.mode!r}")
 
     # ---- 其他 (低优先级) -----------------------------------------

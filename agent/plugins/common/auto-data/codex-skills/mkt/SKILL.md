@@ -1,6 +1,6 @@
 ---
 name: mkt
-description: "内部 MKT Oracle 库 (10.70.13.71:1521/rsdb) 数据运维工具。当前保留 Barra CNE5 官方因子等内部落地数据。授权网络人工搬运, 落地到 .data/raw/mkt/. 触发词：/auto-data:mkt"
+description: "内部 MKT Oracle 库与独立 MAC 研究平台 Oracle 库的数据运维工具。两个库使用不同连接配置，分别由 mkt_export.py 与 mac_export.py 在授权网络环境人工搬运；MKT 落 .data/raw/mkt/，MAC 落独立 .data/raw/mac/。触发词：/auto-data:mkt"
 ---
 
 # auto-data:mkt

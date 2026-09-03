@@ -23,12 +23,13 @@ const AXIS_GRID_DEFAULTS: Partial<Highcharts.XAxisOptions & Highcharts.YAxisOpti
   startOnTick: false,
 };
 
-function applyAxisGridDefaults(
-  axes: Highcharts.XAxisOptions | Highcharts.XAxisOptions[] | undefined,
-): Highcharts.XAxisOptions | Highcharts.XAxisOptions[] {
-  if (!axes) return { ...AXIS_GRID_DEFAULTS };
-  if (Array.isArray(axes)) return axes.map((a) => ({ ...AXIS_GRID_DEFAULTS, ...a }));
-  return { ...AXIS_GRID_DEFAULTS, ...axes };
+function applyAxisGridDefaults<T extends Highcharts.XAxisOptions | Highcharts.YAxisOptions>(
+  axes: T | T[] | undefined,
+): T | T[] {
+  const defaults = AXIS_GRID_DEFAULTS as Partial<T>;
+  if (!axes) return { ...defaults } as T;
+  if (Array.isArray(axes)) return axes.map((a) => ({ ...defaults, ...a } as T));
+  return { ...defaults, ...axes } as T;
 }
 
 export function applySeriesColors(options: Highcharts.Options): Highcharts.Options {

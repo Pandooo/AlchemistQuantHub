@@ -9,7 +9,7 @@
 
 | 组件 | 用途 | 主目录 |
 |------|------|--------|
-| **RQData** | 数据 API (本 skill 主战场) | `/doc/sources/rqdata/python/` |
+| **RQData** | 数据 API (本 skill 主战场) | `/doc/rqdata/python/` |
 | **RQAlphaPlus** | 回测框架 (策略侧引用) | `/doc/sources/rqalpha-plus/api/` |
 | **RQFactor** | 因子计算引擎 | `/doc/sources/rqfactor/api/` |
 | **RQOptimizer** | 组合优化器 | `/doc/sources/rqoptimizer/api/` |
@@ -27,15 +27,15 @@ grep "rqdata/python" /tmp/rq_doc_index.txt
 
 返回示例:
 ```
-https://www.ricequant.com/doc/sources/rqdata/python/generic-api.md
-https://www.ricequant.com/doc/sources/rqdata/python/stock-mod.md
-https://www.ricequant.com/doc/sources/rqdata/python/futures-mod.md
-https://www.ricequant.com/doc/sources/rqdata/python/options-mod.md
-https://www.ricequant.com/doc/sources/rqdata/python/fund-mod.md
-https://www.ricequant.com/doc/sources/rqdata/python/convertible-mod.md
-https://www.ricequant.com/doc/sources/rqdata/python/macro-economy.md
-https://www.ricequant.com/doc/sources/rqdata/python/risk-factors-mod.md
-https://www.ricequant.com/doc/sources/rqdata/python/alternative-data.md
+https://www.ricequant.com/doc/rqdata/python/generic-api
+https://www.ricequant.com/doc/rqdata/python/stock-mod
+https://www.ricequant.com/doc/rqdata/python/futures-mod
+https://www.ricequant.com/doc/rqdata/python/options-mod
+https://www.ricequant.com/doc/rqdata/python/fund-mod
+https://www.ricequant.com/doc/rqdata/python/convertible-mod
+https://www.ricequant.com/doc/rqdata/python/macro-economy
+https://www.ricequant.com/doc/rqdata/python/risk-factors-mod
+https://www.ricequant.com/doc/rqdata/python/alternative-data
 ```
 
 ---
@@ -52,7 +52,7 @@ https://www.ricequant.com/doc/sources/rqdata/python/alternative-data.md
 | `convertible-mod.md` | 可转债 (40+ 衍生指标/转股进度/强赎回售) |
 | `macro-economy.md` | 宏观 (CPI/PPI/M0M1M2/准备金/收益率/Shibor) |
 | `risk-factors-mod.md` | BARRA 风险因子 (CNE5/CNLT/HK) |
-| `alternative-data.md` | 一致预期 / 分析师评级 / 超预期评估 |
+| `alternative-data.md` | 一致预期 / 分析师评级 / 超预期评估 / 新闻舆情 / ESG |
 
 ---
 
@@ -60,11 +60,11 @@ https://www.ricequant.com/doc/sources/rqdata/python/alternative-data.md
 
 ```bash
 # 保存到 /tmp 后用 Read 工具阅读
-curl -s "https://www.ricequant.com/doc/sources/rqdata/python/stock-mod.md" \
+curl -s "https://www.ricequant.com/doc/rqdata/python/stock-mod" \
   -o /tmp/rq_stock-mod.md
 
 # 直接 grep 定位 API
-curl -s "https://www.ricequant.com/doc/sources/rqdata/python/stock-mod.md" \
+curl -s "https://www.ricequant.com/doc/rqdata/python/stock-mod" \
   | grep -n "get_pit_financials_ex\|get_factor"
 ```
 
@@ -142,7 +142,7 @@ ping -c 1 www.ricequant.com
 ```bash
 # 缓存目录 (gitignore)
 mkdir -p agent/skills/data/ricequant/.cache/online_docs
-curl -s "https://www.ricequant.com/doc/sources/rqdata/python/stock-mod.md" \
+curl -s "https://www.ricequant.com/doc/rqdata/python/stock-mod" \
   -o agent/skills/data/ricequant/.cache/online_docs/stock-mod.md
 ```
 

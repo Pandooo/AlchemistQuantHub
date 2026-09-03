@@ -10,6 +10,7 @@ score-side metadata. Standard score backtest outputs are produced by
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -53,6 +54,18 @@ def _env_float(name: str, default: float) -> float:
 
 def _info(message: str) -> None:
     print(f"[run_factor] {message}", flush=True)
+
+
+def _read_ids_file(path: str | Path) -> tuple[str, ...]:
+    source = Path(path).expanduser().resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"ids file不存在: {source}")
+    values = tuple(value for value in re.split(r"[,\s]+", source.read_text(encoding="utf-8")) if value)
+    if not values:
+        raise ValueError(f"ids file为空: {source}")
+    if len(set(values)) != len(values):
+        raise ValueError(f"ids file包含重复标的: {source}")
+    return values
 
 
 def _infer_user_factor_name(factor_py: Path) -> tuple[str, str]:
@@ -252,6 +265,8 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.extend(["--replication-status", args.replication_status])
     for artifact in args.artifact:
         cmd.extend(["--artifact", artifact])
+    if args.ids_file:
+        cmd.extend(["--ids-file", args.ids_file])
 
     for name, flag in (
         ("start", "--start"),
@@ -286,6 +301,8 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         ("autocorr_lags", "--autocorr-lags"),
         ("require_universe_preprocess", "--require-universe-preprocess"),
     ):
+        if name == "ids" and args.ids_file:
+            continue
         _append_optional_arg(cmd, args, name, flag)
     if args.disable_adj_factor:
         cmd.append("--disable-adj-factor")
@@ -778,8 +795,18 @@ def main() -> int:
         help="Pass a manual artifact command to factor.py handle_artifacts; repeatable",
     )
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--ids-file",
+        default="",
+        help="UTF-8文本文件，标的可逐行或逗号分隔；作为--ids的可审计替代输入",
+    )
     _add_common_overrides(parser)
     args = parser.parse_args()
+
+    if args.ids_file and args.ids:
+        parser.error("--ids-file 与 --ids 互斥")
+    if args.ids_file:
+        args.ids = ",".join(_read_ids_file(args.ids_file))
 
     factor_py = Path(args.factor_py)
     round_dir = Path(args.round_dir)
@@ -788,6 +815,13 @@ def main() -> int:
     factor_name = args.factor_name or factor_name
 
     run_params = params_from_args(args)
+    if args.ids_file:
+        score_sources = dict(run_params.score.sources)
+        score_sources["ids"] = f"CLI:--ids-file:{Path(args.ids_file).resolve()}"
+        run_params = dataclasses.replace(
+            run_params,
+            score=dataclasses.replace(run_params.score, sources=score_sources),
+        )
     run_params.score.require_valid()
     score_params = run_params.score
 

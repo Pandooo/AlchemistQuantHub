@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import warnings
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +67,11 @@ def _ann_equals_biz(index: pd.MultiIndex) -> bool:
     return ann.equals(biz) and not biz.has_duplicates
 
 
+def _is_pit_multiindex(index: pd.Index) -> bool:
+    """Return whether the first two named levels form the platform PIT axes."""
+    return isinstance(index, pd.MultiIndex) and index.nlevels >= 2 and index.names[:2] == ["ann_date", "biz_date"]
+
+
 def _slice_monotonic_dates(
     df: pd.DataFrame,
     *,
@@ -93,9 +98,9 @@ def _load_matrix_frame(
 ) -> pd.DataFrame:
     """统一读入口: 目录式优先, 旧单文件 fallback (带 DeprecationWarning)。
 
-    upto: PIT 截断预过滤 (文件名轴)。仅当目录式且双 index (文件名轴 ==
-    ann_date == T 截断轴) 时用于减少读文件数; 精确 ann_date<=T 过滤仍由
-    调用方保留。单 index matrix 的 upto 语义由调用方决定是否传入
+    upto: PIT 截断预过滤 (文件名轴)。仅当目录式且 PIT MultiIndex
+    (文件名轴 == ann_date == T 截断轴) 时用于减少读文件数; 精确
+    ann_date<=T 过滤仍由调用方保留。单 index matrix 的 upto 语义由调用方决定是否传入
     (state_at 的 as-of ≤ T 与文件名轴一致, 可传)。
     """
     if store.exists(path):
@@ -123,9 +128,7 @@ def _load_matrix_frame(
     raise FileNotFoundError(f"matrix {path} 不存在 (目录式与旧单文件均未找到)")
 
 
-def _otv_sparse_ffill_to_calendar(
-    df: pd.DataFrame, target_calendar: list[str] | pd.DatetimeIndex
-) -> pd.DataFrame:
+def _otv_sparse_ffill_to_calendar(df: pd.DataFrame, target_calendar: list[str] | pd.DatetimeIndex) -> pd.DataFrame:
     """Backward-compatible alias: sparse OTV → calendar dense as-of.
 
     Args:
@@ -254,9 +257,7 @@ def _disk_frame_semantics(name: str, path: Path) -> MatrixPreloadFrameSemantics:
     if index_nlevels is None:
         legacy = _legacy_single_file(path)
         if not legacy.exists():
-            raise MatrixPreloadIntegrityError(
-                f"matrix {name!r} has no readable index-level metadata"
-            )
+            raise MatrixPreloadIntegrityError(f"matrix {name!r} has no readable index-level metadata")
         index_nlevels = pd.read_parquet(legacy).index.nlevels
     watermark = store.watermark(path)
     legacy = _legacy_single_file(path)
@@ -306,18 +307,13 @@ class MatrixAdapter:
             raise ValueError("strict_preload=True requires preload_bundle")
         self._preload_semantics: dict[str, MatrixPreloadFrameSemantics] = {}
         if preload_bundle is not None:
-            self._preload_semantics = {
-                name: preload_bundle.frame_semantics(name)
-                for name in preload_bundle.names
-            }
+            self._preload_semantics = {name: preload_bundle.frame_semantics(name) for name in preload_bundle.names}
         # A strict RQAlpha worker asks for the same six wide axes on every bar.
         # Cache translated labels by Index identity so that ~5000 symbols are
         # not translated again for every daily slice.  Each entry retains the
         # source Index itself, preventing CPython id reuse from colliding with
         # a different axis; the bound limits retention of transient subsets.
-        self._translated_columns_cache: OrderedDict[
-            int, tuple[pd.Index, pd.Index]
-        ] = OrderedDict()
+        self._translated_columns_cache: OrderedDict[int, tuple[pd.Index, pd.Index]] = OrderedDict()
 
     @property
     def is_preloaded(self) -> bool:
@@ -370,9 +366,7 @@ class MatrixAdapter:
             frame = self._preload_bundle.frame(name)
             if upto is not None and len(frame.index):
                 if isinstance(frame.index, pd.MultiIndex):
-                    axis = pd.DatetimeIndex(
-                        pd.to_datetime(frame.index.get_level_values(0))
-                    )
+                    axis = pd.DatetimeIndex(pd.to_datetime(frame.index.get_level_values(0)))
                 else:
                     axis = pd.DatetimeIndex(pd.to_datetime(frame.index))
                 if axis.is_monotonic_increasing:
@@ -386,9 +380,7 @@ class MatrixAdapter:
                     frame = frame.loc[:, available]
             return frame
         if self.strict_preload:
-            raise FileNotFoundError(
-                f"matrix {name!r} is not present in strict preload bundle"
-            )
+            raise FileNotFoundError(f"matrix {name!r} is not present in strict preload bundle")
         return _load_matrix_frame(path, upto=upto, columns=columns)
 
     def _index_nlevels(self, name: str, path: Path) -> int:
@@ -520,6 +512,50 @@ class MatrixAdapter:
             df = self._translate_frame_columns(df)
         return df
 
+    def iter_frame_batches(
+        self,
+        name: str,
+        *,
+        start: str | pd.Timestamp,
+        end: str | pd.Timestamp,
+        columns: list[str] | None = None,
+        batch_size: int = 100_000,
+        warn_stale: bool = False,
+        translate_output: bool = False,
+    ) -> Iterator[pd.DataFrame]:
+        """有界内存扫描 matrix 日期区间，同时保留物理 PIT index。"""
+        path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
+        if self._has_preloaded(name):
+            assert self._preload_bundle is not None
+            frame = self._preload_bundle.frame(name)
+            if isinstance(frame.index, pd.MultiIndex):
+                axis = pd.DatetimeIndex(pd.to_datetime(frame.index.get_level_values(0)))
+            elif isinstance(frame.index, pd.DatetimeIndex):
+                axis = frame.index
+            else:
+                raise ValueError(f"{name!r} 无日期 index，不能做 iter_frame_batches")
+            mask = (axis >= pd.Timestamp(start)) & (axis <= pd.Timestamp(end))
+            selected = frame.loc[mask]
+            if columns is not None:
+                selected = selected.loc[
+                    :,
+                    [column for column in columns if column in selected.columns],
+                ]
+            for offset in range(0, len(selected), int(batch_size)):
+                out = selected.iloc[offset : offset + int(batch_size)]
+                yield (self._translate_frame_columns(out) if translate_output else out)
+            return
+        if self.strict_preload:
+            raise FileNotFoundError(f"matrix {name!r} is not present in strict preload bundle")
+        for frame in store.iter_frame_batches_between(
+            path,
+            start,
+            end,
+            columns=columns,
+            batch_size=batch_size,
+        ):
+            yield (self._translate_frame_columns(frame) if translate_output else frame)
+
     def list_columns(
         self,
         name: str,
@@ -536,9 +572,7 @@ class MatrixAdapter:
             assert self._preload_bundle is not None
             frame = self._preload_bundle.frame(name)
             index_columns = [
-                str(level_name)
-                if level_name is not None
-                else f"__index_level_{position}__"
+                str(level_name) if level_name is not None else f"__index_level_{position}__"
                 for position, level_name in enumerate(frame.index.names)
             ]
             value_columns = [str(column) for column in frame.columns]
@@ -547,8 +581,7 @@ class MatrixAdapter:
             data_columns = [
                 column
                 for column in all_columns
-                if (include_index or column not in index_column_set)
-                and not column.startswith("__")
+                if (include_index or column not in index_column_set) and not column.startswith("__")
             ]
             return {
                 "matrix_name": name,
@@ -569,9 +602,7 @@ class MatrixAdapter:
         index_columns: set[str] = set(store._index_columns_from_schema(schema))
 
         data_columns = [
-            col
-            for col in all_columns
-            if (include_index or col not in index_columns) and not col.startswith("__")
+            col for col in all_columns if (include_index or col not in index_columns) and not col.startswith("__")
         ]
         return {
             "matrix_name": name,
@@ -589,14 +620,10 @@ class MatrixAdapter:
             frame = self._preload_bundle.frame(name)
             metadata = self._preload_bundle.frame_source_identity(name)
             semantics = self._preload_semantics[name]
-            n_files = int(
-                metadata.get("n_data_files", metadata.get("n_day_files", 0)) or 0
-            )
+            n_files = int(metadata.get("n_data_files", metadata.get("n_day_files", 0)) or 0)
             return {
                 "matrix_name": name,
-                "parquet_path": str(
-                    metadata.get("parquet_path") or self._matrix_path(name)
-                ),
+                "parquet_path": str(metadata.get("parquet_path") or self._matrix_path(name)),
                 "md_path": None,
                 "rows": int(frame.shape[0]),
                 "cols": int(frame.shape[1]),
@@ -709,9 +736,7 @@ class MatrixAdapter:
         if self._has_preloaded(name):
             return path
         if self.strict_preload:
-            raise FileNotFoundError(
-                f"matrix {name!r} is not present in strict preload bundle"
-            )
+            raise FileNotFoundError(f"matrix {name!r} is not present in strict preload bundle")
 
         if not _matrix_storage_exists(path) and self.auto_update:
             self._try_auto_update(name)
@@ -749,7 +774,7 @@ class MatrixAdapter:
         columns: list[str] | None = None,
         raw_paths: Iterable[str | Path] | None = None,
         warn_stale: bool = True,
-        # ★ PIT 历史保留 (双 index matrix 多截面消费: 一次 IO, 消费端自行切片)
+        # ★ PIT 历史保留 (PIT MultiIndex 多截面消费: 一次 IO, 消费端自行切片)
         keep_ann: bool = False,
         # ★ PIT 重采样 (季度/年度 → 日频) — deprecated, 双 index 架构下用 T 参数替代
         pit_anchor_matrix: str | None = None,
@@ -771,15 +796,17 @@ class MatrixAdapter:
             universe/columns: 列筛选
             raw_paths: 时间一致性检查 (可选)
             warn_stale: 是否在 raw 不一致时 warn
-            keep_ann: True 时双 index matrix 保留 ``MultiIndex(ann_date, biz_date)``
-                完整 PIT 历史返回 (sort_index 后), 不展开为单截面 biz_date 宽表。
+            keep_ann: True 时 PIT matrix 保留
+                ``MultiIndex(ann_date, biz_date[, row_identity...])`` 完整 PIT
+                历史返回 (sort_index 后), 不展开为单截面 biz_date 宽表。
                 **适用场景**: "任意截面 S 回看 K 个历史报告期" 类多截面消费
                 (e.g. 每个月末判断"最近 3 个已披露财年 CFO 为正") — 一次 IO 加载,
                 消费端对每个截面 S 自行做 ``ann_date <= S`` 过滤 + 按 biz_date 取
                 最新可见版本, 避免逐截面调 ``get_matrix(T=S)`` 重复全表 IO。
                 与 factor 域 ``Dependency(preserve_pit_history=True)`` 语义对齐。
                 **约束**:
-                - 仅双 index matrix 可用; 单 index matrix 传 keep_ann=True 抛 ValueError
+                - 仅包含 ann_date/biz_date 的 PIT MultiIndex matrix 可用；
+                  可以有 document_id 等额外行身份层；单 index matrix 抛 ValueError
                 - 与 start/end 互斥 (切 ann_date 轴会丢早年公告的历史报告期, PIT 陷阱;
                   可见性上界用 T, biz_date 业务期窗口在消费端切片时处理)
                 - 与 pit_anchor_matrix / as_industry_dummy 互斥
@@ -821,35 +848,40 @@ class MatrixAdapter:
                     "可见性上界用 T=回测终点; biz_date 业务期窗口请在消费端切片时处理"
                 )
         path = self._ensure_matrix_ready(name, raw_paths=raw_paths, warn_stale=warn_stale)
-        # T 截断预过滤: 仅双 index (文件名轴 == ann_date == T 截断轴) 时下推,
+        # T 截断预过滤: 仅 PIT MultiIndex (文件名轴 == ann_date == T 截断轴) 时下推,
         # 少读 (T, 水位] 的日文件; 单 index matrix 的 T 在 get_matrix 语义中
         # 不参与过滤, 不预过滤。精确 ann_date<=T 过滤在下方仍保留。
         upto = None
-        if T is not None and self._index_nlevels(name, path) == 2:
+        if T is not None and self._index_nlevels(name, path) >= 2:
             upto = pd.Timestamp(T)
         df = self._read_frame(name, path, upto=upto)
         event_state_snapshot = self._event_state_snapshot(name, path)
         self._warn_non_pit(name, path)
 
-        # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图.
+        # ★ PIT 架构: MultiIndex(ann_date, biz_date[, row_identity...]) → PIT 视图.
         # ann_date 是事件/公告/可见日, 是 PIT 截断轴；biz_date 是数据
-        # 归属日/报告期/预测年度, 是消费侧的业务时间轴。
-        if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+        # 归属日/报告期/预测年度, 是消费侧的业务时间轴；额外层保留事件/实体身份。
+        if _is_pit_multiindex(df.index):
             version_free_daily = _ann_equals_biz(df.index)
             if T is not None:
                 T_ts = pd.Timestamp(T)
-                ann_dates = pd.DatetimeIndex(
-                    pd.to_datetime(df.index.get_level_values("ann_date"))
-                )
+                ann_dates = pd.DatetimeIndex(pd.to_datetime(df.index.get_level_values("ann_date")))
                 if ann_dates.is_monotonic_increasing:
                     stop = int(ann_dates.searchsorted(T_ts, side="right"))
                     df = df.iloc[:stop]
                 else:
                     df = df.loc[ann_dates <= T_ts]
             if keep_ann:
-                # 保留 (ann_date, biz_date) 完整 PIT 历史 — 多截面消费的一次 IO
-                # 入口; 排序后消费端可对任意截面 S 做 ann_date<=S 二分切片。
+                # 保留 (ann_date, biz_date[, row_identity...]) 完整 PIT 历史 —
+                # 多截面消费的一次 IO 入口; 排序后消费端可对任意截面 S 做
+                # ann_date<=S 二分切片。
                 df = df.sort_index()
+            elif df.index.nlevels > 2:
+                raise ValueError(
+                    f"get_matrix({name!r}) 是带额外行身份层的长表 PIT matrix "
+                    f"{df.index.names!r}；默认 PIT 宽表投影会丢失实体身份。"
+                    "请显式传 keep_ann=True，并在消费端按 ann_date 截面处理"
+                )
             elif version_free_daily:
                 # 行情/逐日状态常见 ann_date == biz_date 且业务日唯一。
                 # 此时 PIT 投影只是替换 index 标签；跳过 reset_index +
@@ -873,11 +905,12 @@ class MatrixAdapter:
                 # event_state_snapshot 的显式 NaN 是单快照行, 无跨行填充, 同由
                 # last() 承载 (行为不变)。
                 df = df.groupby(level=0).last()
-            # df 现在: keep_ann=False → index=biz_date; keep_ann=True → 双 index 原样
+            # df 现在: keep_ann=False → index=biz_date; keep_ann=True → PIT MultiIndex 原样
         elif keep_ann:
             raise ValueError(
                 f"get_matrix({name!r}) keep_ann=True 要求 matrix index 为 "
-                f"MultiIndex(ann_date, biz_date), 实际 {type(df.index).__name__}。"
+                "MultiIndex(ann_date, biz_date[, row_identity...])，"
+                f"实际 {type(df.index).__name__} / {getattr(df.index, 'names', None)!r}。"
                 "单 index matrix 请走默认 get_matrix / load_panel"
             )
 
@@ -890,38 +923,29 @@ class MatrixAdapter:
                     raise MatrixPreloadIntegrityError(
                         f"preloaded snapshot matrix {name!r} is missing watermark identity"
                     )
-                snap = pd.Timestamp.fromtimestamp(
-                    _legacy_single_file(path).stat().st_mtime
-                ).normalize()
+                snap = pd.Timestamp.fromtimestamp(_legacy_single_file(path).stat().st_mtime).normalize()
             df.index = pd.DatetimeIndex([snap], name="date")
 
         # ★ PIT 重采样分支 (deprecated — 双 index 下用 T 参数; 保留兼容旧单 index matrix)
         if pit_anchor_matrix is not None:
             if target_calendar is None:
-                raise ValueError(
-                    f"get_matrix({name!r}) 启用 pit_anchor_matrix 需要传 target_calendar"
-                )
+                raise ValueError(f"get_matrix({name!r}) 启用 pit_anchor_matrix 需要传 target_calendar")
             anchor_path = self._matrix_path(pit_anchor_matrix)
             if not self._has_preloaded(pit_anchor_matrix) and (
                 self.strict_preload or not _matrix_storage_exists(anchor_path)
             ):
-                raise FileNotFoundError(
-                    f"PIT anchor matrix {anchor_path} 不存在; 无法重采样"
-                )
+                raise FileNotFoundError(f"PIT anchor matrix {anchor_path} 不存在; 无法重采样")
             from quant_core.matrix.pit_resampler import asof_resample_to_daily
+
             anchor_df = self._read_frame(pit_anchor_matrix, anchor_path)
             df = asof_resample_to_daily(df, anchor_df, target_calendar)
 
         # ★ industry dummy 转换分支 (在 start/end 切之前做, 与 PIT 分支互斥)
         if as_industry_dummy:
             if pit_anchor_matrix is not None:
-                raise ValueError(
-                    f"get_matrix({name!r}) as_industry_dummy 与 pit_anchor_matrix 互斥"
-                )
+                raise ValueError(f"get_matrix({name!r}) as_industry_dummy 与 pit_anchor_matrix 互斥")
             if target_calendar is None:
-                raise ValueError(
-                    f"get_matrix({name!r}) 启用 as_industry_dummy 需要传 target_calendar"
-                )
+                raise ValueError(f"get_matrix({name!r}) 启用 as_industry_dummy 需要传 target_calendar")
             df = _otv_to_industry_dummy(
                 df,
                 target_calendar,
@@ -1148,16 +1172,10 @@ class MatrixAdapter:
         return self.updater.update(name, mode="rebuild", rebuild_callback=rebuild_callback)
 
     def list(self, *, source_prefix: str | None = None) -> list[str]:
-        names = (
-            set(self._preload_bundle.names)
-            if self._preload_bundle is not None
-            else set()
-        )
+        names = set(self._preload_bundle.names) if self._preload_bundle is not None else set()
         if not self.strict_preload:
             names.update(store.list_matrices(self.matrix_root))
-            names.update(
-                p.stem for p in self.matrix_root.glob("*.parquet")
-            )  # 迁移窗口 legacy
+            names.update(p.stem for p in self.matrix_root.glob("*.parquet"))  # 迁移窗口 legacy
         names = sorted(names)
         if source_prefix:
             names = [n for n in names if n.startswith(f"{source_prefix}_")]
@@ -1205,10 +1223,7 @@ class MatrixAdapter:
 
         parts = factor_key.split("/", 1)
         if len(parts) != 2:
-            raise ValueError(
-                f"factor_key 必须为 '<category>/<factor_code>' 格式, "
-                f"收到: {factor_key!r}"
-            )
+            raise ValueError(f"factor_key 必须为 '<category>/<factor_code>' 格式, 收到: {factor_key!r}")
         cat, name = parts
         score_path = factor_result_root() / cat / name.lower() / "score.parquet"
         if not score_path.exists():
@@ -1229,7 +1244,5 @@ class MatrixAdapter:
             df = df.reindex(columns=list(universe))
         if keep_ann:
             idx = df.index
-            df.index = pd.MultiIndex.from_arrays(
-                [idx, idx], names=["ann_date", "biz_date"]
-            )
+            df.index = pd.MultiIndex.from_arrays([idx, idx], names=["ann_date", "biz_date"])
         return df

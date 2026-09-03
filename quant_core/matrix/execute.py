@@ -17,7 +17,7 @@ from typing import Any
 
 import pandas as pd
 
-from quant_core.matrix.base import BaseMatrix, MatrixDependency
+from quant_core.matrix.base import BaseMatrix, MatrixDependency, MatrixFrameStream
 from quant_core.matrix.builder import MatrixBuilder
 from quant_core.matrix.matrix_query import MatrixAdapter
 from quant_core.matrix.meta_sync import md_meta_from_matrix_class
@@ -60,8 +60,32 @@ class MatrixBuildContext:
 
     def load_matrix(self, name: str, **kwargs: Any) -> pd.DataFrame:
         """读上游 matrix (source_normalized / factor 派生用)。"""
-        return MatrixAdapter(matrix_root=self.matrix_root, code_style=self.code_style).get_matrix(
-            name, **kwargs
+        return MatrixAdapter(matrix_root=self.matrix_root, code_style=self.code_style).get_matrix(name, **kwargs)
+
+    def iter_raw_batches(
+        self,
+        dep: MatrixDependency,
+        *,
+        loader: dict[str, Any] | None = None,
+        file_stems: tuple[str, ...] | list[str] | None = None,
+        batch_size: int = 100_000,
+    ):
+        """按 raw parquet batch 迭代，供大型事件 matrix 有界内存构建。"""
+        if dep.ref_type != "raw":
+            raise ValueError(f"iter_raw_batches 只接受 ref_type='raw' 依赖, 收到 {dep!r}")
+        from quant_core.matrix.raw_loader import iter_raw_frame_batches
+
+        build_spec = _raw_dep_to_build_spec(
+            dep,
+            loader=loader,
+            date_col="",
+            unique_key=(),
+        )
+        return iter_raw_frame_batches(
+            build_spec,
+            project_root=self.project_root,
+            file_stems=file_stems,
+            batch_size=batch_size,
         )
 
 
@@ -84,6 +108,24 @@ def execute_matrix(
     builder = builder or MatrixBuilder(ctx.matrix_root)
     incremental = ctx.since is not None
 
+    if isinstance(frame, MatrixFrameStream):
+        if incremental:
+            raise ValueError(f"{matrix_cls.__name__} 返回 MatrixFrameStream，当前只支持全量原子构建")
+        md_meta = md_meta_from_matrix_class(matrix_cls)
+        upstream = [dep.ref for dep in matrix_cls.definition().dependencies if dep.ref_type == "matrix"]
+        return [
+            Path(
+                builder.build_class_stream(
+                    frame_stream=frame,
+                    matrix_name=matrix_cls.matrix_name,
+                    md_meta=md_meta,
+                    owner_code=matrix_cls.owner_code or None,
+                    rebuild_hint=matrix_cls.rebuild_hint or None,
+                    upstream_matrices=upstream,
+                )
+            )
+        ]
+
     if frame is None:
         # 声明式 raw_direct: load raw → convert (form handler)
         build_spec = _raw_direct_build_spec(matrix_cls)
@@ -97,9 +139,7 @@ def execute_matrix(
             ann_col = str(fields_spec.get("ann_date_col") or date_col)
             if date_col and ann_col == date_col:
                 raw_start = ctx.since
-        raw_df = load_raw_frame(
-            build_spec, project_root=ctx.project_root, start=raw_start, require_files=True
-        )
+        raw_df = load_raw_frame(build_spec, project_root=ctx.project_root, start=raw_start, require_files=True)
         if incremental:
             from quant_core.matrix.form_handlers import HANDLERS
 
@@ -109,11 +149,7 @@ def execute_matrix(
             frames = fitted if isinstance(fitted, dict) else {matrix_cls.matrix_name: fitted}
             written: list[Path] = []
             for name, df in frames.items():
-                written.extend(
-                    builder.append_frame(
-                        matrix_df=df, matrix_name=name, md_meta=md_meta, since=ctx.since
-                    )
-                )
+                written.extend(builder.append_frame(matrix_df=df, matrix_name=name, md_meta=md_meta, since=ctx.since))
             return written
         paths = builder.build_from_raw(
             raw_df=raw_df,
@@ -129,9 +165,7 @@ def execute_matrix(
     elif isinstance(frame, pd.DataFrame):
         frames = {matrix_cls.matrix_name: frame}
     else:
-        raise TypeError(
-            f"{matrix_cls.__name__}.build() 必须返回 None / DataFrame / dict, 收到 {type(frame)}"
-        )
+        raise TypeError(f"{matrix_cls.__name__}.build() 必须返回 None / DataFrame / dict, 收到 {type(frame)}")
 
     defn = matrix_cls.definition()
     outputs_by_name = {out.matrix_name: out for out in defn.outputs}
@@ -151,11 +185,7 @@ def execute_matrix(
             md_meta["owner_code"] = matrix_cls.owner_code or md_meta.get("owner_code") or ""
             md_meta["rebuild_hint"] = matrix_cls.rebuild_hint or md_meta.get("rebuild_hint") or ""
             md_meta["upstream_matrices"] = upstream
-            paths.extend(
-                builder.append_frame(
-                    matrix_df=df, matrix_name=name, md_meta=md_meta, since=ctx.since
-                )
-            )
+            paths.extend(builder.append_frame(matrix_df=df, matrix_name=name, md_meta=md_meta, since=ctx.since))
             continue
         # matrix 无类型区分: 统一落盘 (temp 名按前缀路由; owner_code/rebuild_hint/upstream 有则带)
         path = builder.build_class_frame(

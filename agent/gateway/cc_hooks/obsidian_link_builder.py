@@ -7,8 +7,10 @@
 3. raw/ FIELD_INDEX: 添加导航 + 章节标题链接
 4. matrix/ .md: 添加上游 raw 链接
 5. 结构性文档: 更新交叉引用
+6. literature/ README: 添加回链导航
+7. --audit [N]: 只读审计 — 分目录 wiki-link 覆盖率 + 孤岛文档清单 (前 N 个, 默认 20)
 
-用法: .venv/bin/python3 agent/gateway/cc_hooks/obsidian_link_builder.py
+用法: .venv/bin/python3 agent/gateway/cc_hooks/obsidian_link_builder.py [--audit [N]]
 """
 
 from __future__ import annotations
@@ -527,9 +529,78 @@ def process_experience_entry(path: Path) -> bool:
     return True
 
 
+# ── 8. literature README ──
+
+def process_literature_readmes() -> int:
+    """literature 域内所有 README.md 补导航 (回链 literature/README 或 MOC)."""
+    count = 0
+    lit_root = VAULT_ROOT / "literature"
+    if not lit_root.exists():
+        return 0
+    for readme in sorted(lit_root.rglob("README.md")):
+        content = readme.read_text(encoding="utf-8")
+        if has_nav(content):
+            continue
+        rel = readme.relative_to(VAULT_ROOT)
+        if rel.parts == ("literature", "README.md"):
+            nav = "> 导航: [[MOC|← 数据总览]]"
+        else:
+            nav = "> 导航: [[literature/README|← 文献库]]"
+        lines = content.split("\n")
+        insert_after_heading(lines, nav)
+        readme.write_text("\n".join(lines), encoding="utf-8")
+        count += 1
+    return count
+
+
+# ── audit (只读) ──
+
+def audit() -> None:
+    """分目录统计 wiki-link 覆盖率与孤岛文档 (不含任何 [[ ]] 的 .md). 只读不写."""
+    import sys
+    from collections import defaultdict
+
+    stats: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    orphans: list[str] = []
+    for md in sorted(VAULT_ROOT.rglob("*.md")):
+        rel = str(md.relative_to(VAULT_ROOT))
+        if rel.startswith((".obsidian/", ".index/")):
+            continue
+        if "site-packages/" in rel or ".dist-info/" in rel or "node_modules/" in rel:
+            continue
+        top = rel.split("/", 1)[0] if "/" in rel else "(root)"
+        # 内容语料正文 (gangtise/weibo 文章) 按设计不带 wiki-link, 单独统计
+        group = top
+        if "/articles/" in rel or rel.startswith(("literature/docs/gangtise/", "literature/gangtise/files/")):
+            group = f"{top}(内容语料)"
+        has_link = "[[" in md.read_text(encoding="utf-8", errors="replace")
+        stats[group][0] += int(has_link)
+        stats[group][1] += 1
+        if not has_link and "(内容语料)" not in group:
+            orphans.append(rel)
+
+    print(f"{'目录':<24} {'含[[]]':>8} {'总数':>8} {'覆盖率':>8}")
+    for group in sorted(stats):
+        linked, total = stats[group]
+        pct = linked / total * 100 if total else 0
+        print(f"{group:<24} {linked:>8} {total:>8} {pct:>7.1f}%")
+    print(f"\n孤岛文档 (结构性, 不含任何 [[]]): {len(orphans)}")
+    show = int(sys.argv[sys.argv.index("--audit") + 1]) if len(sys.argv) > sys.argv.index("--audit") + 1 and sys.argv[sys.argv.index("--audit") + 1].isdigit() else 20
+    for rel in orphans[:show]:
+        print(f"  {rel}")
+    if len(orphans) > show:
+        print(f"  ... 其余 {len(orphans) - show} 个 (audit N 显示更多)")
+
+
 # ── main ──
 
 def main():
+    import sys
+
+    if "--audit" in sys.argv:
+        audit()
+        return
+
     stats = {
         "raw_dataset": 0, "raw_source": 0, "field_index": 0,
         "matrix": 0, "structural": 0, "skipped": 0,
@@ -618,6 +689,9 @@ def main():
             print(f"  ⚠ {entry}: {e}")
     stats["experience_entries"] = exp_count
 
+    print("处理 literature README...")
+    stats["literature"] = process_literature_readmes()
+
     total = sum(v for k, v in stats.items() if k != "skipped")
     print(f"\n{'='*50}")
     print("完成 wiki-link 转换:")
@@ -627,6 +701,7 @@ def main():
     print(f"  matrix .md:         {stats['matrix']}")
     print(f"  结构性文档:          {stats['structural']}")
     print(f"  经验条目:            {stats.get('experience_entries', 0)}")
+    print(f"  literature README:  {stats.get('literature', 0)}")
     print(f"  跳过 (auto-gen):    {stats['skipped']}")
     print(f"  总计变更:            {total}")
 

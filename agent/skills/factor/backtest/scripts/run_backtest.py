@@ -11,6 +11,7 @@ such as ``raw/`` and ``neutralized_industry_size/`` under each factor.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import subprocess
@@ -136,6 +137,39 @@ def _append_progress_event(round_dir: Path, payload: dict[str, Any]) -> None:
         f.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_explicit_target_universe(path: Path, score: pd.DataFrame) -> pd.DataFrame:
+    source = path.expanduser().resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"target universe file不存在: {source}")
+    frame = pd.read_parquet(source)
+    if isinstance(frame.index, pd.MultiIndex):
+        raise ValueError("target universe file必须是单层交易日索引")
+    frame.index = pd.DatetimeIndex(pd.to_datetime(frame.index)).normalize()
+    frame.columns = pd.Index(map(str, frame.columns))
+    if frame.index.has_duplicates or frame.columns.has_duplicates:
+        raise ValueError("target universe file日期或股票列重复")
+    missing_dates = pd.DatetimeIndex(score.index).normalize().difference(frame.index)
+    missing_columns = pd.Index(map(str, score.columns)).difference(frame.columns)
+    if len(missing_dates) or len(missing_columns):
+        raise ValueError(
+            "target universe file无法覆盖score："
+            f"missing_dates={missing_dates[:3].tolist()}, missing_columns={missing_columns[:3].tolist()}"
+        )
+    aligned = frame.reindex(index=pd.DatetimeIndex(score.index).normalize(), columns=score.columns)
+    numeric = aligned.apply(pd.to_numeric, errors="coerce")
+    if numeric.isna().any().any() or not np.isin(numeric.to_numpy(), (0, 1, False, True)).all():
+        raise ValueError("target universe file必须是完整0/1或bool矩阵")
+    return numeric.astype(bool)
+
+
 def _safe_name(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in value)
 
@@ -170,6 +204,8 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         cmd.extend(["--factor-name", args.factor_name])
     if args.backtest_branches:
         cmd.extend(["--backtest-branches", args.backtest_branches])
+    if args.target_universe_file:
+        cmd.extend(["--target-universe-file", args.target_universe_file])
     if args.skip_existing:
         cmd.append("--skip-existing")
     for name, flag in (
@@ -859,6 +895,7 @@ def _run_one_backtest(
     bt_params,
     runtime_params,
     branch_mode: str,
+    target_universe_path: Path | None = None,
 ) -> list[dict[str, Any]]:
     code = factor_dir.name
     _info(f"backtest {code}")
@@ -870,13 +907,16 @@ def _run_one_backtest(
     score = pd.read_parquet(factor_dir / "score.parquet")
     score.index = pd.to_datetime(score.index)
     has_valid_score = bool(score.notna().any().any())
-    target_universe = _target_universe_frame(
-        runner,
-        cls=cls,
-        factor_code=code,
-        universe=bt_params.universe,
-        score=score,
-    )
+    if target_universe_path is not None:
+        target_universe = _load_explicit_target_universe(target_universe_path, score)
+    else:
+        target_universe = _target_universe_frame(
+            runner,
+            cls=cls,
+            factor_code=code,
+            universe=bt_params.universe,
+            score=score,
+        )
     rows: list[dict[str, Any]] = []
     for branch, branch_params in _branch_param_sets(bt_params, branch_mode):
         output_dir = factor_dir if branch == "single" else factor_dir / branch
@@ -904,6 +944,10 @@ def _run_one_backtest(
         runtime_payload = runtime_params.to_dict()
         runtime_payload["factor_code"] = code
         runtime_payload["backtest_branch"] = branch
+        if target_universe_path is not None:
+            target_source = target_universe_path.expanduser().resolve()
+            runtime_payload["target_universe_file"] = str(target_source)
+            runtime_payload["target_universe_sha256"] = _sha256(target_source)
         (output_dir / "runtime_inputs.json").write_text(
             json.dumps(runtime_payload, ensure_ascii=False, indent=2, default=str),
             encoding="utf-8",
@@ -1086,6 +1130,11 @@ def main() -> int:
         help="single=旧式根目录产物; raw-neutralized=在每个 factor 下写 raw/ 和 neutralized_industry_size/ 两套回测产物",
     )
     parser.add_argument("--no-round-metadata", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--target-universe-file",
+        default="",
+        help="显式date×symbol 0/1 parquet；优先于SPEC universe resolver并记录SHA256",
+    )
     _add_common_overrides(parser)
     args = parser.parse_args()
 
@@ -1141,6 +1190,9 @@ def main() -> int:
                 bt_params=bt_params,
                 runtime_params=runtime_params,
                 branch_mode=args.backtest_branches,
+                target_universe_path=(
+                    Path(args.target_universe_file) if args.target_universe_file else None
+                ),
             ))
 
     if args.no_round_metadata:
