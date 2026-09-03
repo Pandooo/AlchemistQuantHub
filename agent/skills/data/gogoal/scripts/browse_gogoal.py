@@ -22,7 +22,7 @@ from pathlib import Path
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]
 CACHE_DIR = Path(__file__).resolve().parent.parent / "references" / "_raw"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 

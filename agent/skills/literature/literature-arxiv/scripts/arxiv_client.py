@@ -39,8 +39,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-# AQH 项目根: agent/skills/literature/literature-arxiv/scripts/arxiv_client.py -> parents[4]
-_PROJECT_ROOT = Path(__file__).resolve().parents[4]
+# AQH 项目根: agent/skills/literature/literature-arxiv/scripts/arxiv_client.py -> parents[5]
+_PROJECT_ROOT = Path(__file__).resolve().parents[5]
 _LIT_ROOT = _PROJECT_ROOT / ".data" / "literature"
 _CATALOG_DIR = _LIT_ROOT / "catalog" / "arxiv"
 _DOCS_DIR = _LIT_ROOT / "docs" / "arxiv"

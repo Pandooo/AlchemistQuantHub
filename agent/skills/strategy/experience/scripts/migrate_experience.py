@@ -23,8 +23,8 @@ from datetime import datetime
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[3]
-EXP_DIR = ROOT / ".experience"
+ROOT = Path(__file__).resolve().parents[5]
+EXP_DIR = ROOT / ".data" / "experience"
 MASTER_PATH = EXP_DIR / "EXPERIENCE.md"
 OLD_NOTES_1 = EXP_DIR / "experience_notes"  # bootstrap 脚本旧路径
 OLD_NOTES_2 = EXP_DIR / "notes"  # SKILL.md 文档路径
