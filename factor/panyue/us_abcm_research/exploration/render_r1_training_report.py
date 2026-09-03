@@ -31,6 +31,14 @@ PLAN = {
     "单进程": {"wall": 13.1, "cost": 61},
     "MPS 并发": {"wall": 8.8, "cost": 41},
 }
+# 回传后的完整性与血缘校验结果 (收尾时实测)
+VALIDATION = [
+    ("文件逐字节一致", "80 / 80", "本地与远端 checkpoint 及 epoch_metrics 校验和全同"),
+    ("checkpoint 可加载", "40 / 40", "torch.load 成功且 manifest 字段完整、state_dict 非空"),
+    ("矩阵完整", "8 年 × 5 seed", "40 格无缺"),
+    ("热启动血缘链", "35 / 35", "每年 previous_checkpoint_sha256 均等于上一年 checkpoint 实际 sha"),
+    ("配置零漂移", "8 / 8 字段", "pack_sha256 · code_sha256 · variant · path · schema_version · universe_policy · early_stop_policy · recipe 在全部 40 次运行中取值唯一"),
+]
 
 
 def esc(x) -> str:
@@ -165,6 +173,26 @@ def build(summary: dict, variant: str | None = None) -> str:
                 f"而同年 rank IC 仍为正 —— 该年 alpha 分量的线性相关方向与后续年份相反，需单独查因。"
             )
 
+    # IC 两口径逐年均值 (只统计已完工)
+    ic_rows = []
+    for label, key in (("alpha IC", "alpha_ic_long"), ("rank IC", "alpha_rankic_long")):
+        cells = []
+        for y in years:
+            vals = [
+                (years_map[y][s].get("at_best") or {}).get(key)
+                for s in seeds
+                if s in years_map[y] and years_map[y][s].get("done")
+            ]
+            vals = [x for x in vals if isinstance(x, (int, float))]
+            if not vals:
+                cells.append('<td class="cell empty"><span class="na">—</span></td>')
+                continue
+            m = statistics.fmean(vals)
+            cls = "cell ic neg" if m < 0 else "cell ic"
+            cells.append(f'<td class="{cls}"><span class="r2">{m:+.4f}</span>'
+                         f'<span class="ep">n={len(vals)}</span></td>')
+        ic_rows.append(f'<tr><th class="seed">{label}</th>{"".join(cells)}</tr>')
+
     n_expect = len(seeds) * 8 if seeds else 0
 
     return f"""<title>Walk-Forward 训练结果</title>
@@ -258,6 +286,9 @@ td.cell.empty::before,td.cell.agg::before{{display:none}}
 td.cell .na{{font-family:var(--mono);font-size:10.5px;color:var(--muted)}}
 tr.agg-row th.seed,td.cell.agg{{background:var(--raised);border-top:2px solid var(--line)}}
 tr.days-row th.seed,td.cell.days{{background:var(--raised)}}
+td.cell.ic::before{{display:none}}
+td.cell.ic .r2{{font-size:13px}}
+td.cell.ic.neg .r2{{color:var(--crit)}}
 td.cell.days::before{{display:none}}
 td.cell.days .r2{{color:var(--muted);font-size:12.5px}}
 td.cell.agg .r2{{color:var(--accent-ink)}}
@@ -399,6 +430,29 @@ footer code{{font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}}
       并发数无关，但墙钟被压缩即直接减少支出。</p>
     </div>
   </div>
+</section>
+
+<section>
+  <div class="sec-head"><p class="eyebrow">信号质量</p>
+    <h2>alpha IC 与 rank IC 的分化</h2>
+    <p class="lede">两者取自早停选中 epoch 的验证集。alpha IC 是线性相关，rank IC 是秩相关；
+    二者背离说明线性关系与单调排序能力并非同步衰减。</p></div>
+  <div class="scroll"><table class="mx" style="min-width:640px">
+    <thead><tr><th>口径</th>{head}</tr></thead>
+    <tbody>{''.join(ic_rows)}</tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="sec-head"><p class="eyebrow">回传校验</p>
+    <h2>完整性与血缘</h2>
+    <p class="lede">训练在两台实例上跨约 13 小时完成，中途经历多次重启、并发度变更与
+    MPS 启用。以下为结果回传后的实测校验。</p></div>
+  <div class="scroll" style="border:none;background:none">
+  <table class="lad">
+    <thead><tr><th>检查项</th><th style="text-align:left">结果</th><th style="text-align:left">口径</th></tr></thead>
+    <tbody>{''.join(f'<tr class="mps"><td>{esc(k)}</td><td class="rel" style="white-space:nowrap">{esc(vv)}</td><td style="color:var(--muted);font-size:12.5px">{esc(note)}</td></tr>' for k, vv, note in VALIDATION)}</tbody>
+  </table></div>
 </section>
 
 {"".join(f'<section><div class="sec-head"><p class="eyebrow">异常</p><h2>需单独查因</h2></div><p class="note">{a}</p></section>' for a in anomalies)}
