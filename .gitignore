@@ -49,6 +49,9 @@ agent/skills/data/**/references/**/*.json
 # 数据源认证态 (cookies / tokens), 任何 *.json 含敏感信息
 agent/skills/data/**/.auth_state.json
 agent/skills/data/**/.session.json
+# 浏览器驱动型 skill 的运行态: 真实 Chrome profile (含登录 session cookie) + 截图
+agent/skills/data/**/.chrome_profile/
+agent/skills/data/**/screenshots/
 
 # 事实源 .data/ — 全量 gitignored (2026-06-10 起 .md 文档退出 git, 治理随数据池走 oss_sync / aqh data pull)
 .data/
@@ -137,6 +140,10 @@ agent/skills/data/gangtise-*/scripts/.authorization
 
 # MAC Oracle 独立导出凭据（仅 example 模板入库）
 agent/skills/data/mkt/scripts/mac_export_config.json
+
+# 聚源 (gild) Oracle 远端导出凭据（仅 example 模板入库）
+# 数据字典账号凭据走 config/settings.yaml 的 data_sources.gild, 已由上方规则排除
+agent/skills/data/gild/scripts/gild_export_config.json
 
 # 合并冲突残留
 *.orig

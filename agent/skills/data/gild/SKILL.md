@@ -220,7 +220,18 @@ print(f'STIB 行: {stib.sum()} / {len(df)}')
 .venv/bin/python3 agent/skills/data/gild/scripts/browse_gildata.py search --keyword "关键词"
 ```
 
-数据字典网站: https://dd.gildata.com/ (用户名: nfjjsjk05, 密码: gildata@123)
+数据字典网站: https://dd.gildata.com/ — **凭据不入 git**, 首次使用需在 `config/settings.yaml` (已被 .gitignore 排除) 配置:
+
+```yaml
+data_sources:
+  gild:
+    dict_username: "<数据字典用户名>"
+    dict_password: "<数据字典密码>"
+```
+
+模板见 `config/settings.example.yaml` 的 `data_sources.gild` 段; 也可用环境变量
+`AQH__DATA_SOURCES__GILD__DICT_USERNAME` / `AQH__DATA_SOURCES__GILD__DICT_PASSWORD` 覆盖。
+未配置时 `browse_gildata.py` 会直接报错并打印配置指引。
 
 #### ⚠️ 探索注意事项
 
@@ -277,6 +288,7 @@ print(f'STIB 行: {stib.sum()} / {len(df)}')
 agent/skills/data/gild/scripts/
 ├── browse_gildata.py          数据字典探索 (本地执行)
 ├── gild_export.py        ★    远端导出脚本 (自包含, cp 到 Oracle 环境执行)
+├── gild_export_config.example.json  Oracle 凭据模板 (实配 gild_export_config.json 不入 git)
 ├── gild_import.py              本地导入: 拼接分片→解压→校验→归档
 ├── gild_merge_incr.py          增量合并 (incr.parquet → 年度 parquet)
 ├── merge_adj_factor.py        adj_factor 特殊合并工具 (本地执行)
@@ -294,6 +306,13 @@ agent/skills/data/gild/scripts/
 # 在远端环境 (Oracle 可达, 已安装 oracledb / sqlalchemy / pandas / pyarrow):
 cp <AQH>/agent/skills/data/gild/scripts/gild_export.py ~/gild_workspace/
 cd ~/gild_workspace/
+
+# 首次: 配置 Oracle 凭据 (脚本内不再硬编码; --list/--dry-run 不需要凭据)
+cp <AQH>/agent/skills/data/gild/scripts/gild_export_config.example.json ./gild_export_config.json
+vi gild_export_config.json && chmod 600 gild_export_config.json   # 填 user/password/host/service_name
+# 或走环境变量: export GILD_ORACLE_USER=... GILD_ORACLE_PASSWORD=... GILD_ORACLE_HOST=... GILD_ORACLE_SERVICE_NAME=...
+# 或单次指定:   python3 gild_export.py --conn-str 'oracle+oracledb://...' --only bs
+
 python3 gild_export.py --list                                     # 查看所有数据集
 python3 gild_export.py --only bs is cf valuation_1d stock_quote_1d  # 全量指定集合
 python3 gild_export.py --only stock_quote_1d --year-start 2026    # 指定年份
@@ -325,6 +344,10 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
    <osascript 命令上面那行>
 
 2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 gild_export.py (177KB, 含 STIB 合并)
+
+2b. 远端首次运行前配好 Oracle 凭据 (脚本已不含明文凭据):
+   同目录放 gild_export_config.json (模板 gild_export_config.example.json),
+   或 export GILD_ORACLE_USER / GILD_ORACLE_PASSWORD / GILD_ORACLE_HOST / GILD_ORACLE_SERVICE_NAME
 
 3. 在远端环境跑:
    python3 gild_export.py -i 30 --only <数据集列表>

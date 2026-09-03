@@ -73,6 +73,12 @@ data_sources:
     enabled: false
     base_url: ""
     token_env: GILD_TOKEN
+    # 数据字典 (https://dd.gildata.com/) 账号 — browse_gildata.py 用;
+    # 真实凭据只写 settings.yaml 或环境变量 AQH__DATA_SOURCES__GILD__DICT_{USERNAME,PASSWORD}
+    dict_username: ""
+    dict_password: ""
+    # 落地 Oracle 库凭据不在此处: gild_export.py 是自包含远端脚本, 走
+    # agent/skills/data/gild/scripts/gild_export_config.json (见同目录 .example)
   ricequant:
     enabled: false
     license_env: RQDATA_LICENSE
