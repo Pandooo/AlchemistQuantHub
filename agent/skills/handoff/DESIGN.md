@@ -8,9 +8,16 @@
 
 ## 1. 背景与目标
 
-research 目录 (`factor/<author>/<name>/`、`strategy/<author>/<cat>/<name>/`) 被整体 gitignore
-(`.gitignore` 的 `factor/*` / `strategy/*`)，这是正确的 — rounds 计算产物非常重，不应入 git。
-但代价是 **研究无法通过 git 分享给同事**。
+research 目录 (`factor/<author>/<name>/`、`strategy/<author>/<cat>/<name>/`) 原被整体
+gitignore (`.gitignore` 的 `factor/*` / `strategy/*`)，代价是 **研究无法通过 git 分享给
+同事** —— 这是本 skill 对最初立项的动机。
+
+> **2026-09-03 修订**: gitignore 策略已改为「文档型入 git、运行产物排除」——
+> `.py` `.md` `.sh` `.yaml` `.yml` 与 `manifest.json` 入库，`parquet` / `pt` / `npz` /
+> `png` / `csv` / `jsonl` / `log` / `html` 与逐轮 `json` 仍排除 (rounds 计算产物非常重，
+> 这部分不入 git 的判断依然成立)。因此本 skill 的定位收窄但未失效: SPEC 与代码同事可
+> 直接 pull，**仍需 handoff 交付的是 matrix 数据依赖、运行产物、`ops/<user>` 个人算子，
+> 以及带校验和与区间声明的自描述快照**。下文按最初动机撰写的表述请照此理解。
 
 目标：提供一对标准 skill —
 
