@@ -577,12 +577,13 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere}}
 <section class="panel"><h2>正股与市值口径</h2>
 <p><code>{universe_json}</code></p><p><code>{weighting_json}</code></p>
 <table><tbody>
-<tr><td>原始价格轴</td><td>{universe.get('source_symbols','—')}</td></tr>
-<tr><td>明确普通股非 ADR</td><td>{universe.get('confirmed_primary_common_non_adr','—')}</td></tr>
-<tr><td>非普通证券</td><td>{universe.get('explicit_non_common','—')}</td></tr>
-<tr><td>身份未知</td><td>{universe.get('unknown_identity','—')}</td></tr>
+<tr><td>输入价格轴</td><td>{universe.get('source_symbols','—')}</td></tr>
+<tr><td>matrix 可建模池总数</td><td>{universe.get('pool_symbols_total','—')}</td></tr>
+<tr><td>池外剔除</td><td>{universe.get('off_pool_dropped','—')}</td></tr>
+<tr><td>universe 事实源</td><td>{universe.get('universe_source_matrix','—')}</td></tr>
 <tr><td>最终 pack 正股</td><td>{pack['symbol_count']}</td></tr>
-<tr><td>身份支持 stock-days</td><td>{interval.get('supported_stock_days','—')}</td></tr>
+<tr><td>支持区间 stock-days</td><td>{interval.get('supported_stock_days','—')}</td></tr>
+<tr><td>支持区间事实源</td><td>{interval.get('support_source_matrix','—')}</td></tr>
 </tbody></table></section>
 
 <section class="panel"><h2>逐 epoch 明细</h2><div class="scroll">

@@ -239,8 +239,8 @@ PREFLIGHT_THROUGH = pd.Timestamp("2026-08-25")
 # SPEC 0.3.36: 基线 universe 由"清洗价格全集"收窄为可建模池 (身份轴无条件生效),
 # pack 内容与 provenance 结构随之改变 -> 升 10, 拒绝旧口径 pack/checkpoint 被静默复用。
 # MARKET_CAP_* 维持 9: 该分支本就走身份轴, universe 与 payload 结构均未变。
-BASE_PACK_SCHEMA_VERSION = 10
-BASE_CHECKPOINT_SCHEMA_VERSION = 10
+BASE_PACK_SCHEMA_VERSION = 11        # 0.3.38: universe 改 matrix 池投影
+BASE_CHECKPOINT_SCHEMA_VERSION = 11  # 0.3.38: 同上
 MARKET_CAP_PACK_SCHEMA_VERSION = 9
 MARKET_CAP_CHECKPOINT_SCHEMA_VERSION = 9
 PACK_SCHEMA_VERSION = BASE_PACK_SCHEMA_VERSION
@@ -654,9 +654,27 @@ def _pack_content_sha256(payload: dict) -> str:
     return digest.hexdigest()
 
 
+# SPEC 0.3.37: 四价是清洗**名义**价, 复权因子单列 —— 两者都是物理输入, 都进数据门。
 DYNAMIC_MATRIX_NAMES = (
     FM.MX_OPEN, FM.MX_HIGH, FM.MX_LOW, FM.MX_CLOSE, FM.MX_VOLUME,
+    FM.MX_TOTAL_RETURN_ADJ_FACTOR,
 )
+
+
+def _total_return_adjusted(
+    name: str, adj_factor: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """清洗名义价 x 全收益复权因子 (SPEC 0.3.37 起复权在消费层做)。
+
+    与退役的预复权 matrix `..._{o,h,l,c}_total_return_adj` 数值等价 —— 因子本身已含
+    幅度上限置空, 乘出来自带同一掩码。任何要算收益的地方 (KNN parity / pack / 标签)
+    都必须走本函数, 直接用名义价会把拆股跳变当成真实收益。
+    """
+    nominal = _load_wide(name)
+    factor = adj_factor if adj_factor is not None else _load_wide(
+        FM.MX_TOTAL_RETURN_ADJ_FACTOR
+    )
+    return nominal * factor.reindex(index=nominal.index, columns=nominal.columns)
 
 
 def _legacy_matrix_bounds(path: Path) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
@@ -813,89 +831,83 @@ def _latest_static_series(frame: pd.DataFrame, *, label: str) -> pd.Series:
 def _common_stock_symbol_axis(
     source_symbols: list[str],
 ) -> tuple[list[str], dict[str, object]]:
-    """当前快照正股门：1 才保留，0/NaN 与缺 listedDate 均 fail-closed。"""
-    common_frame = _load_wide(FM.MX_PRIMARY_COMMON_NON_ADR)
-    listed_frame = _load_wide(FM.MX_SECURITY_LISTED)
-    common = pd.to_numeric(
-        _latest_static_series(common_frame, label="primary common non-ADR"),
-        errors="coerce",
-    ).reindex(source_symbols)
-    listed = pd.to_datetime(
-        _latest_static_series(listed_frame, label="listed date").reindex(
-            source_symbols
-        ),
-        errors="coerce",
+    """SPEC 0.3.38: 股票轴 = matrix 池成员轴, factor 侧不再自行判定身份。
+
+    universe 职能已整体下沉 matrix 层 (`fmp_us_security_static_is_modelable`, 池 =
+    身份轴==1 ∩ 有 listedDate ∩ 支持区间内至少一根清洗价格 bar)。本函数只做「取池 ∩
+    数据列」并留下审计, 不再复算 SPAC/ADR/流动性/listedDate 判据 —— 复算既会与 matrix
+    层漂移, 也违反 P2「一个事实一个源」。
+
+    0.3.36 曾把这里的判定从 market-cap 谓词解耦使其对基线生效; 0.3.38 让判定本身退出。
+    """
+    modelable = _load_wide(FM.MX_IS_MODELABLE)
+    flag = pd.to_numeric(
+        _latest_static_series(modelable, label="is_modelable"), errors="coerce"
     )
-    excluded = set(FM.research_excluded_symbols_present(source_symbols))
-    confirmed = common.eq(1.0)
-    selected = [
-        symbol for symbol in source_symbols
-        if symbol not in excluded
-        and bool(confirmed.get(symbol, False))
-        and pd.notna(listed.get(symbol))
-    ]
+    pool = set(flag.index[flag.eq(1.0)].astype(str))
+    selected = [symbol for symbol in source_symbols if str(symbol) in pool]
+    off_pool = [symbol for symbol in source_symbols if str(symbol) not in pool]
     audit = {
         "source_symbols": int(len(source_symbols)),
-        "confirmed_primary_common_non_adr": int(confirmed.sum()),
-        "explicit_non_common": int(common.eq(0.0).sum()),
-        "unknown_identity": int(common.isna().sum()),
-        "missing_listed_date": int(listed.isna().sum()),
-        "research_excluded_observed": sorted(excluded),
+        "pool_symbols_total": int(flag.eq(1.0).sum()),
         "selected_symbols": int(len(selected)),
+        "off_pool_dropped": int(len(off_pool)),
+        "off_pool_sample": [str(x) for x in off_pool[:10]],
+        "universe_source_matrix": FM.MX_IS_MODELABLE,
+        "universe_policy": "spec_0338_matrix_pool_projection",
+        # 0.3.35 起 research 层 538 清单已退役, 此处恒空; 保留键以兼容既有 provenance 读取
+        "research_excluded_observed": [],
         "identity_snapshot_date": str(
-            pd.Timestamp(common_frame.index[-1]).date()
+            pd.Timestamp(modelable.index[-1]).date()
         ),
         "point_in_time": False,
     }
     if len(selected) < FM.MIN_CROSS_SECTION:
-        raise ValueError(f"普通股股票轴过小: {audit}")
+        raise ValueError(f"池内股票轴过小: {audit}")
+    if off_pool:
+        # 数据列本应已是池层产出 (columns == 池), 出现池外列说明消费了中间层 matrix
+        _log(
+            f"SPEC 0.3.38 警告: 输入含 {len(off_pool)} 个池外 symbol, "
+            f"应确认已消费 *_mdl_* 池层而非 *_clean_* 中间层; 样例={off_pool[:10]}"
+        )
     return selected, audit
 
 
 def _current_identity_support(
     dates: pd.DatetimeIndex, symbols: list[str],
 ) -> tuple[np.ndarray, dict[str, object]]:
-    listed_frame = _load_wide(FM.MX_SECURITY_LISTED)
-    delisted_frame = _load_wide(FM.MX_SECURITY_DELISTED)
-    listed = pd.to_datetime(
-        _latest_static_series(listed_frame, label="listed date").reindex(symbols),
-        errors="coerce",
-    )
-    delisted = pd.to_datetime(
-        _latest_static_series(
-            delisted_frame, label="delisted date"
-        ).reindex(symbols),
-        errors="coerce",
-    )
-    listed_values = listed.to_numpy(dtype="datetime64[ns]")
-    delisted_values = delisted.to_numpy(dtype="datetime64[ns]")
-    date_values = dates.to_numpy(dtype="datetime64[ns]")[:, None]
-    support = (
-        ~np.isnat(listed_values)[None, :]
-        & (date_values >= listed_values[None, :])
-        & (
-            np.isnat(delisted_values)[None, :]
-            | (date_values <= delisted_values[None, :])
-        )
-    )
-    identity_days = int(support.sum())
-    # SPEC 0.3.32 §S2: 美股常规样本池, 逐日施加于身份支持区间之上。
-    # 价格门用 nominal (as-traded) 收盘价 —— 复权价会放过绝大多数尺度异常标的。
-    # SPEC 0.3.34: S2 门 (nominal>$5 & cap>$2亿) 已撤销 —— 压制微盘的职能移交 rank 早停标签,
-    # 且原门是与收益相关的内生筛选、逐日进出致"残缺语义"。此处只留身份支持区间。
+    """SPEC 0.3.38: 支持区间直接读 matrix 池层掩码, 不再由 factor 侧现算。
+
+    `fmp_us_acs_eod_mdl_1d_is_active` 是 `[max(listedDate, 轴起点), delistedDate]` 的
+    物化载体, 与池层四价/成交量的 NaN 边界同源 —— 这正是「每只标的有效期一致」这条
+    契约的事实源。原先在此处用 listed/delisted 静态轴现算, 与 matrix 层是两套实现,
+    任何一侧改动都会静默漂移。
+
+    SPEC 0.3.34: S2 门 (nominal>$5 & cap>$2亿) 已撤销 —— 压制微盘的职能移交 rank 早停
+    标签, 且原门是与收益相关的内生筛选、逐日进出致"残缺语义"。此处只留支持区间。
+    """
+    active = _load_wide(FM.MX_IS_ACTIVE).reindex(index=dates, columns=symbols)
+    values = active.to_numpy(dtype="float64")
+    support = np.isfinite(values) & (values > 0.5)
+    missing_cols = [s for s in symbols if s not in active.columns]
     audit = {
-        "listed_date_missing": int(listed.isna().sum()),
-        "delisted_date_present": int(delisted.notna().sum()),
-        "identity_only_stock_days": identity_days,
+        "support_source_matrix": FM.MX_IS_ACTIVE,
         "supported_stock_days": int(support.sum()),
         "total_stock_days": int(support.size),
+        "identity_only_stock_days": int(support.sum()),
+        "symbols_missing_in_support_matrix": int(len(missing_cols)),
         "universe_screen": {
-            "policy": "spec_0334_s2_gate_withdrawn",
-            "reason": "rank_cdf early-stop label subsumes microcap suppression; "
-                      "per-day price/cap gate was return-correlated endogenous selection",
+            "policy": "spec_0338_matrix_pool_support_interval",
+            "reason": "listed/delisted 支持区间由 matrix 池层统一施加; "
+                      "factor 侧不再复算, 避免两套实现漂移",
         },
         "point_in_time": False,
     }
+    if missing_cols:
+        raise ValueError(
+            f"{FM.MX_IS_ACTIVE} 缺 {len(missing_cols)} 个 symbol 列 "
+            f"(样例 {missing_cols[:10]}); 股票轴与池层不一致"
+        )
     return support.astype(bool), audit
 
 
@@ -1029,7 +1041,7 @@ def cmd_knn_parity(args) -> int:
     cmd_data_preflight(args)
     if not torch.cuda.is_available():
         raise RuntimeError("knn-parity 必须在 CUDA 机器运行")
-    close = _load_wide(FM.MX_CLOSE)
+    close = _total_return_adjusted(FM.MX_CLOSE)   # SPEC 0.3.37: parity 必须用复权价
     source_symbols = [str(value) for value in close.columns]
     # SPEC 0.3.36: universe 全局统一为可建模池, 基线不再走恒等的
     # filter_research_symbols (538 清单退役后它不剔任何 symbol)。
@@ -1071,11 +1083,13 @@ def cmd_build_pack(args) -> int:
     """Build a fresh path-specific pack; v0.3.29 adds NON_PIT identity/cap arrays."""
     cmd_data_preflight(args)
     _log(f"build-pack path={PATH_NAME} -> {PACK_PATH}")
-    open_frame = _load_wide(FM.MX_OPEN)
-    high_frame = _load_wide(FM.MX_HIGH)
-    low_frame = _load_wide(FM.MX_LOW)
-    close_frame = _load_wide(FM.MX_CLOSE)
-    volume_frame = _load_wide(FM.MX_VOLUME)
+    # SPEC 0.3.37: matrix 只出清洗名义价与复权因子两个事实, 复权在此处做。
+    adj_factor_frame = _load_wide(FM.MX_TOTAL_RETURN_ADJ_FACTOR)
+    open_frame = _total_return_adjusted(FM.MX_OPEN, adj_factor_frame)
+    high_frame = _total_return_adjusted(FM.MX_HIGH, adj_factor_frame)
+    low_frame = _total_return_adjusted(FM.MX_LOW, adj_factor_frame)
+    close_frame = _total_return_adjusted(FM.MX_CLOSE, adj_factor_frame)
+    volume_frame = _load_wide(FM.MX_VOLUME)   # 成交量不复权 (SPEC §3 volume_repr)
 
     dates = close_frame.index[close_frame.index >= pd.Timestamp("2006-01-01")]
     if args.end:
@@ -1120,7 +1134,7 @@ def cmd_build_pack(args) -> int:
     for array in (open_arr, high_arr, low_arr, close_arr, volume_arr):
         array[~identity_support] = np.nan
     _log(
-        f"SPEC 0.3.36 universe: {universe_audit}; "
+        f"SPEC 0.3.38 universe (matrix 池投影): {universe_audit}; "
         f"interval={identity_interval_audit}"
     )
     market_cap_arr: np.ndarray | None = None

@@ -46,11 +46,14 @@ def _load_research_exclusions() -> tuple[str, ...]:
 
     原 538 只硬编码清单实测 286 只 (53.2%) 名义价完全干净 (AIG/ABEO/AAIC 等) ——
     判据把市值层错误 (provider 的 10^k 尺度错位) 与价格层错误混在了一张表。
-    职能已上移 matrix 层的有原则判据:
-      身份层 fmp_us_security_static_is_primary_common_non_adr_clean
-             剔 SPAC (industry=="Shell Companies") / ADR / 不流动
-      bar 层 fmp_us_acs_eod_clean_1d_*
-             剔 pre-listed / 垃圾极小价 / 孤立尖峰 / 拼接接缝 / 改名重复
+    职能已上移 matrix 层的有原则判据 (SPEC 0.3.38 三层):
+      bar 层  fmp_us_acs_eod_clean_1d_*  (中间层, 全轴 7,659 列)
+              剔 pre-listed / 垃圾极小价 / 孤立尖峰 / 拼接接缝 / 改名重复
+      身份层  fmp_us_security_static_is_primary_common_non_adr_clean (中间层)
+              剔 SPAC (industry=="Shell Companies") / ADR / 不流动
+      池投影层 fmp_us_acs_eod_mdl_1d_* (**本 factor 的消费入口**, 6,053 列)
+              = 身份轴==1 ∩ 有 listedDate ∩ 支持区间内有 bar, 再统一施加
+                [max(listedDate, 轴起点), delistedDate] 支持区间
     双层排除会对那 286 只二次误剔, 所以这里不再叠加。
     """
     return ()
@@ -204,16 +207,27 @@ def validate_feature_panel_contract(fields_arr: np.ndarray) -> None:
 # ── FMP matrix 名 (SPEC §5 数据合约) ──────────────────────────────────────────
 # SPEC 0.3.35: 迁移到自建清洗链。旧的 *_cash_total_return_adj 继承 provider 的 full
 # close 复权判断, 实测与自建事件因子在 428 只证券上矛盾 (318 只从未被排除清单发现)。
-MX_HIGH = "fmp_us_acs_eod_clean_1d_high_total_return_adj"
-MX_OPEN = "fmp_us_acs_eod_clean_1d_open_total_return_adj"
-MX_LOW = "fmp_us_acs_eod_clean_1d_low_total_return_adj"
-MX_CLOSE = "fmp_us_acs_eod_clean_1d_close_total_return_adj"
-MX_VOLUME = "fmp_us_acs_eod_clean_1d_volume"
-MX_LISTED = "fmp_us_acs_info_static_listed_date"  # legacy compatibility
+# SPEC 0.3.37: matrix 只出事实 —— 四价改指**清洗名义价**, 复权由 build-pack 用
+# MX_TOTAL_RETURN_ADJ_FACTOR 现算 (`名义价 x 因子`), 与旧的预复权 matrix 数值等价。
+# SPEC 0.3.38: 全部改指 **matrix 池投影层** (`*_mdl_*`) —— universe 职能已整体下沉
+# matrix 层, factor 不再自行施加身份门与 listed/delisted 支持区间。池层保证:
+#   同 columns (6,053 只) / 同 index (5,445 交易日) / 同支持区间, 四价与成交量掩码
+#   在全部标的上逐字节一致。中间层 `..._eod_clean_1d_*` 是全轴 7,659 列且无统一支持
+#   区间, **不得再直接消费** (它是池定义的输入, 详见 matrix/README.md)。
+MX_HIGH = "fmp_us_acs_eod_mdl_1d_high"
+MX_OPEN = "fmp_us_acs_eod_mdl_1d_open"
+MX_LOW = "fmp_us_acs_eod_mdl_1d_low"
+MX_CLOSE = "fmp_us_acs_eod_mdl_1d_close"
+MX_VOLUME = "fmp_us_acs_eod_mdl_1d_volume"
+MX_TOTAL_RETURN_ADJ_FACTOR = "fmp_us_acs_eod_mdl_1d_total_return_adj_factor"
+# 池成员轴与支持区间掩码 —— 取代原先由 factor 侧现算的身份门
+MX_IS_MODELABLE = "fmp_us_security_static_is_modelable"
+MX_IS_ACTIVE = "fmp_us_acs_eod_mdl_1d_is_active"
+MX_MARKET_CAP_REPAIRED = "fmp_us_acs_mkt_cap_mdl_1d_market_cap"
+# 保留供审计/诊断引用 (池定义的上游输入, 非消费入口)
 MX_PRIMARY_COMMON_NON_ADR = "fmp_us_security_static_is_primary_common_non_adr_clean"
 MX_SECURITY_LISTED = "fmp_us_security_static_listed_date"
 MX_SECURITY_DELISTED = "fmp_us_security_static_delisted_date"
-MX_MARKET_CAP_REPAIRED = "fmp_us_acs_mkt_cap_clean_1d_market_cap"
 
 
 # ══════════════════════════════════════════════════════════════════════════
