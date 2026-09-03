@@ -11,7 +11,7 @@
 ```
 factor/                                git 层 — 整个目录即 research (author 直隔离)
 ├── README.md                          本文档 (含操作规范 — 给人 + agent 共读)
-└── <author>/<name>/                   每个因子一目录 (gitignore, 个人研究过程)
+└── <author>/<name>/                   每个因子一目录 (个人研究过程; 文档型入 git)
     ├── manifest.json                  研究项目机读元信息 (pipeline_method 等)
     ├── SPEC.md                        规约 (源/公式/锚点/IC 阈值)
     ├── ALIGN_REPORT.md                全局 SPEC 对齐审计
@@ -34,6 +34,21 @@ factor/                                git 层 — 整个目录即 research (aut
 
 (Barra 风格分类配置: config/factor_tags_schema.yaml)
 ```
+
+## git 收录范围 (2026-09-03 起)
+
+research 目录**文档型文件入 git**, 运行产物排除 (`.gitignore` 内 `factor/**` /
+`strategy/**` 段):
+
+| 入库 | 排除 |
+|------|------|
+| `.py` `.md` `.sh` `.yaml` `.yml` + `manifest.json` | `parquet` `pt` `npz` `npy` `png` `csv` `jsonl` `log` `html`, 以及除 `manifest.json` 外的 `json` (`score_summary` / `warnings` / `params` / `leakage_audit` 等逐轮产物) |
+
+`manifest.json` 入库是因为它是 CLAUDE.md 要求的 `pipeline_method` 声明, 由 StateIndex
+聚合。模型权重与逐轮结果继续走 handoff-pack 点对点交付, 不入 git。
+
+新增文件类型前先确认它落在哪一侧 —— `.gitignore` 是先 `**` 全排除再按扩展名逐项
+放行, 未列入的扩展名默认**不入库**。
 
 ## 两层分离的原因
 

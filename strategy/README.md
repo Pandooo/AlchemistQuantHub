@@ -11,7 +11,7 @@
 ```
 strategy/                                git 层 — 整个目录即 research (author 直隔离)
 ├── README.md                            本文档 (含操作规范 — 给人 + agent 共读)
-└── <author>/<cat>/<name>/               (cat: timing/rotation/enhancement/active...; gitignore)
+└── <author>/<cat>/<name>/               (cat: timing/rotation/enhancement/active...; 文档型入 git)
     ├── manifest.json
     ├── SPEC.md
     ├── ALIGN_REPORT.md
@@ -33,6 +33,21 @@ strategy/                                git 层 — 整个目录即 research (a
     ├── <category>/<name>/               nav/returns/positions.parquet + meta.md (锚定 code v{N})
     └── research/<author>/<name>/        探索期临时结果 (research 为保留字)
 ```
+
+## git 收录范围 (2026-09-03 起)
+
+research 目录**文档型文件入 git**, 运行产物排除 (`.gitignore` 内 `factor/**` /
+`strategy/**` 段):
+
+| 入库 | 排除 |
+|------|------|
+| `.py` `.md` `.sh` `.yaml` `.yml` + `manifest.json` | `parquet` `pt` `npz` `npy` `png` `csv` `jsonl` `log` `html`, 以及除 `manifest.json` 外的 `json` (`score_summary` / `warnings` / `params` / `leakage_audit` 等逐轮产物) |
+
+`manifest.json` 入库是因为它是 CLAUDE.md 要求的 `pipeline_method` 声明, 由 StateIndex
+聚合。模型权重与逐轮结果继续走 handoff-pack 点对点交付, 不入 git。
+
+新增文件类型前先确认它落在哪一侧 —— `.gitignore` 是先 `**` 全排除再按扩展名逐项
+放行, 未列入的扩展名默认**不入库**。
 
 ## 两层分离的原因
 
