@@ -29,7 +29,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `ast_decorator.py` | 双形态 AST 归一 helper (StateIndex scanner / ast_extractor / meta_sync / validators / verify_standard / web router 统一走它识别 function 形态, 纯 stdlib) | `find_factor_def_call` / `factor_def_keywords` / `find_factor_code` / `iter_factor_def_functions` / `is_factor_class` |
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子 / 装饰器模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `FUNCTION_FACTOR_TEMPLATE` / `render_default_template` / `render_multi_factor_template` / `render_function_factor_template` |
 | `dependency_graph.py` | 泛化依赖图 + 循环检测原语 | `FactorDependencyGraph` / `CacheRef` / `FactorDAGError` |
-| `dep_scan.py` | research 目录数据依赖发现 (AST + 因子类加载 + SPEC 三层; compute 云打包 + handoff 研究交付共用) | `scan_research_deps` / `resolve_data_deps` / `dedupe_data_deps` |
+| `dep_scan.py` | research 目录数据依赖发现 (compute 云打包 + handoff 研究交付共用)。**载荷** = 因子类 dependencies + AST 实际读取; **SPEC 只作咨询** (跨历史文档, 含退役与中间层, 不进载荷), 产出 spec_only / code_only 两向合约漂移 | `scan_research_deps_detailed` / `scan_research_deps` / `expand_brace_names` / `resolve_data_deps` / `dedupe_data_deps` |
 | `standard_register.py` | 标准包依赖规范化 + StateIndex 管线注册 | `normalize_standard_dependency_spec` / `register_factor_to_pipeline` / `rebuild_pipeline_registry` |
 | `ops_inline.py` | standard 入库 `ops/<user>` 个人算子内联 + handoff ops 模块闭包收集 | `inline_ops_imports` / `collect_ops_module_files` / `OpsInlineError` |
 | `ops/` | **算子公式库** (34 个 markdown, 无代码封装, P8) | `ops/catalog.yaml` + `ops/operators/*.md` |
