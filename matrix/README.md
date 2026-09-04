@@ -147,7 +147,7 @@ class MyMatrix(BaseMatrix):
   `outputs = (_make_output("name_a", ...), _make_output("name_b", ...))`), 产出名才能被
   AST 分派 (`resolve_matrix_class`) 与契约投影按名命中; 生成式声明的非主名会断供。
 
-## 美股数据消费 — 唯一路径 (SPEC 0.3.40, 2026-09-03)
+## 美股数据消费 — 唯一路径 (SPEC 0.3.41, 2026-09-03)
 
 **分工** (用户 2026-09-03 裁定 "使用 gild 作为辅助工具清洗 FMP"):
 
@@ -222,15 +222,52 @@ FMP security master/profile 静态轴 (身份判定职能已移交 gild, 仅供�
 * `fmp_us_all_market_trading_calendar_1d_is_open` —— 交易日历, 无 symbol 维度 (它是池层 index 来源)
 * `fmp_global_benchmark_*` (9 个) —— 指数基准, 与正股池是不同资产轴
 
-### ★ 未决: clean 链 R1 与 gild 掩码的取舍
+### clean 链 R1 已关闭 (SPEC 0.3.41 裁定)
 
-bar 层 R1 用 FMP `ipoDate` 做上市前截断, 与 gild 掩码取交集。实测 R1 剔掉了 **252,451 bar
-/ 1,137 只**在 gild 看来处于有效期内的数据 —— FMP 的 ipoDate 常错 (SNA 记 2017-03-02 而
-实际 1941-09-15 · AA 记 2016-11-01 而实际 1951-06-11 · IIVI 记 2020-07-02 而实际 1987)。
+bar 层 R1 曾用 FMP `ipoDate` 做上市前截断并与 gild 掩码取交集。实测 R1 剔掉了
+**252,451 bar / 1,137 只**在 gild 看来处于有效期内的数据 —— FMP 的 `ipoDate` 对
+分拆 / 改名后的实体只登记**新实体**的挂牌日 (SNA 记 2017-03-02 而实际 1941-09-15 ·
+AA 记 2016-11-01 而实际 1951-06-11 · IIVI 记 2020-07-02 而实际 1987 ·
+CR 被从 1936-10-26 起削到 2023 起)。
 
-**但不能简单关掉 R1**: 其中 CR (Crane) 这类"前身延续"证券, FMP 的较晚日期是**有意**的 ——
-分拆本身改变了一股代表什么, SPEC 明确记录该行为 (187 只 / 302,728 bar), 而 gild 把 CR 的
-血统追到 1936 年。关掉 R1 会重新引入分拆前身拼接。取舍需人工裁定, 当前保留 R1 (保守交集)。
+**用户 2026-09-03 裁定: R1 关闭, FMP 只提供价格, gild 提供掩码。** 上市与退市边界自此
+唯一来自 gild (`secucategory==74` 普通股 ∩ `secumarket ∈ {76,77,78}` 主板, 区间由
+`1201 代码变更`事件切段并被 `[ipo, delist]` 夹取)。曾担心的"分拆前身拼接"问题由
+**多链保留 + 逐 bar `chain_index`** 解决而非由 R1 解决: 同一 ticker 的多个互不相干主体
+各自成链、各自带自己的 `[ipo, delist]` 端点, 消费端按 PIT 取值; 链间隔内 `is_active==0`
+故价格为 NaN, 任何跨链特征窗都会被 `isfinite(window).all()` 门自动否决 (实测
+`WEEKLY_LOOKBACK=150` 下跨链样本 0 个)。`drop_pre_listed` 在
+`us_acs_quote_clean.py` 内恒 False, 结构与上述证据保留在注释中以备回溯。
+
+### 已退役 (SPEC 0.3.38, 类代码同步移除)
+
+`fmp_us_acs_info_static_{listed,delisted}_date` (与 `fmp_us_security_static_*` 重复的事实
+源 —— 两者在 1,182 只交集上零分歧, 后者覆盖 5,375 只 vs 前者 1,194 只)、
+`fmp_us_acs_float_static_*` 4 个、`fmp_us_security_profile_static_{cusip,isin}` (纯标识符,
+零消费者)。需股本或标识符事实请回 `.data/raw/fmp/us_security_master_snapshot`。
+
+**退役 matrix 的上游 raw 仍有一处受控入口** (SPEC 0.3.39): 退役的是 matrix, 不是
+`.data/raw/fmp/us_acs_info` 这份 raw。它的快照 (as_of 2026-07-09) 比主表
+(as_of 2026-08-31) 早, 带着 12 条主表退市目录这次没回的退市日。这 12 条由
+`fmp_us_security_static_delisted_date` 的 `build()` 以**只补空**方式消费, 并经
+G0-G5 守卫逐条裁定 —— 退市日挂在 **ticker** 上而 ticker 会被回收再分配, 12 条里
+只有 5 条属于该 ticker 的当前占用者 (采纳 ECYT / KLR / LVTX / JVSA / SUSLX;
+否决 ATTO / ARIA / CSRA 的 ticker 已被新主体占用、CIGL 是改名腾挪出的空档、
+OXLCM 同发行人换发新证券、AGPXX 与 PMNT 判据不足)。守卫定义与逐条判据见
+`matrix/fmp/us_security_master.py` 模块头, 回归门在
+`tests/test_fmp_orphan_delisted_merge.py`。**不要因此复活退役的 matrix** —— 退市日
+的唯一事实源仍是 `fmp_us_security_static_delisted_date`。
+
+> 详细清洗规则、规模链条与数据集缺陷见
+> [[raw/fmp/us_acs_eod/README|.data/raw/fmp/us_acs_eod/README.md]] 的
+> 「可建模池 (universe) — 全局唯一口径」章节。
+>
+> ★ **残留缺陷 (日期精度, 不影响上述结构契约)**: OTC→主板转板日仍不精确 —— FMP 的
+> `ipoDate` 对转板证券给的是 OTC 时代上市日 (PRTG 记为 2002-01-02 而实际 2021-02 登陆
+> Nasdaq), 支持区间会把那段 OTC 历史算进来。两版 SEC Form 8-A12B 判据均已证伪并回退
+> (按申报份数会把 1962 年上市的波音截掉 20 年; 按类别判定则 Yahoo 交叉验证 424/432
+> 过度截断、gap 中位 5,597 天)。正确判据需申报正文 'Title of each class to be so
+> registered' 或 CRSP 交易所代码历史, 待接入。
 
 ## 上下游
 
