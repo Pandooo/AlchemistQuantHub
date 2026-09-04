@@ -145,11 +145,13 @@ CLI:
 
 1. **定位 + 读元数据**: 解析 target → research 目录；读 manifest.json / SPEC.md。
 2. **依赖发现** (调 `quant_core.factor.dep_scan`, §7):
-   AST 扫描 → `load_factor_classes()` 读 `dependencies/masks/post_processing` → SPEC 兜底
+   AST 扫描 → `load_factor_classes()` 读 `dependencies/masks/post_processing`
    → 合并去重 + 文件存在性验证，每条记录 `sources` 溯源。
+   **★ 2026-09-04 起 SPEC 不再并入载荷**: SPEC §5 是跨历史文档 (含已退役 matrix 与
+   "中间层, 不直接消费"的溯源层)，只作咨询集，产出 `spec_only` / `code_only` 两向漂移告警。
 3. **strategy 确认门 (唯一 LLM 介入点)**: StrategyBase 无声明式 Dependency (数据加载在
-   `prepare()` 内命令式发生)，依赖发现只能靠 AST + SPEC，**不完备**。pack 脚本输出候选
-   清单后以非零退出码停下，skill 流程层 `AskUserQuestion` 让用户确认/补充
+   `prepare()` 内命令式发生)，依赖发现只能靠 AST，**不完备** (SPEC 降为咨询后更是如此)。
+   pack 脚本输出候选清单后以非零退出码停下，skill 流程层 `AskUserQuestion` 让用户确认/补充
    (`--extra-matrix`)，确认后 `--deps-confirmed` 重跑。factor 目标依赖来自类属性声明，
    可信，无需此门。
 4. **交付方式判定** (hybrid 默认):
@@ -164,8 +166,24 @@ CLI:
      `downgraded_reason` (避免接收侧才发现重建不了)。
    - `--data-mode bundle`: 全部 parquet+.md 进包 (开箱即用，U 盘级交付)；
      `--data-mode contract`: 全部走契约。
-5. **research 镜像**: 复制目录，排除 `_cache/ __pycache__/ checkpoints/ cloud_deploy/
-   .ipynb_checkpoints/` 与 `*.parquet/*.pkl/*.pt`；rounds 按 §4 规则。
+5. **research 镜像**: 复制目录，排除 `_cache/ __pycache__/ checkpoints/
+   .ipynb_checkpoints/` 与 `*.parquet/*.pkl/*.pt`；rounds 按 §4 规则；
+   `cloud_deploy/` 按**条目级**排除 (见下)。
+
+   > **2026-09-04 修订**: `cloud_deploy/` 原被整目录排除 (与 `_cache/` 同列)，
+   > 这是误判 —— 它是**共享目录**，云打包工具产物与研究员手写、已入 git 的部署资产
+   > 同住一层 (所有权表见
+   > [[agent/skills/compute/featurize/SKILL.md|featurize SKILL.md §5.3.1]])。整目录排除
+   > 会漏交付真模块与运行脚本: `factor/panyue/us_abcm_research/cloud_deploy/` 下 25 个
+   > 手写文件全部落空，其中 `us_execution.py` 被该项目 SPEC §7.3 `run_identity` 的 SHA
+   > 组成显式引用，接收方缺它即无法复算 run identity。
+   > 现改为只排除工具生成的 6 个条目 (`bundle_format.CLOUD_DEPLOY_GENERATED` =
+   > 云 `pack.py#GENERATED_ENTRIES`): `code/ code.tar.gz data/ manifest.json run.sh
+   > setup.sh` —— 其中 `data/` 是指向 `.data/matrix/` 的**符号链接目录**，matrix 依赖
+   > 走 contract/bundle 独立通道 (§5-4)，不得从 research 镜像搭便车；其余为可由接收侧
+   > 重新 `pack` 重建的中间物。排除**锚定在 `cloud_deploy/<entry>` 直接子条目**上，
+   > 不按文件名全局匹配 (research 根的 `manifest.json` 是 pipeline_method 事实源)。
+   > 回归门: `tests/test_handoff_pack_cloud_deploy_assets.py`。
 6. **manifest + 校验和**: 全文件 sha256；bundle parquet 实测 date_range 写入。
 7. **tar.gz 输出** + 终端摘要 (包大小 / 依赖清单 / contract vs bundle 分布 / 降级警告)。
 
@@ -239,6 +257,9 @@ handoff 用现成 `load_matrix_contracts_from_db()` 在 domain lib (`contract_su
 3. `test_unpack.py` — tmp 目录模拟接收端 `.data/`: L0 篡改检测 / L2 同名冲突三分支
    (skip、停、`--prefer`) / contract 重建调用 / StateIndex rebuild 调用 / 报告生成。
 4. `test_roundtrip.py` — pack → unpack 端到端: 落位文件集与发送侧逐字节一致，dry-load 通过。
+5. `tests/test_handoff_pack_cloud_deploy_assets.py` (2026-09-04 补) — `cloud_deploy/`
+   条目级排除边界: 手写资产进包 / 6 个生成条目与符号链接不进包 / 排除锚定不误伤根
+   `manifest.json` / 与云 `pack.py#GENERATED_ENTRIES` 防漂移。
 
 ## 10. 实施计划 (审过后)
 

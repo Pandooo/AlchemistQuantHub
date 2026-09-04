@@ -64,6 +64,15 @@ skip-allowed: true
 
 若无 GPU 需求，ABORT 并建议本地多进程或 AutoDL CPU 多核实例，不要因为“耗时长”直接上 GPU。
 
+### 3.1 载荷集 vs SPEC 咨询集
+
+`analyze` / `pack` 的数据依赖分两集, **只有载荷集会被 symlink 进 `cloud_deploy/data/`
+并上传**: 载荷 = `factor_class.dependencies` + AST 实际读取 + `--extra-*` 手工补充;
+SPEC 只作咨询 (SPEC §5 是跨历史文档, 含已退役 matrix 与"中间层, 不直接消费"的溯源层,
+并入会让上传体积翻倍)。两向告警里 `合约漂移: 代码读取但 SPEC 未声明` 是**该拦的一向**,
+命中即先补 SPEC §5 或改代码再上云。口径与实现与 featurize 完全一致, 详见
+[[agent/skills/compute/featurize/SKILL.md|featurize SKILL §5.3.2]]。
+
 ## §4 多进程并行计划
 
 deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
@@ -189,6 +198,20 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 - 若 `/root/autodl-fs` 已挂载，结果会备份到 `/root/autodl-fs/aqh/results/{target}`。
 - 关机后优先 `status/probe/collect`，不要重训；连续关机 15 天或用户主动释放/清除后才判定远端数据可能丢失。
 - 任何清理远端状态前，必须列出将删除的目录和不可恢复影响。
+
+### 6.1 ★ 本地 cloud_deploy/ 目录所有权划分 (硬约束)
+
+`{target_dir}/cloud_deploy/` 是**共享目录**: 只有 `manifest.json` / `code.tar.gz` /
+`code/` / `setup.sh` / `run.sh` / `data/` 六项 (即 `pack.py#GENERATED_ENTRIES`) 属于工具，
+每次 `pack` 清空重建；同层的 `us_execution.py` 等真模块、`validate_*.py`、`run_*.sh`、
+`sitecustomize.py`、`settings.<platform>.yaml`、`*.md` runbook 全部是研究员手写资产 (入 git)，
+**pack 只读不写**。
+
+禁止 `shutil.rmtree(deploy_dir)` 之类整目录清理，清空只走 `pack.py#reset_generated()` 的
+白名单；新增生成物必须同步登记进 `GENERATED_ENTRIES`。autodl 与 featurize 两份 `pack.py`
+写入的是**同一个** `cloud_deploy/`，共用回归门
+`tests/test_cloud_deploy_pack_preserves_assets.py`。完整所有权表与历史教训见
+[[agent/skills/compute/featurize/SKILL.md|featurize SKILL.md §5.3.1]]。
 
 ## §7 数据上传/下载与网盘
 

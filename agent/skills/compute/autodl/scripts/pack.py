@@ -36,6 +36,20 @@ DATA_LAYER_DIRS = {
 }
 RAW_DATA_LAYER = "raw"
 
+# pack 自己生成的产物 —— 重新打包时清空重建的**唯一白名单**。
+# cloud_deploy/ 是共享目录: 除本清单外还承载研究员手写、已入 git 的部署资产
+# (us_execution.py / validate_*.py / run_*.sh / sitecustomize.py / *.md 等),
+# 那些文件由研究员拥有, pack 只读不写。历史上此处 rmtree 整个 cloud_deploy/,
+# 会连带删除全部手写资产 (2026-09-03 us_abcm_research 实际触发, 靠 git 恢复)。
+GENERATED_ENTRIES = (
+    "code",           # _create_remote_settings 写的远端 config/settings.yaml
+    "code.tar.gz",    # 代码包
+    "data",           # matrix / cache 符号链接目录
+    "manifest.json",  # 打包清单
+    "run.sh",         # 远端执行入口
+    "setup.sh",       # 远端环境初始化
+)
+
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -89,6 +103,12 @@ class TargetDeps:
     cache_size_mb: float = 0
     round_dir: str | None = None
     spec_path: str | None = None
+    # ── SPEC 咨询集 (不打包; SPEC §5 是跨历史文档, 含退役与"不直接消费"的中间层) ──
+    spec_advisory_deps: list[dict] = field(default_factory=list)
+    spec_advisory_mb: float = 0
+    spec_only_names: list[str] = field(default_factory=list)
+    spec_unresolved_names: list[str] = field(default_factory=list)
+    code_only_names: list[str] = field(default_factory=list)
 
 
 def _dir_size_mb(path: Path) -> float:
@@ -327,28 +347,17 @@ def analyze(
         skip_existing_scores=skip_existing_scores,
         factor_filter_codes=factor_filter_codes,
     )
-    ast_candidates = dep_scan.scan_ast_matrix_dep_candidates(info.target_dir, root=ROOT)
-    class_candidates, class_warnings = dep_scan.scan_factor_class_dep_candidates(
-        _target_factor_py(info), root=ROOT
-    )
-
-    # SPEC.md 中声明但代码未直接引用的数据依赖 (从 §5 表格提取)
+    # 依赖发现: 载荷由 factor_class.dependencies + AST 实际读取驱动;
+    # SPEC 只作咨询 (跨历史文档, 含退役与"不直接消费"的中间层, 见 dep_scan docstring)。
     spec_path = info.target_dir / "SPEC.md"
-    spec_rel = None
-    spec_candidates: dict[str, dict] = {}
-    if spec_path.exists():
-        spec_rel = str(spec_path.relative_to(ROOT))
-        spec_candidates = dep_scan.scan_spec_dep_candidates(spec_path)
-
-    merged_candidates = dep_scan.merge_dep_candidates(
-        ast_candidates,
-        class_candidates,
-        spec_candidates,
+    spec_rel = str(spec_path.relative_to(ROOT)) if spec_path.exists() else None
+    scan = dep_scan.scan_research_deps_detailed(
+        info.target_dir,
+        extra_paths=extra_data_paths or (),
+        root=ROOT,
     )
-    matrix_deps, missing_warnings = dep_scan.resolve_data_deps(merged_candidates, root=ROOT)
-    extra_deps, extra_warnings = dep_scan.resolve_extra_data_paths(extra_data_paths, root=ROOT)
-    matrix_deps = dep_scan.dedupe_data_deps(matrix_deps + extra_deps)
-    total_mb = sum(float(d.get("size_mb", 0)) for d in matrix_deps)
+    matrix_deps = scan.payload
+    total_mb = scan.payload_mb
 
     # 预计算缓存
     cache_dir = None
@@ -376,7 +385,7 @@ def analyze(
             "factor_filter_count": len(factor_filter_codes),
             "factor_filter_codes": factor_filter_codes,
         },
-        data_warnings=class_warnings + missing_warnings + extra_warnings,
+        data_warnings=scan.warnings,
         matrix_deps=sorted(matrix_deps, key=lambda d: -d["size_mb"]),
         gpu_packages=_detect_gpu_packages(info.target_dir),
         total_data_mb=round(total_mb, 1),
@@ -384,6 +393,11 @@ def analyze(
         cache_size_mb=round(cache_size, 1),
         round_dir=round_dir,
         spec_path=spec_rel,
+        spec_advisory_deps=scan.advisory,
+        spec_advisory_mb=scan.advisory_mb,
+        spec_only_names=scan.spec_only,
+        spec_unresolved_names=scan.spec_unresolved,
+        code_only_names=scan.code_only,
     )
 
 
@@ -741,6 +755,21 @@ ls -lh "$RESULTS_DIR/"
     os.chmod(deploy_dir / "run.sh", 0o755)
 
 
+def reset_generated(deploy_dir: Path) -> list[str]:
+    """只清除 GENERATED_ENTRIES 内的 pack 产物, 保留同目录的手写部署资产。
+
+    对生成物仍是"干净重建"语义 (整条目递归删除, 不做增量合并);
+    对清单之外的一切文件零触碰。返回保留下来的条目名 (排序), 供调用方提示。
+    """
+    for entry in GENERATED_ENTRIES:
+        path = deploy_dir / entry
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            path.unlink()
+        elif path.is_dir():
+            shutil.rmtree(path)
+    return sorted(p.name for p in deploy_dir.iterdir())
+
+
 def pack(
     name: str,
     include_cache: bool = False,
@@ -767,11 +796,13 @@ def pack(
     if info is None:
         raise FileNotFoundError(f"目标目录未找到: {name}")
     deploy_dir = info.target_dir / "cloud_deploy"
-    if deploy_dir.exists():
-        shutil.rmtree(deploy_dir)
-    deploy_dir.mkdir(parents=True)
+    deploy_dir.mkdir(parents=True, exist_ok=True)
+    preserved = reset_generated(deploy_dir)
 
     print(f"\n=== 打包 {deps.target_type}: {name} ===\n")
+    if preserved:
+        print(f"[0/5] 保留手写部署资产 {len(preserved)} 项 (pack 不改动): "
+              f"{', '.join(preserved[:5])}{' ...' if len(preserved) > 5 else ''}")
 
     # 1. 打包代码
     print("[1/5] 收集代码文件...")
@@ -897,14 +928,32 @@ def print_analysis(deps: TargetDeps):
     else:
         print("  无 (⚠️ Phase 0 检查: 可能不需要 GPU)")
 
-    print("\n--- 数据依赖 ---")
+    print("\n--- 载荷集 (会打包上传; factor_class.dependencies + AST 实际读取) ---")
     for dep in deps.matrix_deps:
         marker = "✓" if dep["exists"] else "✗"
         layer = dep.get("layer", "matrix")
         sources = ",".join(dep.get("sources", []))
         meta = "" if dep.get("metadata_exists", False) else " [WARN: 缺 .md]"
         print(f"  {marker} {layer}/{dep['name']} ({dep['size_mb']:.0f} MB, window={dep.get('window', 1)}, {sources}){meta}")
-    print(f"  总计: {deps.total_data_mb:.0f} MB")
+    print(f"  总计: {len(deps.matrix_deps)} 个 / {deps.total_data_mb:.0f} MB")
+
+    print("\n--- SPEC 咨询集 (不打包) ---")
+    if deps.spec_advisory_deps:
+        print(f"  声明且存在: {len(deps.spec_advisory_deps)} 个 / {deps.spec_advisory_mb:.0f} MB")
+        print(f"  其中代码未读取 (spec_only): {len(deps.spec_only_names)} 个")
+        for nm in deps.spec_only_names:
+            print(f"      · {nm}")
+    else:
+        print("  无")
+    if deps.spec_unresolved_names:
+        print(f"  声明但本地无文件 (多为已退役): {len(deps.spec_unresolved_names)} 个")
+
+    print("\n--- 合约漂移 (代码读取但 SPEC 未声明 — 该拦的一向) ---")
+    if deps.code_only_names:
+        for nm in deps.code_only_names:
+            print(f"  ⚠️ {nm}")
+    else:
+        print("  无")
 
     if deps.data_warnings:
         print("\n--- 数据依赖警告 ---")

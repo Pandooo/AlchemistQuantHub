@@ -35,6 +35,20 @@ DATA_LAYER_DIRS = {
     "matrix": MATRIX_DIR,
 }
 
+# pack 自己生成的产物 —— 重新打包时清空重建的**唯一白名单**。
+# cloud_deploy/ 是共享目录: 除本清单外还承载研究员手写、已入 git 的部署资产
+# (us_execution.py / validate_*.py / run_*.sh / sitecustomize.py / *.md 等),
+# 那些文件由研究员拥有, pack 只读不写。历史上此处 rmtree 整个 cloud_deploy/,
+# 会连带删除全部手写资产 (2026-09-03 us_abcm_research 实际触发, 靠 git 恢复)。
+GENERATED_ENTRIES = (
+    "code",           # _create_remote_settings 写的远端 config/settings.yaml
+    "code.tar.gz",    # 代码包
+    "data",           # matrix / cache 符号链接目录
+    "manifest.json",  # 打包清单
+    "run.sh",         # 远端执行入口
+    "setup.sh",       # 远端环境初始化
+)
+
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -74,7 +88,16 @@ def find_target_dir(name: str) -> TargetInfo | None:
 
 @dataclass
 class TargetDeps:
-    """因子/策略依赖分析结果。"""
+    """因子/策略依赖分析结果。
+
+    ★ 数据依赖分两集 (quant_core.factor.dep_scan 的归属划分):
+
+    - ``matrix_deps`` = **载荷集**, 由 ``factor_class.dependencies`` + AST 实际读取
+      驱动, 是唯一会被 symlink 进 ``cloud_deploy/data/`` 并上传的一集。
+    - ``spec_advisory_deps`` = **SPEC 咨询集**, 只在 analyze/pack 输出里展示供人审,
+      **不打包**。SPEC §5 是跨历史文档 (含退役 matrix 与"中间层, 不直接消费"的
+      溯源层), 当部署清单会让每次上传翻倍。
+    """
     name: str
     target_type: str  # "factor" | "strategy"
     target_dir: str  # relative to ROOT
@@ -88,6 +111,14 @@ class TargetDeps:
     cache_size_mb: float = 0
     round_dir: str | None = None
     spec_path: str | None = None
+    # ── SPEC 咨询集 (不进载荷) ──
+    spec_advisory_deps: list[dict] = field(default_factory=list)
+    spec_advisory_mb: float = 0
+    spec_only_names: list[str] = field(default_factory=list)
+    spec_unresolved_names: list[str] = field(default_factory=list)
+    # ── 合约漂移: 代码读取但 SPEC 未声明 (真正该拦的一向) ──
+    code_only_names: list[str] = field(default_factory=list)
+    data_warnings: list[str] = field(default_factory=list)
 
 
 def _dir_size_mb(path: Path) -> float:
@@ -234,13 +265,15 @@ def analyze(name: str) -> TargetDeps:
 
     entry_cmd, runner_script = _detect_entry(info)
 
-    # 三层依赖发现 (AST + 因子类加载 + SPEC 兜底) — 已下沉 quant_core.factor.dep_scan
+    # 三层依赖发现 (AST + 因子类加载 + SPEC) — 已下沉 quant_core.factor.dep_scan。
+    # 载荷只取 AST + 因子类; SPEC 为咨询集, 不打包 (见 TargetDeps docstring)。
     spec_path = info.target_dir / "SPEC.md"
     spec_rel = str(spec_path.relative_to(ROOT)) if spec_path.exists() else None
-    matrix_deps, dep_warnings = dep_scan.scan_research_deps(info.target_dir, root=ROOT)
-    for warning in dep_warnings:
+    scan = dep_scan.scan_research_deps_detailed(info.target_dir, root=ROOT)
+    for warning in scan.warnings:
         print(f"[WARN] {warning}")
-    total_mb = sum(float(d.get("size_mb", 0)) for d in matrix_deps)
+    matrix_deps = scan.payload
+    total_mb = scan.payload_mb
 
     # 预计算缓存
     cache_dir = None
@@ -267,6 +300,12 @@ def analyze(name: str) -> TargetDeps:
         cache_size_mb=round(cache_size, 1),
         round_dir=round_dir,
         spec_path=spec_rel,
+        spec_advisory_deps=scan.advisory,
+        spec_advisory_mb=scan.advisory_mb,
+        spec_only_names=scan.spec_only,
+        spec_unresolved_names=scan.spec_unresolved,
+        code_only_names=scan.code_only,
+        data_warnings=scan.warnings,
     )
 
 
@@ -616,6 +655,21 @@ ls -lh "$RESULTS_DIR/"
     os.chmod(deploy_dir / "run.sh", 0o755)
 
 
+def reset_generated(deploy_dir: Path) -> list[str]:
+    """只清除 GENERATED_ENTRIES 内的 pack 产物, 保留同目录的手写部署资产。
+
+    对生成物仍是"干净重建"语义 (整条目递归删除, 不做增量合并);
+    对清单之外的一切文件零触碰。返回保留下来的条目名 (排序), 供调用方提示。
+    """
+    for entry in GENERATED_ENTRIES:
+        path = deploy_dir / entry
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            path.unlink()
+        elif path.is_dir():
+            shutil.rmtree(path)
+    return sorted(p.name for p in deploy_dir.iterdir())
+
+
 def pack(name: str, include_cache: bool = False):
     """打包因子/策略代码和数据。"""
     deps = analyze(name)
@@ -624,11 +678,13 @@ def pack(name: str, include_cache: bool = False):
     if info is None:
         raise FileNotFoundError(f"目标目录未找到: {name}")
     deploy_dir = info.target_dir / "cloud_deploy"
-    if deploy_dir.exists():
-        shutil.rmtree(deploy_dir)
-    deploy_dir.mkdir(parents=True)
+    deploy_dir.mkdir(parents=True, exist_ok=True)
+    preserved = reset_generated(deploy_dir)
 
     print(f"\n=== 打包 {deps.target_type}: {name} ===\n")
+    if preserved:
+        print(f"[0/5] 保留手写部署资产 {len(preserved)} 项 (pack 不改动): "
+              f"{', '.join(preserved[:5])}{' ...' if len(preserved) > 5 else ''}")
 
     # 1. 打包代码
     print("[1/5] 收集代码文件...")
@@ -705,6 +761,15 @@ def pack(name: str, include_cache: bool = False):
         "data_linked": [d["path"] for d in linked_data],
         "data_layers": data_layers,
         "include_cache": include_cache,
+        # ★ 咨询集只记录, 不打包 (deps.spec_advisory_deps 已在 deps 内展开)
+        "spec_advisory": {
+            "count": len(deps.spec_advisory_deps),
+            "size_mb": deps.spec_advisory_mb,
+            "spec_only": deps.spec_only_names,
+            "spec_unresolved": deps.spec_unresolved_names,
+            "packed": False,
+        },
+        "contract_drift": {"code_read_not_in_spec": deps.code_only_names},
     }
     (deploy_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False)
@@ -714,7 +779,15 @@ def pack(name: str, include_cache: bool = False):
     print(f"  部署包位置: {deploy_dir.relative_to(ROOT)}")
     print(f"  代码包: code.tar.gz ({code_size:.1f} MB)")
     layer_text = ", ".join(f"{layer}={count}" for layer, count in sorted(data_layers.items())) or "无"
-    print(f"  数据依赖: {len(linked_data)} 个 ({layer_text}), 总计 {deps.total_data_mb:.0f} MB")
+    print(f"  载荷集 (已链接, 会上传): {len(linked_data)} 个 ({layer_text}), 总计 {deps.total_data_mb:.0f} MB")
+    print(
+        f"  SPEC 咨询集 (未打包): {len(deps.spec_advisory_deps)} 个 / "
+        f"{deps.spec_advisory_mb:.0f} MB, 其中 {len(deps.spec_only_names)} 个代码未读取"
+    )
+    if deps.code_only_names:
+        print(f"  ⚠️ 合约漂移 (代码读取但 SPEC 未声明): {len(deps.code_only_names)} 个")
+        for nm in deps.code_only_names:
+            print(f"      - {nm}")
     if include_cache:
         print(f"  预计算缓存: {deps.cache_size_mb:.0f} MB")
     print(f"\n  下一步: sync.py deploy --target {name}")
@@ -746,12 +819,31 @@ def print_analysis(deps: TargetDeps):
     else:
         print("  无 (⚠️ Phase 0 检查: 可能不需要 GPU)")
 
-    print(f"\n--- Matrix 数据依赖 ---")
+    print("\n--- 载荷集 (会打包上传; factor_class.dependencies + AST 实际读取) ---")
     for dep in deps.matrix_deps:
         marker = "✓" if dep["exists"] else "✗"
         layer = dep.get("layer", "matrix")
-        print(f"  {marker} {layer}/{dep['name']} ({dep['size_mb']:.0f} MB)")
-    print(f"  总计: {deps.total_data_mb:.0f} MB")
+        sources = ",".join(dep.get("sources", [])) or "unknown"
+        print(f"  {marker} {layer}/{dep['name']} ({dep['size_mb']:.0f} MB) [{sources}]")
+    print(f"  总计: {len(deps.matrix_deps)} 个 / {deps.total_data_mb:.0f} MB")
+
+    print("\n--- SPEC 咨询集 (不打包; SPEC §5 是跨历史文档, 含退役与中间层) ---")
+    if deps.spec_advisory_deps:
+        print(f"  声明且存在: {len(deps.spec_advisory_deps)} 个 / {deps.spec_advisory_mb:.0f} MB")
+        print(f"  其中代码未读取 (spec_only): {len(deps.spec_only_names)} 个")
+        for nm in deps.spec_only_names:
+            print(f"      · {nm}")
+    else:
+        print("  无")
+    if deps.spec_unresolved_names:
+        print(f"  声明但本地无文件 (多为已退役): {len(deps.spec_unresolved_names)} 个")
+
+    print("\n--- 合约漂移 (代码读取但 SPEC 未声明 — 该拦的一向) ---")
+    if deps.code_only_names:
+        for nm in deps.code_only_names:
+            print(f"  ⚠️ {nm}")
+    else:
+        print("  无")
 
     if deps.cache_dir:
         print(f"\n--- 预计算缓存 ---")

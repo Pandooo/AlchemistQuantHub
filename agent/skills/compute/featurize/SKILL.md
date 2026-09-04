@@ -227,18 +227,77 @@ nvidia-cuda-mps-control -d
 {target_dir}/cloud_deploy/
 ├── manifest.json    # 打包清单 (含依赖分析、入口命令)
 ├── code.tar.gz      # 代码包 (<1 MB: quant_core + 目标代码 + runner 脚本)
+├── code/config/     # 远端 settings.yaml (路径适配云端环境)
 ├── setup.sh         # 环境初始化 (数据集 mount + pip install)
 ├── run.sh           # 执行入口 (自动适配 factor/strategy runner)
 └── data/matrix/     # matrix 数据符号链接
 ```
 
+### 5.3.1 ★ cloud_deploy/ 目录所有权划分 (硬约束)
+
+`cloud_deploy/` 是**共享目录, 不是纯构建产物目录** —— 工具产物与研究员手写的部署资产
+同住一层, 两者所有权严格分离:
+
+| 所有者 | 条目 | 生命周期 | 规则 |
+|---|---|---|---|
+| **pack.py** (工具) | `manifest.json` `code.tar.gz` `code/` `setup.sh` `run.sh` `data/` — 即 `pack.py#GENERATED_ENTRIES` | 每次 `pack` 清空重建 | 手写内容不得放进这 6 个条目; 放了就会在下次打包时丢失 |
+| **研究员** (手写, 入 git) | 其余一切: `us_execution.py` 等真模块、`validate_*.py` 校验脚本、`run_*.sh` 平台运行脚本、`sitecustomize.py`、`settings.<platform>.yaml`、`*.md` runbook | 与 research 目录同寿, 由 git 管理 | **pack 只读不写**; 工具侧任何"清理"只能按白名单逐条删除 |
+
+**工具侧铁律**: 禁止 `shutil.rmtree(deploy_dir)` / `rm -rf cloud_deploy` 之类的整目录清理。
+清空只允许走 `pack.py#reset_generated()` 的 `GENERATED_ENTRIES` 白名单; 新增生成物必须
+同步登记进该常量。回归门: `tests/test_cloud_deploy_pack_preserves_assets.py`
+(覆盖 featurize + autodl 两份 `pack.py`, 两者写入的是**同一个** `cloud_deploy/`)。
+
+> **历史教训 (2026-09-03)**: pack 曾把整个 `cloud_deploy/` 当构建产物 `rmtree` 重建,
+> 一次 `pack.py pack us_abcm_research` 删掉了 `factor/panyue/us_abcm_research/cloud_deploy/`
+> 下 25 个已入 git 的手写文件, 其中 `us_execution.py` 被该项目 SPEC §7.3 `run_identity`
+> 的 SHA 组成显式引用 —— 删掉即 run identity 无从复算。当时靠 `git checkout --` 恢复;
+> 未入 git 的部署资产则会彻底丢失。
+
+> **交付口径 (2026-09-04 修正)**: `handoff-pack` 曾整目录排除 `cloud_deploy/`, 手写资产
+> 不随交付包分发 (同一个"整目录当构建产物"的误判)。现已改为**条目级**排除 ——
+> `bundle_format.CLOUD_DEPLOY_GENERATED` 复用本表的 6 项工具产物清单, 其余手写资产
+> 随包分发。两处清单靠 `tests/test_handoff_pack_cloud_deploy_assets.py` 防漂移:
+> 本表新增生成物时, 除登记 `GENERATED_ENTRIES` 外无需额外动作, 但改名/增删须两端同步过门。
+
 [[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测:
 
 - 目标类型 (factor/strategy) 和用户
 - GPU 依赖 (torch/lightgbm/etc.)
-- Matrix 数据依赖 (从 `Dependency("name")` 和 `get_matrix("name")` 扫描)
+- Matrix 数据依赖 (见 §5.3.2 载荷集 / SPEC 咨询集)
 - 入口命令 (factor → `run_factor.py` + `run_backtest.py`, strategy → `run_backtest.py`)
 - 下一个 round 目录
+
+### 5.3.2 ★ 载荷集 vs SPEC 咨询集 (上传体积的硬边界)
+
+`analyze` / `pack` 把数据依赖分成两集输出, **只有载荷集会被 symlink 进
+`cloud_deploy/data/` 并上传**:
+
+| 集合 | 来源 | 是否上传 | 用途 |
+|---|---|---|---|
+| **载荷集 (payload)** | `factor_class.dependencies` + AST 实际读取 (`Dependency(...)` / `get_matrix(...)` / 已知源前缀的模块级字符串常量) + `--extra-*` 手工补充 | **是** | 远端跑得起来所需的最小数据集 |
+| **SPEC 咨询集 (advisory)** | `SPEC.md` 反引号 matrix 名 (含 `a_{x,y}` 花括号集合展开) | **否** | 人审: 声明与实读是否一致 |
+
+**为什么 SPEC 不进载荷**: SPEC §5 数据合约表是**跨历史文档** —— 既含已退役 matrix,
+也含明确标注"中间层, 不直接消费"的溯源层。把它当部署清单会让每次上传翻倍:
+`us_abcm_research` 实测载荷 **24 个 / 9.66 GB**, 并入 SPEC 后 **67 个 / 30.44 GB**
+(SPEC 咨询集本身 63 个 / 28.36 GB, 与载荷交集 20 个); 而 featurize **单流实测
+4.9 MB/s**, 多传的 20.8 GB 约合 **72 分钟**纯上传。
+
+**两个方向的告警, 只有一个要拦**:
+
+- `SPEC 声明但代码未读取` (spec_only) — 咨询性, 多为退役/溯源层, 不阻塞
+- `合约漂移: 代码读取但 SPEC 未声明` (code_only) — **真正该拦的一向**。命中即说明
+  代码消费了 SPEC 数据合约之外的 matrix, 应先补 SPEC §5 或改代码, 再上云
+
+manifest.json 对应记 `spec_advisory` (含 `packed: false`) 与
+`contract_drift.code_read_not_in_spec` 两节。
+
+> **历史教训 (2026-09-03)**: `scan_spec_dep_candidates` 的正则字符类不含 `{ , }`,
+> 导致 SPEC 的花括号集合写法**整行提不出任何候选** (不是漏一个)。
+> `us_abcm_research` 真实被消费的 `fmp_us_security_static_{listed_date,delisted_date}`
+> 因此长期不在依赖集里, 上云时静默缺表。修法是**工具适配文档** (加花括号展开),
+> 不是改 SPEC 写法去迁就正则。
 
 ## §6 在线执行阶段
 
