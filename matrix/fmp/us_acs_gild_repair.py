@@ -42,6 +42,8 @@ FMP 的名义价存在**十进制尺度错位**: 同一只证券的一段历史�
   掩码层与池定义处理)。
 * **成交量不修**: 尺度错位若同时反向作用于成交量, 修价不修量会让 amount 口径失真;
   但 gild 与 FMP 的成交量单位口径未经对齐验证, 盲改风险更大。已记入 known_limitations。
+* **四价共用同一缩放因子** (由 close 定): 各自独立重建会破坏 OHLC 序关系, 实测触发
+  DQ 门 105 个 ohlc_order error。
 * k 不可定 (无收益一致 bar) 的 ticker 整列不修 —— 宁可留着 FMP 原值也不用未验证的比例。
 """
 
@@ -263,11 +265,20 @@ def build_repair_views(
             f"gild 校验标记率异常偏高 (>1% of bars), 判据可能失效: {audit}"
         )
 
+    # ★ 四价必须共用**同一个逐 bar 缩放因子**, 不能各自独立重建。
+    #   独立重建会破坏 OHLC 序关系 (high>=open / low<=close 等), 实测触发 DQ 门 105
+    #   个 ohlc_order error。因子由 close 定 (它是收益判据的参照), 同乘到四价上,
+    #   序关系天然保持不变。
+    repaired_close = repair_with_gild_returns(close, gild["close"], bad)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        scale = repaired_close / close
+    scale = scale.where(np.isfinite(scale) & (scale > 0), 1.0)
+
     index = pd.MultiIndex.from_arrays([dates, dates], names=["ann_date", "biz_date"])
     columns = pd.Index(symbols, name="symbol")
     views: dict[str, pd.DataFrame] = {}
     for field, frame in sources.items():
-        repaired = repair_with_gild_returns(frame, gild[field], bad)
+        repaired = repaired_close if field == "close" else frame * scale
         views[f"fmp_us_acs_eod_repaired_1d_{field}"] = pd.DataFrame(
             repaired.to_numpy(dtype="float32"), index=index, columns=columns
         )

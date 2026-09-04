@@ -34,11 +34,21 @@ FMP 美股数据在身份与时序上有三类根本缺陷, 且都无法在 FMP 
 ticker 段 (实测某些实体改名 5 次, 如 AQU→KBSF→LLL→JXJT→JXG), 段的两端再被
 `[ipo, delist]` 夹住。同一 ticker 落在多个 innercode 上时按 ISIN 二分:
 
-  · **同 ISIN** = 同一实体换交易所 (224 个) → 合并为一段连续区间。
-    **必须合并** —— 否则沃尔玛 (NYSE 1970 → NASDAQ 2025-12-09) 只剩 154 bar。
-  · **不同 ISIN** = 不同实体共用 ticker (280 个) → 不可拼接, 保留 **bar 数最长**的那段。
-    保留最长而非末段: ABX 上是 Barrick (1987-2019, 约 5,000 bar) vs Abacus Global
-    (2025-12 起数月), 留末段会丢掉真正有研究价值的主体。实测丢 0.259% (留末段丢 0.781%)。
+**ticker 是序列身份, 但拼接需同公司证据** (用户 2026-09-03 两条裁定):
+同 ticker 的段按**时间接续性**分链 —— 间隔 <= 30 天判为同一公司行为的交接 (分拆/
+改名/换所/合并都表现为紧邻交接) 并拼接, ipo 取链首; 间隔更大判为 ticker 空置后被
+无关公司复用, 断成不同链, 保留跨度最长的一条。ticker 不同则天然是两列。
+
+  CR   Crane NXT 持 CR 至 2023-04-04 后改名 CXT, Crane Company 自 2023-04-04 起持 CR
+       —— gap = **0 天** → 拼接为 [1936-10-26 → ∞], ipo=1936-10-26; CXT 自成一列。
+  ABX  Barrick [1987→2019] 与 Abacus Global [2025-12→] —— gap = **2,554 天** → 断链,
+       保留 Barrick。
+  WMT  NYSE 1970 → NASDAQ 2025-12-09, 两段重叠 → 拼接。
+
+gild 无可靠同公司字段: companycode / isin 在 CR、STRR、ABX 上**全都不同**,
+cap_events 的 related*innercode 全表 0 条非空。时间接续性是唯一可观测证据, 实测把
+两类完全分开 (349 对相邻段: 交接侧 CR 0 / HEXO 0 / WTW 0 / STRR 14 天; 复用侧
+ABX 2,554 / AGC 827 / ADPT 780 / GOLD 207 天)。
 
 ## 已验证的硬案例
 
@@ -46,7 +56,8 @@ ticker 段 (实测某些实体改名 5 次, 如 AQU→KBSF→LLL→JXJT→JXG), 
   APEN   [2012-10-22 → 2023-04-05]   与用户实测"合理股价从 2012-10-26 开始"吻合
   CLSN/IMNN   同 innercode 7005388, 按 2022-09-21 切开 (FMP 侧两列各持一份全历史)
   MMC/MRSH    同 innercode 7002868, 按 2026-01-14 切开
-  STRR   两个 innercode 两段 (Star Equity / Hudson Global) —— 真 ticker 复用
+  STRR   两个 innercode 两段 (Star Equity / Hudson Global) —— 同 ticker, 按裁定拼接
+  CR     Crane NXT 段 + Crane Company 段 → 拼接 [1936-10-26 → ∞]; CXT 自成一列
   OXLCM  不在域内 (secucategory=55 优先股)
   BABA/TSM  不在域内 (ADR 已撤回)
 """
@@ -80,6 +91,16 @@ FAR_PAST = pd.Timestamp("1900-01-01")
 FAR_FUTURE = pd.Timestamp("2100-01-01")
 
 MIN_UNIVERSE_SYMBOLS = 4_000                # 低于此值视为上游异常, fail-closed
+# 同 ticker 相邻两段的间隔 <= 该值 → 判为**同一公司行为的交接**, 拼接为一条链。
+# 用户 2026-09-03: "同 ticker 拼接一定要在两段确实是同一个公司的前提下才能由 CR 泛化"。
+# gild 没有可靠的同公司字段 —— companycode / isin 在 CR、STRR、ABX 上全都不同,
+# cap_events 的 relatedainnercode/b/c 全表 0 条非空。唯一可观测证据是**时间接续性**,
+# 而实测它把两类完全分开 (349 对相邻段):
+#   交接 (gap <= 0 或十几天): CR 0 天 Crane NXT→Crane Company · HEXO 0 天 (同名) ·
+#       WTW 0 天 Weight Watchers→WW · STRR 14 天 (同名) · WMT 重叠 (换交易所)
+#   空置后被无关公司复用 (数百至数千天): ABX 2,554 天 Barrick→Abacus Global ·
+#       AGC 827 天 Advent Claymore→Grab · ADPT 780 天 · GOLD 207 天 Barrick→Gold.com
+CONTIGUITY_DAYS = 30
 
 _BASIC_RAW = ".data/raw/gild/us_eq_stock_basicinfo"
 _CHANGE_RAW = ".data/raw/gild/us_eq_stock_secu_changes"
@@ -197,28 +218,62 @@ def resolve_ticker_intervals(
 def collapse_ticker_intervals(
     intervals: pd.DataFrame, axis_end: pd.Timestamp | None = None
 ) -> pd.DataFrame:
-    """同 ISIN 合并 + 真复用取最长段 —— 让每个 ticker 只对应一个主体。
+    """同 ticker 的段按**时间接续性**分链, **全部链都保留** —— 不丢任何数据。
 
-    ★ 同 ISIN 必须合并: 聚源换交易所即新建 innercode, 不合并会把沃尔玛
-      (NYSE 1970 → NASDAQ 2025-12-09) 截到 154 bar。
-    ★ 不同 ISIN 不可拼接 (不同公司共用 ticker), 保留跨度最长的那段: ABX 上
-      Barrick (1987-2019) 远比 Abacus Global (2025-12 起) 有研究价值。
+    用户 2026-09-03 三条裁定合起来就是本函数:
+      ① "ticker 一样就应该拼接, ipo date 以最早为准; ticker 不一样则是两条序列"
+      ② "同 ticker 拼接一定要在两段确实是同一个公司的前提下才能由 CR 泛化"
+      ③ "ticker 空置后被无关公司复用的也不要取最长链, 而是一个 ticker 有两套 ipo 和
+         delist 信息, 在逐 bar 回测和构建 factor 时按照 PIT 信息来取对应信息"
+
+    所以: 间隔 <= CONTIGUITY_DAYS 判为同一公司行为的交接 → 拼成一条链; 间隔更大判为
+    ticker 空置后被无关公司复用 → 断成两条链, **两条都留**。ipo/delist 因此不是静态
+    单值, 而是**逐 bar** 的 (见 build_universe_views): 每个 bar 携带当日所在链的
+    ipo/delist, 消费端按 PIT 取。`ipo_date` 在两条链交界处发生跳变, 这就是主体切换的
+    信号 —— 跨该边界计算收益是错的, 消费端须自行按此判断。
+
+    gild 无可靠同公司字段 (companycode / isin 在 CR、STRR、ABX 上全不同; cap_events
+    的 related*innercode 全表 0 条非空), 时间接续性是唯一可观测证据, 实测把两类完全
+    分开 (349 对相邻段: 交接侧 CR 0 天 · HEXO 0 · WTW 0 · STRR 14; 复用侧 ABX 2,554 ·
+    AGC 827 · ADPT 780 · GOLD 207)。
     """
     merged = (
         intervals.groupby(["ticker", "isin_key"], as_index=False)
         .agg(start=("start", "min"), end=("end", "max"),
              innercode=("innercode", "last"))
+        .sort_values(["ticker", "start"])
+        .reset_index(drop=True)
     )
-    # ★ span 必须用轴末日夹住 end 再算 —— 否则未退市段的 end 是 2100-01-01, 跨度被
-    #   撑到七十多年, "取最长"会退化成"取末段"。实测 STRR 因此选了 Hudson Global
-    #   (2025-09-05 起) 而丢掉 Star Equity 的 2021-2025 段。
-    cap = pd.Timestamp(axis_end) if axis_end is not None else merged["end"].max()
-    merged["span"] = (merged["end"].clip(upper=cap) - merged["start"]).dt.days
-    merged = merged.sort_values(["ticker", "span"], ascending=[True, False])
-    kept = merged.drop_duplicates("ticker", keep="first").copy()
-    dropped = int(len(merged) - len(kept))
-    kept.attrs["reused_tickers_dropped"] = dropped
-    return kept.drop(columns=["span"]).reset_index(drop=True)
+    tolerance = pd.Timedelta(days=CONTIGUITY_DAYS)
+    chains: list[dict[str, object]] = []
+    for ticker, group in merged.groupby("ticker", sort=False):
+        current: dict[str, object] | None = None
+        for record in group.itertuples(index=False):
+            if current is None:
+                current = {"ticker": ticker, "start": record.start,
+                           "end": record.end, "innercode": record.innercode}
+                continue
+            if record.start - current["end"] <= tolerance:
+                current["end"] = max(current["end"], record.end)
+                current["innercode"] = record.innercode
+            else:
+                chains.append(current)
+                current = {"ticker": ticker, "start": record.start,
+                           "end": record.end, "innercode": record.innercode}
+        if current is not None:
+            chains.append(current)
+
+    frame = pd.DataFrame(chains)
+    if frame.empty:
+        raise MatrixBuildError("ticker 链表为空")
+    frame = frame.sort_values(["ticker", "start"]).reset_index(drop=True)
+    frame["chain_index"] = frame.groupby("ticker").cumcount()
+    frame.attrs["chains_total"] = int(len(frame))
+    frame.attrs["multi_chain_tickers"] = int(
+        (frame.groupby("ticker").size() > 1).sum()
+    )
+    return frame
+
 
 
 def _trading_dates(calendar: pd.DataFrame) -> pd.DatetimeIndex:
@@ -249,22 +304,34 @@ def build_universe_views(
 
     active = np.zeros((len(dates), len(tickers)), dtype=bool)
     meta = universe.set_index("innercode")
-    ipo = np.full(len(tickers), np.datetime64("NaT"), dtype="datetime64[ns]")
-    delist = np.full(len(tickers), np.datetime64("NaT"), dtype="datetime64[ns]")
     category = np.full(len(tickers), np.nan)
+
+    # ★ ipo/delist 是**逐 bar** 的, 不是静态单值 (用户 2026-09-03 裁定: "一个 ticker 有
+    #   两套 ipo 和 delist 信息, 在逐 bar 回测和构建 factor 时按照 PIT 信息来取对应
+    #   信息")。ABX 上 Barrick [1987-2019] 与 Abacus Global [2025-12-] 两条链都保留,
+    #   各自的 bar 携带各自的 ipo/delist。以 float32 "距 1970-01-01 的天数"存储:
+    #   float32 对 <= 16.7M 的整数精确, 而天数量级只有 2 万; datetime64 的日度全轴矩阵
+    #   会到 1GB 量级, 且 NaT 在 parquet 往返中不稳。缺失为 NaN。
+    ipo_days = np.full((len(dates), len(tickers)), np.nan, dtype="float32")
+    delist_days = np.full((len(dates), len(tickers)), np.nan, dtype="float32")
+    chain_index = np.full((len(dates), len(tickers)), np.nan, dtype="float32")
+    EPOCH = np.datetime64("1970-01-01", "D")
 
     for record in intervals.itertuples(index=False):
         col = column_pos[record.ticker]
         lo = np.searchsorted(date_values, np.datetime64(record.start), side="left")
         hi = np.searchsorted(date_values, np.datetime64(record.end), side="right")
-        if hi > lo:
-            active[lo:hi, col] = True
-        # ★ ipo/delist 取**区间端点**而非实体的原始上市日: 回测要的是"这个 ticker 何时
-        #   可建仓 / 何时必须清算"。STRR 的实体 (Hudson Global) 原始上市日是 2003-03-17,
-        #   但它以 STRR 交易是从 2025-09-05 起 —— 用实体日会与掩码矛盾。
-        ipo[col] = np.datetime64(pd.Timestamp(record.start))
+        if hi <= lo:
+            continue
+        active[lo:hi, col] = True
+        ipo_days[lo:hi, col] = float(
+            (np.datetime64(pd.Timestamp(record.start), "D") - EPOCH).astype("int64")
+        )
         if pd.Timestamp(record.end) < FAR_FUTURE:
-            delist[col] = np.datetime64(pd.Timestamp(record.end))
+            delist_days[lo:hi, col] = float(
+                (np.datetime64(pd.Timestamp(record.end), "D") - EPOCH).astype("int64")
+            )
+        chain_index[lo:hi, col] = float(record.chain_index)
         row = meta.loc[record.innercode] if record.innercode in meta.index else None
         if row is not None:
             category[col] = float(row["secucategory"])
@@ -276,11 +343,14 @@ def build_universe_views(
         "gild_us_eq_stock_1d_is_active": pd.DataFrame(
             active.astype("float32"), index=index, columns=columns
         ),
-        "gild_us_eq_stock_static_ipo_date": pd.DataFrame(
-            [ipo], index=snapshot, columns=columns
+        "gild_us_eq_stock_1d_ipo_days": pd.DataFrame(
+            ipo_days, index=index, columns=columns
         ),
-        "gild_us_eq_stock_static_delist_date": pd.DataFrame(
-            [delist], index=snapshot, columns=columns
+        "gild_us_eq_stock_1d_delist_days": pd.DataFrame(
+            delist_days, index=index, columns=columns
+        ),
+        "gild_us_eq_stock_1d_chain_index": pd.DataFrame(
+            chain_index, index=index, columns=columns
         ),
         "gild_us_eq_stock_static_secu_category": pd.DataFrame(
             [category], index=snapshot, columns=columns
@@ -291,11 +361,17 @@ def build_universe_views(
 _UNIVERSE_LIMITATIONS = (
     "NON_PIT 当前快照: `secucategory` / `listedstate` / ipo / delist 均取聚源最新状态, "
     "不得回填为历史时点的证券身份。研究中作固定 universe 用。",
-    "★ 真 ticker 复用 (不同 ISIN 共用同一 ticker, 实测 280 个) 在 ticker 轴上无法并存, "
-    "保留跨度最长的那段, 其余段的 bar 被掩码剔除 (实测占 FMP 全轴 0.259%)。需要被丢弃"
-    "那段的历史时, 用 `gild_us_eq_stock_ticker_lineage` 查其 innercode 的其他 ticker。",
-    "同 ISIN 的多段 (换交易所, 实测 224 个) **已合并**为连续区间 —— 不合并会把沃尔玛 "
-    "(NYSE 1970 → NASDAQ 2025-12-09) 截到 154 bar。",
+    "★ 同 ticker 的段按**时间接续性**分链 (间隔 <= 30 天判交接并拼接, 更大判空置后复用"
+    "而断链, 多链取跨度最长): 拼接需要同公司证据, 不能只看 ticker 相同 (用户 2026-09-03)。"
+    "gild 无可靠同公司字段 —— companycode / isin 在 CR、STRR、ABX 上全都不同, "
+    "cap_events 的 related*innercode 全表 0 条非空。**接续性是代理证据不是直接证据**: "
+    "紧邻交接的两段若确属无关公司 (罕见但可能), 会被误拼成一列, 该列收益在交接处含一次"
+    "主体切换; 反之公司行为若跨越 30 天以上停牌 (如长期停牌后复牌换名) 会被误断。",
+    "被断链丢弃的那些段可在 `gild_us_eq_stock_ticker_lineage` 里按 innercode / isin_key "
+    "追溯 —— 该表是**未收束**的原始区间。",
+    "先前两版都有缺陷, 已废弃: ① 按 ISIN 分组取最长段 —— CR 因此只剩 [→2023-04-04] "
+    "丢掉分拆后 Crane Company 那段; ② 同 ticker 无条件并集 —— 会把 ABX 上相隔 2,554 天"
+    "的 Barrick 与 Abacus Global 拼成一列。",
     "静态 ipo 覆盖率在有行情的域内为 91.9%, delist 在**已终止**标的内为 100% "
     "(未终止者无退市日属正确); 全域看 ipo 45.9% / delist 25.3%, 因为含大量 1960-2000 "
     "年代早已消失的证券。缺 ipo 者区间左端退化为轴起点。",
@@ -343,17 +419,36 @@ class GildUsEqStockUniverseMatrix(BaseMatrix):
             },
         ),
         MatrixOutput(
-            "gild_us_eq_stock_static_ipo_date",
+            "gild_us_eq_stock_1d_ipo_days",
             md_overrides={
-                "transform_desc": "该 ticker 的可交易起点 = 掩码区间左端 (实体主板上市日与 ticker 生效日的较晚者)",
-                "extract_snippet": "回测用: 组合建仓可用起点; 与 is_active 左边界严格一致",
+                "transform_desc": (
+                    "★ **逐 bar PIT** 上市日, 以距 1970-01-01 的天数存 (float32 对该量级"
+                    "精确)。同 ticker 多条链时每个 bar 携带**当日所在链**的上市日 —— "
+                    "ABX 上 Barrick 段的 bar 给 1987-02-25, Abacus 段的 bar 给 2025-12-30"
+                ),
+                "extract_snippet": (
+                    "回测用: 组合建仓可用起点。**该值在两条链交界处跳变, 即主体切换信号 —— "
+                    "跨该边界计算收益是错的**"
+                ),
             },
         ),
         MatrixOutput(
-            "gild_us_eq_stock_static_delist_date",
+            "gild_us_eq_stock_1d_delist_days",
             md_overrides={
-                "transform_desc": "该 ticker 的终止日 = 掩码区间右端 (退市或改名离开); 仍在用则 NaT",
-                "extract_snippet": "回测用: 组合内持仓强制清算日; 与 is_active 右边界严格一致",
+                "transform_desc": (
+                    "★ **逐 bar PIT** 终止日 (天数); 当日所在链未终止则 NaN"
+                ),
+                "extract_snippet": "回测用: 持仓强制清算日; 与 is_active 右边界严格一致",
+            },
+        ),
+        MatrixOutput(
+            "gild_us_eq_stock_1d_chain_index",
+            md_overrides={
+                "transform_desc": (
+                    "当日所在链的序号 (同 ticker 内自 0 递增)。**链号变化 = 该 ticker 换了"
+                    "主体**, 是判断能否跨 bar 算收益的最直接信号"
+                ),
+                "extract_snippet": "配合 gild_us_eq_stock_ticker_lineage 可查回具体 innercode",
             },
         ),
         MatrixOutput(

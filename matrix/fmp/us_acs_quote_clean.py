@@ -474,13 +474,23 @@ def build_clean_quote_views(
 
     price = close.to_numpy(dtype="float64", copy=True)
 
-    # ── R1 pre-listed 截断 ──────────────────────────────────────────────
-    listed_values = listed_series.to_numpy(dtype="datetime64[ns]")
-    date_values = dates.to_numpy(dtype="datetime64[ns]")[:, None]
-    supported = (~np.isnat(listed_values)[None, :]) & (
-        date_values >= listed_values[None, :]
-    )
-    drop_pre_listed = ~supported
+    # ── R1 pre-listed 截断 —— **已停用** (SPEC 0.3.41) ─────────────────
+    # 用户 2026-09-03 裁定: "即便分拆, 也是同一个公司的行为应该是能够正常延续的。
+    # gild 的逻辑是正确的。所以 R1 就关掉, FMP 只提供价格, gild 提供掩码"。
+    #
+    # 实测 R1 用 FMP `ipoDate` 截断, 剔掉了 252,451 bar / 1,137 只在 gild 看来处于
+    # 有效期内的数据, 而那些 ipoDate 大量是错的:
+    #   CR   FMP 2023-03-29 (Crane 分拆日) vs gild 1936-10-26  → R1 砍掉 4,590 bar
+    #   IIVI FMP 2020-07-02              vs gild 1987-01-01   → 砍掉 3,902 bar
+    #   SNA  FMP 2017-03-02              vs gild 1941-09-15   → 砍掉 3,061 bar
+    #   AA   FMP 2016-11-01              vs gild 1951-06-11   → 砍掉 2,979 bar
+    #
+    # 上市/退市边界的唯一事实源现在是 gild (`gild_us_eq_stock_1d_is_active`), 由池层
+    # 施加。本层只做 bar 级数据卫生 (R2 垃圾极小价 / R3 孤立尖峰 / R4 拼接接缝 /
+    # R5 改名去重), 不再判定"这只证券那天该不该存在"。
+    #
+    # listed_date 依赖仍保留 —— R4 的接缝判定需要它做邻域上下文。
+    drop_pre_listed = np.zeros_like(close.to_numpy(dtype="float64"), dtype=bool)
 
     # ── R2 垃圾极小价 ───────────────────────────────────────────────────
     drop_micro = np.isfinite(price) & (price < MIN_NOMINAL_PRICE)
