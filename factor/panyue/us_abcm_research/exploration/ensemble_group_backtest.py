@@ -31,10 +31,11 @@ import pandas as pd
 REPO = Path(__file__).resolve().parents[4]
 ROUND_DIR = REPO / "factor/panyue/us_abcm_research/rounds/r3"
 PACK_PATH = ROUND_DIR / "cache/pack_us_abcm_weekly_r3_ohlcv_ohlc4_ex_atri.pt"
-SERVING_ROOT = ROUND_DIR / "serving/us_abcm_weekly_r3_ohlcv_ohlc4_ex_atri"
+# 与 train_r1.py:73 一致 —— serving 落在 results/stage1_serving 下, 非 serving/
+SERVING_ROOT = ROUND_DIR / "results/stage1_serving/us_abcm_weekly_r3_ohlcv_ohlc4_ex_atri"
 
 SEEDS = (990203, 3407, 1729, 1447, 42)
-YEARS = tuple(range(2019, 2027))
+YEARS = tuple(range(2020, 2027))   # 2019 是模型冷启动设定年, 不进回测 (用户 2026-09-04)
 GROUP_COUNT = 20
 SINGLE_SIDE_COST = 0.0015          # P13, 与 DIAGNOSTIC_SINGLE_SIDE_COST 一致
 MODE_STEPS = {"hold_short": 5, "hold_long": 10}
