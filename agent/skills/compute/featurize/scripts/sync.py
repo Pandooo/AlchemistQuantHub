@@ -582,12 +582,19 @@ def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
     missing = []
     for dep in matrix_deps:
         layer = dep.get("layer", "matrix")
-        fname = f"{dep['name']}.parquet"
-        if fname not in remote_by_layer.get(layer, set()):
-            missing.append(dep)
-            print(f"  [缺] {layer}/{dep['name']} ({dep.get('size_mb', '?')} MB)")
+        name = dep["name"]
+        remote_names = remote_by_layer.get(layer, set())
+        # matrix 自 2026-07-07 改为目录式单日存储; 必须按本地形态匹配远端同形态,
+        # 否则远端遗留的旧扁平 <name>.parquet 会被误判为"已有"而跳过同步。
+        if (ROOT / ".data" / layer / name).is_dir():
+            present = name in remote_names
         else:
-            print(f"  [有] {layer}/{dep['name']}")
+            present = f"{name}.parquet" in remote_names
+        if present:
+            print(f"  [有] {layer}/{name}")
+        else:
+            missing.append(dep)
+            print(f"  [缺] {layer}/{name} ({dep.get('size_mb', '?')} MB)")
 
     if not missing:
         print(f"\n所有 matrix 已在远端，无需同步。")
@@ -605,11 +612,17 @@ def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
         by_layer.setdefault(dep.get("layer", "matrix"), []).append(dep)
     for layer, layer_missing in by_layer.items():
         include_args = []
-        for dep in layer_missing:
-            include_args.extend(["--include", f"{dep['name']}.parquet"])
-            include_args.extend(["--include", f"{dep['name']}.md"])
-        include_args.extend(["--exclude", "*"])
         local_dir = ROOT / ".data" / layer
+        for dep in layer_missing:
+            name = dep["name"]
+            if (local_dir / name).is_dir():
+                # 目录形态: 目录自身 + 全部子文件都要显式 include
+                include_args.extend(["--include", f"{name}/"])
+                include_args.extend(["--include", f"{name}/**"])
+            else:
+                include_args.extend(["--include", f"{name}.parquet"])
+            include_args.extend(["--include", f"{name}.md"])
+        include_args.extend(["--exclude", "*"])
         _rsync_with_sshpass(
             cfg,
             str(local_dir) + "/",

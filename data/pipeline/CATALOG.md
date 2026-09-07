@@ -136,7 +136,7 @@
 
 **港股**: basicinfo / adj_factor / quote_1d / valuation_1d / fininfo (bs/is/cf/fin_index 等 4 子表) / index_members (HK_IndexComponent, 161K 行, 2026-04-22 首导)
 
-**美股**: us_basicinfo (16 列, 6.9 万) / us_quote_1d (1960~2018, 需扩展 2019~)
+**美股** (2026-09-03 全量重导, 全证券类别口径; 12 个数据集详见 `agent/skills/data/gild/references/tables_us_stock.md`): basicinfo (11.6 万, 全 15 类) / quote_1d (**3435 万行, 1990-2026 连续**, 未复权) / **adj_quote_1d (US_AdjustedDailyQuote 复权 OHLC × 前/后复权, 字典未收录; 7024 万行 / 1980-07-28 起, 比未复权行情早 10 年, 2026-09-04 落地)** / dividend / marking / secu_changes / cap_events / code_rel; ipo (3,774, 09-04 从 0 行回灌); **concept + industry (行业板块 555, 含标普500/纳指100/道指/罗素1000 历史成分, 09-04 接入待导出)**; 另 3 个本聚源实例无数据 (company_info / company_changes / adr_ratio), 代码与注册保留待回灌
 
 **宏观**: indicators (meta + tree) / data / gdp / price / key_series
 

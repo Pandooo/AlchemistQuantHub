@@ -110,6 +110,47 @@ datasets:
     dedup_keys: [symbol]
     required_raw_fields: [symbol, cik, isin, cusip, isEtf, isAdr, isFund]
 
+  us_sp500_constituent:
+    mode: asset_list_snapshot
+    endpoint: sp500-constituent
+    dedup_keys: [symbol]
+    storage_filename: snapshot.parquet
+    asset_type: index_constituent
+    required_raw_fields: [symbol, name, sector]
+
+  us_sp500_constituent_change:
+    # 加入/剔除历史 —— 用于构造 PIT 成分, 避免拿当前 503 只回测历史造成幸存者偏差
+    # (2020 年在册而后被剔除的公司会整体缺失, 只剩"活下来的")
+    mode: reference_snapshot
+    endpoint: historical-sp500-constituent
+    storage_filename: snapshot.parquet
+    date_col: date
+    date_fields: [date]
+    symbol_fields: [symbol, removedTicker]
+    required_raw_fields: [date, symbol, removedTicker]
+    dedup_keys: [date, symbol, removedTicker]
+
+  us_nasdaq100_constituent:
+    mode: asset_list_snapshot
+    endpoint: nasdaq-constituent
+    dedup_keys: [symbol]
+    storage_filename: snapshot.parquet
+    asset_type: index_constituent
+    required_raw_fields: [symbol, name, sector]
+
+  us_nasdaq100_constituent_change:
+    # 加入/剔除历史 —— 与 us_sp500_constituent_change 同职能: 当前 102 只快照回测
+    # 2020-2026 会有幸存者偏差 (期间被剔除的公司整体缺失, 只剩活下来的)
+    mode: reference_snapshot
+    endpoint: historical-nasdaq-constituent
+    storage_filename: snapshot.parquet
+    date_col: date
+    date_fields: [date]
+    # removedTicker 在"加入"事件里天然为空, 不能进 symbol_fields (管线要求非空)
+    symbol_fields: [symbol]
+    required_raw_fields: [date, symbol]
+    dedup_keys: [date, symbol]
+
   global_symbol_change_event:
     mode: reference_snapshot
     endpoint: symbol-change
@@ -363,3 +404,9 @@ datasets:
     dedup_keys: [symbol, date]
     symbol_workers: 1
     sleep: 0.15
+    # provider 单次最多返回 symbol_row_cap 条 (实测 5000) 且**静默丢弃最早的部分** ——
+    # 不报错、不给游标。旧的"单请求覆盖全区间"写法因此把 1,917 只标的的早期市值削掉了
+    # (1,664 只起点被统一顶到 2006-08-22)。按 8 年窗分段: 252 交易日/年 x 8 ≈ 2,016 行,
+    # 距 5,000 上限留 60% 余量; 2005-至今 = 3 窗。窗内若仍撞上限则直接报错, 不落残缺数据。
+    symbol_window_days: 2920
+    symbol_row_cap: 5000

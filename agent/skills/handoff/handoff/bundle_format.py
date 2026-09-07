@@ -28,8 +28,25 @@ RESULT_DIRNAME = "result"
 OPS_DIRNAME = "ops"  # 个人算子模块镜像 (repo 相对路径, 与 ops/ 目录同构)
 
 # research 镜像排除规则 (rounds 单独按 include_rounds 处理)
-EXCLUDE_DIRS = {"_cache", "__pycache__", "checkpoints", "cloud_deploy", ".ipynb_checkpoints"}
+EXCLUDE_DIRS = {"_cache", "__pycache__", "checkpoints", ".ipynb_checkpoints"}
 EXCLUDE_SUFFIXES = {".parquet", ".pkl", ".pt", ".pth"}
+
+# cloud_deploy/ 是**共享目录, 不是纯构建产物目录**: 云打包工具产物与研究员手写、
+# 已入 git 的部署资产同住一层 (所有权表见
+# agent/skills/compute/featurize/SKILL.md §5.3.1)。交付包只排除下列工具产物 ——
+# `code/` 与 `data/` 是远端环境适配与指向 `.data/matrix/` 的符号链接目录 (matrix
+# 依赖走 contract/bundle 独立通道, 不从这里搭便车), 其余四项是可由 pack 重建的
+# 打包中间物。手写资产 (`us_execution.py` 等真模块 / `validate_*.py` / `run_*.sh` /
+# `sitecustomize.py` / `settings.<platform>.yaml` / `*.md` runbook) **必须随包分发**:
+# 例如 us_abcm_research 的 `us_execution.py` 被其 SPEC §7.3 `run_identity` 的 SHA
+# 组成显式引用, 接收方缺它即无法复算 run identity。
+#
+# 本清单须与 agent/skills/compute/{featurize,autodl}/scripts/pack.py 的
+# GENERATED_ENTRIES 保持一致 (回归门 tests/test_handoff_pack_cloud_deploy_assets.py)。
+CLOUD_DEPLOY_DIRNAME = "cloud_deploy"
+CLOUD_DEPLOY_GENERATED = frozenset(
+    {"code", "code.tar.gz", "data", "manifest.json", "run.sh", "setup.sh"}
+)
 
 MANIFEST_REQUIRED_KEYS = (
     "bundle_version", "target_type", "research_relpath", "author",
@@ -70,18 +87,35 @@ def core_version(root: Path) -> dict:
     return {"pyproject": version, "git_rev": git_rev}
 
 
+def is_cloud_deploy_generated(parts: tuple[str, ...]) -> bool:
+    """判定 research 相对路径是否落在 cloud_deploy/ 的工具生成条目内。
+
+    **必须锚定 `cloud_deploy/<entry>` 的直接子条目**, 不能按文件名全局匹配:
+    research 根的 `manifest.json` 是 pipeline_method 事实源, `rounds/**/run.sh`
+    之类同名文件也属手写内容, 按名字排会误伤。
+    """
+    for i, part in enumerate(parts[:-1]):
+        if part == CLOUD_DEPLOY_DIRNAME and parts[i + 1] in CLOUD_DEPLOY_GENERATED:
+            return True
+    return False
+
+
 def iter_research_files(target_dir: Path, *, include_rounds: bool = False) -> Iterator[Path]:
     """research 目录镜像文件遍历。
 
     - rounds/: 默认只收 *.md 报告; include_rounds=True 时全收 (含 results 重产物)
+    - cloud_deploy/: 只排除 CLOUD_DEPLOY_GENERATED 六项工具产物, 手写部署资产照收
     - 其余目录: 排除 EXCLUDE_DIRS 与 EXCLUDE_SUFFIXES
-    - symlink 一律跳过 (latest 等指针在接收侧无意义且可能逃逸)
+    - symlink 一律跳过 (latest 等指针在接收侧无意义且可能逃逸); rglob 亦不下钻
+      符号链接目录 (Python ≥3.13 `recurse_symlinks=False` 语义)
     """
     for p in sorted(target_dir.rglob("*")):
         if p.is_symlink() or not p.is_file():
             continue
         parts = p.relative_to(target_dir).parts
         if any(part in EXCLUDE_DIRS for part in parts):
+            continue
+        if is_cloud_deploy_generated(parts):
             continue
         if parts and parts[0] == "rounds":
             if not include_rounds and p.suffix != ".md":

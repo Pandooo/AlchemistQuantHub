@@ -27,7 +27,9 @@ from rqalpha.apis import order_target_percent, order_target_value, update_univer
 from quant_core.data.rqalpha_bridge import BacktestConstraints
 from quant_core.data.rqalpha_bridge.cost import SINGLE_SIDE_COST
 from quant_core.data.rqalpha_bridge.field_mapping import to_obid
-from quant_core.factor.backtest import _group_labels, _mask_like, _select_long_members
+from quant_core.factor.backtest import (
+    _group_labels, _mask_like, _select_long_members, _select_short_members,
+)
 from quant_core.strategy import RQAlphaPlusRunner, StrategyBase
 
 if TYPE_CHECKING:
@@ -554,8 +556,14 @@ def _build_long_schedule(
     signal_entry_pairs: list[tuple[pd.Timestamp, pd.Timestamp]],
     n_groups: int,
     long_method: str,
+    side: str = "long",
 ) -> list[tuple[pd.Timestamp, list[str]]]:
-    """为多头组合生成调仓计划。"""
+    """为多头 / 空头组合生成调仓计划。
+
+    `side="short"` 时用 `_select_short_members` 取对称的一侧 (2026-09-04:
+    多空两腿定义必须一致 —— `topN` 多头对 `topN` 空头, 不再拿整组当空头)。
+    """
+    select = _select_long_members if side == "long" else _select_short_members
     tradeable_mask = _mask_like(tradeable, processed_score.index, processed_score.columns, default=False)
     target_mask = _mask_like(target_universe, processed_score.index, processed_score.columns, default=True)
 
@@ -576,7 +584,7 @@ def _build_long_schedule(
         if labels.empty:
             continue
 
-        members = _select_long_members(score_eligible, labels, long_method)
+        members = select(score_eligible, labels, long_method)
         obids = [to_obid(s) for s in members if _is_valid_stock(s)]
         schedule.append((entry_date, obids))
 
@@ -750,6 +758,21 @@ def run_factor_group_backtests(
         specs.append(_RunSpec(
             label=f"long_{method}",
             schedule=_schedule_to_serializable(long_schedule),
+            start_date=start_str,
+            end_date=end_str,
+            universe=universe,
+            matrix_root=matrix_root,
+            matrix_preload=matrix_preload,
+            use_running_total_optimization=use_running_total_optimization,
+        ))
+        # 对称空头腿: topN 多头 → topN 空头 (最低 N 只), 与多头同一套调仓/费率口径
+        short_schedule = _build_long_schedule(
+            processed_score, tradeable, target_universe, primary_pairs, n_groups, method,
+            side="short",
+        )
+        specs.append(_RunSpec(
+            label=f"short_{method}",
+            schedule=_schedule_to_serializable(short_schedule),
             start_date=start_str,
             end_date=end_str,
             universe=universe,
@@ -950,7 +973,17 @@ def run_factor_group_backtests(
         if bench_nav_aligned is not None:
             long_nav[f"{method}_benchmark_nav"] = bench_nav_aligned
             long_nav[f"{method}_relative_nav"] = aligned / bench_nav_aligned
-        if bottom_ret is not None:
+        # 2026-09-04: 多空用**同 method 的对称空头腿**, 不再一律拿最低分组当空头。
+        # group_top 没有独立空头 run —— 它的对称空头本就是最低分组, 沿用 bottom_ret。
+        short_src = results.get(f"short_{method}") if method != "group_top" else None
+        if short_src is not None:
+            short_aligned = (short_src / short_src.iloc[0]).reindex(long_nav.index).ffill()
+            long_nav[f"{method}_short_nav"] = short_aligned
+            m_short_ret = short_aligned.pct_change(fill_method=None).fillna(0.0)
+            long_nav[f"{method}_long_short_nav"] = (1.0 + method_ret - m_short_ret).cumprod()
+            long_short_returns[f"{method}_long_short_return"] = method_ret - m_short_ret
+        elif bottom_ret is not None:
+            long_nav[f"{method}_short_nav"] = bottom_aligned
             long_nav[f"{method}_long_short_nav"] = (1.0 + method_ret - bottom_ret).cumprod()
             long_short_returns[f"{method}_long_short_return"] = method_ret - bottom_ret
 

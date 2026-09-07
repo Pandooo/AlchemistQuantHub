@@ -22,8 +22,11 @@ depends-on:
 
 - 发送方一条命令打包: research 目录镜像 (保持 BaseFactor/BaseStrategy 结构) +
   matrix 依赖 (contract 轻交付 / bundle 重交付) + `BUNDLE_MANIFEST.json` (校验和/版本/区间)
-- 依赖发现走 `quant_core.factor.dep_scan` 三层 (AST + 因子类加载 + SPEC 兜底), 与
-  auto-compute 云打包同一套逻辑
+- 依赖发现走 `quant_core.factor.dep_scan`, 与 auto-compute 云打包同一套逻辑:
+  **交付载荷** = 因子类 `dependencies` + AST 实际读取 + `--extra-matrix/--extra-data-path`;
+  **SPEC 只作咨询不进包** (SPEC §5 是跨历史文档, 含已退役 matrix 与"中间层, 不直接消费"的
+  溯源层), 只产出 `spec_only` / `code_only` 两向告警 —— 后者 (代码读取但 SPEC 未声明)
+  才是该拦的合约漂移
 - **ops/&lt;user&gt; 个人算子自动携带**: 自动扫描 research 代码的 `from ops.<user> import ...`,
   被引模块 (含跨文件闭包 + 命名空间 `__init__.py`, 经 `quant_core.factor.ops_inline.collect_ops_module_files`)
   进 bundle (arcname = repo 相对路径 `ops/<user>/...`), manifest 记 `ops_modules` 字段
@@ -61,6 +64,28 @@ depends-on:
   `downgraded_reason` (避免接收侧才发现重建不了); 摘要中的降级警告须转告用户。
   白名单内的无 build 节契约 (universe membership / trading calendar / 行业矩阵等)
   正常走 contract 交付。
+
+## research 镜像范围 (排除规则)
+
+`research/` 镜像默认排除: `_cache/ __pycache__/ checkpoints/ .ipynb_checkpoints/`
+目录, `*.parquet *.pkl *.pt *.pth` 重产物, 以及全部符号链接 (`latest` 等指针在接收侧
+无意义); `rounds/` 默认只带 `**/*.md` 报告 (`--include-rounds` 带全量)。
+
+**`cloud_deploy/` 是条目级排除, 不是整目录排除** —— 它是**共享目录**, 云打包工具产物与
+研究员手写、已入 git 的部署资产同住一层 (所有权表见
+[[agent/skills/compute/featurize/SKILL.md|featurize SKILL.md §5.3.1]]):
+
+| | 条目 | 交付包 |
+|---|---|---|
+| 工具产物 (`bundle_format.CLOUD_DEPLOY_GENERATED` = 云 `pack.py#GENERATED_ENTRIES`) | `code/` `code.tar.gz` `data/` `manifest.json` `run.sh` `setup.sh` | **排除** —— `data/` 是指向 `.data/matrix/` 的符号链接目录, matrix 依赖走 contract/bundle 独立通道; 其余可由接收侧重新 `pack` 重建 |
+| 研究员手写资产 | `us_execution.py` 等真模块、`validate_*.py`、`run_*.sh`、`sitecustomize.py`、`settings.<platform>.yaml`、`*.md` runbook | **随包分发** |
+
+排除锚定在 `cloud_deploy/<entry>` 的直接子条目上, 不按文件名全局匹配 (research 根的
+`manifest.json` 是 pipeline_method 事实源, 必进包)。回归门:
+`tests/test_handoff_pack_cloud_deploy_assets.py`。
+
+> 手写部署资产可能被 SPEC 引用 —— 如 `us_abcm_research` 的 `us_execution.py` 参与
+> SPEC §7.3 `run_identity` 的 SHA 组成, 缺它接收方无法复算 run identity。
 
 ## 输出
 

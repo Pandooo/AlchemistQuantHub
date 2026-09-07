@@ -63,7 +63,6 @@ CONN_STR = (
     "(CONNECT_DATA=(SERVICE_NAME=hqdbadg)))"
 )
 
-YEAR_START = 2005
 YEAR_END = datetime.now().year + 1
 
 OUTPUT_DIR = Path("./gogoal_packages")
@@ -99,6 +98,20 @@ def _sizeof_fmt(num: float) -> str:
     return f"{num:.1f} TB"
 
 
+def _probe_min_year(engine, table: str, date_col: str):
+    """查表的真实数据起点 —— 起点不靠猜, 去库里问。
+
+    ★ 本脚本没有 year_start 配置项 (2026-09-06 用户裁定): 任何人工设定的起点都是
+      范围截断, 会造成静默丢历史。探测失败返回 None, 由调用方跳过该数据集并报错。
+    """
+    try:
+        with engine.connect() as conn:
+            v = conn.execute(text(f"SELECT MIN({date_col}) FROM {table}")).scalar()
+        return v.year if v is not None else None
+    except Exception:
+        return None
+
+
 def _build_year_sql(table: str, date_col: str, year: int) -> str:
     return f"SELECT * FROM {table} WHERE EXTRACT(YEAR FROM {date_col}) = :year ORDER BY {date_col}"
 
@@ -123,7 +136,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "consensus_roll": {
         "desc": "个股一致预期滚动TTM (con_forecast_roll_stk, = MKT forecast源)",
@@ -132,7 +144,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date"],
-        "year_start": 2005,
     },
     "consensus_rating": {
         "desc": "个股一致预期评级 (con_rating_stk)",
@@ -141,7 +152,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "consensus_target_price": {
         "desc": "个股一致预期目标价 (con_target_price_stk)",
@@ -150,7 +160,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2010,
     },
     "consensus_idx": {
         "desc": "指数一致预期数据 (con_forecast_idx)",
@@ -159,7 +168,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "consensus_roll_idx": {
         "desc": "指数一致预期滚动 (con_forecast_roll_idx)",
@@ -168,7 +176,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date"],
-        "year_start": 2005,
     },
     # ─── 卖方预测 ─────────────────────────────────────────────────────
     "report": {
@@ -179,7 +186,6 @@ DATASETS: dict[str, dict] = {
         "path": "{year}",
         "dedup_keys": ["report_id", "report_year", "report_quarter"],
         "preserve_system_cols": ["id", "entrytime", "updatetime", "tmstamp"],
-        "year_start": 2003,
     },
     "rating_adjust": {
         "desc": "报告评级调整 (rpt_rating_adjust)",
@@ -188,7 +194,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "current_create_date",
         "path": "{year}",
         "dedup_keys": ["report_id"],
-        "year_start": 2003,
     },
     "earnings_adjust": {
         "desc": "报告盈利预测调整 (rpt_earnings_adjust)",
@@ -198,7 +203,6 @@ DATASETS: dict[str, dict] = {
         "path": "{year}",
         "dedup_keys": ["report_id", "report_year", "previous_create_date"],
         "preserve_system_cols": ["id", "entrytime", "updatetime", "tmstamp"],
-        "year_start": 2003,
     },
     "target_price_adjust": {
         "desc": "报告目标价调整 (rpt_target_price_adjust)",
@@ -207,7 +211,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "current_create_date",
         "path": "{year}",
         "dedup_keys": ["report_id"],
-        "year_start": 2003,
     },
     "report_author": {
         "desc": "研报与研究员对应 (rpt_report_author)",
@@ -222,7 +225,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "create_date",
         "path": "{year}",
         "dedup_keys": ["report_id"],
-        "year_start": 2003,
     },
     "report_event": {
         "desc": "报告事件提示 (rpt_report_event)",
@@ -231,7 +233,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "create_date",
         "path": "{year}",
         "dedup_keys": ["report_id"],
-        "year_start": 2003,
     },
     "rating_compare": {
         "desc": "卖方评级对照表 (rpt_rating_compare)",
@@ -302,7 +303,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "trade_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "trade_date"],
-        "year_start": 1990,
     },
     "perf_forecast": {
         "desc": "业绩预告 (fin_performance_forecast)",
@@ -311,7 +311,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "declare_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "declare_date"],
-        "year_start": 2003,
     },
     "perf_express": {
         "desc": "业绩快报 (fin_performance_express)",
@@ -320,7 +319,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "declare_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "declare_date"],
-        "year_start": 2003,
     },
     "fin_main": {
         "desc": "主要财务数据 (fin_main_indicators)",
@@ -329,7 +327,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "declare_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "declare_date"],
-        "year_start": 2003,
     },
     "idx_constituents": {
         "desc": "指数成分股 (qt_idx_constituents)",
@@ -338,7 +335,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "into_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "into_date"],
-        "year_start": 2000,
     },
     "indus_categories": {
         "desc": "行业分类标准 (qt_indus_categories)",
@@ -353,7 +349,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "into_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "into_date"],
-        "year_start": 2000,
     },
     "cap_structure": {
         "desc": "公司股本结构 (bas_comp_capstructure)",
@@ -362,7 +357,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "declare_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "declare_date"],
-        "year_start": 1990,
     },
     "distribution": {
         "desc": "股票分配历史 (bas_stk_hisdistribution)",
@@ -371,7 +365,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "declare_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "declare_date"],
-        "year_start": 1990,
     },
     "risk_perf": {
         "desc": "业绩风险标签 (fin_stk_risk_perf)",
@@ -380,7 +373,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "trade_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "trade_date"],
-        "year_start": 2010,
     },
     "risk_mgmt": {
         "desc": "经营风险标签 (fin_stk_risk_mgmt)",
@@ -389,7 +381,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "trade_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "trade_date"],
-        "year_start": 2010,
     },
     "risk_ann": {
         "desc": "公告风险标签 (fin_stk_risk_ann)",
@@ -398,7 +389,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "trade_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "trade_date"],
-        "year_start": 2010,
     },
     "risk_dflt": {
         "desc": "违约风险标签 (fin_stk_risk_dflt)",
@@ -407,7 +397,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "trade_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "trade_date"],
-        "year_start": 2010,
     },
     "risk_delisting": {
         "desc": "退市风险标签 (fin_stk_risk_delisting)",
@@ -416,74 +405,73 @@ DATASETS: dict[str, dict] = {
         "date_col": "trade_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "trade_date"],
-        "year_start": 2010,
     },
     # ─── 衍生库: 情绪-个股 ──────────────────────────────────────────
-    "sentiment_conf": {"desc": "个股市场信心 (der_conf_stk)", "type": "by_year", "table": "der_conf_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_focus": {"desc": "个股市场关注度 (der_focus_stk)", "type": "by_year", "table": "der_focus_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_diver": {"desc": "个股市场分歧度 (der_diver_stk)", "type": "by_year", "table": "der_diver_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev": {"desc": "个股一致预期标准差和偏离度 (der_con_dev_stk)", "type": "by_year", "table": "der_con_dev_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_roll": {"desc": "个股一致预期标准差和偏离度-滚动 (der_con_dev_roll_stk)", "type": "by_year", "table": "der_con_dev_roll_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
+    "sentiment_conf": {"desc": "个股市场信心 (der_conf_stk)", "type": "by_year", "table": "der_conf_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_focus": {"desc": "个股市场关注度 (der_focus_stk)", "type": "by_year", "table": "der_focus_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_diver": {"desc": "个股市场分歧度 (der_diver_stk)", "type": "by_year", "table": "der_diver_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev": {"desc": "个股一致预期标准差和偏离度 (der_con_dev_stk)", "type": "by_year", "table": "der_con_dev_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_roll": {"desc": "个股一致预期标准差和偏离度-滚动 (der_con_dev_roll_stk)", "type": "by_year", "table": "der_con_dev_roll_stk", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
     # ─── 衍生库: 情绪-指数 ──────────────────────────────────────────
-    "sentiment_conf_idx": {"desc": "指数市场信心 (der_conf_idx)", "type": "by_year", "table": "der_conf_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_focus_idx": {"desc": "指数市场关注度 (der_focus_idx)", "type": "by_year", "table": "der_focus_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_organ_focus_idx": {"desc": "指数分机构关注度 (der_organ_focus_idx)", "type": "by_year", "table": "der_organ_focus_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_diver_idx": {"desc": "指数市场分歧度 (der_diver_idx)", "type": "by_year", "table": "der_diver_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_idx": {"desc": "指数一致预期标准差和偏离度 (der_con_dev_idx)", "type": "by_year", "table": "der_con_dev_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_roll_idx": {"desc": "指数一致预期标准差和偏离度-滚动 (der_con_dev_roll_idx)", "type": "by_year", "table": "der_con_dev_roll_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_adjust_speed_idx": {"desc": "指数调整速度和广度 (der_adjust_speed_idx)", "type": "by_year", "table": "der_adjust_speed_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_rating_strength_idx": {"desc": "指数一致预期评级强度 (der_rating_strength_idx)", "type": "by_year", "table": "der_rating_strength_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_const_adjust_idx": {"desc": "指数成分股盈利预测调整 (der_const_adjust_idx)", "type": "by_year", "table": "der_const_adjust_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
+    "sentiment_conf_idx": {"desc": "指数市场信心 (der_conf_idx)", "type": "by_year", "table": "der_conf_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_focus_idx": {"desc": "指数市场关注度 (der_focus_idx)", "type": "by_year", "table": "der_focus_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_organ_focus_idx": {"desc": "指数分机构关注度 (der_organ_focus_idx)", "type": "by_year", "table": "der_organ_focus_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_diver_idx": {"desc": "指数市场分歧度 (der_diver_idx)", "type": "by_year", "table": "der_diver_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_idx": {"desc": "指数一致预期标准差和偏离度 (der_con_dev_idx)", "type": "by_year", "table": "der_con_dev_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_roll_idx": {"desc": "指数一致预期标准差和偏离度-滚动 (der_con_dev_roll_idx)", "type": "by_year", "table": "der_con_dev_roll_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_adjust_speed_idx": {"desc": "指数调整速度和广度 (der_adjust_speed_idx)", "type": "by_year", "table": "der_adjust_speed_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_rating_strength_idx": {"desc": "指数一致预期评级强度 (der_rating_strength_idx)", "type": "by_year", "table": "der_rating_strength_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_const_adjust_idx": {"desc": "指数成分股盈利预测调整 (der_const_adjust_idx)", "type": "by_year", "table": "der_const_adjust_idx", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
     # ─── 衍生库: 情绪-行业 (4分类×9指标=36表) ─────────────────────────
-    "sentiment_conf_sw": {"desc": "申万行业市场信心 (der_conf_sw)", "type": "by_year", "table": "der_conf_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_conf_gics": {"desc": "GICS行业市场信心 (der_conf_gics)", "type": "by_year", "table": "der_conf_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_conf_cicc": {"desc": "中金行业市场信心 (der_conf_cicc)", "type": "by_year", "table": "der_conf_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_conf_citic": {"desc": "中信行业市场信心 (der_conf_citic)", "type": "by_year", "table": "der_conf_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_focus_sw": {"desc": "申万行业市场关注度 (der_focus_sw)", "type": "by_year", "table": "der_focus_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_focus_gics": {"desc": "GICS行业市场关注度 (der_focus_gics)", "type": "by_year", "table": "der_focus_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_focus_cicc": {"desc": "中金行业市场关注度 (der_focus_cicc)", "type": "by_year", "table": "der_focus_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_focus_citic": {"desc": "中信行业市场关注度 (der_focus_citic)", "type": "by_year", "table": "der_focus_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_organ_focus_sw": {"desc": "申万行业分机构关注度 (der_organ_focus_sw)", "type": "by_year", "table": "der_organ_focus_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_organ_focus_gics": {"desc": "GICS行业分机构关注度 (der_organ_focus_gics)", "type": "by_year", "table": "der_organ_focus_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_organ_focus_cicc": {"desc": "中金行业分机构关注度 (der_organ_focus_cicc)", "type": "by_year", "table": "der_organ_focus_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_organ_focus_citic": {"desc": "中信行业分机构关注度 (der_organ_focus_citic)", "type": "by_year", "table": "der_organ_focus_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_diver_sw": {"desc": "申万行业市场分歧度 (der_diver_sw)", "type": "by_year", "table": "der_diver_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_diver_gics": {"desc": "GICS行业市场分歧度 (der_diver_gics)", "type": "by_year", "table": "der_diver_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_diver_cicc": {"desc": "中金行业市场分歧度 (der_diver_cicc)", "type": "by_year", "table": "der_diver_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_diver_citic": {"desc": "中信行业市场分歧度 (der_diver_citic)", "type": "by_year", "table": "der_diver_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_sw": {"desc": "申万行业标准差和偏离度 (der_con_dev_sw)", "type": "by_year", "table": "der_con_dev_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_gics": {"desc": "GICS行业标准差和偏离度 (der_con_dev_gics)", "type": "by_year", "table": "der_con_dev_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_cicc": {"desc": "中金行业标准差和偏离度 (der_con_dev_cicc)", "type": "by_year", "table": "der_con_dev_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_citic": {"desc": "中信行业标准差和偏离度 (der_con_dev_citic)", "type": "by_year", "table": "der_con_dev_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_roll_sw": {"desc": "申万行业标准差和偏离度-滚动 (der_con_dev_roll_sw)", "type": "by_year", "table": "der_con_dev_roll_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_roll_gics": {"desc": "GICS行业标准差和偏离度-滚动 (der_con_dev_roll_gics)", "type": "by_year", "table": "der_con_dev_roll_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_roll_cicc": {"desc": "中金行业标准差和偏离度-滚动 (der_con_dev_roll_cicc)", "type": "by_year", "table": "der_con_dev_roll_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_con_dev_roll_citic": {"desc": "中信行业标准差和偏离度-滚动 (der_con_dev_roll_citic)", "type": "by_year", "table": "der_con_dev_roll_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_adjust_speed_sw": {"desc": "申万行业调整速度和广度 (der_adjust_speed_sw)", "type": "by_year", "table": "der_adjust_speed_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_adjust_speed_gics": {"desc": "GICS行业调整速度和广度 (der_adjust_speed_gics)", "type": "by_year", "table": "der_adjust_speed_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_adjust_speed_cicc": {"desc": "中金行业调整速度和广度 (der_adjust_speed_cicc)", "type": "by_year", "table": "der_adjust_speed_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_adjust_speed_citic": {"desc": "中信行业调整速度和广度 (der_adjust_speed_citic)", "type": "by_year", "table": "der_adjust_speed_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_rating_strength_sw": {"desc": "申万行业一致预期评级强度 (der_rating_strength_sw)", "type": "by_year", "table": "der_rating_strength_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_rating_strength_gics": {"desc": "GICS行业一致预期评级强度 (der_rating_strength_gics)", "type": "by_year", "table": "der_rating_strength_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_rating_strength_cicc": {"desc": "中金行业一致预期评级强度 (der_rating_strength_cicc)", "type": "by_year", "table": "der_rating_strength_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_rating_strength_citic": {"desc": "中信行业一致预期评级强度 (der_rating_strength_citic)", "type": "by_year", "table": "der_rating_strength_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_const_adjust_sw": {"desc": "申万行业成分股盈利预测调整 (der_const_adjust_sw)", "type": "by_year", "table": "der_const_adjust_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_const_adjust_gics": {"desc": "GICS行业成分股盈利预测调整 (der_const_adjust_gics)", "type": "by_year", "table": "der_const_adjust_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_const_adjust_cicc": {"desc": "中金行业成分股盈利预测调整 (der_const_adjust_cicc)", "type": "by_year", "table": "der_const_adjust_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "sentiment_const_adjust_citic": {"desc": "中信行业成分股盈利预测调整 (der_const_adjust_citic)", "type": "by_year", "table": "der_const_adjust_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
+    "sentiment_conf_sw": {"desc": "申万行业市场信心 (der_conf_sw)", "type": "by_year", "table": "der_conf_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_conf_gics": {"desc": "GICS行业市场信心 (der_conf_gics)", "type": "by_year", "table": "der_conf_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_conf_cicc": {"desc": "中金行业市场信心 (der_conf_cicc)", "type": "by_year", "table": "der_conf_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_conf_citic": {"desc": "中信行业市场信心 (der_conf_citic)", "type": "by_year", "table": "der_conf_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_focus_sw": {"desc": "申万行业市场关注度 (der_focus_sw)", "type": "by_year", "table": "der_focus_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_focus_gics": {"desc": "GICS行业市场关注度 (der_focus_gics)", "type": "by_year", "table": "der_focus_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_focus_cicc": {"desc": "中金行业市场关注度 (der_focus_cicc)", "type": "by_year", "table": "der_focus_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_focus_citic": {"desc": "中信行业市场关注度 (der_focus_citic)", "type": "by_year", "table": "der_focus_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_organ_focus_sw": {"desc": "申万行业分机构关注度 (der_organ_focus_sw)", "type": "by_year", "table": "der_organ_focus_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_organ_focus_gics": {"desc": "GICS行业分机构关注度 (der_organ_focus_gics)", "type": "by_year", "table": "der_organ_focus_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_organ_focus_cicc": {"desc": "中金行业分机构关注度 (der_organ_focus_cicc)", "type": "by_year", "table": "der_organ_focus_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_organ_focus_citic": {"desc": "中信行业分机构关注度 (der_organ_focus_citic)", "type": "by_year", "table": "der_organ_focus_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_diver_sw": {"desc": "申万行业市场分歧度 (der_diver_sw)", "type": "by_year", "table": "der_diver_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_diver_gics": {"desc": "GICS行业市场分歧度 (der_diver_gics)", "type": "by_year", "table": "der_diver_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_diver_cicc": {"desc": "中金行业市场分歧度 (der_diver_cicc)", "type": "by_year", "table": "der_diver_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_diver_citic": {"desc": "中信行业市场分歧度 (der_diver_citic)", "type": "by_year", "table": "der_diver_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_sw": {"desc": "申万行业标准差和偏离度 (der_con_dev_sw)", "type": "by_year", "table": "der_con_dev_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_gics": {"desc": "GICS行业标准差和偏离度 (der_con_dev_gics)", "type": "by_year", "table": "der_con_dev_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_cicc": {"desc": "中金行业标准差和偏离度 (der_con_dev_cicc)", "type": "by_year", "table": "der_con_dev_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_citic": {"desc": "中信行业标准差和偏离度 (der_con_dev_citic)", "type": "by_year", "table": "der_con_dev_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_roll_sw": {"desc": "申万行业标准差和偏离度-滚动 (der_con_dev_roll_sw)", "type": "by_year", "table": "der_con_dev_roll_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_roll_gics": {"desc": "GICS行业标准差和偏离度-滚动 (der_con_dev_roll_gics)", "type": "by_year", "table": "der_con_dev_roll_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_roll_cicc": {"desc": "中金行业标准差和偏离度-滚动 (der_con_dev_roll_cicc)", "type": "by_year", "table": "der_con_dev_roll_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_con_dev_roll_citic": {"desc": "中信行业标准差和偏离度-滚动 (der_con_dev_roll_citic)", "type": "by_year", "table": "der_con_dev_roll_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_adjust_speed_sw": {"desc": "申万行业调整速度和广度 (der_adjust_speed_sw)", "type": "by_year", "table": "der_adjust_speed_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_adjust_speed_gics": {"desc": "GICS行业调整速度和广度 (der_adjust_speed_gics)", "type": "by_year", "table": "der_adjust_speed_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_adjust_speed_cicc": {"desc": "中金行业调整速度和广度 (der_adjust_speed_cicc)", "type": "by_year", "table": "der_adjust_speed_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_adjust_speed_citic": {"desc": "中信行业调整速度和广度 (der_adjust_speed_citic)", "type": "by_year", "table": "der_adjust_speed_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_rating_strength_sw": {"desc": "申万行业一致预期评级强度 (der_rating_strength_sw)", "type": "by_year", "table": "der_rating_strength_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_rating_strength_gics": {"desc": "GICS行业一致预期评级强度 (der_rating_strength_gics)", "type": "by_year", "table": "der_rating_strength_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_rating_strength_cicc": {"desc": "中金行业一致预期评级强度 (der_rating_strength_cicc)", "type": "by_year", "table": "der_rating_strength_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_rating_strength_citic": {"desc": "中信行业一致预期评级强度 (der_rating_strength_citic)", "type": "by_year", "table": "der_rating_strength_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_const_adjust_sw": {"desc": "申万行业成分股盈利预测调整 (der_const_adjust_sw)", "type": "by_year", "table": "der_const_adjust_sw", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_const_adjust_gics": {"desc": "GICS行业成分股盈利预测调整 (der_const_adjust_gics)", "type": "by_year", "table": "der_const_adjust_gics", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_const_adjust_cicc": {"desc": "中金行业成分股盈利预测调整 (der_const_adjust_cicc)", "type": "by_year", "table": "der_const_adjust_cicc", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "sentiment_const_adjust_citic": {"desc": "中信行业成分股盈利预测调整 (der_const_adjust_citic)", "type": "by_year", "table": "der_const_adjust_citic", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
     # ─── 衍生库: 统计类 ──────────────────────────────────────────────
-    "stat_forecast_rank": {"desc": "个股一致预期数据同业位序 (der_forecast_rank)", "type": "by_year", "table": "der_forecast_rank", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "stat_rating_strength_rank": {"desc": "个股一致预期评级强度同业位序 (der_rating_strength_rank)", "type": "by_year", "table": "der_rating_strength_rank", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "stat_forecast_roll_rank": {"desc": "个股一致预期数据同业位序-滚动 (der_forecast_roll_rank)", "type": "by_year", "table": "der_forecast_roll_rank", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "stat_forecast_adjust_num": {"desc": "个股一致预期数据调整报告数 (der_forecast_adjust_num)", "type": "by_year", "table": "der_forecast_adjust_num", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "stat_rating_adjust_num": {"desc": "个股一致预期评级调整报告数 (der_rating_adjust_num)", "type": "by_year", "table": "der_rating_adjust_num", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "stat_report_extre": {"desc": "个股报告预测数据极值 (der_report_extre)", "type": "by_year", "table": "der_report_extre", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
-    "stat_report_num": {"desc": "个股报告数量统计 (der_report_num)", "type": "by_year", "table": "der_report_num", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
+    "stat_forecast_rank": {"desc": "个股一致预期数据同业位序 (der_forecast_rank)", "type": "by_year", "table": "der_forecast_rank", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "stat_rating_strength_rank": {"desc": "个股一致预期评级强度同业位序 (der_rating_strength_rank)", "type": "by_year", "table": "der_rating_strength_rank", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "stat_forecast_roll_rank": {"desc": "个股一致预期数据同业位序-滚动 (der_forecast_roll_rank)", "type": "by_year", "table": "der_forecast_roll_rank", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "stat_forecast_adjust_num": {"desc": "个股一致预期数据调整报告数 (der_forecast_adjust_num)", "type": "by_year", "table": "der_forecast_adjust_num", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "stat_rating_adjust_num": {"desc": "个股一致预期评级调整报告数 (der_rating_adjust_num)", "type": "by_year", "table": "der_rating_adjust_num", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "stat_report_extre": {"desc": "个股报告预测数据极值 (der_report_extre)", "type": "by_year", "table": "der_report_extre", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
+    "stat_report_num": {"desc": "个股报告数量统计 (der_report_num)", "type": "by_year", "table": "der_report_num", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
     # ─── 衍生库: 超预期 ──────────────────────────────────────────────
-    "prob_excess": {"desc": "可能超预期信息提示 (der_prob_excess_stock)", "type": "by_year", "table": "der_prob_excess_stock", "date_col": "declare_date", "path": "{year}", "dedup_keys": ["stock_code", "declare_date"], "year_start": 2005},
-    "prob_below": {"desc": "可能低预期信息提示 (der_prob_below_stock)", "type": "by_year", "table": "der_prob_below_stock", "date_col": "declare_date", "path": "{year}", "dedup_keys": ["stock_code", "declare_date"], "year_start": 2005},
+    "prob_excess": {"desc": "可能超预期信息提示 (der_prob_excess_stock)", "type": "by_year", "table": "der_prob_excess_stock", "date_col": "declare_date", "path": "{year}", "dedup_keys": ["stock_code", "declare_date"]},
+    "prob_below": {"desc": "可能低预期信息提示 (der_prob_below_stock)", "type": "by_year", "table": "der_prob_below_stock", "date_col": "declare_date", "path": "{year}", "dedup_keys": ["stock_code", "declare_date"]},
     # ─── 衍生库: 核心机构+研究员 ──────────────────────────────────────
-    "organ_forecast": {"desc": "核心机构指数/行业预期 (der_organ_forecast)", "type": "by_year", "table": "der_organ_forecast", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"], "year_start": 2005},
+    "organ_forecast": {"desc": "核心机构指数/行业预期 (der_organ_forecast)", "type": "by_year", "table": "der_organ_forecast", "date_col": "con_date", "path": "{year}", "dedup_keys": ["stock_code", "con_date"]},
     "author_acc_eval": {"desc": "研究员准确度评价 (der_author_acc_eval)", "type": "snapshot", "table": "der_author_acc_eval", "path": "all"},
     "author_rating_eval": {"desc": "研究员评级回报评价 (der_author_rating_eval)", "type": "snapshot", "table": "der_author_rating_eval", "path": "all"},
     "author_honor": {"desc": "研究员荣誉明细 (der_author_honor)", "type": "snapshot", "table": "der_author_honor", "path": "all"},
@@ -496,7 +484,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "factor_growth": {
         "desc": "成长因子 (t_factor_growth_stk)",
@@ -505,7 +492,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "factor_value": {
         "desc": "估值因子 (t_factor_value_stk)",
@@ -514,7 +500,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "factor_emotion": {
         "desc": "情绪因子 (t_factor_emotion_stk)",
@@ -523,7 +508,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "factor_scale": {
         "desc": "规模因子 (t_factor_scale_stk)",
@@ -532,7 +516,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date", "con_year"],
-        "year_start": 2005,
     },
     "factor_score": {
         "desc": "确定性因子/个股评分 (T_Api_Stock_Score)",
@@ -541,7 +524,6 @@ DATASETS: dict[str, dict] = {
         "date_col": "con_date",
         "path": "{year}",
         "dedup_keys": ["stock_code", "con_date"],
-        "year_start": 2015,
     },
     # ─── 超预期/统计 ──────────────────────────────────────────────────
     "excess": {
@@ -554,7 +536,6 @@ DATASETS: dict[str, dict] = {
                                        #             / entrytime/updatetime(系统时间, 不用)
         "path": "{year}",
         "dedup_keys": ["id"],  # 表主键 ID (NUMBER), 天然唯一
-        "year_start": 2005,
     },
 }
 
@@ -873,7 +854,6 @@ def main():
     parser = argparse.ArgumentParser(description="朝阳永续 GoGoal 一键导出")
     parser.add_argument("--list", action="store_true", help="列出所有可导出数据集")
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
-    parser.add_argument("--year-start", type=int, default=None, help="起始年份")
     parser.add_argument("--year-end", type=int, default=None, help="结束年份")
     parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int,
                         metavar="DAYS", help="增量模式 (默认最近10天)")
@@ -904,13 +884,11 @@ def main():
     if STAGING_DIR.exists():
         shutil.rmtree(STAGING_DIR)
 
-    year_start = args.year_start or YEAR_START
     year_end = args.year_end or YEAR_END
-    years = list(range(year_start, year_end + 1))
 
     print(f"\n{'='*60}")
     print(f"  GoGoal Export — {len(keys)} 数据集")
-    print(f"  年份: {year_start} ~ {year_end}")
+    print(f"  年份: 起点由库实测 (无 year_start 配置) ~ {year_end}")
     if args.incremental:
         print(f"  模式: 增量 (最近 {args.incremental} 天)")
     if args.dry_run:
@@ -931,10 +909,18 @@ def main():
 
     for key in keys:
         cfg = DATASETS[key]
-        ds_year_start = cfg.get("year_start", year_start)
-        ds_years = [y for y in years if y >= ds_year_start]
-
         print(f"─── {key} ({cfg['desc']}) ───")
+
+        # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
+        if cfg["type"] == "by_year" and not args.dry_run:
+            _ys = _probe_min_year(engine, cfg["table"], cfg["date_col"])
+            if _ys is None:
+                print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/无权限)。不猜起点以免静默截断")
+                continue
+            print(f"  起点由库实测: {_ys}")
+            ds_years = list(range(_ys, year_end + 1))
+        else:
+            ds_years = list(range(1990, year_end + 1))
 
         try:
             if cfg["type"] == "by_year":

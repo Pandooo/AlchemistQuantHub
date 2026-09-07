@@ -18,6 +18,82 @@ produces:
 
 # /auto-data:mkt — MKT 内部 Oracle 库数据运维
 
+
+## 🚨 P0 — 全表导出铁律 (2026-09-04 确立, 用户裁定)
+
+**任何导出脚本的 SQL 一律全表导出, 禁止在库侧做业务维度裁剪** —— 无论用户的需求描述得多具体
+("我只要 A 股" / "只要近五年" / "只要主板")。需求的具体性决定**导哪张表**, 不决定**导表的哪一部分**。
+
+### 禁止 (会造成本地数据残缺)
+
+| ❌ 反模式 | 后果 |
+|---|---|
+| `WHERE SecuCategory / SecuMarket / Exchange / ReportArea` 等业务维度过滤 | 整类证券/市场/地区从缓存中消失 |
+| `WHERE 日期 >= '某年'` 下界截断 | 历史被砍, 且缓存里看不出砍了 |
+| **`year_start` 配置项 / 全局 `YEAR_START` / CLI `--year-start`** | 同上, 只是换成引擎参数实现 —— **已整体移除**, 见下 |
+| `WHERE SecuCode LIKE '前缀%'` | 整类标的消失 |
+| **`JOIN` 证券主表** (SecuMain / US_SecuMain / HK_SecuMain) | 主表缺失的 innercode **静默丢行**, 无任何报错 |
+| `CASE SecuMarket WHEN 83 ... WHEN 90 ... END` 只映射部分取值 | 未覆盖的市场变 NULL, 等于丢失标识 |
+| `ROW_NUMBER` 去重子查询里用 `WHERE` 限定类别/市场 | 只有该类别/市场之外代码的主体被**整条丢弃** |
+
+### 允许
+
+| ✅ | 说明 |
+|---|---|
+| `WHERE EXTRACT(YEAR FROM x) = :year` | 分片机制, 不是裁剪 |
+| `UpdateTime >= TRUNC(SYSDATE) - N` | 增量水位 |
+| `LEFT JOIN` 证券主表 | 取展示列, 主表缺失时保留事实行 |
+| `ROW_NUMBER` 去重 | 但选取偏好必须写成 **ORDER BY 优先级**, 不能是 WHERE 硬过滤 |
+| 把判别列 SELECT 出来 | `SecuCategory` / `SecuMarket` / `Exchange` 必须出现在输出中, 供消费端过滤 |
+
+### ⛔ 禁止 year_start —— 起点只能来自库实测 (2026-09-06 用户裁定)
+
+`year_start` 是**通过引擎参数实现的范围截断**, 与 SQL 里的 `WHERE 日期 >= 'x'` 完全等效。
+铁律最初只禁了 SQL 里的写法, 漏了这个入口, 结果照样出事:
+
+| 事故 | 后果 |
+|---|---|
+| 美股财务表按数据字典"近 5 年"猜 `year_start=2010` | 实际有 **1980 年起**的数据 → **静默砍掉 30 年** |
+| 50 个 by_year 数据集未声明, 静默继承全局 `YEAR_START=1990` | 港股行情字典 1980 起却实导 1990, 缺 10 年 |
+
+**只要这个配置项存在, 就一定有人 (包括 agent) 按字典声明或直觉去填**, 而字典声明反复被证明不可信
+(复权表"没有"、指数成分"不含美股"、财务"近5年" —— 全错)。所以不是"填对值", 而是**删掉这个概念**。
+
+**现行机制**: 四个 export 脚本 (`gild` / `gogoal` / `mkt` / `wind`) 已全部移除:
+- ❌ 全局 `YEAR_START` 常量
+- ❌ DATASETS 里的 `"year_start": N`
+- ❌ CLI `--year-start` 参数
+
+起点由 `_probe_min_year()` 在导出前跑一次 `SELECT MIN(<日期列>) FROM <主表>` 得到。
+**探测失败 (表不存在 / 解析不出日期列 / 无权限) 就跳过该数据集并报错, 绝不回退到任何默认年份** ——
+宁可不导, 也不静默截断。
+
+> 保留的不是配置项: SQL 里的 `:year` / `:year_start` / `:year_end` **绑定参数**是按年分片的
+> 实现机制 (每年填入区间), 与"从哪年开始扫"无关, 必须保留。`--year-end` 是上界 (默认当前年+1),
+> 不造成历史截断, 也保留。
+
+**新增 by_year 数据集时**: 不要写 `year_start`, 写了会被审计判为违规。若该数据集的 SQL 形态特殊、
+`_probe_min_year` 解析不出日期列, 应**改进探测函数**使其覆盖该形态, 而不是退回去填一个年份。
+
+### 为什么是铁律
+
+**库侧裁剪的后果在本地缓存里不可见** —— 缓存只显示"导出了什么", 不显示"被裁掉了什么"。
+agent 看缓存推断源表覆盖, 会得出**系统性错误结论**, 且这种错误无法靠检查缓存发现。
+
+> 2026-09-04 实例: `_sql_index_members` 的 `WHERE stk.SecuMarket IN (83, 90)` +
+> `JOIN SecuMain`, 让 agent 查缓存见 `stockexchange` 只有 SH/SZ, 就断言"聚源
+> `LC_IndexComponent` 不含美股指数成分" —— 这是循环论证, 被用户当场纠正。
+
+### 主表也要全量
+
+`SecuMain` / `US_SecuMain` / `HK_SecuMain` 等各市场证券主表**自身**同样按本铁律全量导出,
+不按类别/市场/上市状态裁剪 —— 它们是所有关联的枢纽, 主表残缺会连带下游全部数据集。
+
+### 例外流程
+
+若确有必须裁剪的理由 (如全导会产生亿级行且明确无消费场景), **必须 AskUserQuestion 由用户裁定**,
+并在数据集 README 与 raw_registry 的 description 中显式标注裁剪范围 —— 不允许 agent 自行决定。
+
 ## ⚠ 字段查询硬约束
 
 **通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/mkt/FIELD_INDEX.md`, 不允许只读单表 README 外推. MKT 库表少, FIELD_INDEX 直接覆盖完整列定义.

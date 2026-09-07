@@ -60,7 +60,6 @@ CONN_STR = ("oracle+oracledb://wind:wind@"
 
 
 # 年份范围 (时序数据按年导出)
-YEAR_START = 1990
 YEAR_END = datetime.now().year + 1
 
 # 输出
@@ -1230,7 +1229,37 @@ def export_incremental(engine, name, dataset, staging, lookback_days, dry_run=Fa
     return export_by_year(engine, name, dataset, staging, yr_start, cur_year, dry_run)
 
 
-def export_by_year(engine, name, dataset, staging, year_start, year_end, dry_run=False):
+def _probe_min_year(engine, sql_template):
+    """查主表日期列的真实起点 —— 起点不靠猜, 去库里问。
+
+    ★ 本脚本没有 year_start 配置项 (2026-09-06 用户裁定): 人工设定的起点等于范围截断,
+      会静默丢历史。SQL 形态为 `WHERE <col> >= :year_start`, 从中反解列名与主表。
+      探测失败返回 None, 调用方跳过该数据集并报错, 绝不回退到默认年份。
+    """
+    m = re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:year_start", sql_template, re.I)
+    if not m:
+        return None
+    expr = m.group(1)
+    alias, col = (expr.split(".", 1) if "." in expr else (None, expr))
+    if alias:
+        tm = re.search(rf"(?:FROM|JOIN)\s+([\w.]+)\s+{re.escape(alias)}\b", sql_template, re.I)
+    else:
+        tm = re.search(r"FROM\s+([\w.]+)", sql_template, re.I)
+    if not tm:
+        return None
+    try:
+        with engine.connect() as conn:
+            v = conn.execute(text(f"SELECT MIN({col}) FROM {tm.group(1)}")).scalar()
+    except Exception:
+        return None
+    if v is None:
+        return None
+    s = str(v)
+    m2 = re.match(r"(\d{4})", s)          # wind 日期多为 YYYYMMDD 字符串
+    return int(m2.group(1)) if m2 else getattr(v, "year", None)
+
+
+def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
     sql_template = dataset["sql_fn"]()
     chunksize = dataset.get("chunksize")
     preserve_cols = dataset.get("preserve_cols")
@@ -1242,7 +1271,13 @@ def export_by_year(engine, name, dataset, staging, year_start, year_end, dry_run
             print(f"  (流式模式, chunksize={chunksize})")
         return [(dataset["path"].format(year="YYYY") + ".parquet", 0)]
 
-    print(f"  年份范围: [{year_start}-{year_end}]")
+    # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
+    year_start = _probe_min_year(engine, sql_template)
+    if year_start is None:
+        print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/SQL 解析不出日期列/无权限)。"
+              f"不猜起点以免静默截断")
+        return []
+    print(f"  年份范围: [{year_start}-{year_end}]  (起点由库实测)")
     empty_streak = 0
     for year in range(year_start, year_end + 1):
         rel_path = dataset["path"].format(year=year) + ".parquet"
@@ -1371,7 +1406,6 @@ def main():
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
-    parser.add_argument("--year-start", type=int, default=YEAR_START)
     parser.add_argument("--year-end", type=int, default=YEAR_END)
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL")
     parser.add_argument("--incremental", "-i", type=int, nargs="?", const=10,
@@ -1409,7 +1443,7 @@ def main():
     if is_incr:
         print(f"  模式: 增量 (最近 {args.incremental} 天)")
     else:
-        print(f"  年份: {args.year_start}-{args.year_end}")
+        print(f"  年份: 起点由库实测 (无 year_start 配置) - {args.year_end}")
     print(f"  分片: {args.max_mb} MB")
     print("=" * 60)
 
@@ -1448,7 +1482,7 @@ def main():
                 results = export_snapshot(engine, key, ds, STAGING_DIR, args.dry_run)
             elif ds["type"] == "by_year":
                 results = export_by_year(engine, key, ds, STAGING_DIR,
-                                         args.year_start, args.year_end, args.dry_run)
+                                         args.year_end, args.dry_run)
             else:
                 continue
             all_results.extend(results)

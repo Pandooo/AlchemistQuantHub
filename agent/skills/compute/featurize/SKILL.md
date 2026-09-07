@@ -67,6 +67,8 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 3. **先 smoke 测单进程峰值显存**: 有实测峰值就用实测; 无实测时才用 `estimate_torch_sequence_vram_mb` 估算, 并以 1 个进程 smoke 校正。
 4. **保留安全余量**: 默认 `target_util=0.90`, `reserve=2048 MiB`; 训练过程中若出现 OOM, 先降低 `max_parallel`, 不改研究参数。
 5. **输出必须留痕**: 并行计划、实际 GPU watcher、每个进程日志、checkpoint count 和 `checkpoint_registry.json` 都要随结果回收。
+6. **★ 同卡多进程必须开 CUDA MPS**: 不开 MPS 时多进程是时间片轮转、各自 kernel 互相排队, 并行**零增益**。2026-09-03 实测 RTX 5090 同一份活: 2 并发 0.92×、3 并发 0.91× (做 N 倍的活、慢 N 倍多一点)。开 MPS 后真正共享 SM: 2 并发 **1.336×**、3 并发 **1.615×**; RTX 4090 独立复现 2 并发 **1.325×**, 说明增益来自机制而非单卡偶然。启用与验证见 §3.5。
+7. **★ 显存充足 ≠ 可并行**: §3.2 的计划按显存推 `parallel_tasks`, 那是**必要非充分**条件。实测 us_abcm 训练单进程只占 21% 显存而算力已饱和 —— 瓶颈是算力调度; 无 MPS 时加进程只是交错。拿到计划的 N 之后仍须开 MPS, 并用**单 ep 墙钟耗时**确认吞吐真的涨了。
 
 ### 3.2 标准工具
 
@@ -99,6 +101,7 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 ### 3.3 执行围栏
 
 - 若计划显示 `parallel_tasks=1` 且 GPU 利用率长期低于 40%, 必须重新审视瓶颈: DataLoader/CPU 预处理/I/O/模型太小/同步等待。
+- **禁止用 `nvidia-smi utilization.gpu` 判断"还能塞几个进程"**: 实测单进程报 74%、2 并发报 98%, 而**无 MPS 时两者吞吐完全相同** —— 那 26% "空闲"不是自动可用的余量。上一条"利用率长期低于 40% 要审视瓶颈"仍有效, 但 40%~100% 区间的 util 读数不能用来推断并行余量; 判据只用单 ep 墙钟耗时。
 - 若单进程显存占用低但 CPU 已满, 不继续加 GPU 进程; 优先优化数据预取、缓存和 numpy/pandas 预处理。
 - 若多进程并行会导致日志不可读, 必须拆分 `logs/{factor}_{mode}_seed{N}.log` 和 `status.json`, 不允许只写一个混杂日志。
 - 若用户要求"只跑后面 3 个因子 / 做完当前暂停", run 脚本必须支持任务队列和 pause-after-current, 不靠人工猜进度。
@@ -118,6 +121,44 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_stan
 - `status=blocked`: 不上云, 先修 MANIFEST/model_update_policy/checkpoint_registry。
 
 训练回收后必须把 checkpoint、year manifest、`checkpoint_registry.json`、logs/status 回收到 `.data/factor/code/<style>/<factor>/v{N}/artifacts/`, 再跑 `factor_standard update {FACTOR_CODE}` 生产 score。
+
+### 3.5 CUDA MPS 启用与吞吐判据 (同卡多进程的前提)
+
+Featurize 实例有 sudo、compute mode 为 Default、二进制在 `/usr/bin/nvidia-cuda-mps-{control,server}`。
+
+```bash
+export CUDA_MPS_PIPE_DIRECTORY=/tmp/nvidia-mps
+export CUDA_MPS_LOG_DIRECTORY=/tmp/nvidia-mps-log
+mkdir -p $CUDA_MPS_PIPE_DIRECTORY $CUDA_MPS_LOG_DIRECTORY
+nvidia-cuda-mps-control -d
+```
+
+- **必须在启动训练进程之前 export** —— 子进程靠继承环境变量连上 MPS (dag 用 `base_env = dict(os.environ, ...)` 传给子进程)。
+- **确认真的生效**: `pgrep -af nvidia-cuda-mps-server` 有输出才算客户端已连上。**只有 `-control` 守护、没有 `-server` 等于没生效**, 此时并行仍是时间片轮转。
+
+**吞吐判据 (唯一可信口径)**: 固定同一份活, 量**单 ep 墙钟耗时**, 换算 `吞吐 = 并发数 / 单ep耗时`, 与单进程比。
+
+| 配置 (RTX 5090, 同一份活) | 单 ep 耗时 | 吞吐 ep/s | 相对单进程 |
+|---|---|---|---|
+| 1 进程 | 74 s | 0.01351 | 1.00× |
+| 2 并发 **无** MPS | 161 s | 0.01242 | 0.92× |
+| 3 并发 **无** MPS | 245 s | 0.01224 | 0.91× |
+| 2 并发 **开** MPS | 110.8 s | 0.01805 | **1.336×** |
+| 3 并发 **开** MPS | 137.5 s | 0.02182 | **1.615×** |
+
+**数值中立性**: MPS 只改 kernel 调度, 不改算法选择与归约顺序; 配合 `cudnn.deterministic=True` / `benchmark=False` 已实测中立 —— 某 seed 的某年跨"单进程→2 并发→3 并发"三个阶段, `best_R2` 与 best_epoch 始终不变、patience 单调累积、无断点 (前提是 P14 的 resume 恢复 numpy/torch/CUDA 三条 RNG 流)。故**可以中途切换并发度做实验而不污染结果**。
+
+**成本口径: 按墙钟计费, 不按卡时。** 总卡时确与并发数无关, 但墙钟被压缩即直接省钱。评估任何并发/分卡方案一律按墙钟算, 不得只看"总卡时不变"就否掉并行 (2026-09-03 的实际教训: 曾据此错误否掉并行, 由用户纠正后重测才发现 MPS 缺失是真正原因)。
+
+### 3.6 多实例横向扩容 (共享云盘)
+
+同账号多实例共享 `/home/featurize/work` (同一 NFS, 各实例 `nfs_addr` 相同), 因此 matrix / pack / 持久 venv **新实例开机即用, 零重传零重装**。但:
+
+- **必须按卡分配互不相交的训练单元 (seed / year / factor)**: 训练器的 checkpoint 归属锁多用 `fcntl.flock`, **跨 NFS 主机不可靠**, 不能靠它防两台机器同跑一个单元。
+- 重启 dag 很便宜: 训练器见正式 checkpoint 存在即校验后跳过该单元, 故按卡重排单元不会重算。
+- **一台机器即可看全部单元的产物** (共享盘), 故监控只需一条 SSH 连接; 分别连每台去读 checkpoint 是浪费。
+- **SSH 密码认证会被限流**: 频繁连接触发 `Permission denied (publickey,password)`。探测间隔 ≥ 5 分钟; 出现该报错先怀疑限流而非配置错误。
+- 跨卡型号可共用同一 venv: RTX 4090 (sm_89) 用为 5090 装的 torch cu128 正常运行 —— `get_arch_list()` 虽不含 sm_89, 靠同 major 族 sm_86 cubin 二进制兼容, 数值无异常。
 
 ## §4 两阶段模型: 离线准备 → 在线执行
 
@@ -186,18 +227,77 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_stan
 {target_dir}/cloud_deploy/
 ├── manifest.json    # 打包清单 (含依赖分析、入口命令)
 ├── code.tar.gz      # 代码包 (<1 MB: quant_core + 目标代码 + runner 脚本)
+├── code/config/     # 远端 settings.yaml (路径适配云端环境)
 ├── setup.sh         # 环境初始化 (数据集 mount + pip install)
 ├── run.sh           # 执行入口 (自动适配 factor/strategy runner)
 └── data/matrix/     # matrix 数据符号链接
 ```
 
+### 5.3.1 ★ cloud_deploy/ 目录所有权划分 (硬约束)
+
+`cloud_deploy/` 是**共享目录, 不是纯构建产物目录** —— 工具产物与研究员手写的部署资产
+同住一层, 两者所有权严格分离:
+
+| 所有者 | 条目 | 生命周期 | 规则 |
+|---|---|---|---|
+| **pack.py** (工具) | `manifest.json` `code.tar.gz` `code/` `setup.sh` `run.sh` `data/` — 即 `pack.py#GENERATED_ENTRIES` | 每次 `pack` 清空重建 | 手写内容不得放进这 6 个条目; 放了就会在下次打包时丢失 |
+| **研究员** (手写, 入 git) | 其余一切: `us_execution.py` 等真模块、`validate_*.py` 校验脚本、`run_*.sh` 平台运行脚本、`sitecustomize.py`、`settings.<platform>.yaml`、`*.md` runbook | 与 research 目录同寿, 由 git 管理 | **pack 只读不写**; 工具侧任何"清理"只能按白名单逐条删除 |
+
+**工具侧铁律**: 禁止 `shutil.rmtree(deploy_dir)` / `rm -rf cloud_deploy` 之类的整目录清理。
+清空只允许走 `pack.py#reset_generated()` 的 `GENERATED_ENTRIES` 白名单; 新增生成物必须
+同步登记进该常量。回归门: `tests/test_cloud_deploy_pack_preserves_assets.py`
+(覆盖 featurize + autodl 两份 `pack.py`, 两者写入的是**同一个** `cloud_deploy/`)。
+
+> **历史教训 (2026-09-03)**: pack 曾把整个 `cloud_deploy/` 当构建产物 `rmtree` 重建,
+> 一次 `pack.py pack us_abcm_research` 删掉了 `factor/panyue/us_abcm_research/cloud_deploy/`
+> 下 25 个已入 git 的手写文件, 其中 `us_execution.py` 被该项目 SPEC §7.3 `run_identity`
+> 的 SHA 组成显式引用 —— 删掉即 run identity 无从复算。当时靠 `git checkout --` 恢复;
+> 未入 git 的部署资产则会彻底丢失。
+
+> **交付口径 (2026-09-04 修正)**: `handoff-pack` 曾整目录排除 `cloud_deploy/`, 手写资产
+> 不随交付包分发 (同一个"整目录当构建产物"的误判)。现已改为**条目级**排除 ——
+> `bundle_format.CLOUD_DEPLOY_GENERATED` 复用本表的 6 项工具产物清单, 其余手写资产
+> 随包分发。两处清单靠 `tests/test_handoff_pack_cloud_deploy_assets.py` 防漂移:
+> 本表新增生成物时, 除登记 `GENERATED_ENTRIES` 外无需额外动作, 但改名/增删须两端同步过门。
+
 [[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测:
 
 - 目标类型 (factor/strategy) 和用户
 - GPU 依赖 (torch/lightgbm/etc.)
-- Matrix 数据依赖 (从 `Dependency("name")` 和 `get_matrix("name")` 扫描)
+- Matrix 数据依赖 (见 §5.3.2 载荷集 / SPEC 咨询集)
 - 入口命令 (factor → `run_factor.py` + `run_backtest.py`, strategy → `run_backtest.py`)
 - 下一个 round 目录
+
+### 5.3.2 ★ 载荷集 vs SPEC 咨询集 (上传体积的硬边界)
+
+`analyze` / `pack` 把数据依赖分成两集输出, **只有载荷集会被 symlink 进
+`cloud_deploy/data/` 并上传**:
+
+| 集合 | 来源 | 是否上传 | 用途 |
+|---|---|---|---|
+| **载荷集 (payload)** | `factor_class.dependencies` + AST 实际读取 (`Dependency(...)` / `get_matrix(...)` / 已知源前缀的模块级字符串常量) + `--extra-*` 手工补充 | **是** | 远端跑得起来所需的最小数据集 |
+| **SPEC 咨询集 (advisory)** | `SPEC.md` 反引号 matrix 名 (含 `a_{x,y}` 花括号集合展开) | **否** | 人审: 声明与实读是否一致 |
+
+**为什么 SPEC 不进载荷**: SPEC §5 数据合约表是**跨历史文档** —— 既含已退役 matrix,
+也含明确标注"中间层, 不直接消费"的溯源层。把它当部署清单会让每次上传翻倍:
+`us_abcm_research` 实测载荷 **24 个 / 9.66 GB**, 并入 SPEC 后 **67 个 / 30.44 GB**
+(SPEC 咨询集本身 63 个 / 28.36 GB, 与载荷交集 20 个); 而 featurize **单流实测
+4.9 MB/s**, 多传的 20.8 GB 约合 **72 分钟**纯上传。
+
+**两个方向的告警, 只有一个要拦**:
+
+- `SPEC 声明但代码未读取` (spec_only) — 咨询性, 多为退役/溯源层, 不阻塞
+- `合约漂移: 代码读取但 SPEC 未声明` (code_only) — **真正该拦的一向**。命中即说明
+  代码消费了 SPEC 数据合约之外的 matrix, 应先补 SPEC §5 或改代码, 再上云
+
+manifest.json 对应记 `spec_advisory` (含 `packed: false`) 与
+`contract_drift.code_read_not_in_spec` 两节。
+
+> **历史教训 (2026-09-03)**: `scan_spec_dep_candidates` 的正则字符类不含 `{ , }`,
+> 导致 SPEC 的花括号集合写法**整行提不出任何候选** (不是漏一个)。
+> `us_abcm_research` 真实被消费的 `fmp_us_security_static_{listed_date,delisted_date}`
+> 因此长期不在依赖集里, 上云时静默缺表。修法是**工具适配文档** (加花括号展开),
+> 不是改 SPEC 写法去迁就正则。
 
 ## §6 在线执行阶段
 
@@ -365,6 +465,21 @@ find "$ROUND/logs" -maxdepth 1 -type f -print
 
 用户已关机时, 不说“无法回收”作为结论；应说“同 workspace 重开后先 collect, 不重训”, 并列出需要回收的远端路径。只有用户确认实例/云盘已被主动清除, 才判定远端产物丢失。
 
+### 6.6 释放实例前检查清单 (不可跳过)
+
+释放 (退还) 不可逆; **实例本地盘立即销毁, 只有 `/home/featurize/work` 保留** —— 平台确认弹窗原话: "退还之后该服务器中除 Work 目录之外的文件都会立即销毁"。
+
+- [ ] **训练之外的下游步骤是否已在远端跑完?** 训练编排 (`dag` / `train-stage1`) **不包含推理** —— serving / score 是独立命令 (`cmd_infer`)。**2026-09-03 的实际失误**: 40 个年份 checkpoint 训完即释放两台实例, 收尾清单只写了"回传 checkpoint → 校验 → 报告 → 释放", 漏了"跑 infer 产 serving"; 事后要做分组回测才发现 serving 从未产出。凡后续要用模型出分 / 回测 / 归因的, **推理必须在释放前于远端完成** —— 那时 GPU 可用、且用的就是训练时那份 pack。
+- [ ] **pack 等大件已回传, 或确认能从 Work 取回?** `pack_sha256` 跨架构不可复现 (见下), 所以"本地重建一份"**不是等价替代**。
+- [ ] 核心产物 (`checkpoints/` / `results/` / `logs/`) 已回传并**逐字节校验** (md5/sha 对比; 不要看体积 —— `du` 在 NFS 挂载上报数不可靠, 同一份数据本地报 19M 远端报 23M)。
+- [ ] 需要远端数据的交付物 (报告 / 图表 / 汇总) 已产出并发布**之后**再释放。
+- [ ] 多实例时**先释放贵的卡**, 保留便宜那台做最后取数 (共享盘任一台都能取)。
+- [ ] Web 端退还时做 **DOM 硬校验**: 目标卡片须含目标实例 ID **且不含**其他实例 ID、退还按钮唯一; 确认按钮的祖先链须含确认文案; **命中数不为 1 就拒绝点击**。同页多张卡的按钮 class 完全相同, 按 class 选择器点击会命中错误的卡 —— 曾因此在开卡时打开了另一张卡的弹窗, 差一步就多租一台。
+
+**★ `pack_sha256` 跨架构不可复现**: 训练器的 `_validate_checkpoint` 是 fail-closed 门, identity 元组含 `pack_sha256`, 要求 serving 用的 pack 与训练时**逐位相同**。而 KNN 相关矩阵、scaler、标签这类大规模归约的求和顺序随 BLAS 实现而变, 所以 **x86_64 Linux 训练 → macOS ARM 本地重建的 pack 必然不同 sha**。2026-09-04 实测: pack 依赖的 9 个 matrix 全未变、形状与 universe 审计全同、三个文件的 `code_sha256` 也全同, **只有浮点内容有差**。同机 CPU vs CUDA 的 `knn-parity` 逐位一致性**不能外推到跨架构**。
+
+因此两条路: ① 释放前把原 pack 一起回传 (推荐); ② 若已释放且必须本地消费, 只能在**独立驱动脚本**里放行 `pack_sha256` 这一项 (identity 其余各项仍严格比对、训练器本体不改), 并把该偏差随下游结论一起声明 —— 参考 `factor/panyue/us_abcm_research/exploration/infer_local_cpu.py` 的 docstring 写法。
+
 ## §7 一键 Handoff
 
 ```bash
@@ -461,6 +576,7 @@ featurize:
 - 无 GPU 代码 → "该任务无 GPU 需求，确认是否仍要云端执行？"
 - 用户要求关机/暂停但远端核心产物尚未 collect → 必须汇报远端产物是否已在 `/home/featurize/work/aqh` 持久落盘, 并提示“可重开同 workspace 回收 / 不需要重训”或“尚未完成, 不建议关机”
 - 用户要求清理远端状态 → 必须列出将删除的 `/home/featurize/work/aqh` 子目录和不可恢复影响后再执行
+- 用户要求释放/退还实例 → 先走 §6.6 清单; **尤其确认"训练之外的下游步骤 (推理/出分) 是否已在远端跑完"**, 以及需要远端数据的交付物是否已产出。清单未过就释放属不可逆损失。
 
 ## §12 关联资源
 
@@ -473,6 +589,8 @@ featurize:
 | 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/cache_refresh.py\|cache_refresh.py]] | 远端缓存刷新 / 断点续传辅助 (§7) |
 | Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
 | Python 模块 | `quant_core.runtime.gpu_parallel` | gpu_parallel_plan.py 的核心计算后端 (§3.2) |
+| 系统工具 | `/usr/bin/nvidia-cuda-mps-{control,server}` | 同卡多进程并行的前提; 启用与吞吐判据见 §3.5 |
+| 参考实现 | `factor/panyue/us_abcm_research/exploration/infer_local_cpu.py` | 已释放实例后本地消费 serving 的驱动: 只放行 `pack_sha256` 一项、docstring 完整声明偏差 (§6.6) |
 | Python 工具 | `concurrent.futures.ProcessPoolExecutor` | 门槛 A FAIL 时的本地多进程备选 (§2) |
 | 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / remotes / ssh (gitignored, §9) |
 | 派生产物 | `<target>/cloud_deploy/manifest.json` | 打包清单 + 依赖分析 + 入口命令 (§5.3) |

@@ -118,6 +118,23 @@ factor/**
 !factor/**/*.yaml
 !factor/**/*.yml
 !factor/**/manifest.json
+
+# cloud_deploy/ 内 pack.py 的 6 项生成产物 —— 每次打包重建, 不入 git。
+# 该目录同时承载研究员手写、已入 git 的部署资产 (us_execution.py / validate_*.py /
+# run_r*.sh / sitecustomize.py 等), 那些仍由上面的文档型白名单收录。
+# 名单与 agent/skills/compute/*/scripts/pack.py 的 GENERATED_ENTRIES 保持一致。
+factor/**/cloud_deploy/run.sh
+factor/**/cloud_deploy/setup.sh
+factor/**/cloud_deploy/manifest.json
+factor/**/cloud_deploy/code.tar.gz
+factor/**/cloud_deploy/code/
+factor/**/cloud_deploy/data/
+strategy/**/cloud_deploy/run.sh
+strategy/**/cloud_deploy/setup.sh
+strategy/**/cloud_deploy/manifest.json
+strategy/**/cloud_deploy/code.tar.gz
+strategy/**/cloud_deploy/code/
+strategy/**/cloud_deploy/data/
 strategy/**
 !strategy/**/
 !strategy/**/*.py

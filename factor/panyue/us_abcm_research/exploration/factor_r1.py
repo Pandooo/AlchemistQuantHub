@@ -34,10 +34,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 # ── 口径常量 (= SPEC §3 参数词汇表) ──────────────────────────────────────────
-VARIANT = "us_abcm_r3_ohlcv_ohlc4_ex_atri"
+# SPEC 0.5.0: universe 改流动性域 (ADV252 ≥ $1M ∨ 当日截面前 80%), 新 round r4 → 新 identity。
+# r3 (`*_r3_ohlcv_ohlc4_ex_atri`, 0.4.x 宽域) 产物冻结只读, 其 pack 指纹已随本次代码改动失效。
+VARIANT = "us_abcm_r4_ohlcv_ohlc4_liq1m"
 PATH_VARIANTS = {
-    "daily": "us_abcm_daily_r3_ohlcv_ohlc4_ex_atri",
-    "weekly": "us_abcm_weekly_r3_ohlcv_ohlc4_ex_atri",
+    "daily": "us_abcm_daily_r4_ohlcv_ohlc4_liq1m",
+    "weekly": "us_abcm_weekly_r4_ohlcv_ohlc4_liq1m",
 }
 FIELDS = ("open", "high", "low", "close", "volume", "ohlc4")
 PRICE_FIELD_INDICES = (0, 1, 2, 3, 5)
@@ -46,11 +48,14 @@ def _load_research_exclusions() -> tuple[str, ...]:
 
     原 538 只硬编码清单实测 286 只 (53.2%) 名义价完全干净 (AIG/ABEO/AAIC 等) ——
     判据把市值层错误 (provider 的 10^k 尺度错位) 与价格层错误混在了一张表。
-    职能已上移 matrix 层的有原则判据:
-      身份层 fmp_us_security_static_is_primary_common_non_adr_clean
-             剔 SPAC (industry=="Shell Companies") / ADR / 不流动
-      bar 层 fmp_us_acs_eod_clean_1d_*
-             剔 pre-listed / 垃圾极小价 / 孤立尖峰 / 拼接接缝 / 改名重复
+    职能已上移 matrix 层的有原则判据 (SPEC 0.3.38 三层):
+      bar 层  fmp_us_acs_eod_clean_1d_*  (中间层, 全轴 7,659 列)
+              剔 pre-listed / 垃圾极小价 / 孤立尖峰 / 拼接接缝 / 改名重复
+      身份层  fmp_us_security_static_is_primary_common_non_adr_clean (中间层)
+              剔 SPAC (industry=="Shell Companies") / ADR / 不流动
+      池投影层 fmp_us_acs_eod_mdl_1d_* (**本 factor 的消费入口**, 6,053 列)
+              = 身份轴==1 ∩ 有 listedDate ∩ 支持区间内有 bar, 再统一施加
+                [max(listedDate, 轴起点), delistedDate] 支持区间
     双层排除会对那 286 只二次误剔, 所以这里不再叠加。
     """
     return ()
@@ -58,7 +63,13 @@ def _load_research_exclusions() -> tuple[str, ...]:
 
 RESEARCH_EXCLUDED_SYMBOLS = _load_research_exclusions()
 RESEARCH_EXCLUDED_SYMBOL_SET = frozenset(RESEARCH_EXCLUDED_SYMBOLS)
-RESEARCH_UNIVERSE_POLICY_ID = "matrix_layer_identity_and_bar_cleaning_v0335"
+RESEARCH_UNIVERSE_POLICY_ID = "matrix_layer_identity_plus_liquidity_domain_v0500"
+# SPEC 0.5.0 §3.1 流动性域 (用户 2026-09-06): domain = identity_support ∧ [ADV252 ≥ ADV_MIN_USD ∨ pct_desc ≤ ADV_TOP_FRACTION]
+MX_ADV = "gild_us_eq_stock_1d_adv252"   # 过去 252 日日均成交额 (美元), PIT, chain 轴
+ADV_WINDOW_SESSIONS = 252                # matrix 侧口径 (matrix/gild/us_eq_stock_liquidity.py), 此处只作合约记录
+ADV_MIN_PERIODS = 63
+ADV_MIN_USD = 1_000_000.0                # 绝对子句
+ADV_TOP_FRACTION = 0.80                  # 相对子句: 当日 identity_support 内按 ADV252 降序分位 ≤ 0.80 (前 80%)
 OPEN_FIELD_INDEX = FIELDS.index("open")
 HIGH_FIELD_INDEX = FIELDS.index("high")
 CLOSE_FIELD_INDEX = FIELDS.index("close")
@@ -89,7 +100,13 @@ W_MSE = 1.0                       # SPEC 0.3.33: L_mse 相对权重, 1.0 = 母�
 LEARNING_RATE = 1e-4              # SPEC §3.4
 GRAD_CLIP = 15.0                  # SPEC §3.4
 MAX_EPOCHS = 200                  # SPEC §3.4
-EARLY_STOP_PATIENCE = 20          # SPEC §3.4: 从 ep1 开始，无 min-epoch warmup
+EARLY_STOP_PATIENCE = 20          # SPEC §3.4
+# SPEC 0.4.0 (用户 2026-09-04): patience **从第 10 个 epoch 起算** —— ep < 10 时
+# no_improve 不累积, 故任何模型年最少跑满 10 ep。最佳 epoch 的记录与 checkpoint
+# 选择仍从 ep1 正常进行, 本参数只推迟"停"的判定, 不改"选"的逻辑。
+# ★ 若只取"ep10 前不停"而不改 patience 起点, 本参数在 patience=20 下**永不生效**
+#   (任何早停最早也在 ep21), 等于空设。取当前语义后热启动年由 ~22 ep 抬到 30 ep。
+EARLY_STOP_MIN_EPOCHS = 10        # SPEC §3.4 (0.4.0)
 TRAIN_WINDOW_YEARS = 10           # SPEC §3.4
 SHORT_HORIZON = 10                # SPEC §3.3 (0.3.34): 回归 A 股 faithful 母版; rank_cdf(fwd_short) → L_mse
 LONG_HORIZON = 20                 # SPEC §3.3 (0.3.34): rank_cdf(fwd_long) → L_r2 **且 → 早停 eval**
@@ -106,8 +123,12 @@ MIN_CROSS_SECTION = 30            # SPEC §3.1: [继承 abcm r2]
 # 贡献从无界压到有界)。原门还有内生筛选缺陷: 剔除方向与收益相关 (跌破阈值才被剔),
 # 逐日施加致标的随市场周期进出 (2009 通过率仅 57%, 约 21% 标的年内进出) —— "残缺语义"。
 # 253 排除清单**保留**: 那是数量级错误的坏数据, rank 压不住错误价格序列。
-MX_NOMINAL_CLOSE = "fmp_us_acs_eod_nominal_1d_close"   # 保留常量供 DQ/审计消费, 不再作 universe 门
-SEEDS = (990203, 3407, 1729, 1447, 42)   # SPEC §3.4: [继承 abcm r2]
+MX_NOMINAL_CLOSE = "gild_us_eq_stock_1d_close"   # 0.4.0: 名义(未复权)价即 gild close; 供 DQ/审计, 不作 universe 门
+# SPEC 0.4.0 (用户 2026-09-04): 5 → 3 seed。依据: 0.3.42 实测三个冷启动 seed 的
+# best_r2 收在 0.0677~0.0692 (sigma 约 0.0006), 结果一致性显著好于收敛路径一致性
+# (best@28/36/38), seed 间离散度小; 且 3 恰为并行度上限 (一卡一 seed, 年链串行不可拆)。
+# 取 SEEDS 前三个而非另选, 以便与 0.3.x 的同 seed 结果可比。
+SEEDS = (990203, 3407, 1729)      # SPEC §3.4 (0.4.0)
 HISTORY_WINDOW_BARS = 3000        # SPEC §3.1: matrix 拉取窗 [继承 abcm r2]
 FEATURE_CONTRACT = {
     "schema": "aqh.us_abcm.features.v2",
@@ -123,6 +144,18 @@ FEATURE_CONTRACT = {
         "excluded_symbols": list(RESEARCH_EXCLUDED_SYMBOLS),
         "scope": "us_abcm_research_pack_scaler_train_serving_formal",
         "raw_matrix_mutation": False,
+        # SPEC 0.5.0 流动性域: 进合约 → 换域必换 pack/checkpoint identity
+        "liquidity_domain": {
+            "matrix": MX_ADV,
+            "adv_window_sessions": ADV_WINDOW_SESSIONS,
+            "adv_min_periods": ADV_MIN_PERIODS,
+            "adv_min_usd": ADV_MIN_USD,
+            "adv_top_fraction": ADV_TOP_FRACTION,
+            "combine": "or",
+            "point_in_time": True,
+            "applies_to": "label_rank, knn_gate, scaler_fit, feature_eligibility, base_train_mask",
+            "price_fields_masked": False,
+        },
     },
 }
 
@@ -204,16 +237,41 @@ def validate_feature_panel_contract(fields_arr: np.ndarray) -> None:
 # ── FMP matrix 名 (SPEC §5 数据合约) ──────────────────────────────────────────
 # SPEC 0.3.35: 迁移到自建清洗链。旧的 *_cash_total_return_adj 继承 provider 的 full
 # close 复权判断, 实测与自建事件因子在 428 只证券上矛盾 (318 只从未被排除清单发现)。
-MX_HIGH = "fmp_us_acs_eod_clean_1d_high_total_return_adj"
-MX_OPEN = "fmp_us_acs_eod_clean_1d_open_total_return_adj"
-MX_LOW = "fmp_us_acs_eod_clean_1d_low_total_return_adj"
-MX_CLOSE = "fmp_us_acs_eod_clean_1d_close_total_return_adj"
-MX_VOLUME = "fmp_us_acs_eod_clean_1d_volume"
-MX_LISTED = "fmp_us_acs_info_static_listed_date"  # legacy compatibility
-MX_PRIMARY_COMMON_NON_ADR = "fmp_us_security_static_is_primary_common_non_adr_clean"
-MX_SECURITY_LISTED = "fmp_us_security_static_listed_date"
-MX_SECURITY_DELISTED = "fmp_us_security_static_delisted_date"
-MX_MARKET_CAP_REPAIRED = "fmp_us_acs_mkt_cap_clean_1d_market_cap"
+# SPEC 0.3.37: matrix 只出事实 —— 四价改指**清洗名义价**, 复权由 build-pack 用
+# MX_TOTAL_RETURN_ADJ_FACTOR 现算 (`名义价 x 因子`), 与旧的预复权 matrix 数值等价。
+# SPEC 0.3.38: 全部改指 **matrix 池投影层** (`*_mdl_*`) —— universe 职能已整体下沉
+# matrix 层, factor 不再自行施加身份门与 listed/delisted 支持区间。池层保证:
+#   同 columns (6,053 只) / 同 index (5,445 交易日) / 同支持区间, 四价与成交量掩码
+#   在全部标的上逐字节一致。中间层 `..._eod_clean_1d_*` 是全轴 7,659 列且无统一支持
+#   区间, **不得再直接消费** (它是池定义的输入, 详见 matrix/README.md)。
+# SPEC 0.4.0: **价格源整体迁移到聚源 (gild), 列键由 ticker 改 chain_id**。
+# FMP 侧全部 `fmp_us_acs_*` 合约降为 RETIRED / 只读审计, 不得再进 pack/scaler/train。
+# 依据: 同因子同口径只换价格源, 5 日持有多空 Sharpe 1.47 → 2.59、最大回撤 -67.8% → -26.2%;
+# 差异集中在极少数期、每期由一只票主导 (FMP 给 APVO 记 +3,364% 的未复权反向拆股)。
+# chain_id 的必要性: ticker 会变会复用; ISIN 把 SPAC 借壳合并 (Bite Acquisition 与
+# Above Food 的 ISIN 与 companycode 全同) 且有 36 处区间重叠撞码; 只有 innercode
+# 在区分性上不出错, 其连续性缺口由 matrix/gild/us_eq_stock_chain.py 缝合。
+MX_HIGH = "gild_us_eq_stock_1d_high"
+MX_OPEN = "gild_us_eq_stock_1d_open"
+MX_LOW = "gild_us_eq_stock_1d_low"
+MX_CLOSE = "gild_us_eq_stock_1d_close"
+MX_VOLUME = "gild_us_eq_stock_1d_volume"
+# 前复权收盘 / 原始收盘。0.3.37 的"matrix 只出事实、复权在消费层"结构不变 ——
+# 四价仍是名义价, build-pack 现算 `名义价 x 因子`。
+MX_TOTAL_RETURN_ADJ_FACTOR = "gild_us_eq_stock_1d_adj_factor"
+# 池成员轴与支持区间掩码 (chain 轴, 与四价列轴严格一致)
+MX_IS_MODELABLE = "gild_us_eq_stock_static_is_modelable"
+MX_IS_ACTIVE = "gild_us_eq_stock_1d_is_active"
+# 上市/退市端点: gild 的链级区间, 以距 1970-01-01 的天数存 (float32)
+MX_SECURITY_LISTED = "gild_us_eq_stock_static_ipo_days"
+MX_SECURITY_DELISTED = "gild_us_eq_stock_static_delist_days"
+# 身份血缘桥: chain_id ↔ innercode ↔ ticker (供审计与成分股翻译, 非 pack 输入)
+MX_CHAIN_LINEAGE = "gild_us_eq_stock_chain_lineage"
+# ↓ 0.4.0 起无对应 gild 产出。普通股身份判据 (secucategory==74 ∩ secumarket∈{76,77,78})
+#   已内化进 matrix 构建, 不再有独立的身份轴 matrix; 市值走 gild quote 的 marketcap
+#   字段但当前不进 pack (0.3.35 起分组与早停权重一律等权, 市值已退出)。
+MX_PRIMARY_COMMON_NON_ADR = None
+MX_MARKET_CAP_REPAIRED = None
 
 
 # ══════════════════════════════════════════════════════════════════════════

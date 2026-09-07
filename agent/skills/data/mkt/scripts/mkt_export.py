@@ -71,8 +71,6 @@ CONN_STR = (
 )
 
 
-# 默认起始年 (各数据集可在 DATASETS 内 year_start 字段覆盖)
-YEAR_START = 2007
 YEAR_END = datetime.now().year + 1
 
 OUTPUT_DIR = Path("./mkt_packages")
@@ -221,7 +219,6 @@ DATASETS = {
         "merge_key": ["trade_code", "trade_date"],
         "params": "year_substr",
         "chunksize": 500000,
-        "year_start": 1952,       # EDB 年度宏观序列最早 1950s; 空年由 empty_streak 快速跳过
         "min_days_per_year": 1,   # 混频 (月/季/年频指标), 天数覆盖校验放松
         "min_month_span": 1,
     },
@@ -513,7 +510,34 @@ def export_snapshot(engine, key, dataset, staging, dry_run=False):
     return [(rel_path, len(df))], []
 
 
-def export_by_year(engine, key, dataset, staging, year_start, year_end,
+def _probe_min_year(engine, sql_template):
+    """查主表日期列的真实起点 —— 起点不靠猜, 去库里问。
+
+    ★ 本脚本没有 year_start 配置项 (2026-09-06 用户裁定): 人工设定的起点等于范围截断,
+      会静默丢历史。MKT 日期列多为 VARCHAR 'YYYY-MM-DD'/'YYYYMMDD', 取 MIN 后截前 4 位。
+      探测失败返回 None, 调用方跳过该数据集并报错, 绝不回退到默认年份。
+    """
+    m = (re.search(r"SUBSTR\(\s*([\w.]+)\s*,\s*1\s*,\s*[46]\s*\)", sql_template, re.I)
+         or re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:year_start", sql_template, re.I))
+    if not m:
+        return None
+    expr = m.group(1)
+    col = expr.split(".", 1)[1] if "." in expr else expr
+    tm = re.search(r"FROM\s+([\w.]+)", sql_template, re.I)
+    if not tm:
+        return None
+    try:
+        with engine.connect() as conn:
+            v = conn.execute(text(f"SELECT MIN({col}) FROM {tm.group(1)}")).scalar()
+    except Exception:
+        return None
+    if v is None:
+        return None
+    m2 = re.match(r"(\d{4})", str(v))
+    return int(m2.group(1)) if m2 else getattr(v, "year", None)
+
+
+def export_by_year(engine, key, dataset, staging, year_end,
                    dry_run=False, quarterly=True, force_years=None, skip_existing=False):
     """按年导出 (默认按季度分块).
 
@@ -538,7 +562,13 @@ def export_by_year(engine, key, dataset, staging, year_start, year_end,
             print(f"    {dataset['sql_fn_quarter']().strip()[:300]}...")
         return [(dataset["path"].format(year="YYYY") + ".parquet", 0)], []
 
-    print(f"  年份范围: [{year_start}-{year_end}] 季度分块={quarterly} force_years={sorted(force_years) or '无'}")
+    # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
+    year_start = _probe_min_year(engine, sql_template)
+    if year_start is None:
+        print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/SQL 解析不出日期列/无权限)。"
+              f"不猜起点以免静默截断")
+        return [], []
+    print(f"  年份范围: [{year_start}-{year_end}] (起点由库实测) 季度分块={quarterly} force_years={sorted(force_years) or '无'}")
     empty_streak = 0
     for year in range(year_start, year_end + 1):
         rel_path = dataset["path"].format(year=year) + ".parquet"
@@ -714,7 +744,6 @@ def main():
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集（用 --list 查看）")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
-    parser.add_argument("--year-start", type=int, default=YEAR_START)
     parser.add_argument("--year-end", type=int, default=YEAR_END)
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL 不连库")
     parser.add_argument("--quarterly", action="store_true", default=True,
@@ -754,7 +783,7 @@ def main():
     if is_incr:
         print(f"  模式: 增量 (最近 {args.incremental} 天, 自动禁用 quarterly)")
     else:
-        print(f"  年份: {args.year_start}-{args.year_end}")
+        print(f"  年份: 起点由库实测 (无 year_start 配置) - {args.year_end}")
         print(f"  季度分块: {args.quarterly}")
         print(f"  强制重搬: {args.force_years or '无'}")
         print(f"  跳过已存在: {args.skip_existing}")
@@ -802,14 +831,9 @@ def main():
                     engine, key, ds, STAGING_DIR, args.incremental, args.dry_run
                 )
             elif ds["type"] == "by_year":
-                # dataset 级 year_start 覆盖 (CLI 显式传参优先, 否则用数据集声明)
-                ds_year_start = (
-                    args.year_start if args.year_start != YEAR_START
-                    else ds.get("year_start", YEAR_START)
-                )
                 results, failed_coverage = export_by_year(
                     engine, key, ds, STAGING_DIR,
-                    ds_year_start, args.year_end, args.dry_run,
+                    args.year_end, args.dry_run,
                     quarterly=args.quarterly,
                     force_years=args.force_years,
                     skip_existing=args.skip_existing,

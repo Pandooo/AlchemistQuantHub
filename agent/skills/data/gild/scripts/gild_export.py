@@ -160,7 +160,6 @@ def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None
     )
 
 # 年份范围 (时序数据按年导出)
-YEAR_START = 1990
 YEAR_END = datetime.now().year + 1
 
 # 输出
@@ -253,7 +252,9 @@ WITH base AS (
     SELECT
         sm.SecuCode AS secu_code,
         sm.SecuAbbr AS secu_abbr,
-        CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+        CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
         sm.ListedDate AS listed_date,
         sm.ListedState AS listed_state,
         sm.ListedSector AS listed_sector,
@@ -298,7 +299,6 @@ WITH base AS (
         CAST(NULL AS NUMBER(10)) AS currency_unit
     FROM {T('SecuMain')} sm
     JOIN {T('LC_StockArchives')} sa ON sm.CompanyCode = sa.CompanyCode
-    WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
 
     UNION ALL
 
@@ -350,7 +350,7 @@ WITH base AS (
         sas.CurrencyUnit AS currency_unit
     FROM {T('SecuMain')} sm
     JOIN {T('LC_STIBStockArchives')} sas ON sm.CompanyCode = sas.CompanyCode
-    WHERE sm.SecuCategory = 1 AND sm.SecuMarket = 83
+
 )
 SELECT
     b.*,
@@ -372,39 +372,978 @@ LEFT JOIN {T('CT_SystemConst')} cst_cur    ON cst_cur.DM = b.currency_unit AND c
 ORDER BY b.secu_code"""
 
 
+# ── 美股 (US_*) ───────────────────────────────────────────────────────────────
+# 聚源美股库分组: 基本资料(157) / 行情交易(159) / 融资分红(160) / 公司行为(4065)
+#
+# 全类别口径 (2026-09-03 起): 不再过滤 SecuCategory —— 普通股74 / ADR75 / 优先股55 /
+#   ETF62 / 临时证券78 / GDR101 / 其他DR 201-208 全量收录, 消费端按 secucategory 列自行过滤。
+# 主键纪律: secucode 会被退市公司复用 (主表 1.8k 行重复), innercode 才是稳定主键,
+#   所有美股表一律导出 innercode; 关联历史行情/事件必须用 innercode。
+# 市场范围: US_SecuMain 是"美国等境外市场"主表, 含约 700 行非美交易所证券
+#   (新加坡/台湾/澳洲等)。不在 SQL 层裁剪, 保留 secumarket 列供下游过滤
+#   (美国市场: 76-AMEX / 77-NASDAQ / 78-NYSE / 79-其他 / 91-OTCBB / 92-OtherOTC /
+#    360-NYSE Arca / 370-BATS / 420/430/440 / 460-OTC)。
+
+
 def _sql_us_stock_basic():
-    """美股证券主表 (US_SecuMain, 普通股+ADR, NYSE/AMEX/NASDAQ)。"""
+    """美股证券主表 (US_SecuMain, table_id=896, 全证券类别, 1899 至今)。"""
     return f"""
-SELECT sm.InnerCode, sm.SecuCode, sm.EngName, sm.ChiName, sm.SecuAbbr,
+SELECT sm.InnerCode, sm.SecuCode, sm.EngName, sm.ChiName, sm.SecuAbbr, sm.ChiSpelling,
     sm.SecuCategory,
     cst_cat.MS AS secu_category_name,
     sm.SecuMarket,
     cst_mkt.MS AS secu_market_name,
     sm.ListedSector,
+    cst_sec.MS AS listed_sector_name,
     sm.ListedDate, sm.DelistingDate,
     sm.ListedState,
     cst_st.MS AS listed_state_name,
-    sm.CompanyCode, sm.ISIN
+    sm.CompanyCode, sm.ISIN,
+    sm.InsertTime, sm.UpdateTime
 FROM {T('US_SecuMain')} sm
 LEFT JOIN {T('CT_SystemConst')} cst_cat ON cst_cat.DM = sm.SecuCategory AND cst_cat.LB = 1177
 LEFT JOIN {T('CT_SystemConst')} cst_mkt ON cst_mkt.DM = sm.SecuMarket AND cst_mkt.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_sec ON cst_sec.DM = sm.ListedSector AND cst_sec.LB = 207
 LEFT JOIN {T('CT_SystemConst')} cst_st ON cst_st.DM = sm.ListedState AND cst_st.LB = 1176
-WHERE sm.SecuCategory IN (74, 75)
 ORDER BY sm.SecuCode"""
 
 
 def _sql_us_stock_quote_1d():
-    """美股日行情 (US_DailyQuote, 1990至今, 仅普通股)。"""
+    """美股日行情 (US_DailyQuote, table_id=903, 全证券类别, 1990 至今).
+
+    对比旧版: 去掉 SecuCategory=74 过滤, 补 innercode / secucategory /
+    avgprice / changeof / epsttm / shareost 六列。口径变更后需全量重导。
+    """
     return f"""
-SELECT sm.SecuCode, sm.SecuMarket,
+SELECT sm.InnerCode, sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
     q.TradingDay, q.Open, q.High, q.Low, q.Close,
-    q.PrevClosePrice, q.Volume, q.TurnoverValue,
-    q.ChangePCT, q.MarketCap
+    q.PrevClosePrice, q.AvgPrice,
+    q.Volume, q.TurnoverValue,
+    q.ChangeOF, q.ChangePCT,
+    q.EPSTTM, q.MarketCap, q.ShareOST
 FROM {T('US_DailyQuote')} q
-JOIN {T('US_SecuMain')} sm ON q.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 74
-  AND EXTRACT(YEAR FROM q.TradingDay) = :year
+LEFT JOIN {T('US_SecuMain')} sm ON q.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, sm.SecuCode"""
+
+
+def _probe_us_stock_quote_1d():
+    """查 US_DailyQuote 是否存在不在 US_SecuMain 的 innercode (--probe 用)。
+
+    起因: 2026-09-04 复权表 us_stock_adj_quote_1d 落地后实测 7.33% 的行 innercode 不在
+    US_SecuMain (2020-2026 涉及 863 个, 其中 399 只 2026 年仍在交易 —— 不是退市清理,
+    是 US_SecuMain 有覆盖缺口)。而 us_stock_quote_1d 的 SQL 用的是 INNER JOIN,
+    本地缓存里查不到这批 innercode —— 但本地无法区分两种成因:
+      (a) US_DailyQuote 源表本就没有这些证券的行情 → 与 JOIN 无关, 无需处理;
+      (b) 源表有, 被 INNER JOIN 过滤掉了 → 未复权行情少了数据, 该改 LEFT JOIN 重导。
+    只有在库侧才能分辨, 故加此探测。
+    """
+    return [
+        (
+            "US_DailyQuote 孤儿行 (不在 US_SecuMain 的 innercode) 总量",
+            f"""
+SELECT COUNT(*) AS total_rows,
+    SUM(CASE WHEN sm.InnerCode IS NULL THEN 1 ELSE 0 END) AS orphan_rows,
+    COUNT(DISTINCT CASE WHEN sm.InnerCode IS NULL THEN q.InnerCode END) AS orphan_innercodes,
+    MIN(CASE WHEN sm.InnerCode IS NULL THEN q.TradingDay END) AS orphan_min_day,
+    MAX(CASE WHEN sm.InnerCode IS NULL THEN q.TradingDay END) AS orphan_max_day
+FROM {T('US_DailyQuote')} q
+LEFT JOIN {T('US_SecuMain')} sm ON q.InnerCode = sm.InnerCode""",
+        ),
+        (
+            "对照: 复权表与未复权表的孤儿 innercode 是否同一批 (取 2026 年)",
+            f"""
+SELECT 'adj_quote' AS src,
+    COUNT(DISTINCT aq.InnerCode) AS orphan_innercodes
+FROM {T('US_AdjustedDailyQuote')} aq
+LEFT JOIN {T('US_SecuMain')} sm ON aq.InnerCode = sm.InnerCode
+WHERE sm.InnerCode IS NULL AND EXTRACT(YEAR FROM aq.TradingDay) = 2026
+UNION ALL
+SELECT 'raw_quote' AS src,
+    COUNT(DISTINCT q.InnerCode) AS orphan_innercodes
+FROM {T('US_DailyQuote')} q
+LEFT JOIN {T('US_SecuMain')} sm ON q.InnerCode = sm.InnerCode
+WHERE sm.InnerCode IS NULL AND EXTRACT(YEAR FROM q.TradingDay) = 2026""",
+        ),
+    ]
+
+
+def _sql_us_stock_adj_quote_1d():
+    """美股复权日行情 (US_AdjustedDailyQuote, 复权 OHLC).
+
+    ★ 该表数据字典 (dd.gildata.com) 未收录, 表结构以用户提供的 DDL 为准 (2026-09-04)。
+    与 US_DailyQuote (未复权) 同频, 主键多一层复权类型:
+    源表 UNIQUE INDEX = (INNERCODE, TRADINGDAY, REHABILITYPE)。
+
+    ★ 列名 REHABILITYPE 是源表原样拼写 (聚源少写一个 T), 不是 RehabilityType ——
+      写成后者会 ORA-00904。落盘列名 rehabilitype。
+
+    复权类型 (CT_SystemConst LB=2311 "复权类型", 与该列中文注释逐字吻合):
+    字典定义 1=前复权 / 2=后复权 / 3=不复权; **本库实存只有 1 和 2, 无 3**。
+    不做常量 JOIN 派生名列 —— 与 us_stock_quote_1d 带 secucategory 不带解码名一致,
+    大表少一次 hash join, 映射写在 references/tables_us_stock.md。
+
+    2026-09-04 probe 实测 (每类型各 35,122,570 行, 合计 7024 万; 25,777 只证券):
+      - 覆盖 1980-07-28 ~ 2026-09-02, 比未复权 US_DailyQuote (1990起) 还早 10 年;
+        1980-1996 量极小 (年 100~9000 行), 1997 起才上 37 万/年。
+      - **LEFT JOIN 而非 JOIN**: 实测 2,574,993 行 (7.3%) 的 innercode 不在 US_SecuMain,
+        INNER JOIN 会把它们静默丢掉。innercode 才是主键, secucode 只作展示,
+        孤儿行保留 (secucode/secumarket/secucategory 为 NULL), 落地后再查其成因。
+      - type=1 前复权锚定最新日, 任何新分红都会重算该票全部历史 —— 增量不友好;
+        type=2 后复权锚定上市首日, 历史值恒定, 只追加新交易日 —— 增量友好。
+        (AAPL 2020-08-31 4:1 拆股实测: type1 比值 4.1274 = 4 x 1.03185 累计分红;
+         type2 比值 58.14 → 232.37, 差 4 倍, 232 倍对得上自 1980 年 224 倍拆股 + 分红)
+
+    带 UpdateTime 的原因 (与 us_stock_quote_1d 的有意差异): 复权价是回溯性数据 ——
+    一次拆股会重算该证券全部历史复权价, 按 TradingDay 做增量抓不到旧年份的修订,
+    故声明 incr_pub_col=aq.UpdateTime, 并落盘该列供本地 merge 判定版本新旧。
+
+    复权因子 (复权价 / 同日未复权价) 属加工口径, 由 matrix 层推导, raw 层只忠实落源表。
+    ClosePrice 源表 NOT NULL; OpenPrice / HighPrice / LowPrice 可空。
+    """
+    return f"""
+SELECT aq.InnerCode, sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    aq.TradingDay, aq.REHABILITYPE,
+    aq.OpenPrice, aq.HighPrice, aq.LowPrice, aq.ClosePrice,
+    aq.UpdateTime
+FROM {T('US_AdjustedDailyQuote')} aq
+LEFT JOIN {T('US_SecuMain')} sm ON aq.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM aq.TradingDay) = :year
+ORDER BY aq.TradingDay, aq.InnerCode, aq.REHABILITYPE"""
+
+
+def _probe_us_stock_adj_quote_1d():
+    """US_AdjustedDailyQuote 口径探测 (--probe 用, 结果直接打印, 不落盘不搬运).
+
+    字典未收录该表, 全量导出前必须实测三件事:
+      ① REHABILITYPE 的取值域 (决定是否需要分类型裁剪, 直接影响体积);
+      ② 时间覆盖与逐年行数 (决定 year_start 与分片数量, 即用户要发多少封邮件);
+      ③ JOIN US_SecuMain 的孤儿行数 (正式 SQL 用 INNER JOIN, 孤儿会被静默丢弃)。
+    """
+    return [
+        (
+            "复权类型常量候选 (CT_SystemConst 全库搜 '复权'; 2026-09-04 实测 LB=2311 命中)",
+            f"""
+SELECT LB, DM, MS
+FROM {T('CT_SystemConst')}
+WHERE MS LIKE '%复权%'
+ORDER BY LB, DM""",
+        ),
+        (
+            "总览: 按复权类型 (全表扫描, 亿行量级预计数分钟)",
+            f"""
+SELECT aq.REHABILITYPE AS rehabilitype,
+    MAX(cst.MS) AS lb2311_name,
+    COUNT(*) AS row_cnt,
+    COUNT(DISTINCT aq.InnerCode) AS innercode_cnt,
+    MIN(aq.TradingDay) AS min_trading_day,
+    MAX(aq.TradingDay) AS max_trading_day,
+    SUM(CASE WHEN sm.InnerCode IS NULL THEN 1 ELSE 0 END) AS orphan_rows,
+    SUM(CASE WHEN aq.OpenPrice IS NULL THEN 1 ELSE 0 END) AS null_open_rows,
+    MAX(aq.UpdateTime) AS max_update_time
+FROM {T('US_AdjustedDailyQuote')} aq
+LEFT JOIN {T('US_SecuMain')} sm ON aq.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = aq.REHABILITYPE AND cst.LB = 2311
+GROUP BY aq.REHABILITYPE
+ORDER BY aq.REHABILITYPE""",
+        ),
+        (
+            "逐年 x 复权类型 行数分布 (定 year_start 与分片规模)",
+            f"""
+SELECT EXTRACT(YEAR FROM aq.TradingDay) AS trading_year,
+    aq.REHABILITYPE AS rehabilitype,
+    COUNT(*) AS row_cnt
+FROM {T('US_AdjustedDailyQuote')} aq
+GROUP BY EXTRACT(YEAR FROM aq.TradingDay), aq.REHABILITYPE
+ORDER BY trading_year, rehabilitype""",
+        ),
+        (
+            "复权方向判读: AAPL 4:1 拆股 (2020-08-31 生效) 前后复权价 vs 未复权价",
+            # 拆股窗口是判读 REHABILITYPE 语义最省事的样本。
+            # 本地 us_eq_stock_quote_1d/2020.parquet 实测未复权基准 (innercode=7006136,
+            # secucode='AAPL' + secumarket=77 唯一命中, 无 ticker 复用歧义):
+            #   08-28 close=499.23 / 08-31 close=129.04  ← 4:1 拆股在 08-31 生效
+            # 据此判读每个 rehabilitype (LB=2311 已给名, 这里做值层面的复核):
+            #   拆股前显示 ~124.81 (=499.23/4)  → 前复权 (历史价向拆股后看齐)
+            #   拆股后显示 ~516.16 (=129.04*4)  → 后复权 (新价向拆股前看齐)
+            #   与 raw_close 全等                → 不复权
+            f"""
+SELECT aq.InnerCode, sm.SecuCode, aq.TradingDay, aq.REHABILITYPE,
+    q.Close AS raw_close, aq.ClosePrice AS adj_close,
+    q.Open AS raw_open, aq.OpenPrice AS adj_open
+FROM {T('US_AdjustedDailyQuote')} aq
+JOIN {T('US_SecuMain')} sm ON aq.InnerCode = sm.InnerCode
+LEFT JOIN {T('US_DailyQuote')} q
+    ON q.InnerCode = aq.InnerCode AND q.TradingDay = aq.TradingDay
+WHERE sm.SecuCode = 'AAPL' AND sm.SecuMarket = 77
+  AND aq.TradingDay BETWEEN DATE '2020-08-26' AND DATE '2020-09-03'
+ORDER BY aq.TradingDay, aq.REHABILITYPE""",
+        ),
+    ]
+
+
+def _sql_us_company_info():
+    """美股公司概况 (US_CompanyInfo, table_id=895, 日更新).
+
+    clob 取舍: 中文业务简介 BusinessDcrp 为 varchar2(3000) 直取;
+    中文公司简介 BriefIntroText 是 clob, 用 DBMS_LOB.SUBSTR 截 3000 字符转 varchar2;
+    英文 clob (BusinessDcrpEng / BriefIntroTextEng) 体积大且中文研究场景价值低, 不导出。
+    """
+    return f"""
+SELECT ci.CompanyCode, ci.EngName, ci.EngNameAbbr, ci.ChiName,
+    ci.CompanyType,
+    cst_ct.MS AS company_type_name,
+    ci.IfHeadOffice,
+    ci.PEOAddress, ci.PEOCity, ci.PEOState, ci.PEOZip,
+    ci.CountryCode, ci.PEOStatus,
+    ci.PEOTel, ci.Fax, ci.LinkAddress,
+    ci.EstablishmentDate, ci.EstablishmentDatePreci,
+    ci.RegCountry, ci.RegState,
+    ci.BusinessDcrp,
+    DBMS_LOB.SUBSTR(ci.BriefIntroText, 3000, 1) AS brief_intro_text,
+    ci.InsertTime, ci.UpdateTime
+FROM {T('US_CompanyInfo')} ci
+LEFT JOIN {T('CT_SystemConst')} cst_ct ON cst_ct.DM = ci.CompanyType AND cst_ct.LB = 2261
+ORDER BY ci.CompanyCode"""
+
+
+def _sql_us_stock_marking():
+    """美股证券标识 (US_SecuMarking, table_id=2838): 交易币种 / 最新 ADR 比例 / 是否双重上市。"""
+    return f"""
+SELECT mk.InnerCode, sm.SecuCode, sm.SecuMarket,
+    mk.Currency,
+    cst_cur.MS AS currency_name,
+    mk.IfInitialIssue, mk.ADRProportion, mk.NewReportYear,
+    mk.ListedState,
+    cst_st.MS AS listed_state_name,
+    mk.IfDuallisting,
+    mk.InsertTime, mk.UpdateTime
+FROM {T('US_SecuMarking')} mk
+LEFT JOIN {T('US_SecuMain')} sm ON mk.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_cur ON cst_cur.DM = mk.Currency AND cst_cur.LB = 1068
+LEFT JOIN {T('CT_SystemConst')} cst_st ON cst_st.DM = mk.ListedState AND cst_st.LB = 1176
+ORDER BY mk.InnerCode"""
+
+
+def _sql_us_stock_adr_ratio():
+    """美股 ADR 比例变更 (US_ADRRatioChange, table_id=2846, 2019-12-19 至今)。
+
+    ADR 比例变更等同于一次拆并股, 复权计算需与 US_CapEvents 合并考虑。
+    """
+    return f"""
+SELECT ar.InnerCode, sm.SecuCode, sm.SecuMarket,
+    ar.InfoPublDate, ar.CurrentADRRatio, ar.BeforeADRRatio,
+    ar.EffectiveDate, ar.ExpiryDate, ar.IfEffected,
+    ar.InsertTime, ar.UpdateTime
+FROM {T('US_ADRRatioChange')} ar
+LEFT JOIN {T('US_SecuMain')} sm ON ar.InnerCode = sm.InnerCode
+ORDER BY ar.InnerCode, ar.InfoPublDate"""
+
+
+def _sql_us_stock_secu_changes():
+    """美股证券事项变更 (US_SecuChanges, table_id=2171, 1921 至今).
+
+    事项: 1100-上市变更 / 1200-交易要素; 类别: 1101-上市状态变更 /
+    1201-证券代码变更 / 1202-ADR兑换比例变更。
+    枚举描述直接用表自带的 EventDes / EventTypeDes (LB=2130 需 IVALUE 区分
+    Event 与 EventType, 不做 CT_SystemConst JOIN 以免行重复)。
+    """
+    return f"""
+SELECT sc.InnerCode, sm.SecuCode, sm.SecuMarket,
+    sc.InfoPublDate, sc.InfoSource, sc.InfoSourceDes,
+    sc.Event, sc.EventDes,
+    sc.EventType, sc.EventTypeDes,
+    sc.BeforeChange, sc.AfterChange, sc.ChangeCause,
+    sc.EffectiveDate, sc.ExpiryDate, sc.IfEffected,
+    sc.InsertTime, sc.UpdateTime
+FROM {T('US_SecuChanges')} sc
+LEFT JOIN {T('US_SecuMain')} sm ON sc.InnerCode = sm.InnerCode
+ORDER BY sc.InnerCode, sc.EffectiveDate"""
+
+
+def _sql_us_company_changes():
+    """美股公司事项变更 (US_CompanyChanges, table_id=2172).
+
+    覆盖: 中概股全部历史, 其余公司追溯到 2017 年。
+    事项 1300-公司名称变更 / 1400-公司地址变更 / 9900-其他变更。
+    """
+    return f"""
+SELECT cc.CompanyCode, ci.EngName AS company_eng_name,
+    cc.InfoPublDate, cc.InfoSource, cc.InfoSourceDes,
+    cc.Event, cc.EventDes,
+    cc.EventType, cc.EventTypeDes,
+    cc.BeforeChange, cc.AfterChange, cc.ChangeCause,
+    cc.EffectiveDate, cc.ExpiryDate, cc.IfEffected,
+    cc.InsertTime, cc.UpdateTime
+FROM {T('US_CompanyChanges')} cc
+LEFT JOIN {T('US_CompanyInfo')} ci ON cc.CompanyCode = ci.CompanyCode
+ORDER BY cc.CompanyCode, cc.EffectiveDate"""
+
+
+def _sql_us_stock_code_rel():
+    """美股代码关联 (US_CodeRelationship, table_id=2174, 2008-03-06 至今).
+
+    记录交易所/板块变更前后的 innercode 对应关系 —— 拼接跨市场迁移证券的
+    连续行情序列必须用本表 (RelatedInnerCode 指向变更前的 US_DailyQuote 序列)。
+    """
+    return f"""
+SELECT cr.InnerCode, cr.SecuCode, cr.CompanyCode,
+    cr.CodeDefine,
+    cst_cd.MS AS code_define_name,
+    cr.InfoPublDate, cr.InfoSource,
+    cr.SecuMarket, cr.ListedState,
+    cr.RelatedInnerCode, cr.RelatedSecuCode,
+    cr.RelatedMarket, cr.RelatedListedState,
+    cr.EffectiveDate, cr.ExpiryDate, cr.IfEffected,
+    cr.InsertTime, cr.UpdateTime
+FROM {T('US_CodeRelationship')} cr
+LEFT JOIN {T('CT_SystemConst')} cst_cd ON cst_cd.DM = cr.CodeDefine AND cst_cd.LB = 2137
+ORDER BY cr.InnerCode, cr.EffectiveDate"""
+
+
+def _sql_us_stock_ipo():
+    """美股 IPO 发行与上市 (US_IPOIssue, table_id=2839, 2006-07-11 至今).
+
+    募资用途 RaisingPurpose 为 clob, 截 3000 字符。
+    """
+    return f"""
+SELECT ip.InnerCode, ip.SecuCode, sm.SecuMarket,
+    ip.ProspectusPublDate, ip.PricingDate, ip.PayDate,
+    ip.IssueProcess,
+    cst_pr.MS AS issue_process_name,
+    ip.Currency,
+    cst_cur.MS AS currency_name,
+    ip.IssueMethod,
+    cst_im.MS AS issue_method_name,
+    ip.IssueSecuType,
+    ip.IssuePriceCeiling, ip.IssuePriceFloor, ip.PlannedIssuePrice,
+    ip.PlannedIssueVol, ip.PlannedSHSellVol,
+    ip.PlannedProceeds, ip.PlannedNetProceeds,
+    ip.IssuePrice, ip.IssueVol, ip.SHSellVol, ip.OverAllotOption,
+    ip.IPOProceeds, ip.IPONetProceeds,
+    ip.ListedDate,
+    ip.PreparedListExchange,
+    cst_ex.MS AS prepared_list_exchange_name,
+    ip.UnderWriter,
+    ip.RaisingMethod,
+    cst_rm.MS AS raising_method_name,
+    DBMS_LOB.SUBSTR(ip.RaisingPurpose, 3000, 1) AS raising_purpose,
+    ip.InsertTime, ip.UpdateTime
+FROM {T('US_IPOIssue')} ip
+LEFT JOIN {T('US_SecuMain')} sm ON ip.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_pr ON cst_pr.DM = ip.IssueProcess AND cst_pr.LB = 1722
+LEFT JOIN {T('CT_SystemConst')} cst_cur ON cst_cur.DM = ip.Currency AND cst_cur.LB = 1068
+LEFT JOIN {T('CT_SystemConst')} cst_im ON cst_im.DM = ip.IssueMethod AND cst_im.LB = 2253
+LEFT JOIN {T('CT_SystemConst')} cst_ex ON cst_ex.DM = ip.PreparedListExchange AND cst_ex.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_rm ON cst_rm.DM = ip.RaisingMethod AND cst_rm.LB = 1021
+ORDER BY ip.InnerCode"""
+
+
+def _sql_us_stock_concept():
+    """美股概念板块划分 (US_ConceptComponent, table_id=897, 分类 555)。
+
+    ★ 这张表同时是**美股主要指数历史成分**的唯一落点 —— 聚源美股库 (product 105) 没有"指数"
+      分组, LC_IndexComponent / LC_IndexComponentsWeight 只覆盖 A 股 (实测 stockexchange 仅
+      SH/SZ), 美股旗舰指数在 SecuMain 里有条目 (SPX/NDX/DJI/RUT/IXIC) 但成分记录为 0。
+      指数成分是以"概念板块"的形式表达在本表:
+
+      ConceptCode (CT_SystemConst LB=1827):
+        10  = 中概股          20  = 明星股
+        101 = 标普500指数      102 = 纳斯达克100指数
+        103 = 道琼斯工业平均指数 104 = 罗素1000指数
+        999 = 其他
+
+      带 InDate / OutDate / Flag, 即**含进出历史**, 可还原任意时点的指数成分快照。
+      注意只有这 4 个指数, 没有罗素2000 / 标普400 / 标普600。
+
+    LEFT JOIN US_SecuMain: 沿用 us_stock_adj_quote_1d 的教训 (那张表实测 7.33% 的 innercode
+    不在主表, INNER JOIN 会静默丢行)。孤儿行 secucode 为 NULL, innercode 从 cc 取。
+    """
+    return f"""
+SELECT cc.InnerCode, sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    cc.ConceptCode,
+    cst_cp.MS AS concept_name,
+    cc.InDate, cc.OutDate,
+    cc.Flag,
+    cst_fg.MS AS flag_name,
+    cc.UpdateTime
+FROM {T('US_ConceptComponent')} cc
+LEFT JOIN {T('US_SecuMain')} sm ON cc.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_cp ON cst_cp.DM = cc.ConceptCode AND cst_cp.LB = 1827
+LEFT JOIN {T('CT_SystemConst')} cst_fg ON cst_fg.DM = cc.Flag AND cst_fg.LB = 999
+ORDER BY cc.ConceptCode, cc.InnerCode, cc.InDate"""
+
+
+def _probe_us_stock_concept():
+    """探测 US_ConceptComponent (--probe 用)。
+
+    要害是"字典有表 != 实例有数据" (us_stock_ipo 2026-09-03 导 0 行、09-04 才回灌的教训),
+    尤其 101-104 四个指数成分是本表最有价值的部分, 必须先确认真有数据再谈消费。
+    """
+    return [
+        (
+            "概念板块取值分布 + 指数成分覆盖 (核心: 101-104 是否真有数据)",
+            f"""
+SELECT cc.ConceptCode,
+    MAX(cst.MS) AS concept_name,
+    COUNT(*) AS row_cnt,
+    COUNT(DISTINCT cc.InnerCode) AS innercode_cnt,
+    SUM(CASE WHEN cc.OutDate IS NULL THEN 1 ELSE 0 END) AS still_in_cnt,
+    MIN(cc.InDate) AS min_indate,
+    MAX(cc.InDate) AS max_indate,
+    MAX(cc.OutDate) AS max_outdate,
+    SUM(CASE WHEN sm.InnerCode IS NULL THEN 1 ELSE 0 END) AS orphan_rows
+FROM {T('US_ConceptComponent')} cc
+LEFT JOIN {T('US_SecuMain')} sm ON cc.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = cc.ConceptCode AND cst.LB = 1827
+GROUP BY cc.ConceptCode
+ORDER BY cc.ConceptCode""",
+        ),
+        (
+            "主键唯一性核验 (InnerCode, ConceptCode, InDate)",
+            f"""
+SELECT COUNT(*) AS total_rows,
+    COUNT(DISTINCT cc.InnerCode || '_' || cc.ConceptCode || '_' ||
+          TO_CHAR(cc.InDate, 'YYYYMMDD')) AS distinct_keys
+FROM {T('US_ConceptComponent')} cc""",
+        ),
+        (
+            "标普500 成分进出的年度节奏 (看历史深度是否够做 PIT 回测)",
+            f"""
+SELECT EXTRACT(YEAR FROM cc.InDate) AS in_year,
+    COUNT(*) AS in_cnt,
+    COUNT(cc.OutDate) AS with_outdate
+FROM {T('US_ConceptComponent')} cc
+WHERE cc.ConceptCode = 101
+GROUP BY EXTRACT(YEAR FROM cc.InDate)
+ORDER BY in_year""",
+        ),
+    ]
+
+
+def _sql_us_stock_industry():
+    """美股公司行业划分 (US_ExgIndustry, table_id=2861, 分类 555, 日更新)。
+
+    Standard (CT_IndustryType.Standard): **35=FactSet 行业分类 / 36=标准产业分类 SIC**。
+    两级行业: FirstIndustryCode/Name + SecondIndustryCode/Name。
+    IfExecuted (LB=999): 1=是 / 2=否; 配 EffectiveDate / CancelDate 表达历史归属区间。
+
+    **公司维度, 不 JOIN US_SecuMain** —— 关联键是 CompanyCode 而非 InnerCode, 一个美股公司
+    常有多只证券 (BRK.A/BRK.B、优先股系列、ADR), JOIN 出证券会让每条行业记录成倍膨胀。
+    与 us_company_info 的处理一致; 消费端用 us_eq_stock_basicinfo 的 companycode↔innercode 映射展开。
+
+    InfoPublDate 是信息发布日, 可作 PIT 锚点; EffectiveDate 是行业归属生效日 (业务日)。
+    """
+    return f"""
+SELECT ei.CompanyCode,
+    ei.InfoPublDate,
+    ei.Standard,
+    ei.Industry,
+    ei.IfExecuted,
+    ei.EffectiveDate, ei.CancelDate,
+    ei.FirstIndustryCode, ei.FirstIndustryName,
+    ei.SecondIndustryCode, ei.SecondIndustryName,
+    ei.InsertTime, ei.UpdateTime
+FROM {T('US_ExgIndustry')} ei
+ORDER BY ei.CompanyCode, ei.Standard, ei.InfoPublDate"""
+
+
+def _probe_us_stock_industry():
+    """探测 US_ExgIndustry (--probe 用): 确认实例有无数据 + 主键 + 两套标准的覆盖差异。"""
+    return [
+        (
+            "行业划分标准分布 (35=FactSet / 36=SIC) + 覆盖公司数",
+            f"""
+SELECT ei.Standard,
+    COUNT(*) AS row_cnt,
+    COUNT(DISTINCT ei.CompanyCode) AS company_cnt,
+    COUNT(DISTINCT ei.FirstIndustryCode) AS l1_cnt,
+    COUNT(DISTINCT ei.SecondIndustryCode) AS l2_cnt,
+    SUM(CASE WHEN ei.CancelDate IS NULL THEN 1 ELSE 0 END) AS active_cnt,
+    MIN(ei.InfoPublDate) AS min_publ,
+    MAX(ei.InfoPublDate) AS max_publ
+FROM {T('US_ExgIndustry')} ei
+GROUP BY ei.Standard
+ORDER BY ei.Standard""",
+        ),
+        (
+            "主键唯一性核验 (CompanyCode, Standard, InfoPublDate, Industry)",
+            f"""
+SELECT COUNT(*) AS total_rows,
+    COUNT(DISTINCT ei.CompanyCode || '_' || ei.Standard || '_' ||
+          TO_CHAR(ei.InfoPublDate, 'YYYYMMDD') || '_' || ei.Industry) AS distinct_keys
+FROM {T('US_ExgIndustry')} ei""",
+        ),
+        (
+            "一级行业清单样本 (FactSet, 看分类粒度)",
+            f"""
+SELECT * FROM (
+    SELECT ei.FirstIndustryCode, MAX(ei.FirstIndustryName) AS l1_name,
+        COUNT(DISTINCT ei.CompanyCode) AS company_cnt
+    FROM {T('US_ExgIndustry')} ei
+    WHERE ei.Standard = 35
+    GROUP BY ei.FirstIndustryCode
+    ORDER BY company_cnt DESC
+) WHERE ROWNUM <= 30""",
+        ),
+    ]
+
+
+def _sql_us_share_stru():
+    """美股股本结构变动 (US_ShareStru, table_id=2840, 分类 556; 字典: 2011-05-13 至今, 日更新)。
+
+    公司维度 CompTotalShare / CompInsidHldShare / **CompFreeFloat (自由流通股本)** + 证券维度
+    SecuTotalShare。是聚源美股库里唯一的自由流通股本来源 (US_DailyQuote 只有总股本 ShareOST)。
+    全表导出: 不按类别/市场裁剪, LEFT JOIN US_SecuMain 只取展示列 (孤儿行保留, 沿用 us_stock_adj_quote_1d
+    的教训)。按 EndDate 分年。DDL (用户 2026-09-06 提供): 11 列, INNERCODE / COMPANYCODE / ENDDATE /
+    INSERTTIME / UPDATETIME NOT NULL, 四个股本列可空; UNIQUE INDEX (INNERCODE, ENDDATE) 即主键;
+    ID / JSID 为物理主键 (各自唯一索引), 不导。
+    """
+    return f"""
+SELECT ss.InnerCode, sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    ss.CompanyCode, ss.EndDate,
+    ss.CompTotalShare, ss.CompInsidHldShare, ss.CompFreeFloat, ss.SecuTotalShare,
+    ss.InsertTime, ss.UpdateTime
+FROM {T('US_ShareStru')} ss
+LEFT JOIN {T('US_SecuMain')} sm ON ss.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM ss.EndDate) = :year
+ORDER BY ss.EndDate, ss.InnerCode"""
+
+
+def _probe_us_share_stru():
+    """探测 US_ShareStru (--probe 用): 逐年覆盖 / 披露节奏 / 自由流通比例合理性 / 主板普通股覆盖 / 样本。
+
+    主键不用探: 用户 2026-09-06 提供的 DDL 有 UNIQUE INDEX IX_US_SHARESTRU (INNERCODE, ENDDATE),
+    另有 ID / JSID 两个唯一索引 (物理键, 不导)。
+
+    背景 (2026-09-06): us_abcm 要用 "自由流通市值 x 换手率" 构建流动性池, 需先知道自由流通股本
+    从哪年起、每年多少只主板普通股有值、更新节奏 (季度还是事件驱动)。字典称 2011-05-13 起。
+    """
+    return [
+        (
+            "逐年覆盖: 行数 / 证券数 / 公司数 / 自由流通股本非空数 / 孤儿行 (定 year_start 与分片)",
+            f"""
+SELECT EXTRACT(YEAR FROM ss.EndDate) AS yr,
+    COUNT(*) AS row_cnt,
+    COUNT(DISTINCT ss.InnerCode) AS innercode_cnt,
+    COUNT(DISTINCT ss.CompanyCode) AS company_cnt,
+    COUNT(ss.CompFreeFloat) AS freefloat_nonnull,
+    COUNT(ss.CompTotalShare) AS comptotal_nonnull,
+    COUNT(ss.SecuTotalShare) AS secutotal_nonnull,
+    SUM(CASE WHEN sm.InnerCode IS NULL THEN 1 ELSE 0 END) AS orphan_rows,
+    MIN(ss.EndDate) AS min_enddate, MAX(ss.EndDate) AS max_enddate
+FROM {T('US_ShareStru')} ss
+LEFT JOIN {T('US_SecuMain')} sm ON ss.InnerCode = sm.InnerCode
+GROUP BY EXTRACT(YEAR FROM ss.EndDate)
+ORDER BY yr""",
+        ),
+        (
+            "更新节奏: 每证券每年记录数分布 (季度披露≈4, 事件驱动则离散)",
+            f"""
+SELECT yr, MIN(n) AS min_n, MEDIAN(n) AS med_n, MAX(n) AS max_n, COUNT(*) AS secu_cnt
+FROM (SELECT InnerCode, EXTRACT(YEAR FROM EndDate) AS yr, COUNT(*) AS n
+      FROM {T('US_ShareStru')} GROUP BY InnerCode, EXTRACT(YEAR FROM EndDate))
+GROUP BY yr ORDER BY yr""",
+        ),
+        (
+            "自由流通比例合理性: 比例分位 / 超出 (0,1] 的行数",
+            f"""
+SELECT EXTRACT(YEAR FROM EndDate) AS yr,
+    COUNT(*) AS n_ratio,
+    ROUND(MEDIAN(CompFreeFloat / CompTotalShare), 4) AS med_ratio,
+    ROUND(PERCENTILE_CONT(0.1) WITHIN GROUP (ORDER BY CompFreeFloat / CompTotalShare), 4) AS p10_ratio,
+    SUM(CASE WHEN CompFreeFloat > CompTotalShare THEN 1 ELSE 0 END) AS ff_gt_total,
+    SUM(CASE WHEN CompFreeFloat <= 0 THEN 1 ELSE 0 END) AS ff_le_0
+FROM {T('US_ShareStru')}
+WHERE CompFreeFloat IS NOT NULL AND CompTotalShare > 0
+GROUP BY EXTRACT(YEAR FROM EndDate) ORDER BY yr""",
+        ),
+        (
+            "主板普通股 (SecuCategory=74, SecuMarket 76/77/78) 逐年有自由流通股本的证券数 —— 流动性池可用样本上界",
+            f"""
+SELECT EXTRACT(YEAR FROM ss.EndDate) AS yr,
+    COUNT(DISTINCT ss.InnerCode) AS common_mainboard_secu,
+    COUNT(DISTINCT CASE WHEN ss.CompFreeFloat IS NOT NULL THEN ss.InnerCode END) AS with_freefloat
+FROM {T('US_ShareStru')} ss
+JOIN {T('US_SecuMain')} sm ON ss.InnerCode = sm.InnerCode
+WHERE sm.SecuCategory = 74 AND sm.SecuMarket IN (76, 77, 78)
+GROUP BY EXTRACT(YEAR FROM ss.EndDate) ORDER BY yr""",
+        ),
+        (
+            "样本: AAPL 最近 8 条 (看 EndDate 节奏与三个股本字段的量级关系)",
+            f"""
+SELECT * FROM (
+    SELECT sm.SecuCode, ss.EndDate, ss.CompTotalShare, ss.CompInsidHldShare, ss.CompFreeFloat,
+        ss.SecuTotalShare, ss.UpdateTime
+    FROM {T('US_ShareStru')} ss
+    JOIN {T('US_SecuMain')} sm ON ss.InnerCode = sm.InnerCode
+    WHERE sm.SecuCode = 'AAPL' AND sm.SecuMarket = 77
+    ORDER BY ss.EndDate DESC
+) WHERE ROWNUM <= 8""",
+        ),
+    ]
+
+
+def _sql_us_stock_dividend():
+    """美股分红 (US_Dividend, table_id=2994, 2015-03-26 至今).
+
+    BonusType: 80-特殊支付 / 490-股票股利(同一证券) / 680-正常现金股利 / 690-有选择权的股利。
+    DividendPS 语义随类型切换: BonusType=490 时是"每 100 股送股股数", 其余类型是"每 1 股股息"。
+    现金分红在此表, 拆并股/送红股在 US_CapEvents —— 复权因子需两表合起来算。
+    """
+    return f"""
+SELECT dv.InnerCode, sm.SecuCode,
+    dv.SecuMarket,
+    cst_mkt.MS AS secu_market_name,
+    dv.BonusType,
+    cst_bt.MS AS bonus_type_name,
+    dv.DirDeciPublDate, dv.RightRegDate, dv.ExRightDate, dv.DividendPayableDate,
+    dv.FiscalYear,
+    dv.DisReportType,
+    cst_rt.MS AS dis_report_type_name,
+    dv.SpecFiscalYearMark,
+    cst_fy.MS AS spec_fiscal_year_mark_name,
+    dv.DividendPS,
+    dv.DividendUnit,
+    cst_du.MS AS dividend_unit_name,
+    dv.InsertTime, dv.UpdateTime
+FROM {T('US_Dividend')} dv
+LEFT JOIN {T('US_SecuMain')} sm ON dv.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_mkt ON cst_mkt.DM = dv.SecuMarket AND cst_mkt.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_bt ON cst_bt.DM = dv.BonusType AND cst_bt.LB = 2309
+LEFT JOIN {T('CT_SystemConst')} cst_rt ON cst_rt.DM = dv.DisReportType AND cst_rt.LB = 2306
+LEFT JOIN {T('CT_SystemConst')} cst_fy ON cst_fy.DM = dv.SpecFiscalYearMark AND cst_fy.LB = 2307
+LEFT JOIN {T('CT_SystemConst')} cst_du ON cst_du.DM = dv.DividendUnit AND cst_du.LB = 1068
+ORDER BY dv.InnerCode, dv.ExRightDate"""
+
+
+# ── 美股基本面 (分类 158, FactSet 源, 近 5 年) + 一致预期 (分类 557) ──
+# 全表导出铁律: 不裁 Mark / ReportType / IndicatorType / StatPeriod / ForecastYearType /
+#   Classification 等任何口径维度, 判别列一律 SELECT 出来由消费端过滤。
+# 一律 LEFT JOIN US_SecuMain (沿用 us_stock_adj_quote_1d 实测 7.33% 孤儿 innercode 的教训),
+#   innercode 从事实表取而非主表, 否则孤儿行主键会变 NULL。
+
+
+def _sql_us_fininfo_vertical(table_name: str):
+    """美股财务报表竖表 (FS_USBalanceSheet / FS_USIncomeState / FS_USCashFlowState /
+    FS_USMainData, 19 列同构; table_id 2848/2851/2852/2849)。
+
+    竖表结构: 一行一个科目 (ItemCode + DataValue), 需配 us_item_code 字典解读中文释义。
+    主键 (DDL UNIQUE INDEX): (InnerCode, EndDate, ReportType, ItemCode) —— Mark 不在键内。
+    Mark 合并调整标志: 字典标注固定常量 2-合并未调整 (仍导出, 不作为过滤条件)。
+    ReportType (LB=1968): 3-中期 / 5-年度 / 30-累计 / 31-季度 / 32-更正年度 / 34-更正累计。
+    FiscalPeriodIndicator: 仅当 ReportType in (3,30,31,34) 有值。
+    ⚠️ InfoPublDate 是 PIT 锚点但 **DDL 允许为空**, 做 PIT 切片前必须处理空值
+    (空值行无法判定可见时点, 不能假定等于 EndDate)。
+    """
+    return f"""
+SELECT t.InnerCode, t.CompanyCode,
+    sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    t.InfoPublDate, t.EndDate, t.BeginDate,
+    t.FiscalYear, t.FiscalYearLength, t.FiscalPeriodIndicator,
+    t.Mark,
+    t.ReportType,
+    cst_rt.MS AS report_type_name,
+    t.AccountingStandards,
+    t.OriNameSubject, t.ItemCode,
+    t.CurrencyUnit,
+    cst_cu.MS AS currency_unit_name,
+    t.DataValue,
+    t.UpdateTime
+FROM {T(table_name)} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_rt ON cst_rt.DM = t.ReportType AND cst_rt.LB = 1968
+LEFT JOIN {T('CT_SystemConst')} cst_cu ON cst_cu.DM = t.CurrencyUnit AND cst_cu.LB = 1068
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY t.InnerCode, t.EndDate, t.ItemCode"""
+
+
+def _sql_us_fin_derived():
+    """美股衍生报表数据 (FS_USDerivedData, table_id=2850)。
+
+    与四张竖表同构, 多一列 ServiceTypeCode (业务类型代码) —— 同一科目可按不同业务口径出多行,
+    故它必须进主键 (DDL UNIQUE INDEX 已含)。
+
+    ⚠️ **本表 DDL 没有 InfoPublDate 列** (BS/IS/CF 有) —— 只有 EndDate 报告期, 无信息发布日,
+    因此**无法判定数据的可见时点, 不能用于 PIT 安全的回测**。若需 PIT, 只能借 BS/IS/CF
+    同 (innercode, enddate, reporttype) 的 InfoPublDate 近似, 且该近似本身未经验证。
+    """
+    return f"""
+SELECT t.InnerCode, t.CompanyCode,
+    sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    t.EndDate, t.BeginDate,
+    t.FiscalYear, t.FiscalYearLength, t.FiscalPeriodIndicator,
+    t.Mark,
+    t.ReportType,
+    cst_rt.MS AS report_type_name,
+    t.ServiceTypeCode,
+    t.AccountingStandards,
+    t.OriNameSubject, t.ItemCode,
+    t.CurrencyUnit,
+    cst_cu.MS AS currency_unit_name,
+    t.DataValue,
+    t.UpdateTime
+FROM {T('FS_USDerivedData')} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_rt ON cst_rt.DM = t.ReportType AND cst_rt.LB = 1968
+LEFT JOIN {T('CT_SystemConst')} cst_cu ON cst_cu.DM = t.CurrencyUnit AND cst_cu.LB = 1068
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY t.InnerCode, t.EndDate, t.ItemCode, t.ServiceTypeCode"""
+
+
+def _sql_us_valuation_1d():
+    """美股估值分析日指标 (FS_USDIndiForValue, table_id=2853, 日更新, 字典称 2020 起)。
+
+    竖表: PE / PB / PS 等估值指标以 ItemCode + DataValue 表达, 需配 us_item_code 解读。
+    日频 x 全美股 x 多指标 —— 单年行数大, 走 by_year + chunksize 流式。
+    """
+    return f"""
+SELECT t.InnerCode, t.CompanyCode,
+    sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    t.TradingDay,
+    t.OriNameSubject, t.ItemCode,
+    t.DataValue,
+    t.CurrencyUnit,
+    cst_cu.MS AS currency_unit_name,
+    t.UpdateTime
+FROM {T('FS_USDIndiForValue')} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_cu ON cst_cu.DM = t.CurrencyUnit AND cst_cu.LB = 1068
+WHERE EXTRACT(YEAR FROM t.TradingDay) = :year
+ORDER BY t.TradingDay, t.InnerCode, t.ItemCode"""
+
+
+def _sql_us_section_info():
+    """美股主营业务构成 (FS_USSectionInfo, table_id=2854, 近 5 年年报)。
+
+    Classification 分类方式: 按地区 / 按业务两种口径 (常量表 LB 字典未标注, 原值导出不臆测)。
+    含销售额/营业收入/资产/资本支出/折旧, 项目名有中英文两列。
+    """
+    return f"""
+SELECT t.InnerCode, t.CompanyCode,
+    sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    t.EndDate,
+    t.Classification, t.SerialNumber,
+    t.ProjectName, t.ProjectNameEng,
+    t.Sales, t.OperatingRevenue, t.StockAssets,
+    t.CapitalExp, t.Depreciation,
+    t.CurrencyUnit,
+    cst_cu.MS AS currency_unit_name,
+    t.UpdateTime
+FROM {T('FS_USSectionInfo')} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_cu ON cst_cu.DM = t.CurrencyUnit AND cst_cu.LB = 1068
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY t.InnerCode, t.EndDate, t.Classification, t.SerialNumber"""
+
+
+def _sql_us_item_code():
+    """美股财务科目中文对照表 (US_ItemCode, table_id=3268)。
+
+    ★ 竖表财务/估值数据的科目字典 —— 没有它, ItemCode 就是天书。
+    ⚠️ 数据字典标注该表 **授权状态为 ✗ (未授权)**, 导出可能失败 (ORA-00942 / 权限不足)。
+      导出引擎对单数据集失败有捕获, 不会阻断其余数据集; 若确实无权限, 需联系聚源开通,
+      在此之前竖表只能靠 OriNameSubject (科目原始英文名) 解读。
+    """
+    return f"""
+SELECT *
+FROM {T('US_ItemCode')}"""
+
+
+def _sql_us_forecast_stat():
+    """美股盈利预测统计 (US_EX_DataStock, table_id=2835, 日更新, 近2年历史+未来3年预测)。
+
+    IndicatorType (LB=2260): 1-每股现金流 / 2-每股红利 / 3-每股收益 / 4-合并EPS /
+      5-母公司EPS / 6-营业收入 / 7-合并营收 / 8-母公司营收。
+    ForecastYearType (LB=2075): 4-季报 / 5-半年报 / 6-年报。
+    StatPeriod 固定 100 天; TimeSpan: 1-最近一次定报, 2-下一次定报。
+    CurrencyUnit: 1-万 / 2-原始 / 12-百万 (乘数, 消费时必须还原量纲)。
+    """
+    return f"""
+SELECT t.InnerCode,
+    sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    t.EndDate,
+    t.IndicatorType,
+    cst_it.MS AS indicator_type_name,
+    t.ForecastYearType,
+    cst_fy.MS AS forecast_year_type_name,
+    t.ForecastYear, t.StatPeriod, t.TimeSpan,
+    t.CurrencyCode,
+    cst_cc.MS AS currency_code_name,
+    t.CurrencyUnit,
+    t.ForcastValueMean, t.ForcastValueMed,
+    t.ForcastValueMin, t.ForcastValueMax, t.ForcastValueStdDev,
+    t.ForcastNum, t.ForcastValueUpNum, t.ForcastValueDownNum,
+    t.UpdateTime
+FROM {T('US_EX_DataStock')} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_it ON cst_it.DM = t.IndicatorType AND cst_it.LB = 2260
+LEFT JOIN {T('CT_SystemConst')} cst_fy ON cst_fy.DM = t.ForecastYearType AND cst_fy.LB = 2075
+LEFT JOIN {T('CT_SystemConst')} cst_cc ON cst_cc.DM = t.CurrencyCode AND cst_cc.LB = 1068
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY t.EndDate, t.InnerCode, t.IndicatorType, t.ForecastYear"""
+
+
+def _sql_us_analyst_rating():
+    """美股分析师评级统计 (US_EX_Stock, table_id=2834, 日更新, 近2年历史+未来3年预测)。
+
+    各档评级机构数 (买入/增持/中性/减持/卖出/未予评级) + 评级总数 + 评级标准分。
+    StatPeriod 固定 100 天 (对照 A 股 analyst_rating 是 90 天, 口径不同勿混用)。
+    """
+    return f"""
+SELECT t.InnerCode,
+    sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    t.EndDate, t.StatPeriod,
+    t.BuyNum, t.AddNum, t.NeutralNum, t.ReduceNum, t.SellNum,
+    t.RatingNum, t.NoRatingOrg,
+    t.StandardScore,
+    t.UpdateTime
+FROM {T('US_EX_Stock')} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY t.EndDate, t.InnerCode"""
+
+
+def _sql_us_target_price():
+    """美股目标价统计 (US_EX_TargetPrice, table_id=2833, 日更新, 近2年历史+未来3年预测)。
+
+    平均/中位/最高/最低目标价 + 标准差 + 机构数 + 上下修正数量。
+    CurrencyCode (LB=1068) 必须带出 —— 目标价可能非美元计价。
+    """
+    return f"""
+SELECT t.InnerCode,
+    sm.SecuCode, sm.SecuMarket, sm.SecuCategory,
+    t.EndDate, t.StatPeriod,
+    t.CurrencyCode,
+    cst_cc.MS AS currency_code_name,
+    t.TargetPriceAvg, t.TargetPriceMedian,
+    t.TargetPriceMin, t.TargetPriceMax, t.TargetPriceSD,
+    t.TargetPriceNum, t.TargetPriceUpNum, t.TargetPriceDownNum,
+    t.UpdateTime
+FROM {T('US_EX_TargetPrice')} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_cc ON cst_cc.DM = t.CurrencyCode AND cst_cc.LB = 1068
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY t.EndDate, t.InnerCode"""
+
+
+def _probe_us_fininfo():
+    """探测美股基本面 + 一致预期的实际覆盖 (--probe 用)。
+
+    ★ 逐表独立查询, 不用 UNION ALL —— 2026-09-05 首轮 probe 的教训: 把 10 张表串成一条
+      UNION ALL, 只要一张表不存在整条就 ORA-00942 挂掉, 导致"大量报错"却拿不到任何有效信息。
+      run_probe 对每一项单独 try/except, 拆开后单表失败只丢那一项。
+
+    已知 (2026-09-05 用户提供 DDL 确认):
+      - 存在: FS_USBalanceSheet / FS_USIncomeState / FS_USCashFlowState /
+              FS_USDerivedData / FS_USDIndiForValue
+      - 不存在: US_EX_DataStock / US_EX_Stock / US_EX_TargetPrice (盈利预测本实例暂无)
+      - 待确认: FS_USMainData / FS_USSectionInfo / US_ItemCode
+    """
+    tabs = [("FS_USBalanceSheet", "EndDate"), ("FS_USIncomeState", "EndDate"),
+            ("FS_USCashFlowState", "EndDate"), ("FS_USDerivedData", "EndDate"),
+            ("FS_USDIndiForValue", "TradingDay"),
+            ("FS_USMainData", "EndDate"), ("FS_USSectionInfo", "EndDate"),
+            ("US_EX_DataStock", "EndDate"), ("US_EX_Stock", "EndDate"),
+            ("US_EX_TargetPrice", "EndDate")]
+    items = [
+        (
+            f"[{t}] 行数 / 证券数 / 时间覆盖",
+            f"""
+SELECT COUNT(*) AS row_cnt,
+    COUNT(DISTINCT InnerCode) AS secu_cnt,
+    MIN({c}) AS min_dt, MAX({c}) AS max_dt,
+    MAX(UpdateTime) AS max_update
+FROM {T(t)}""",
+        )
+        for t, c in tabs
+    ]
+    items.append((
+        "[US_ItemCode] 科目字典行数 (字典标注授权 ✗, 失败即无权限)",
+        f"SELECT COUNT(*) AS item_cnt FROM {T('US_ItemCode')}",
+    ))
+    items.append((
+        "[FS_USBalanceSheet] 主键唯一性 — DDL UNIQUE (InnerCode, EndDate, ReportType, ItemCode)",
+        f"""
+SELECT COUNT(*) AS total_rows,
+    COUNT(DISTINCT t.InnerCode || '_' || TO_CHAR(t.EndDate,'YYYYMMDD') || '_' ||
+          t.ReportType || '_' || t.ItemCode) AS distinct_keys,
+    SUM(CASE WHEN t.InfoPublDate IS NULL THEN 1 ELSE 0 END) AS null_infopubldate,
+    COUNT(DISTINCT t.Mark) AS distinct_mark,
+    COUNT(DISTINCT t.ReportType) AS distinct_reporttype
+FROM {T('FS_USBalanceSheet')} t""",
+    ))
+    items.append((
+        "[FS_USBalanceSheet] ReportType 分布 (全表导出后消费端必须按此过滤)",
+        f"""
+SELECT t.ReportType, MAX(cst.MS) AS report_type_name,
+    COUNT(*) AS row_cnt, COUNT(DISTINCT t.InnerCode) AS secu_cnt
+FROM {T('FS_USBalanceSheet')} t
+LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = t.ReportType AND cst.LB = 1968
+GROUP BY t.ReportType
+ORDER BY row_cnt DESC""",
+    ))
+    items.append((
+        "[FS_USBalanceSheet] 孤儿 innercode (不在 US_SecuMain) — 决定 LEFT JOIN 保住多少行",
+        f"""
+SELECT COUNT(*) AS total_rows,
+    SUM(CASE WHEN sm.InnerCode IS NULL THEN 1 ELSE 0 END) AS orphan_rows,
+    COUNT(DISTINCT CASE WHEN sm.InnerCode IS NULL THEN t.InnerCode END) AS orphan_secus
+FROM {T('FS_USBalanceSheet')} t
+LEFT JOIN {T('US_SecuMain')} sm ON t.InnerCode = sm.InnerCode""",
+    ))
+    items.append((
+        "[FS_USDIndiForValue] 估值科目清单 (竖表 ItemCode 有哪些指标)",
+        f"""
+SELECT * FROM (
+    SELECT t.ItemCode, MAX(t.OriNameSubject) AS ori_name,
+        COUNT(*) AS row_cnt, COUNT(DISTINCT t.InnerCode) AS secu_cnt
+    FROM {T('FS_USDIndiForValue')} t
+    GROUP BY t.ItemCode
+    ORDER BY row_cnt DESC
+) WHERE ROWNUM <= 40""",
+    ))
+    return items
+
+
+def _sql_us_stock_cap_events():
+    """美股资本事件 (US_CapEvents, table_id=2995, 2016-10-27 至今).
+
+    EventType: 100-送红股 / 150-股票拆分或反向拆分。
+    AdjustmentFactor 是聚源给出的调整因子, SharechangeRatioX:Y 是股份变动比例;
+    复杂事件 (一家公司同日发生 2 个以上资本事件) 展开在 ComplexEvents* 系列列。
+    这是美股复权的核心表 —— US_Dividend 只有现金分红, 拆并股/送股在此。
+    """
+    return f"""
+SELECT ce.InnerCode, sm.SecuCode,
+    ce.SecuMarket,
+    cst_mkt.MS AS secu_market_name,
+    ce.EventType,
+    cst_et.MS AS event_type_name,
+    ce.EventCode,
+    ce.PubDate, ce.RightRegDate, ce.EffectiveDate, ce.ExDiviDate, ce.FirstDayONewShare,
+    ce.SharechangeRatioX, ce.SharechangeRatioY, ce.AdjustmentFactor,
+    ce.EventSupplementF, ce.IFComplete,
+    ce.RightsTransferDeadline, ce.RightsLastTradingday,
+    ce.IssuePrice, ce.IssuePriceCurrency,
+    ce.ExRightLastDayPrice, ce.ERLastDayPriceCurr,
+    ce.ExRightsPrice, ce.ExRightsPriceCurr,
+    ce.NumberOfStages, ce.FirstPaymentDate, ce.FirstPaymentAmount,
+    ce.ComplexEventsComp, ce.ComplEveIssBenchmark,
+    ce.ComplexEventsCategoryF,
+    ce.CompEveOShareChgRatioX, ce.CompEveOShareChgRatioY,
+    ce.CompEveOIssuePrice, ce.CompEveOIssuePriceCurr,
+    ce.ComplexEventsCategoryS,
+    ce.CompEveSShareChgRatioX, ce.CompEveSShareChgRatioY,
+    ce.CompEveSIssuePrice, ce.CompEveSIssuePriceCurr,
+    ce.EventSupplementS,
+    ce.RelatedAInnerCode, ce.RelatedBInnerCode, ce.RelatedCInnerCode,
+    ce.InsertTime, ce.UpdateTime
+FROM {T('US_CapEvents')} ce
+LEFT JOIN {T('US_SecuMain')} sm ON ce.InnerCode = sm.InnerCode
+LEFT JOIN {T('CT_SystemConst')} cst_mkt ON cst_mkt.DM = ce.SecuMarket AND cst_mkt.LB = 201
+LEFT JOIN {T('CT_SystemConst')} cst_et ON cst_et.DM = ce.EventType AND cst_et.LB = 2264
+ORDER BY ce.InnerCode, ce.ExDiviDate"""
 
 
 def _sql_fund_basic():
@@ -419,7 +1358,7 @@ SELECT sm.SecuCode, sm.SecuAbbr, sm.ListedDate,
     cst4.MS AS invest_style_name,
     cst5.MS AS fund_nature_name
 FROM {T('MF_FundArchives')} fa
-JOIN {T('SecuMain')} sm ON fa.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON fa.InnerCode = sm.InnerCode
 LEFT JOIN {T('MF_InvestAdvisorOutline')} iao ON fa.InvestAdvisorCode = iao.InvestAdvisorCode
 LEFT JOIN {T('MF_TrusteeOutline')} tto ON fa.TrusteeCode = tto.TrusteeCode
 LEFT JOIN {T('CT_SystemConst')} cst1 ON cst1.DM = fa.Type AND cst1.LB = 1210
@@ -427,41 +1366,51 @@ LEFT JOIN {T('CT_SystemConst')} cst2 ON cst2.DM = fa.FundTypeCode AND cst2.LB = 
 LEFT JOIN {T('CT_SystemConst')} cst3 ON cst3.DM = fa.InvestmentType AND cst3.LB = 1094
 LEFT JOIN {T('CT_SystemConst')} cst4 ON cst4.DM = fa.InvestStyle AND cst4.LB = 1093
 LEFT JOIN {T('CT_SystemConst')} cst5 ON cst5.DM = fa.FundNature AND cst5.LB = 1485
-WHERE sm.SecuCategory = 8
+
 ORDER BY sm.SecuCode"""
 
 
 def _sql_index_basic():
     return f"""
 SELECT sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     ib.*,
     cst1.MS AS index_type_name,
     cst2.MS AS wa_method_name,
     cst3.MS AS component_type_name
 FROM {T('LC_IndexBasicInfo')} ib
-JOIN {T('SecuMain')} sm ON ib.IndexCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON ib.IndexCode = sm.InnerCode
 LEFT JOIN {T('CT_SystemConst')} cst1 ON cst1.DM = ib.IndexType AND cst1.LB = 1266
 LEFT JOIN {T('CT_SystemConst')} cst2 ON cst2.DM = ib.WAMethod AND cst2.LB = 1265
 LEFT JOIN {T('CT_SystemConst')} cst3 ON cst3.DM = ib.ComponentType AND cst3.LB = 1008
-WHERE sm.SecuCategory = 4
+
 ORDER BY sm.SecuCode"""
 
 
 def _sm_subquery_a_share(secu_market_in: str = "(83, 90)") -> str:
-    """子查询: 每 CompanyCode 锁定一个标准 6 位 SecuCode (避免 JOIN 膨胀).
-    用于 fininfo / derived / notes 等所有按 CompanyCode JOIN 的场景."""
+    """子查询: 每 CompanyCode 锁定一个代表 SecuCode (避免 JOIN 膨胀).
+    用于 fininfo / derived / notes 等所有按 CompanyCode JOIN 的场景.
+
+    ★ 2026-09-04 全表导出改造: 原先 WHERE 硬过滤 SecuCategory=1 + SecuMarket IN (83,90)
+      + 标准 6 位码, 导致**只有北交所/B股代码的公司被整条丢弃** (财报三大表等全域残缺)。
+      现改为全部证券参与、按 类别 → 代码规范 → 市场 的优先级挑代表:
+      有 A 股码的公司选法与改前一致, 没有的公司改用自己的码, 不再丢失。
+      形参 secu_market_in 已失效, 仅为兼容调用点保留。"""
     return f"""(
     SELECT CompanyCode, SecuCode, SecuMarket
     FROM (
         SELECT CompanyCode, SecuCode, SecuMarket,
                ROW_NUMBER() OVER (
                    PARTITION BY CompanyCode
-                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+                   ORDER BY CASE WHEN SecuCategory = 1 THEN 0 ELSE 1 END,
+                            CASE WHEN REGEXP_LIKE(SecuCode,
+                                 '^(00|30|60|68|92|83|87|43)\\d{{4}}$') THEN 0 ELSE 1 END,
+                            CASE WHEN SecuMarket IN (83, 90, 81) THEN 0 ELSE 1 END,
+                            NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
                ) rn
         FROM {T('SecuMain')}
-        WHERE SecuCategory = 1 AND SecuMarket IN {secu_market_in}
-          AND REGEXP_LIKE(SecuCode, '^(00|30|60|68|92)\\d{{4}}$')
     ) WHERE rn = 1
 )"""
 
@@ -501,8 +1450,7 @@ LEFT JOIN {T('CT_SystemConst')} cst_adj ON cst_adj.DM = t.IfAdjusted          AN
 LEFT JOIN {T('CT_SystemConst')} cst_cmp ON cst_cmp.DM = t.IfComplete          AND cst_cmp.LB = 1444
 LEFT JOIN {T('CT_SystemConst')} cst_ent ON cst_ent.DM = t.EnterpriseType      AND cst_ent.LB = 1414
 LEFT JOIN {T('CT_SystemConst')} cst_src ON cst_src.DM = t.InfoSourceCode      AND cst_src.LB = 2181
-WHERE t.IfMerged = 1 AND t.IfAdjusted = 2
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -519,8 +1467,7 @@ FROM {T(table_name)} t
 JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst_mrg ON cst_mrg.DM = t.IfMerged            AND cst_mrg.LB = 1189
 LEFT JOIN {T('CT_SystemConst')} cst_ent ON cst_ent.DM = t.EnterpriseType      AND cst_ent.LB = 1414
-WHERE t.IfMerged = 1
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -536,8 +1483,7 @@ FROM {T(table_name)} t
 JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst_mrg ON cst_mrg.DM = t.IfMerged            AND cst_mrg.LB = 1189
 LEFT JOIN {T('CT_SystemConst')} cst_ent ON cst_ent.DM = t.EnterpriseType      AND cst_ent.LB = 1414
-WHERE t.IfMerged = 1
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -556,8 +1502,7 @@ JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst_bul ON cst_bul.DM = t.BulletinType        AND cst_bul.LB = 1311
 LEFT JOIN {T('CT_SystemConst')} cst_adj ON cst_adj.DM = t.IfAdjusted          AND cst_adj.LB = 1188
 LEFT JOIN {T('CT_SystemConst')} cst_acc ON cst_acc.DM = t.AccountingStandards AND cst_acc.LB = 1455
-WHERE t.IfAdjusted = 2
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -727,16 +1672,16 @@ def _sql_fund_portfolio():
     return f"""
 SELECT
     fm.SecuCode AS FundCode, fm.SecuAbbr AS FundAbbr,
+    fm.SecuMarket AS fund_secu_market, fm.SecuCategory AS fund_secu_category,
     ksp.InfoPublDate, ksp.ReportDate, ksp.SerialNumber,
     ksp.InvestType,
     stk.SecuCode AS StockCode, stk.SecuAbbr AS StockAbbr,
     CASE stk.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' ELSE 'OTHER' END AS StockExchange,
     ksp.SharesHolding, ksp.ChangeOfSharesHolding, ksp.MarketValue, ksp.RatioInNV
 FROM {T('MF_KeyStockPortfolio')} ksp
-JOIN {T('SecuMain')} fm ON ksp.InnerCode = fm.InnerCode
-JOIN {T('SecuMain')} stk ON ksp.StockInnerCode = stk.InnerCode
-WHERE fm.SecuCategory = 8 AND ksp.StockInnerCode < 1000000
-  AND EXTRACT(YEAR FROM ksp.ReportDate) = :year
+LEFT JOIN {T('SecuMain')} fm ON ksp.InnerCode = fm.InnerCode
+LEFT JOIN {T('SecuMain')} stk ON ksp.StockInnerCode = stk.InnerCode
+WHERE EXTRACT(YEAR FROM ksp.ReportDate) = :year
 ORDER BY fm.SecuCode, ksp.ReportDate, ksp.SerialNumber"""
 
 
@@ -749,15 +1694,15 @@ def _sql_fund_portfolio_detail():
     return f"""
 SELECT
     fm.SecuCode AS FundCode, fm.SecuAbbr AS FundAbbr,
+    fm.SecuMarket AS fund_secu_market, fm.SecuCategory AS fund_secu_category,
     spd.InfoPublDate, spd.ReportDate, spd.SerialNumber, spd.InvestType,
     stk.SecuCode AS StockCode, stk.SecuAbbr AS StockAbbr,
     CASE stk.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' ELSE 'OTHER' END AS StockExchange,
     spd.SharesHolding, spd.ChangeOfSharesHolding, spd.MarketValue, spd.RatioInNV
 FROM {T('MF_StockPortfolioDetail')} spd
-JOIN {T('SecuMain')} fm ON spd.InnerCode = fm.InnerCode
-JOIN {T('SecuMain')} stk ON spd.StockInnerCode = stk.InnerCode
-WHERE fm.SecuCategory = 8 AND spd.StockInnerCode < 1000000
-  AND EXTRACT(YEAR FROM spd.ReportDate) = :year
+LEFT JOIN {T('SecuMain')} fm ON spd.InnerCode = fm.InnerCode
+LEFT JOIN {T('SecuMain')} stk ON spd.StockInnerCode = stk.InnerCode
+WHERE EXTRACT(YEAR FROM spd.ReportDate) = :year
 ORDER BY fm.SecuCode, spd.ReportDate, spd.SerialNumber"""
 
 
@@ -781,6 +1726,8 @@ def _sql_fund_bond_portfolio_detail():
 SELECT
     fm.SecuCode          AS fund_code,
     fm.SecuAbbr          AS fund_abbr,
+    fm.SecuMarket        AS fund_secu_market,
+    fm.SecuCategory      AS fund_secu_category,
     bpd.InfoPublDate,
     bpd.ReportDate,
     bpd.SerialNumber,
@@ -798,10 +1745,9 @@ SELECT
     bpd.RatioInNV        AS ratio_in_nv,
     bpd.IfInConvertibleTerm AS if_convertible
 FROM {T('MF_BondPortifolioDetail')} bpd
-JOIN {T('SecuMain')} fm  ON bpd.InnerCode = fm.InnerCode
-JOIN {T('SecuMain')} bnd ON bpd.BondCode  = bnd.InnerCode
-WHERE fm.SecuCategory = 8
-  AND EXTRACT(YEAR FROM bpd.ReportDate) = :year
+LEFT JOIN {T('SecuMain')} fm  ON bpd.InnerCode = fm.InnerCode
+LEFT JOIN {T('SecuMain')} bnd ON bpd.BondCode  = bnd.InnerCode
+WHERE EXTRACT(YEAR FROM bpd.ReportDate) = :year
 ORDER BY fm.SecuCode, bpd.ReportDate, bpd.SerialNumber"""
 
 
@@ -817,6 +1763,8 @@ def _sql_fund_futures_detail():
 SELECT
     fm.SecuCode              AS fund_code,
     fm.SecuAbbr              AS fund_abbr,
+    fm.SecuMarket            AS fund_secu_market,
+    fm.SecuCategory          AS fund_secu_category,
     ffd.InfoPublDate,
     ffd.ReportDate,
     ffd.SerialNumber,
@@ -829,10 +1777,9 @@ SELECT
     ffd.MarketValue          AS market_value,
     ffd.FutFairValueChange   AS fair_value_change
 FROM {T('MF_FundFuturesDetail')} ffd
-JOIN {T('SecuMain')} fm ON ffd.InnerCode = fm.InnerCode
+LEFT JOIN {T('SecuMain')} fm ON ffd.InnerCode = fm.InnerCode
 LEFT JOIN {T('Fut_ContractMain')} cm ON ffd.ContractInnerCode = cm.ContractInnerCode
-WHERE fm.SecuCategory = 8
-  AND EXTRACT(YEAR FROM ffd.ReportDate) = :year
+WHERE EXTRACT(YEAR FROM ffd.ReportDate) = :year
 ORDER BY fm.SecuCode, ffd.ReportDate, ffd.SerialNumber"""
 
 
@@ -841,13 +1788,89 @@ def _sql_index_members():
 SELECT
     idx.SecuCode AS IndexCode, idx.SecuAbbr AS IndexAbbr,
     stk.SecuCode AS StockCode, stk.SecuAbbr AS StockAbbr,
+    idx.SecuMarket AS index_secu_market, idx.SecuCategory AS index_secu_category,
+    stk.SecuMarket AS stock_secu_market, stk.SecuCategory AS stock_secu_category,
     CASE stk.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' ELSE 'OTHER' END AS StockExchange,
     ic.InDate, ic.OutDate, ic.Flag
 FROM {T('LC_IndexComponent')} ic
-JOIN {T('SecuMain')} idx ON ic.IndexInnerCode = idx.InnerCode
-JOIN {T('SecuMain')} stk ON ic.SecuInnerCode = stk.InnerCode
-WHERE stk.SecuCategory = 1 AND stk.SecuMarket IN (83, 90)
+LEFT JOIN {T('SecuMain')} idx ON ic.IndexInnerCode = idx.InnerCode
+LEFT JOIN {T('SecuMain')} stk ON ic.SecuInnerCode = stk.InnerCode
+
 ORDER BY idx.SecuCode, ic.InDate, stk.SecuCode"""
+
+
+def _probe_index_members():
+    """查 LC_IndexComponent / LC_IndexComponentsWeight 源表是否含美股成分 (--probe 用)。
+
+    起因 (2026-09-04 用户质疑): agent 曾用本地缓存 stockexchange 只有 SH/SZ 反推
+    "源表只含 A 股" —— **该推理无效**, 因为两条导出 SQL 都在库侧屏蔽了美股:
+      - _sql_index_members: WHERE stk.SecuMarket IN (83, 90) + JOIN SecuMain
+      - _sql_index_weight : 无市场过滤, 但 JOIN SecuMain (INNER)
+    美股证券登记在 **US_SecuMain**, 不在 SecuMain —— INNER JOIN SecuMain 会把美股成分全部丢掉,
+    所以本地缓存无论如何都看不到美股, 与源表实际覆盖无关。只有在库侧才能分辨。
+
+    判据不依赖 JOIN: 聚源美股 InnerCode 实测落在 7,000,001~7,148,581 段
+    (取自 us_stock_adj_quote_1d 落地数据), A 股 InnerCode 远小于此。
+    """
+    return [
+        (
+            "LC_IndexComponent 成分证券落在哪个主表 (决定性: in_us_secumain > 0 即含美股)",
+            f"""
+SELECT COUNT(*) AS total_rows,
+    COUNT(DISTINCT ic.SecuInnerCode) AS distinct_secu,
+    SUM(CASE WHEN sm.InnerCode IS NOT NULL THEN 1 ELSE 0 END) AS in_cn_secumain,
+    SUM(CASE WHEN usm.InnerCode IS NOT NULL THEN 1 ELSE 0 END) AS in_us_secumain,
+    SUM(CASE WHEN sm.InnerCode IS NULL AND usm.InnerCode IS NULL THEN 1 ELSE 0 END) AS in_neither,
+    SUM(CASE WHEN ic.SecuInnerCode >= 7000000 THEN 1 ELSE 0 END) AS innercode_ge_7m
+FROM {T('LC_IndexComponent')} ic
+LEFT JOIN {T('SecuMain')} sm ON ic.SecuInnerCode = sm.InnerCode
+LEFT JOIN {T('US_SecuMain')} usm ON ic.SecuInnerCode = usm.InnerCode""",
+        ),
+        (
+            "LC_IndexComponent 成分证券的 SecuMarket 分布 (含 US_SecuMain 侧; 76/77/78 = AMEX/NASDAQ/NYSE)",
+            f"""
+SELECT COALESCE(sm.SecuMarket, usm.SecuMarket) AS secu_market,
+    CASE WHEN sm.InnerCode IS NOT NULL THEN 'SecuMain'
+         WHEN usm.InnerCode IS NOT NULL THEN 'US_SecuMain'
+         ELSE 'neither' END AS src_table,
+    COUNT(*) AS row_cnt,
+    COUNT(DISTINCT ic.SecuInnerCode) AS secu_cnt,
+    COUNT(DISTINCT ic.IndexInnerCode) AS index_cnt
+FROM {T('LC_IndexComponent')} ic
+LEFT JOIN {T('SecuMain')} sm ON ic.SecuInnerCode = sm.InnerCode
+LEFT JOIN {T('US_SecuMain')} usm ON ic.SecuInnerCode = usm.InnerCode
+GROUP BY COALESCE(sm.SecuMarket, usm.SecuMarket),
+    CASE WHEN sm.InnerCode IS NOT NULL THEN 'SecuMain'
+         WHEN usm.InnerCode IS NOT NULL THEN 'US_SecuMain'
+         ELSE 'neither' END
+ORDER BY row_cnt DESC""",
+        ),
+        (
+            "旗舰美股指数在成分表里到底有没有记录 (SPX/NDX/DJI/RUT/IXIC)",
+            f"""
+SELECT idx.SecuCode AS index_code, idx.SecuAbbr AS index_abbr,
+    idx.SecuMarket AS index_market,
+    COUNT(ic.ID) AS member_rows,
+    COUNT(DISTINCT ic.SecuInnerCode) AS member_secus,
+    MIN(ic.InDate) AS min_indate, MAX(ic.InDate) AS max_indate
+FROM {T('SecuMain')} idx
+LEFT JOIN {T('LC_IndexComponent')} ic ON ic.IndexInnerCode = idx.InnerCode
+WHERE idx.SecuCode IN ('SPX', 'NDX', 'DJI', 'RUT', 'IXIC', '000300', '000905')
+GROUP BY idx.SecuCode, idx.SecuAbbr, idx.SecuMarket
+ORDER BY member_rows DESC""",
+        ),
+        (
+            "同样问题问权重表 LC_IndexComponentsWeight",
+            f"""
+SELECT COUNT(*) AS total_rows,
+    SUM(CASE WHEN sm.InnerCode IS NOT NULL THEN 1 ELSE 0 END) AS in_cn_secumain,
+    SUM(CASE WHEN usm.InnerCode IS NOT NULL THEN 1 ELSE 0 END) AS in_us_secumain,
+    SUM(CASE WHEN sm.InnerCode IS NULL AND usm.InnerCode IS NULL THEN 1 ELSE 0 END) AS in_neither
+FROM {T('LC_IndexComponentsWeight')} cw
+LEFT JOIN {T('SecuMain')} sm ON cw.InnerCode = sm.InnerCode
+LEFT JOIN {T('US_SecuMain')} usm ON cw.InnerCode = usm.InnerCode""",
+        ),
+    ]
 
 
 def _sql_index_weight():
@@ -858,8 +1881,8 @@ SELECT
     CASE stk.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' ELSE 'OTHER' END AS StockExchange,
     cw.EndDate, cw.Weight
 FROM {T('LC_IndexComponentsWeight')} cw
-JOIN {T('SecuMain')} idx ON cw.IndexCode = idx.InnerCode
-JOIN {T('SecuMain')} stk ON cw.InnerCode = stk.InnerCode
+LEFT JOIN {T('SecuMain')} idx ON cw.IndexCode = idx.InnerCode
+LEFT JOIN {T('SecuMain')} stk ON cw.InnerCode = stk.InnerCode
 WHERE EXTRACT(YEAR FROM cw.EndDate) = :year
 ORDER BY cw.EndDate, idx.SecuCode, stk.SecuCode"""
 
@@ -874,7 +1897,7 @@ SELECT EndDate, InfoPublDate, Sources, ReportPeriod, ReportArea, Province,
     CPIHousing, CPIMedicare, CPITrafficCommunication,
     CPIEntertainmentService, CPIFamilyEquipmentService, CPIEatOut
 FROM {T('ED_ConsumerPriceIndex')}
-WHERE ReportArea = 1
+
 ORDER BY EndDate"""
 
 
@@ -885,7 +1908,7 @@ def _sql_ppi():
 SELECT EndDate, InfoSource, ReportPeriod, ReportArea, Province,
     AdjustMark, IndexType, IndexName, IndexCode, IndexValue
 FROM {T('ED_ProducerPIForMP')}
-WHERE ReportArea = 1
+
 ORDER BY EndDate, IndexCode"""
 
 
@@ -927,9 +1950,7 @@ SELECT
     yc.YearsToMaturity AS years_to_maturity,
     yc."YIELD"         AS yield_rate
 FROM {T('Bond_CBYieldCurve')} yc
-WHERE yc.CurveCode IN (10, 12)
-  AND yc.YieldTypeCode IN (1, 2)
-  AND EXTRACT(YEAR FROM yc.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM yc.EndDate) = :year
 ORDER BY yc.EndDate, yc.CurveCode, yc.YieldTypeCode, yc.YearsToMaturity"""
 
 
@@ -937,15 +1958,17 @@ def _sql_special_trade():
     return f"""
 SELECT
     sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     st.InfoPublDate, st.SecurityAbbr,
     st.SpecialTradeType,
     cst.MS AS special_trade_type_name,
     st.SpecialTradeTime, st.SpecialTradeExplain, st.SpecialTradeReason
 FROM {T('LC_SpecialTrade')} st
-JOIN {T('SecuMain')} sm ON st.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON st.InnerCode = sm.InnerCode
 LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = st.SpecialTradeType AND cst.LB = 1185
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
 ORDER BY sm.SecuCode, st.SpecialTradeTime"""
 
 
@@ -955,12 +1978,13 @@ def _sql_consensus_forecast():
     """
     return f"""
 SELECT
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     ds.*
 FROM {T('C_EX_DataStock')} ds
-JOIN {T('SecuMain')} sm ON ds.InnerCode = sm.InnerCode
-WHERE sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM ds.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON ds.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM ds.EndDate) = :year
 ORDER BY ds.SecuCode, ds.EndDate, ds.ForecastYear"""
 
 
@@ -971,8 +1995,7 @@ def _sql_profit_forecast():
     return f"""
 SELECT pf.*
 FROM {T('C_RR_ProfitForecast')} pf
-WHERE pf.IfForecast = 1
-  AND EXTRACT(YEAR FROM pf.WritingDate) = :year
+  WHERE EXTRACT(YEAR FROM pf.WritingDate) = :year
 ORDER BY pf.SecuCode, pf.WritingDate, pf.ForecastYear"""
 
 
@@ -1001,7 +2024,6 @@ LEFT JOIN {T('C_ED_IDXSystemConst')} cat ON cat.DM = im.IndiCategory AND cat.LB 
 LEFT JOIN {T('C_ED_IDXSystemConst')} unit ON unit.DM = im.UnitCode AND unit.LB = 17
 LEFT JOIN {T('C_ED_IDXSystemConst')} unit_rpt ON unit_rpt.DM = im.UnitCodeReport AND unit_rpt.LB = 17
 LEFT JOIN {T('C_ED_IDXSystemConst')} freq ON freq.DM = im.DisclosureFrequency AND freq.LB = 11
-WHERE im.IndiState = 1
 ORDER BY im.IndicatorCode"""
 
 
@@ -1014,7 +2036,6 @@ SELECT t.NodeCode, t.NodeName, t.NodeAbbr, t.ChiSpelling,
     t.ParentNode, t.BrotherNo, t.LevelNumber,
     t.NoteCategory, t.NodeState, t.VersionCode
 FROM {T('C_ED_IndicatorTree')} t
-WHERE t.NodeState = 1
 ORDER BY t.VersionCode, t.ParentNode, t.BrotherNo"""
 
 
@@ -1026,7 +2047,9 @@ def _sql_suspension():
     return f"""
 SELECT
     sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     sr.SuspendDate, sr.SuspendTime, sr.ResumptionDate, sr.ResumptionTime,
     sr.SuspendReason,
     sr.SuspendStatement,
@@ -1037,10 +2060,10 @@ SELECT
     sr.ResumptionStatement,
     sr.InfoPublDate
 FROM {T('LC_SuspendResumption')} sr
-JOIN {T('SecuMain')} sm ON sr.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON sr.InnerCode = sm.InnerCode
 LEFT JOIN {T('CT_SystemConst')} cst1 ON cst1.DM = sr.SuspendStatement AND cst1.LB = 1654
 LEFT JOIN {T('CT_SystemConst')} cst2 ON cst2.DM = sr.SuspendType AND cst2.LB = 2546
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
 ORDER BY sm.SecuCode, sr.SuspendDate"""
 
 
@@ -1052,7 +2075,9 @@ def _sql_industry_class():
     return f"""
 SELECT
     sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     ei.InfoPublDate, ei.InfoSource,
     ei.Standard,
     cst.MS AS standard_name,
@@ -1063,9 +2088,9 @@ SELECT
     ei.ThirdIndustryCode, ei.ThirdIndustryName,
     ei.FourthIndustryCode, ei.FourthIndustryName
 FROM {T('LC_ExgIndustry')} ei
-JOIN {T('SecuMain')} sm ON ei.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('SecuMain')} sm ON ei.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = ei.Standard AND cst.LB = 1081
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
 ORDER BY sm.SecuCode, ei.Standard, ei.InfoPublDate"""
 
 
@@ -1076,7 +2101,9 @@ def _sql_industry_change():
     return f"""
 SELECT
     sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     ec.InfoPublDate, ec.InfoSource,
     ec.Standard,
     cst.MS AS standard_name,
@@ -1087,9 +2114,9 @@ SELECT
     ec.ThirdIndustryCode, ec.ThirdIndustryName,
     ec.FourthIndustryCode, ec.FourthIndustryName
 FROM {T('LC_ExgIndChange')} ec
-JOIN {T('SecuMain')} sm ON ec.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('SecuMain')} sm ON ec.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = ec.Standard AND cst.LB = 1081
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
 ORDER BY sm.SecuCode, ec.Standard, ec.InfoPublDate"""
 
 
@@ -1101,9 +2128,8 @@ def _sql_express_report():
     return f"""
 SELECT sm.SecuCode, sm.SecuMarket, t.*
 FROM {T('LC_FSPerformedLetters')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -1119,7 +2145,9 @@ def _sql_performance_forecast():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.InfoPublDate, t.EndDate,
     t.ForcastType,
     cst1.MS AS forcast_type_name,
@@ -1139,11 +2167,13 @@ JOIN (
         SELECT CompanyCode, SecuCode, SecuMarket,
                ROW_NUMBER() OVER (
                    PARTITION BY CompanyCode
-                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+                   ORDER BY CASE WHEN SecuCategory = 1 THEN 0 ELSE 1 END,
+                            CASE WHEN REGEXP_LIKE(SecuCode,
+                                 '^(00|30|60|68|92|83|87|43)\\d{{4}}$') THEN 0 ELSE 1 END,
+                            CASE WHEN SecuMarket IN (83, 90, 81) THEN 0 ELSE 1 END,
+                            NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
                ) rn
         FROM {T('SecuMain')}
-        WHERE SecuCategory = 1 AND SecuMarket IN (83, 90)
-          AND REGEXP_LIKE(SecuCode, '^(00|30|60|68|92)\\d{{4}}$')
     ) WHERE rn = 1
 ) sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst1 ON cst1.DM = t.ForcastType AND cst1.LB = 1158
@@ -1161,7 +2191,9 @@ def _sql_share_stru():
     return f"""
 SELECT
     sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.EndDate, t.InfoPublDate, t.PerValue,
     t.TotalShares, t.Ashares, t.AFloats,
     t.RestrictedAShares, t.NonResiSharesJY,
@@ -1183,9 +2215,9 @@ SELECT
     t.ChangeReason,
     t.GDRshares, t.PreferredAndOtherShares, t.PreferredShares
 FROM {T('LC_ShareStru')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = t.ChangeType AND cst.LB = 1022
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
@@ -1197,7 +2229,9 @@ def _sql_free_float():
     return f"""
 SELECT
     sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.ChangeDate, t.InfoPublDate,
     t.ChangeType,
     cst.MS AS change_type_name,
@@ -1208,9 +2242,9 @@ SELECT
     t.FreeFloats, t.FreeFloatRatio,
     t.AdjFreeFloatRatio, t.AdjFreeFloats
 FROM {T('LC_FreeFloat')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
 LEFT JOIN {T('CT_SystemConst')} cst ON cst.DM = t.ChangeType AND cst.LB = 2222
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
 ORDER BY sm.SecuCode, t.ChangeDate"""
 
 
@@ -1222,7 +2256,9 @@ def _sql_valuation_1d():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.TradingDay,
     t.TotalMV, t.TotalMV2, t.TotalASMV, t.NegotiableMV,
     t.PELYR, t.PE, t.PETTMCut,
@@ -1235,9 +2271,8 @@ SELECT
     t.EnterpriseValueW, t.EnterpriseValueN,
     t.EVToEBITDA, t.EVToOR
 FROM {T('LC_DIndicesForValuation')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM t.TradingDay) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM t.TradingDay) = :year
 ORDER BY sm.SecuCode, t.TradingDay"""
 
 
@@ -1249,7 +2284,9 @@ def _sql_exec_holdings():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.InfoPublDate, t.EndDate, t.SequenceNumber,
     t.LeaderName,
     t.PositionDescription,
@@ -1265,10 +2302,9 @@ SELECT
     t.IfOtherPay,
     t.SharesExercisable, t.SharesExercised, t.ExercisePrice
 FROM {T('LC_ExecutivesHoldings')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst_pos ON cst_pos.DM = t.Position AND cst_pos.LB = 1182
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.SequenceNumber"""
 
 
@@ -1279,15 +2315,17 @@ def _sql_reward_stat():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.InfoPublDate, t.EndDate,
     t.TotalYearPay, t.NumPayManagers,
     t.High3Directors, t.High3Managers,
     t.TotalIndeSupeYearPay, t.TotalIndeSubsidy,
     t.Statement
 FROM {T('LC_RewardStat')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
@@ -1299,7 +2337,9 @@ def _sql_leader_position():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.LeaderName, t.PersonalCode,
     t.BirthYM, t.BirthYMInfo,
     t.Position,
@@ -1313,11 +2353,11 @@ SELECT
     cst_chg.MS AS change_type_name,
     t.IfPosition
 FROM {T('LC_LeaderPosition')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst_pos ON cst_pos.DM = t.PositionCode AND cst_pos.LB = 1182
 LEFT JOIN {T('CT_SystemConst')} cst_type ON cst_type.DM = t.PositionType AND cst_type.LB = 1420
 LEFT JOIN {T('CT_SystemConst')} cst_chg ON cst_chg.DM = t.ChangeType AND cst_chg.LB = 1338
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
 ORDER BY sm.SecuCode, t.LeaderName, t.BeginningDate"""
 
 
@@ -1329,7 +2369,9 @@ def _sql_holder_num():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.EndDate, t.InfoPublDate,
     t.NumApproxiMark,
     t.SHNum, t.AverageHoldSum, t.HoldProportionPAccount, t.ProportionChange,
@@ -1343,9 +2385,8 @@ SELECT
     t.AFAvgHoldSumGRHalfAYear, t.AFProportionGRHalfAYear,
     t.StaffSHNum
 FROM {T('LC_SHNumber')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
@@ -1358,7 +2399,9 @@ def _sql_stock_holding_stat():
     return f"""
 SELECT
     sm.SecuCode AS secu_code,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     COALESCE(t.InsertTime, t.StatDate, t.UpdateTime, t.EndDate) AS ann_date,
     t.JSID AS source_jsid,
     'LC_StockHoldingSt' AS source_table,
@@ -1383,7 +2426,9 @@ def _sql_analyst_rating():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.EndDate,
     t.StatisPeriod, t.StatisType,
     t.StandardScore,
@@ -1395,10 +2440,8 @@ SELECT
     t.LatestRatingDate,
     t.CalDate
 FROM {T('C_EX_Stock')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
-WHERE sm.SecuMarket IN (83, 90)
-  AND t.StatisPeriod = 90 AND t.StatisType = 'd'
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
@@ -1414,7 +2457,9 @@ def _sql_analyst_target_price():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.EndDate,
     t.StatisPeriod, t.StatisType,
     t.TargetPriceAvg, t.ExTarPriAvg,
@@ -1426,10 +2471,8 @@ SELECT
     t.RemovetheMaxandMin, t.ExReMaxandMin,
     t.CalDate
 FROM {T('C_EX_TargetPrice')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
-WHERE sm.SecuMarket IN (83, 90)
-  AND t.StatisPeriod = 90 AND t.StatisType = 'd'
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
@@ -1444,7 +2487,9 @@ def _sql_top10_shareholders():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.EndDate, t.InfoPublDate,
     t.InfoTypeCode,
     t.SHNo, t.SHSerial,
@@ -1465,14 +2510,16 @@ JOIN (
         SELECT CompanyCode, SecuCode, SecuMarket,
                ROW_NUMBER() OVER (
                    PARTITION BY CompanyCode
-                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+                   ORDER BY CASE WHEN SecuCategory = 1 THEN 0 ELSE 1 END,
+                            CASE WHEN REGEXP_LIKE(SecuCode,
+                                 '^(00|30|60|68|92|83|87|43)\\d{{4}}$') THEN 0 ELSE 1 END,
+                            CASE WHEN SecuMarket IN (83, 90, 81) THEN 0 ELSE 1 END,
+                            NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
                ) rn
         FROM {T('SecuMain')}
-        WHERE SecuCategory = 1 AND SecuMarket IN (83, 90)
     ) WHERE rn = 1
 ) sm ON t.CompanyCode = sm.CompanyCode
-WHERE t.InfoTypeCode IN (1, 2)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoTypeCode, t.SHNo"""
 
 
@@ -1484,7 +2531,9 @@ def _sql_supp_cust():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.InfoPublDate, t.EndDate,
     t.RelationType,
     t.SerialNumber,
@@ -1493,8 +2542,8 @@ SELECT
     t.Ratio,
     t.Remark
 FROM {T('LC_SuppCustDetail')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+
 ORDER BY sm.SecuCode, t.EndDate, t.RelationType, t.SerialNumber"""
 
 
@@ -1518,8 +2567,7 @@ SELECT
     q.OpenInterest AS open_interest
 FROM {T('Opt_DailyQuote')} q
 JOIN {T('Opt_OptionContract')} c ON q.InnerCode = c.InnerCode
-WHERE q.ImpliedVolatility IS NOT NULL
-  AND EXTRACT(YEAR FROM q.TradingDate) = :year
+  WHERE EXTRACT(YEAR FROM q.TradingDate) = :year
 ORDER BY q.TradingDate, c.ULAName, c.StrikePrice"""
 
 
@@ -1538,6 +2586,7 @@ def _sql_eq_opt_quote_1d():
 SELECT
     q.TradingDate                   AS trade_date,
     c.TradingCode                   AS trading_code,
+    c.IfReal                        AS if_real,
     c.ContractCode                  AS contract_code,
     c.ContractAbbr                  AS contract_abbr,
     c.Exchange                      AS exchange_code,
@@ -1582,9 +2631,7 @@ LEFT JOIN {T('CT_SystemConst')} cst_ula ON cst_ula.DM = c.ULAType AND cst_ula.LB
 LEFT JOIN {T('CT_SystemConst')} cst_ct  ON cst_ct.DM  = c.ContractType AND cst_ct.LB = 1808
 LEFT JOIN {T('CT_SystemConst')} cst_es  ON cst_es.DM  = c.ExerciseStyle AND cst_es.LB = 1320
 LEFT JOIN {T('SecuMain')} sm ON sm.InnerCode = c.ULAInnerCode AND c.ULAType IN (1, 2, 4)
-WHERE c.ULAType IN (2, 4)
-  AND c.IfReal = 1
-  AND EXTRACT(YEAR FROM q.TradingDate) = :year
+  WHERE EXTRACT(YEAR FROM q.TradingDate) = :year
 ORDER BY q.TradingDate, c.Exchange, c.TradingCode"""
 
 
@@ -1609,6 +2656,7 @@ def _sql_eq_opt_greeks_1d():
 SELECT
     g.TradingDate                   AS trade_date,
     g.InfoPubDate                   AS info_pub_date,
+    c.IfReal                        AS if_real,
     g.ContractCode                  AS contract_code,
     g.TradingCode                   AS trading_code,
     g.ContractAbbr                  AS contract_abbr,
@@ -1637,9 +2685,7 @@ JOIN {T('Opt_OptionContract')} c ON g.InnerCode = c.InnerCode
 LEFT JOIN {T('CT_SystemConst')} cst_ula ON cst_ula.DM = c.ULAType AND cst_ula.LB = 1809
 LEFT JOIN {T('CT_SystemConst')} cst_ct  ON cst_ct.DM  = c.ContractType AND cst_ct.LB = 1808
 LEFT JOIN {T('SecuMain')} sm ON sm.InnerCode = c.ULAInnerCode AND c.ULAType IN (1, 2, 4)
-WHERE c.ULAType IN (2, 4)
-  AND c.IfReal = 1
-  AND EXTRACT(YEAR FROM g.TradingDate) = :year
+  WHERE EXTRACT(YEAR FROM g.TradingDate) = :year
 ORDER BY g.TradingDate, g.ContractCode"""
 
 
@@ -1693,9 +2739,7 @@ FROM {T('Fut_TradingQuote')} q
 LEFT JOIN {T('Fut_ContractMain')} cm ON q.ContractInnerCode = cm.ContractInnerCode
 LEFT JOIN {T('CT_SystemConst')} cst_exc ON cst_exc.DM = q.ExchangeCode AND cst_exc.LB = 1324
 LEFT JOIN {T('SecuMain')} sm_ul ON sm_ul.InnerCode = q.OptionCode
-WHERE q.ExchangeCode = 20
-  AND q.OptionCode IN (46, 3145, 4978, 39144)
-  AND EXTRACT(YEAR FROM q.TradingDay) = :year
+  WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, q.ContractCode"""
 
 
@@ -1716,6 +2760,7 @@ def _sql_eq_fut_member_rank():
 SELECT
     r.EndDate                       AS trade_date,
     r.ContractCode                  AS contract_code,
+    r.ReportPeriod                  AS report_period,
     r.ExchangeCode                  AS exchange_code,
     cst_exc.MS                      AS exchange_name,
     r.IndicatorCode                 AS indicator_code,
@@ -1727,11 +2772,7 @@ SELECT
     r.ChangeVolume                  AS volume_change
 FROM {T('Fut_MemberRankByContract')} r
 LEFT JOIN {T('CT_SystemConst')} cst_exc ON cst_exc.DM = r.ExchangeCode AND cst_exc.LB = 1324
-WHERE r.ExchangeCode = 20
-  AND r.IndicatorCode IN (3, 4)
-  AND r.ReportPeriod = 5
-  AND r.RankNumber <= 20
-  AND EXTRACT(YEAR FROM r.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM r.EndDate) = :year
 ORDER BY r.EndDate, r.ContractCode, r.IndicatorCode, r.RankNumber"""
 
 
@@ -1758,6 +2799,9 @@ def _sql_stock_capflow_1d():
 SELECT
     sm.SecuCode        AS secu_code,
     sm.SecuAbbr        AS secu_abbr,
+    sm.SecuMarket      AS secu_market,
+    sm.SecuCategory    AS secu_category,
+    cf.QuoteType       AS quote_type,
     CASE sm.SecuMarket
         WHEN 83 THEN 'SH'
         WHEN 90 THEN 'SZ'
@@ -1802,13 +2846,11 @@ FROM (
         SUM(CASE WHEN cf.ValueRange = 4 THEN cf.BuyVolume END) AS BuyVolume_4,
         SUM(CASE WHEN cf.ValueRange = 4 THEN cf.SellVolume END) AS SellVolume_4
     FROM {T('QT_TradingCapitalFlow')} cf
-    WHERE cf.QuoteType = 1
-      AND EXTRACT(YEAR FROM cf.TradingDate) = :year
+    WHERE EXTRACT(YEAR FROM cf.TradingDate) = :year
     GROUP BY cf.InnerCode, cf.TradingDate
 ) p
-JOIN {T('SecuMain')} sm ON p.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 1
-  AND sm.SecuMarket IN (83, 90, 81)
+LEFT JOIN {T('SecuMain')} sm ON p.InnerCode = sm.InnerCode
+
 ORDER BY p.TradingDate, sm.SecuCode"""
 
 
@@ -1830,6 +2872,8 @@ def _sql_idx_capflow():
 SELECT
     sm.SecuCode         AS index_code,
     sm.SecuAbbr         AS index_name,
+    sm.SecuMarket       AS secu_market,
+    sm.SecuCategory     AS secu_category,
     cf.TradingDay       AS trading_day,
     cf.BuyValue_XL      AS buy_value_xl,
     cf.SellValue_XL     AS sell_value_xl,
@@ -1851,10 +2895,8 @@ SELECT
     cf.HK_StockChangeRD AS hk_stock_change_rd,
     cf.HK_MVChangeRD    AS hk_mv_change_rd
 FROM {T('Index_CapitalFlow')} cf
-JOIN {T('SecuMain')} sm ON cf.IndexCode = sm.InnerCode
-WHERE sm.SecuCategory = 4
-  AND sm.SecuCode IN ('000985', '000300', '000905', '000852', '000688')
-  AND EXTRACT(YEAR FROM cf.TradingDay) = :year
+LEFT JOIN {T('SecuMain')} sm ON cf.IndexCode = sm.InnerCode
+  WHERE EXTRACT(YEAR FROM cf.TradingDay) = :year
 ORDER BY cf.TradingDay, sm.SecuCode"""
 
 
@@ -1879,6 +2921,7 @@ def _sql_margin_stat_1d():
     return f"""
 SELECT
     s.TradingDay                   AS trading_day,
+    s.SecuMarket                   AS secu_market,
     SUM(s.FinanceValue)            AS finance_value,
     SUM(s.FinanceBuyValue)         AS finance_buy_value,
     SUM(s.FinanceRefundValue)      AS finance_refund_value,
@@ -1889,8 +2932,7 @@ SELECT
     MAX(s.NegotiableMV)            AS negotiable_mv,
     MAX(s.TurnoverValue)           AS turnover_value
 FROM {T('MT_TradingStat')} s
-WHERE s.SecuMarket IN (18, 83, 90)
-  AND EXTRACT(YEAR FROM s.TradingDay) = :year
+WHERE EXTRACT(YEAR FROM s.TradingDay) = :year
 GROUP BY s.TradingDay
 ORDER BY s.TradingDay"""
 
@@ -1903,6 +2945,8 @@ def _sql_toplist_1d():
 SELECT
     sm.SecuCode                 AS secu_code,
     sm.SecuAbbr                 AS secu_abbr,
+    sm.SecuMarket               AS secu_market,
+    sm.SecuCategory             AS secu_category,
     CASE sm.SecuMarket
         WHEN 83 THEN 'SH'
         WHEN 90 THEN 'SZ'
@@ -1941,7 +2985,7 @@ SELECT
     stib.TotalBuySum            AS total_buy_sum,
     stib.TotalSaleSum           AS total_sale_sum
 FROM {T('LC_7PercentChange')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
 LEFT JOIN {T('LC_STIBOpTradInfo')} stib
     ON stib.InnerCode = t.InnerCode
     AND stib.TradingDay = t.TradingDay
@@ -1950,9 +2994,7 @@ LEFT JOIN {T('CT_SystemConst')} cst_stat
     ON cst_stat.DM = t.StatType AND cst_stat.LB = 1363
 LEFT JOIN {T('CT_SystemConst')} cst_inv
     ON cst_inv.DM = t.InvestorType AND cst_inv.LB = 2127
-WHERE sm.SecuCategory = 1
-  AND sm.SecuMarket IN (83, 90, 81)
-  AND EXTRACT(YEAR FROM t.TradingDay) = :year
+WHERE EXTRACT(YEAR FROM t.TradingDay) = :year
 ORDER BY t.TradingDay, sm.SecuCode, t.StatType, t.SerialNum"""
 
 
@@ -1998,15 +3040,13 @@ SELECT
     a.ReportArea                    AS report_area,
     cst_ra.MS                       AS report_area_name
 FROM {T('LC_STIBOpTradInfo')} i
-JOIN {T('SecuMain')} sm
+LEFT JOIN {T('SecuMain')} sm
     ON i.InnerCode = sm.InnerCode
 LEFT JOIN {T('LC_STIBOpTradInfoAtta')} a
     ON a.RID = i.ID
 LEFT JOIN {T('CT_SystemConst')} cst_ra
     ON cst_ra.DM = a.ReportArea AND cst_ra.LB = 1363
-WHERE sm.SecuMarket = 83
-  AND sm.SecuCategory = 1
-  AND sm.SecuCode LIKE '688%'
+WHERE sm.SecuCode LIKE '688%'
   AND EXTRACT(YEAR FROM i.TradingDay) = :year
 ORDER BY i.TradingDay, sm.SecuCode, a.ReportArea, a.SerialNumber"""
 
@@ -2030,6 +3070,8 @@ def _sql_blocktrade_1d():
 SELECT
     sm.SecuCode                 AS secu_code,
     sm.SecuAbbr                 AS secu_abbr,
+    sm.SecuMarket               AS secu_market,
+    sm.SecuCategory             AS secu_category,
     CASE sm.SecuMarket
         WHEN 83 THEN 'SH'
         WHEN 90 THEN 'SZ'
@@ -2052,12 +3094,10 @@ SELECT
     t.SalesBOCode               AS sell_bo_code,
     t.IfExclusiveTrading        AS if_exclusive_trading
 FROM {T('LC_BlockTrading')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
 LEFT JOIN {T('CT_SystemConst')} cst_type
     ON cst_type.DM = t.TradingType AND cst_type.LB = 2258
-WHERE sm.SecuCategory = 1
-  AND sm.SecuMarket IN (83, 90, 81)
-  AND EXTRACT(YEAR FROM t.TradingDay) = :year
+WHERE EXTRACT(YEAR FROM t.TradingDay) = :year
 ORDER BY t.TradingDay, sm.SecuCode, t.SerialNumber"""
 
 
@@ -2100,17 +3140,17 @@ def _sql_fund_nav():
     return f"""
 SELECT
     sm.SecuCode AS FundCode, sm.SecuAbbr AS FundAbbr,
+    sm.SecuMarket AS secu_market, sm.SecuCategory AS secu_category,
     nv.EndDate,
     nv.UnitNV, nv.AccumulatedUnitNV, nv.NV,
     nv.DailyProfit, nv.LatestWeeklyYield,
     nv.NVDailyGrowthRate, nv.NVWeeklyGrowthRate, nv.DiscountRatio,
     adj.GrowthRateFactor, adj.ReinvestRateFactor
 FROM {T('MF_NetValue')} nv
-JOIN {T('SecuMain')} sm ON nv.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON nv.InnerCode = sm.InnerCode
 LEFT JOIN {T('MF_AdjustingFactor')} adj
     ON nv.InnerCode = adj.InnerCode AND nv.EndDate = adj.ExDiviDate
-WHERE sm.SecuCategory = 8
-  AND EXTRACT(YEAR FROM nv.EndDate) = :year
+WHERE EXTRACT(YEAR FROM nv.EndDate) = :year
 ORDER BY sm.SecuCode, nv.EndDate"""
 
 
@@ -2121,6 +3161,7 @@ def _sql_fund_share():
     return f"""
 SELECT
     sm.SecuCode AS FundCode, sm.SecuAbbr AS FundAbbr,
+    sm.SecuMarket AS secu_market, sm.SecuCategory AS secu_category,
     sc.StatPeriod, sc.StartDate, sc.EndDate,
     sc.StartShares, sc.ApplyingShares, sc.RedeemShares,
     sc.SplitShares, sc.EndShares,
@@ -2128,8 +3169,8 @@ SELECT
     sc.FloatShares, sc.DividendReinvestment,
     sc.ShgiftIn, sc.ShiftOut, sc.IfCombine
 FROM {T('MF_SharesChange')} sc
-JOIN {T('SecuMain')} sm ON sc.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 8
+LEFT JOIN {T('SecuMain')} sm ON sc.InnerCode = sm.InnerCode
+
 ORDER BY sm.SecuCode, sc.EndDate"""
 
 
@@ -2140,14 +3181,15 @@ def _sql_fund_manager():
     return f"""
 SELECT
     sm.SecuCode AS FundCode, sm.SecuAbbr AS FundAbbr,
+    sm.SecuMarket AS secu_market, sm.SecuCategory AS secu_category,
     fm.PersonalCode, fm.Name,
     fm.PostName, fm.Incumbent,
     fm.AccessionDate, fm.DimissionDate,
     fm.SerialNumber, fm.ManagementTime, fm.Performance,
     fm.Notes
 FROM {T('MF_FundManagerNew')} fm
-JOIN {T('SecuMain')} sm ON fm.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 8
+LEFT JOIN {T('SecuMain')} sm ON fm.InnerCode = sm.InnerCode
+
 ORDER BY sm.SecuCode, fm.AccessionDate, fm.PersonalCode"""
 
 
@@ -2158,14 +3200,15 @@ def _sql_fund_asset_allocation():
     return f"""
 SELECT
     sm.SecuCode AS FundCode, sm.SecuAbbr AS FundAbbr,
+    sm.SecuMarket AS secu_market, sm.SecuCategory AS secu_category,
     aa.ReportDate,
     aa.AssetTypeCode, aa.AssetType,
     aa.MarketValue,
     aa.RatioInTotalAsset,
     aa.RatioInNV
 FROM {T('MF_AssetAllocation')} aa
-JOIN {T('SecuMain')} sm ON aa.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 8
+LEFT JOIN {T('SecuMain')} sm ON aa.InnerCode = sm.InnerCode
+
 ORDER BY sm.SecuCode, aa.ReportDate, aa.AssetTypeCode"""
 
 
@@ -2178,6 +3221,8 @@ def _sql_fund_dividend():
 SELECT
     sm.SecuCode       AS FundCode,
     sm.SecuAbbr       AS FundAbbr,
+    sm.SecuMarket     AS secu_market,
+    sm.SecuCategory   AS secu_category,
     div.InfoPublDate,
     div.DividendImplementDate,
     div.ProfitDistDate,
@@ -2203,9 +3248,7 @@ SELECT
     div.DiviSumSinceInception,
     div.DiviTimesSinceIncepion
 FROM {T('MF_Dividend')} div
-JOIN {T('SecuMain')} sm ON div.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 8
-  AND div.IfDistributed = 1
+LEFT JOIN {T('SecuMain')} sm ON div.InnerCode = sm.InnerCode
 ORDER BY sm.SecuCode, div.ExRightDate"""
 
 
@@ -2222,7 +3265,7 @@ SELECT EndDate, InfoPublDate, AdjustMark, ReportPeriod, ReportArea, Province,
     ThirdIndustryGDP, GYOYofTertiaryGDP,
     GDPPerCapita
 FROM {T('ED_GrossDomesticProduct')}
-WHERE ReportArea = 1
+
 ORDER BY EndDate, ReportPeriod"""
 
 
@@ -2239,7 +3282,7 @@ SELECT EndDate, InfoPublDate, AdjustMark, ReportArea, ReportPeriod, Province,
     StateOwnedControlledCom, GrowthSOwnedControlledCom,
     ProductionSalesRatio
 FROM {T('ED_IndustryProduction')}
-WHERE ReportArea = 1
+
 ORDER BY EndDate, ReportPeriod"""
 
 
@@ -2294,7 +3337,6 @@ JOIN {T('C_ED_IndicatorMain')} m ON d.IndicatorCode = m.IndicatorCode
 WHERE d.IndicatorCode IN (
     190901135    -- 美元指数收盘价:日
 )
-  AND d.EndDate >= DATE '2019-01-01'
 ORDER BY d.EndDate"""
 
 
@@ -2407,8 +3449,7 @@ SELECT
     q.TotalMarketValue AS total_mv
 FROM {T('Bond_ChinaBondIndexQuote')} q
 JOIN {T('Bond_IndexBasicInfo')} bi ON q.InnerCode = bi.IndexCode
-WHERE bi.SecuCode LIKE 'CBA%'
-  AND EXTRACT(YEAR FROM q.TradingDay) = :year
+  WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, bi.SecuCode"""
 
 
@@ -2421,7 +3462,9 @@ def _sql_stock_quote_1d():
 SELECT
     sm.SecuCode AS secu_code,
     sm.SecuAbbr AS secu_abbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     q.TradingDay AS trading_day,
     q.PrevClosePrice AS prev_close,
     q.OpenPrice AS open_price,
@@ -2432,9 +3475,8 @@ SELECT
     q.TurnoverValue AS turnover_value,
     q.TurnoverDeals AS turnover_deals
 FROM {T('QT_DailyQuote')} q
-JOIN {T('SecuMain')} sm ON q.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM q.TradingDay) = :year
+LEFT JOIN {T('SecuMain')} sm ON q.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, sm.SecuCode"""
 
 
@@ -2445,15 +3487,16 @@ def _sql_price_limit():
     return f"""
 SELECT
     sm.SecuCode AS secu_code,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     p.TradingDay AS trading_day,
     p.PrevClosePrice AS prev_close,
     p.PriceCeiling AS up_limit,
     p.PriceFloor AS down_limit
 FROM {T('QT_PriceLimit')} p
-JOIN {T('SecuMain')} sm ON p.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM p.TradingDay) = :year
+LEFT JOIN {T('SecuMain')} sm ON p.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM p.TradingDay) = :year
 ORDER BY p.TradingDay, sm.SecuCode"""
 
 
@@ -2465,12 +3508,14 @@ def _sql_stock_adj_factor():
     return f"""
 SELECT
     sm.SecuCode AS secu_code,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.ExDiviDate AS ex_divi_date,
     t.AdjustingFactor AS adj_factor
 FROM {T('QT_StockAdjustFactor')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+
 ORDER BY sm.SecuCode, t.ExDiviDate"""
 
 
@@ -2482,7 +3527,9 @@ def _sql_index_quote():
 SELECT
     sm.SecuCode AS secu_code,
     sm.SecuAbbr AS secu_abbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' ELSE 'OT' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     q.TradingDay AS trading_day,
     q.PrevClosePrice AS prev_close,
     q.OpenPrice AS open_price,
@@ -2493,9 +3540,8 @@ SELECT
     q.TurnoverValue AS turnover_value,
     q.ChangePCT AS change_pct
 FROM {T('QT_IndexQuote')} q
-JOIN {T('SecuMain')} sm ON q.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 4
-  AND EXTRACT(YEAR FROM q.TradingDay) = :year
+LEFT JOIN {T('SecuMain')} sm ON q.InnerCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, sm.SecuCode"""
 
 
@@ -2508,7 +3554,9 @@ def _sql_index_valuation():
 SELECT
     sm.SecuCode          AS secu_code,
     sm.SecuAbbr          AS secu_abbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' ELSE 'OT' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     d.TradingDay         AS trading_day,
     d.TotalMV            AS total_mv,
     d.NegotiableMV       AS negotiable_mv,
@@ -2541,9 +3589,8 @@ SELECT
     d.LossNC             AS loss_nc,
     d.IndexNC            AS index_nc
 FROM {T('LC_IndexDerivative')} d
-JOIN {T('SecuMain')} sm ON d.IndexCode = sm.InnerCode
-WHERE sm.SecuCategory = 4
-  AND EXTRACT(YEAR FROM d.TradingDay) = :year
+LEFT JOIN {T('SecuMain')} sm ON d.IndexCode = sm.InnerCode
+WHERE EXTRACT(YEAR FROM d.TradingDay) = :year
 ORDER BY d.TradingDay, sm.SecuCode"""
 
 
@@ -2560,11 +3607,13 @@ def _sql_lc_buyback():
     #   显式列清单会 ORA-00904; 全列免疫差异, 事件表量小 (~3万行) 含 clob 可承受。
     return f"""
 SELECT sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     b.*
 FROM {T('LC_Buyback')} b
-JOIN {T('SecuMain')} sm ON b.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+LEFT JOIN {T('SecuMain')} sm ON b.CompanyCode = sm.CompanyCode
+
 ORDER BY b.FirstPublDate, sm.SecuCode"""
 
 
@@ -2576,12 +3625,14 @@ def _sql_lc_buyback_attach():
     # ★ a.* 全列导出 (同 lc_buyback: 免疫落地库 schema 版本差)
     return f"""
 SELECT sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     a.*
 FROM {T('LC_BuybackAttach')} a
 JOIN {T('LC_Buyback')} b ON a.BuybackID = b.ID
-JOIN {T('SecuMain')} sm ON b.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+LEFT JOIN {T('SecuMain')} sm ON b.CompanyCode = sm.CompanyCode
+
 ORDER BY a.InfoPublDate, sm.SecuCode"""
 
 
@@ -2589,7 +3640,9 @@ def _sql_dividend():
     """公司分红（含送股/转增/派现/面值拆分, LC_Dividend, 1990至今）。"""
     return f"""
 SELECT sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     d.EndDate,
     d.EventProcedure, d.IfDividend, d.SchemeType,
     d.LatestInfoPublDate, d.DiviIntentPublDate,
@@ -2606,8 +3659,8 @@ SELECT sm.SecuCode, sm.SecuAbbr,
     d.IFSchemeChange, d.ChangeType,
     d.Notes, d.SchemeStatement
 FROM {T('LC_Dividend')} d
-JOIN {T('SecuMain')} sm ON d.InnerCode = sm.InnerCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+LEFT JOIN {T('SecuMain')} sm ON d.InnerCode = sm.InnerCode
+
 ORDER BY sm.SecuCode, d.EndDate"""
 
 
@@ -2644,8 +3697,6 @@ JOIN {T('CT_SystemConst')} cst_type
     ON fc.ContractType = cst_type.DM AND cst_type.LB = 1461
 LEFT JOIN {T('CT_Product')} p
     ON fc.ContractOption = p.ProductCode AND p.ProductCategory = 326
-WHERE fc.Exchange IN (10, 11, 13, 15, 17)
-  AND fc.ContractType = 1
 ORDER BY fc.Exchange, fc.TradingCode"""
 
 
@@ -2657,6 +3708,7 @@ def _sql_cm_fut_contract():
     return f"""
 SELECT
     cm.ContractInnerCode   AS contract_inner_code,
+    cm.IfReal              AS if_real,
     cm.ContractCode        AS contract_code,
     cm.ContractAbbr        AS contract_abbr,
     cm.ExchangeCode        AS exchange_code,
@@ -2688,9 +3740,6 @@ LEFT JOIN {T('CT_Product')} p
     ON cm.OptionCode = p.ProductCode AND p.ProductCategory = 326
 LEFT JOIN {T('Fut_FuturesContract')} ffc
     ON cm.VarietyInnerCode = ffc.ContractInnerCode
-WHERE cm.ExchangeCode IN (10, 11, 13, 15, 17)
-  AND cm.ContractType = 1
-  AND cm.IfReal = 1
 ORDER BY cm.ExchangeCode, cm.ContractCode"""
 
 
@@ -2707,6 +3756,8 @@ def _sql_cm_fut_quote_1d():
 SELECT
     q.EndDate              AS trade_date,
     cm.ContractCode        AS contract_code,
+    q.ReportPeriod         AS report_period,
+    q.AdjustMark           AS adjust_mark,
     q.ContractName         AS variety_name,
     q.InnerCode            AS contract_inner_code,
     q.Exchange             AS exchange_code,
@@ -2729,11 +3780,7 @@ FROM {T('Fut_DailyQuote')} q
 LEFT JOIN {T('Fut_ContractMain')} cm ON q.InnerCode = cm.ContractInnerCode
 LEFT JOIN {T('CT_SystemConst')} exc ON q.Exchange = exc.DM AND exc.LB = 1324
 LEFT JOIN {T('CT_Product')} p ON q.OptionCode = p.ProductCode AND p.ProductCategory = 326
-WHERE q.ReportPeriod = 5
-  AND q.ReportArea = 6403
-  AND q.AdjustMark = 2
-  AND q.Exchange IN (10, 11, 13, 15, 17)
-  AND EXTRACT(YEAR FROM q.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM q.EndDate) = :year
 ORDER BY q.EndDate, q.Exchange, q.ContractName"""
 
 
@@ -2770,7 +3817,7 @@ SELECT sm.SecuCode, sm.SecuAbbr,
     q.TurnoverVolume, q.TurnoverValue,
     q.Change, q.ChangePCT
 FROM {T('QT_HKDailyQuote')} q
-JOIN {T('HK_SecuMain')} sm ON q.InnerCode = sm.InnerCode
+LEFT JOIN {T('HK_SecuMain')} sm ON q.InnerCode = sm.InnerCode
 WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, sm.SecuCode"""
 
@@ -2781,7 +3828,7 @@ def _sql_hk_adj_factor():
 SELECT sm.SecuCode, sm.SecuAbbr,
     af.ExDate, af.RatioAdjustingFactor
 FROM {T('HK_AdjustingFactor')} af
-JOIN {T('HK_SecuMain')} sm ON af.InnerCode = sm.InnerCode
+LEFT JOIN {T('HK_SecuMain')} sm ON af.InnerCode = sm.InnerCode
 ORDER BY sm.SecuCode, af.ExDate"""
 
 
@@ -2799,7 +3846,7 @@ SELECT sm.SecuCode, sm.SecuAbbr,
     t.DividendRatioFY, t.DividendRatioRW,
     t.Yvolatility
 FROM {T('QT_HKDailyQuoteIndex')} t
-JOIN {T('HK_SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('HK_SecuMain')} sm ON t.InnerCode = sm.InnerCode
 WHERE EXTRACT(YEAR FROM t.TradingDay) = :year
 ORDER BY t.TradingDay, sm.SecuCode"""
 
@@ -2811,9 +3858,8 @@ def _sql_hk_fin_index():
     return f"""
 SELECT sm.SecuCode, sm.SecuAbbr, t.*
 FROM {T('HK_FinancialIndex')} t
-JOIN {T('HK_SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE t.IfAdjusted = 2
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('HK_SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
@@ -2824,9 +3870,8 @@ def _sql_hk_fininfo_vertical(table_name: str) -> str:
     return f"""
 SELECT sm.SecuCode, sm.SecuAbbr, t.*
 FROM {T(table_name)} t
-JOIN {T('HK_SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE t.IfMerged = 1 AND t.IfAdjusted = 2
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('HK_SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.ProjectName"""
 
 
@@ -2837,7 +3882,7 @@ def _sql_hk_fininfo_simplified(table_name: str) -> str:
     return f"""
 SELECT sm.SecuCode, sm.SecuAbbr, t.*
 FROM {T(table_name)} t
-JOIN {T('HK_SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('HK_SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
 WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate"""
 
@@ -3008,10 +4053,7 @@ SELECT
     DBMS_LOB.SUBSTR(d.Statement, 2000, 1) AS Statement,
     d.InsertTime                     AS InsertTime
 FROM {T('HK_Dividend')} d
-JOIN {T('HK_SecuMain')} sm ON d.InnerCode = sm.InnerCode
-WHERE d.IfDividend = 1
-  AND d.Process = 3131
-  AND (d.EndDate IS NULL OR d.EndDate >= TO_DATE('1996-01-01', 'YYYY-MM-DD'))
+LEFT JOIN {T('HK_SecuMain')} sm ON d.InnerCode = sm.InnerCode
 ORDER BY sm.SecuCode, d.EndDate, d.AssReportType, d.DividendPeriod"""
 
 
@@ -3043,12 +4085,10 @@ SELECT
     ei.IfExecuted                            AS IfExecuted,
     ei.XGRQ                                  AS UpdateTime
 FROM {T('HK_ExgIndustry')} ei
-JOIN {T('HK_SecuMain')} sm
+LEFT JOIN {T('HK_SecuMain')} sm
     ON ei.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('HK_IndustryCategory')} ic
     ON ei.Standard = ic.Standard AND ei.IndustryNum = ic.IndustryNum
-WHERE ei.Standard = 100
-  AND (ei.CancelDate IS NULL OR ei.CancelDate >= TO_DATE('2016-01-01', 'YYYY-MM-DD'))
 ORDER BY sm.SecuCode, ei.ExcuteDate, ic.Classification, ei.IndustryNum"""
 
 
@@ -3100,7 +4140,10 @@ def _sql_bond_convert_basic():
 SELECT
     bc.SecuCode                  AS bond_code,
     bc.SecuAbbr                  AS bond_abbr,
-    CASE bc.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    bc.SecuMarket                AS secu_market,
+    CASE bc.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(bc.SecuMarket) END AS exchange,
+    bc.SecuMarket AS secu_market,
+    bc.SecuCategory AS secu_category,
     bc.ListedDate                AS bond_listed_date,
     bc.DelistDate                AS bond_delist_date,
     cb.InnerCode                 AS inner_code,
@@ -3138,9 +4181,8 @@ SELECT
     cb.InsertTime                AS insert_time,
     cb.UpdateTime                AS update_time
 FROM {T('Bond_ConBDBasicInfo')} cb
-JOIN {T('Bond_Code')} bc
+LEFT JOIN {T('Bond_Code')} bc
     ON cb.InnerCode = bc.InnerCode
-   AND bc.SecuMarket IN (83, 90)
 ORDER BY bc.SecuCode"""
 
 
@@ -3179,7 +4221,10 @@ def _sql_bond_exchange_quote_1d():
 SELECT
     bc.SecuCode                  AS bond_code,
     bc.SecuAbbr                  AS bond_abbr,
-    CASE bc.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    bc.SecuMarket                AS secu_market,
+    CASE bc.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(bc.SecuMarket) END AS exchange,
+    bc.SecuMarket AS secu_market,
+    bc.SecuCategory AS secu_category,
     q.TradingDay                 AS trading_day,
     q.AccruedInterest            AS accrued_interest,
     q.CloseNetPrice              AS close_net_price,
@@ -3200,9 +4245,8 @@ SELECT
     q.TurnoverDeals              AS turnover_deals,
     q.YTM_CL                     AS ytm_cl
 FROM {T('Bond_ExchangeQuote')} q
-JOIN {T('Bond_Code')} bc
+LEFT JOIN {T('Bond_Code')} bc
     ON q.InnerCode = bc.InnerCode
-   AND bc.SecuMarket IN (83, 90)
 WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, bc.SecuCode"""
 
@@ -3239,7 +4283,10 @@ def _sql_bond_convert_quote_1d():
 SELECT
     bc.SecuCode                  AS bond_code,
     bc.SecuAbbr                  AS bond_abbr,
-    CASE bc.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    bc.SecuMarket                AS secu_market,
+    CASE bc.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(bc.SecuMarket) END AS exchange,
+    bc.SecuMarket AS secu_market,
+    bc.SecuCategory AS secu_category,
     q.TradingDay                 AS trading_day,
     q.BondNature                 AS bond_nature,
     q.PrevClosePrice             AS prev_close_price,
@@ -3259,9 +4306,8 @@ SELECT
     q.AccruedInterest            AS accrued_interest,
     q.YrMat                      AS yr_mat
 FROM {T('Bond_ConBDExchangeQuote')} q
-JOIN {T('Bond_Code')} bc
+LEFT JOIN {T('Bond_Code')} bc
     ON q.InnerCode = bc.InnerCode
-   AND bc.SecuMarket IN (83, 90)
 WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, bc.SecuCode"""
 
@@ -3304,6 +4350,7 @@ def _sql_bond_ib_deriv_1d():
 SELECT
     bc.SecuCode                  AS bond_code,
     bc.SecuAbbr                  AS bond_abbr,
+    bc.SecuMarket                AS secu_market,
     d.TradingDay                 AS trading_day,
     d.AccruedInterest            AS accrued_interest,
     d.YearsToMaturity            AS years_to_maturity,
@@ -3319,11 +4366,9 @@ SELECT
     d.YTM_WAP                    AS ytm_wap,
     d.ModifiedDuration_WAP       AS modified_duration_wap
 FROM {T('Bond_Deriv')} d
-JOIN {T('Bond_Code')} bc
+LEFT JOIN {T('Bond_Code')} bc
     ON d.InnerCode = bc.InnerCode
-   AND bc.SecuMarket = 89
-WHERE d.SecuMarket = 89
-  AND EXTRACT(YEAR FROM d.TradingDay) = :year
+WHERE EXTRACT(YEAR FROM d.TradingDay) = :year
 ORDER BY d.TradingDay, bc.SecuCode"""
 
 
@@ -3349,7 +4394,7 @@ SELECT
     q.TurnoverValue AS turnover_value,
     q.TurnoverDeals AS turnover_deals
 FROM {T('LC_STIBDailyQuote')} q
-JOIN {T('SecuMain')} sm ON q.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON q.InnerCode = sm.InnerCode
 WHERE EXTRACT(YEAR FROM q.TradingDay) = :year
 ORDER BY q.TradingDay, sm.SecuCode"""
 
@@ -3365,7 +4410,7 @@ SELECT
     p.PriceCeiling AS up_limit,
     p.PriceFloor AS down_limit
 FROM {T('LC_STIBPriceLimit')} p
-JOIN {T('SecuMain')} sm ON p.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON p.InnerCode = sm.InnerCode
 WHERE EXTRACT(YEAR FROM p.TradingDay) = :year
 ORDER BY p.TradingDay, sm.SecuCode"""
 
@@ -3383,7 +4428,7 @@ SELECT
     t.ExDiviDate AS ex_divi_date,
     t.RatioAdjustingFactor AS adj_factor
 FROM {T('LC_STIBAdjustingFactor')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
 ORDER BY sm.SecuCode, t.ExDiviDate"""
 
 
@@ -3394,7 +4439,9 @@ def _sql_stib_valuation_1d():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.TradingDay,
     t.TotalMV, t.TotalMV2, t.TotalASMV, t.NegotiableMV,
     t.PELYR,
@@ -3410,7 +4457,7 @@ SELECT
     t.EnterpriseValueW, t.EnterpriseValueN,
     t.EVToEBITDA, t.EVToOR
 FROM {T('LC_STIBDIndiForValue')} t
-JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
 WHERE EXTRACT(YEAR FROM t.TradingDay) = :year
 ORDER BY sm.SecuCode, t.TradingDay"""
 
@@ -3430,7 +4477,9 @@ def _sql_stib_top10_shareholders():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.EndDate, t.InfoPublDate,
     t.InfoTypeCode,
     t.SHSN AS SHNo,
@@ -3454,14 +4503,16 @@ JOIN (
         SELECT CompanyCode, SecuCode, SecuMarket,
                ROW_NUMBER() OVER (
                    PARTITION BY CompanyCode
-                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+                   ORDER BY CASE WHEN SecuCategory = 1 THEN 0 ELSE 1 END,
+                            CASE WHEN REGEXP_LIKE(SecuCode,
+                                 '^(00|30|60|68|92|83|87|43)\\d{{4}}$') THEN 0 ELSE 1 END,
+                            CASE WHEN SecuMarket IN (83, 90, 81) THEN 0 ELSE 1 END,
+                            NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
                ) rn
         FROM {T('SecuMain')}
-        WHERE SecuMarket = 83
     ) WHERE rn = 1
 ) sm ON t.CompanyCode = sm.CompanyCode
-WHERE t.InfoTypeCode IN (1, 2)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoTypeCode, t.SHSN"""
 
 
@@ -3473,15 +4524,16 @@ def _sql_stib_holder_num():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.EndDate, t.InfoPublDate,
     t.SHNum, t.AverageHoldSum,
     t.ASHNum, t.AAverageHoldSum,
     t.StaffSHNum
 FROM {T('LC_STIBSHNumber')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuMarket = 83
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
@@ -3490,9 +4542,8 @@ def _sql_stib_express():
     return f"""
 SELECT sm.SecuCode, sm.SecuMarket, t.*
 FROM {T('LC_STIBPerformLetters')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuMarket = 83
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -3501,9 +4552,8 @@ def _sql_stib_forecast():
     return f"""
 SELECT sm.SecuCode, sm.SecuMarket, t.*
 FROM {T('LC_STIBPerformForecast')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuMarket = 83
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -3514,7 +4564,7 @@ SELECT sm.SecuCode, sm.SecuAbbr,
     'SH' AS exchange,
     d.*
 FROM {T('LC_STIBDividend')} d
-JOIN {T('SecuMain')} sm ON d.InnerCode = sm.InnerCode
+LEFT JOIN {T('SecuMain')} sm ON d.InnerCode = sm.InnerCode
 ORDER BY sm.SecuCode, d.EndDate"""
 
 
@@ -3554,11 +4604,14 @@ def _sql_main_oper_income():
     return f"""
 SELECT
     sm.SecuCode,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' WHEN 81 THEN 'BJ' WHEN 89 THEN 'IB' WHEN 18 THEN 'NQ' ELSE 'M' || TO_CHAR(sm.SecuMarket) END AS exchange,
+    sm.SecuMarket AS secu_market,
+    sm.SecuCategory AS secu_category,
     t.InfoPublDate,
     t.EndDate,
     t.DateType,
     t.IfMerged,
+    t.IfAdjusted,
     t.Classification,
     cst_cls.MS AS classification_name,
     t.CurrencyUnit,
@@ -3581,12 +4634,10 @@ SELECT
     t.GrossProfitYOY,
     t.GrossProfitIncrease
 FROM {T('LC_MainOperIncome')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst_cls
     ON cst_cls.DM = t.Classification AND cst_cls.LB = 1046
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND t.IfMerged = 1 AND t.IfAdjusted = 2
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.Classification, t.SN"""
 
 
@@ -3607,6 +4658,7 @@ SELECT
     t.EndDate,
     t.DateType,
     t.IfMerged,
+    t.IfAdjusted,
     t.Classification,
     cst_cls.MS AS classification_name,
     t.CurrencyUnit,
@@ -3629,12 +4681,10 @@ SELECT
     t.GrossProfitYOY,
     t.GrossProfitIncrease
 FROM {T('LC_STIBMainOperIncome')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst_cls
     ON cst_cls.DM = t.Classification AND cst_cls.LB = 1046
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND t.IfMerged = 1
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+  WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.Classification, t.SerialNumber"""
 
 
@@ -3645,6 +4695,7 @@ DATASETS = {
     "stock_basic": {
         "desc": "A股基本信息 (SecuMain + LC_StockArchives ∪ LC_STIBStockArchives, 主+科创板单一 parquet)",
         "type": "snapshot",
+        "chunksize": 50000,
         "sql_fn": _sql_stock_basic,
         "path": "cn_eq_stock_basicinfo/all",
         "basicinfo": True,
@@ -3653,6 +4704,7 @@ DATASETS = {
     "fund_basic": {
         "desc": "公募基金基本信息 (MF_FundArchives, 全量字段)",
         "type": "snapshot",
+        "chunksize": 50000,
         "sql_fn": _sql_fund_basic,
         "path": "cn_fund_basicinfo/all",
         "basicinfo": True,
@@ -3660,6 +4712,7 @@ DATASETS = {
     "index_basic": {
         "desc": "指数基本信息 (LC_IndexBasicInfo, 全量字段)",
         "type": "snapshot",
+        "chunksize": 50000,
         "sql_fn": _sql_index_basic,
         "path": "cn_eq_index_basicinfo/all",
         "basicinfo": True,
@@ -3668,6 +4721,7 @@ DATASETS = {
     "bs": {
         "desc": "资产负债表 PIT 量化版 (PIT_BalanceSheet, 224 列, 含科创板)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_pit_fininfo("PIT_BalanceSheet"),
         "path": "cn_eq_stock_fininfo/bs/pit/{year}",
         "fininfo": True,
@@ -3676,6 +4730,7 @@ DATASETS = {
     "is": {
         "desc": "利润表 PIT 量化版 (PIT_IncomeState, 123 列, 含科创板)",
         "type": "by_year",
+        "chunksize": 80000,
         "sql_fn": lambda: _sql_pit_fininfo("PIT_IncomeState"),
         "path": "cn_eq_stock_fininfo/is/pit/{year}",
         "fininfo": True,
@@ -3684,6 +4739,7 @@ DATASETS = {
     "cf": {
         "desc": "现金流量表 PIT 量化版 (PIT_CashFlowState, 178 列, 含科创板)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_pit_fininfo("PIT_CashFlowState"),
         "path": "cn_eq_stock_fininfo/cf/pit/{year}",
         "fininfo": True,
@@ -3692,6 +4748,7 @@ DATASETS = {
     "is_q": {
         "desc": "利润表 单季度 PIT 版 (PIT_QIncomeState, 120 列, 官方计算替代自算)",
         "type": "by_year",
+        "chunksize": 80000,
         "sql_fn": lambda: _sql_pit_q("PIT_QIncomeState"),
         "path": "cn_eq_stock_fininfo/is/q/{year}",
         "fininfo": True,
@@ -3700,6 +4757,7 @@ DATASETS = {
     "cf_q": {
         "desc": "现金流量表 单季度 PIT 版 (PIT_QCashFlowState, 124 列, 官方计算)",
         "type": "by_year",
+        "chunksize": 80000,
         "sql_fn": lambda: _sql_pit_q("PIT_QCashFlowState"),
         "path": "cn_eq_stock_fininfo/cf/q/{year}",
         "fininfo": True,
@@ -3708,6 +4766,7 @@ DATASETS = {
     "is_ttm": {
         "desc": "利润表 TTM PIT 版 (PIT_IncomeStateTTM, 108 列, 官方计算)",
         "type": "by_year",
+        "chunksize": 80000,
         "sql_fn": lambda: _sql_pit_ttm("PIT_IncomeStateTTM"),
         "path": "cn_eq_stock_fininfo/is/ttm/{year}",
         "fininfo": True,
@@ -3716,6 +4775,7 @@ DATASETS = {
     "cf_ttm": {
         "desc": "现金流量表 TTM PIT 版 (PIT_CashFlowStateTTM, 119 列, 官方计算)",
         "type": "by_year",
+        "chunksize": 80000,
         "sql_fn": lambda: _sql_pit_ttm("PIT_CashFlowStateTTM"),
         "path": "cn_eq_stock_fininfo/cf/ttm/{year}",
         "fininfo": True,
@@ -3724,6 +4784,7 @@ DATASETS = {
     "derived_pit": {
         "desc": "财务衍生指标 PIT 版 (LC_FSDerivedData, FCFF/FCFE/EBIT/EBITDA, Type B 跨市场已含科创板)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_derived_pit,
         "path": "cn_eq_stock_fininfo/derived/pit/{year}",
         "fininfo": True,
@@ -3732,6 +4793,7 @@ DATASETS = {
     "derived_ttm": {
         "desc": "财务 TTM 衍生指标 (FIN_TTMDerivative, 含科创板, 新接入)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_derived_ttm,
         "path": "cn_eq_stock_fininfo/derived/ttm/{year}",
         "fininfo": True,
@@ -3741,6 +4803,7 @@ DATASETS = {
     "notes_bs": {
         "desc": "资产负债表附注 (LC_BalanceSheetPSCN + LC_STIBBalanceSheetPS)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_bs,
         "path": "cn_eq_stock_fininfo/notes_bs/{year}",
         "fininfo": True,
@@ -3749,6 +4812,7 @@ DATASETS = {
     "notes_is": {
         "desc": "利润表附注 (LC_IncomeStatementPSCN + LC_STIBIncomeStatePS)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_is,
         "path": "cn_eq_stock_fininfo/notes_is/{year}",
         "fininfo": True,
@@ -3757,6 +4821,7 @@ DATASETS = {
     "notes_fixed_assets": {
         "desc": "固定资产折旧附注 (LC_FixedAssetsDepreciation + LC_STIBFixedIntAssets, 后者是固定+无形并表)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_fixed_assets,
         "path": "cn_eq_stock_fininfo/notes_fixed_assets/{year}",
         "fininfo": True,
@@ -3765,6 +4830,7 @@ DATASETS = {
     "notes_intangible_assets": {
         "desc": "无形资产附注 (LC_IntangibleAsset, STIB 已合并到 notes_fixed_assets)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_intangible_assets,
         "path": "cn_eq_stock_fininfo/notes_intangible_assets/{year}",
         "fininfo": True,
@@ -3773,6 +4839,7 @@ DATASETS = {
     "notes_intangible_assets_new": {
         "desc": "无形资产明细 新版 (LC_IntangibleAssetNew)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_intangible_assets_new,
         "path": "cn_eq_stock_fininfo/notes_intangible_assets_new/{year}",
         "fininfo": True,
@@ -3781,6 +4848,7 @@ DATASETS = {
     "notes_int_assets_detail": {
         "desc": "无形资产细项 (LC_IntAssetsDetail)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_int_assets_detail,
         "path": "cn_eq_stock_fininfo/notes_int_assets_detail/{year}",
         "fininfo": True,
@@ -3789,6 +4857,7 @@ DATASETS = {
     "notes_other_assets": {
         "desc": "其他资产附注 (LC_OtherAssets)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_other_assets,
         "path": "cn_eq_stock_fininfo/notes_other_assets/{year}",
         "fininfo": True,
@@ -3797,6 +4866,7 @@ DATASETS = {
     "notes_financial_expense": {
         "desc": "财务费用附注 (LC_FinancialExpense)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_notes_financial_expense,
         "path": "cn_eq_stock_fininfo/notes_financial_expense/{year}",
         "fininfo": True,
@@ -3805,6 +4875,7 @@ DATASETS = {
     "fund_portfolio": {
         "desc": "基金重仓股 (MF_KeyStockPortfolio, 季报前10, 含 InfoPublDate PIT + ChangeOfSharesHolding)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_portfolio,
         "path": "cn_fund_portfolio/{year}",
         "incr_pub_col": "ksp.InfoPublDate",
@@ -3816,12 +4887,14 @@ DATASETS = {
     "fund_portfolio_detail": {
         "desc": "基金股票组合明细 (MF_StockPortfolioDetail, 半年报/年报全持仓, 含 InfoPublDate PIT)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_portfolio_detail,
         "path": "cn_fund_portfolio_detail/{year}",
     },
     "fund_bond_portfolio_detail": {
         "desc": "基金债券组合明细 (MF_BondPortifolioDetail, 半年报/年报, 2000年12月起, 含 InfoPublDate PIT)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_bond_portfolio_detail,
         "path": "cn_fund_bond_portfolio_detail/{year}",
         "incr_pub_col": "bpd.InfoPublDate",  # 增量按披露日, 防错过跨年披露
@@ -3829,6 +4902,7 @@ DATASETS = {
     "fund_futures_detail": {
         "desc": "基金期货投资明细 (MF_FundFuturesDetail, 季报, 2012-06-30起, 含多/空方向)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_futures_detail,
         "path": "cn_fund_future_portfolio_detail/{year}",
         "incr_pub_col": "ffd.InfoPublDate",
@@ -3836,30 +4910,36 @@ DATASETS = {
     "fund_asset_alloc": {
         "desc": "基金资产配置 (MF_AssetAllocation, 季度, 股票/债券/现金占比)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_asset_allocation,
         "path": "cn_fund_asset_allocation/all",
     },
     "index_members": {
         "desc": "指数成分进出 (LC_IndexComponent)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_index_members,
+        "probe_fn": _probe_index_members,
         "path": "cn_eq_index_members/all",
     },
     "index_weight": {
         "desc": "指数成分权重 (LC_IndexComponentsWeight)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_index_weight,
         "path": "cn_eq_index_weight/{year}",
     },
     "cpi": {
         "desc": "CPI 居民消费价格指数",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_cpi,
         "path": "cn_macro_price/cpi",
     },
     "ppi": {
         "desc": "PPI 工业品出厂价格指数",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_ppi,
         "path": "cn_macro_price/ppi",
     },
@@ -3873,6 +4953,7 @@ DATASETS = {
     "st_history": {
         "desc": "ST/退市历史 (LC_SpecialTrade, 1998至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_special_trade,
         "path": "cn_eq_stock_st/all",
     },
@@ -3893,36 +4974,42 @@ DATASETS = {
     "macro_indicator_meta": {
         "desc": "宏观指标主表 (C_ED_IndicatorMain, 元数据)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_macro_indicator_meta,
         "path": "cn_macro_indicators/meta",
     },
     "macro_indicator_tree": {
         "desc": "宏观指标分类树 (C_ED_IndicatorTree)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_macro_indicator_tree,
         "path": "cn_macro_indicators/tree",
     },
     "suspension": {
         "desc": "停牌复牌历史 (LC_SuspendResumption, 2006至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_suspension,
         "path": "cn_eq_stock_suspension/all",
     },
     "industry_class": {
         "desc": "公司行业划分 (LC_ExgIndustry, 中信/申万/证监会/GICS等多标准)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_industry_class,
         "path": "cn_eq_stock_industry/classification",
     },
     "industry_change": {
         "desc": "公司行业变更追溯 (LC_ExgIndChange, 申万2021版等历史追溯)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_industry_change,
         "path": "cn_eq_stock_industry/change",
     },
     "express": {
         "desc": "业绩快报 (LC_FSPerformedLetters + LC_STIBPerformLetters, 107列, 2003至今)",
         "type": "by_year",
+        "chunksize": 80000,
         "sql_fn": _sql_express_report,
         "stib_sql_fn": _sql_stib_express,
         "path": "cn_eq_stock_express/{year}",
@@ -3932,6 +5019,7 @@ DATASETS = {
     "forecast": {
         "desc": "业绩预告 (LC_PerformanceForecast + LC_STIBPerformForecast, 30列, 1998至今)",
         "type": "by_year",
+        "chunksize": 150000,
         "sql_fn": _sql_performance_forecast,
         "stib_sql_fn": _sql_stib_forecast,
         "path": "cn_eq_stock_forecast/{year}",
@@ -3940,6 +5028,7 @@ DATASETS = {
     "share_stru": {
         "desc": "股本结构变动 (LC_ShareStru, 1990至今)",
         "type": "snapshot",
+        "chunksize": 150000,
         "sql_fn": _sql_share_stru,
         "path": "cn_eq_stock_sharestru/all",
         "since_col": "t.XGRQ",  # LC_ShareStru 行更新时间
@@ -3947,6 +5036,7 @@ DATASETS = {
     "free_float": {
         "desc": "自由流通股本 (LC_FreeFloat, 2005至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_free_float,
         "path": "cn_eq_stock_freefloat/all",
     },
@@ -3961,12 +5051,14 @@ DATASETS = {
     "fut_wr_stat": {
         "desc": "期货仓单统计_按品种 (Fut_WRStatByOption, 2005至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_fut_wr_stat,
         "path": "cn_fut_wr_stat/all",
     },
     "exec_holdings": {
         "desc": "管理层持股及报酬 (LC_ExecutivesHoldings, 1989至今)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_exec_holdings,
         "path": "cn_eq_stock_exec_holdings/{year}",
         "incr_pub_col": "t.InfoPublDate",
@@ -3974,12 +5066,14 @@ DATASETS = {
     "reward_stat": {
         "desc": "管理层报酬统计 (LC_RewardStat, 2001至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_reward_stat,
         "path": "cn_eq_stock_reward_stat/all",
     },
     "leader_position": {
         "desc": "领导人任职情况 (LC_LeaderPosition, 全历史)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_leader_position,
         "path": "cn_eq_stock_leader_position/all",
         # LC_LeaderPosition DDL 无 XGRQ, 用 UPDATETIME (NOT NULL)
@@ -3988,6 +5082,7 @@ DATASETS = {
     "top10_shareholders": {
         "desc": "前十大股东名单 (LC_MainSHListNew + LC_STIBMainSHList, 1992至今)",
         "type": "by_year",
+        "chunksize": 150000,
         "sql_fn": _sql_top10_shareholders,
         "stib_sql_fn": _sql_stib_top10_shareholders,
         "path": "cn_eq_stock_top10holders/{year}",
@@ -3996,6 +5091,7 @@ DATASETS = {
     "holder_num": {
         "desc": "股东户数 (LC_SHNumber + LC_STIBSHNumber, 1991至今)",
         "type": "by_year",
+        "chunksize": 150000,
         "sql_fn": _sql_holder_num,
         "stib_sql_fn": _sql_stib_holder_num,
         "path": "cn_eq_stock_holdnum/{year}",
@@ -4004,9 +5100,9 @@ DATASETS = {
     "stock_holding_stat": {
         "desc": "股东持股统计全表 (LC_StockHoldingSt, 1991至今；含基金/QFII/社保/保险等机构字段；远端无LC_STIBStockHoldingSt)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_stock_holding_stat,
         "path": "cn_eq_stock_holding_stat/{year}",
-        "year_start": 1991,
         "incr_pub_col": "t.UpdateTime",
         "partition_col": "end_date",
         "biz_date_col": "end_date",
@@ -4032,6 +5128,7 @@ DATASETS = {
     "supp_cust": {
         "desc": "公司供应商与客户 (LC_SuppCustDetail, 2015至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_supp_cust,
         "path": "cn_eq_stock_suppcust/all",
         # LC_SuppCustDetail DDL: 无 XGRQ, 用 UPDATETIME (NOT NULL)
@@ -4048,18 +5145,21 @@ DATASETS = {
     "fund_share": {
         "desc": "基金份额变动 (MF_SharesChange, 1998至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_share,
         "path": "cn_fund_share/all",
     },
     "fund_manager": {
         "desc": "基金经理变更 (MF_FundManagerNew, 1998至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_manager,
         "path": "cn_fund_manager/all",
     },
     "fund_dividend": {
         "desc": "基金分红明细 (MF_Dividend, 1998至今) — 仅实际分红行(IfDistributed=1)，含除息日+每份派现金额",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_fund_dividend,
         "path": "cn_fund_dividend/all",
         "since_col": "div.XGRQ",  # MF_Dividend 行更新时间
@@ -4068,30 +5168,35 @@ DATASETS = {
     "gdp": {
         "desc": "国内生产总值 (ED_GrossDomesticProduct, 季/年, 含同比增速)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_gdp,
         "path": "cn_macro_gdp/all",
     },
     "industrial_prod": {
         "desc": "工业生产 (ED_IndustryProduction, 月度, 含增加值增速)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_industrial_prod,
         "path": "cn_macro_industry/all",
     },
     "macro_key_series": {
         "desc": "关键宏观指标时序 (C_ED_MacroIndicatorData, CPI/GDP/工业增加值, 1987~)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_macro_key_series,
         "path": "cn_macro_key_series/all",
     },
     "macro_social_financing": {
         "desc": "社会融资规模存量 (C_ED_MacroIndicatorData, 社融存量/政府债券/同比, 2002~)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_macro_social_financing,
         "path": "cn_macro_data/social_financing",
     },
     "usd_index": {
         "desc": "美元指数收盘价:日 (C_ED_MacroIndicatorData, 指标190901135, 2019~)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_usd_index,
         "path": "cn_macro_data/usd_index",
     },
@@ -4099,6 +5204,7 @@ DATASETS = {
     "bond_index_basic": {
         "desc": "债券指数概况 (Bond_IndexBasicInfo, 含指数名称/代码/发布机构)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_bond_index_basic,
         "path": "cn_fi_index_basicinfo/all",
     },
@@ -4127,9 +5233,9 @@ DATASETS = {
     "index_valuation": {
         "desc": "指数估值指标 (LC_IndexDerivative, PE/PB/股息率/风险溢价, 2000至今)",
         "type": "by_year",
+        "chunksize": 150000,
         "sql_fn": _sql_index_valuation,
         "path": "cn_eq_index_valuation/{year}",
-        "year_start": 2000,
     },
     "stock_quote_1d": {
         "desc": "个股日行情 (QT_DailyQuote + LC_STIBDailyQuote, A股OHLCV含科创板, 1990至今)",
@@ -4167,6 +5273,7 @@ DATASETS = {
     "lc_buyback": {
         "desc": "股份回购方案 (LC_Buyback, 计划级 ID + 结构化目的/进程代码 + 注销公告/工商登记双时点, 1994至今含科创板)",
         "type": "snapshot",
+        "chunksize": 50000,
         "sql_fn": _sql_lc_buyback,
         "path": "cn_eq_stock_buyback/all",
         "since_col": "b.XGRQ",
@@ -4174,40 +5281,296 @@ DATASETS = {
     "lc_buyback_attach": {
         "desc": "股份回购进度明细 (LC_BuybackAttach, 逐次回购进度, BuybackID 关联主表)",
         "type": "snapshot",
+        "chunksize": 50000,
         "sql_fn": _sql_lc_buyback_attach,
         "path": "cn_eq_stock_buyback_attach/all",
         "since_col": "a.UpdateTime",
     },
-    # ── 美股 ──
+    # ── 美股 (聚源美股库: 基本资料157 / 行情交易159 / 融资分红160 / 公司行为4065) ──
+    # 全类别口径, 主键统一 innercode (secucode 会被退市公司复用)。
+    # snapshot 表均声明 since_col=UpdateTime, 支持 `-i N` 增量。
+    #
+    # -- 基本资料 (group 157, 7 表全覆盖) --
     "us_stock_basic": {
-        "desc": "美股证券主表 (US_SecuMain, 普通股+ADR, 含NYSE/AMEX/NASDAQ)",
+        "desc": "美股证券主表 (US_SecuMain, 全证券类别, 1899至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_us_stock_basic,
         "path": "us_eq_stock_basicinfo/all",
-        "basicinfo": True,
+        "since_col": "sm.UpdateTime",
+        "merge_key": ["innercode"],
     },
+    "us_company_info": {
+        "desc": "美股公司概况 (US_CompanyInfo, 地址/成立日/业务简介, 中文 clob 截3000字)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_company_info,
+        "path": "us_eq_company_info/all",
+        "since_col": "ci.UpdateTime",
+        "merge_key": ["companycode"],
+    },
+    "us_stock_marking": {
+        "desc": "美股证券标识 (US_SecuMarking, 交易币种/最新ADR比例/是否双重上市)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_stock_marking,
+        "path": "us_eq_stock_marking/all",
+        "since_col": "mk.UpdateTime",
+        "merge_key": ["innercode"],
+    },
+    "us_stock_adr_ratio": {
+        "desc": "美股ADR比例变更 (US_ADRRatioChange, 2019-12-19至今, 复权相关)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_stock_adr_ratio,
+        "path": "us_eq_stock_adr_ratio/all",
+        "since_col": "ar.UpdateTime",
+        "merge_key": ["innercode", "infopubldate", "effectivedate"],
+    },
+    "us_stock_secu_changes": {
+        "desc": "美股证券事项变更 (US_SecuChanges, 代码/上市状态/ADR比例变更, 1921至今)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_stock_secu_changes,
+        "path": "us_eq_stock_secu_changes/all",
+        "since_col": "sc.UpdateTime",
+        "merge_key": ["innercode", "eventtype", "effectivedate"],
+    },
+    "us_company_changes": {
+        "desc": "美股公司事项变更 (US_CompanyChanges, 名称/地址变更; 中概股全历史+其余2017起)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_company_changes,
+        "path": "us_eq_company_changes/all",
+        "since_col": "cc.UpdateTime",
+        "merge_key": ["companycode", "eventtype", "effectivedate"],
+    },
+    "us_stock_code_rel": {
+        "desc": "美股代码关联 (US_CodeRelationship, 跨市场/板块迁移前后 innercode 对应, 2008至今)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_stock_code_rel,
+        "path": "us_eq_stock_code_rel/all",
+        "since_col": "cr.UpdateTime",
+        "merge_key": ["innercode", "relatedinnercode", "effectivedate"],
+    },
+    # -- 行情交易 (group 159, 1 表) --
     "us_stock_quote_1d": {
-        "desc": "美股日行情 (US_DailyQuote, 普通股, 1990至今)",
+        "desc": "美股日行情 (US_DailyQuote, 全证券类别, 库内全历史, 含均价/EPSTTM/总股本)",
         "type": "by_year",
         "sql_fn": _sql_us_stock_quote_1d,
+        "probe_fn": _probe_us_stock_quote_1d,
         "path": "us_eq_stock_quote_1d/{year}",
         "chunksize": 500000,
+        "merge_key": ["innercode", "tradingday"],
+    },
+    "us_stock_adj_quote_1d": {
+        "desc": "美股复权日行情 (US_AdjustedDailyQuote, 复权OHLC x 复权类型; 字典未收录, DDL 用户提供)",
+        "type": "by_year",
+        "sql_fn": _sql_us_stock_adj_quote_1d,
+        "probe_fn": _probe_us_stock_adj_quote_1d,
+        "path": "us_eq_stock_adj_quote_1d/{year}",
+        "chunksize": 500000,
+        # 源表 UNIQUE INDEX (INNERCODE, TRADINGDAY, REHABILITYPE) 即主键, 无需实测。
+        # 列名就是 REHABILITYPE (源表少写一个 T), 落盘 rehabilitype。
+        "merge_key": ["innercode", "tradingday", "rehabilitype"],
+        # 复权价回溯重算 (一次拆股改写该票全部历史), 增量必须按 UpdateTime 抓修订,
+        # 按 TradingDay 只能抓到新交易日, 会漏掉旧年份被重算的行。
+        "incr_pub_col": "aq.UpdateTime",
+    },
+    # -- 财务数据 (group 158, FactSet 源, 字典称近 5 年; 7 表全对接) --
+    # 竖表 (ItemCode + DataValue) x 4: BS / IS / CF / MainData, 结构同构走同一 SQL 模板。
+    "us_fin_bs": {
+        "desc": "美股资产负债表 (FS_USBalanceSheet, 竖表 ItemCode+DataValue, FactSet, 近5年)",
+        "type": "by_year",
+        "sql_fn": lambda: _sql_us_fininfo_vertical("FS_USBalanceSheet"),
+        "probe_fn": _probe_us_fininfo,
+        "path": "us_eq_stock_fininfo/bs/{year}",
+        "chunksize": 300000,
+        # DDL: UNIQUE INDEX (INNERCODE, ENDDATE, REPORTTYPE, ITEMCODE) —— 源表权威主键,
+        # mark / infopubldate 不在键内 (且 infopubldate 可空, 不可入键)
+        "merge_key": ["innercode", "enddate", "reporttype", "itemcode"],
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "us_fin_is": {
+        "desc": "美股利润分配表 (FS_USIncomeState, 竖表, FactSet, 近5年)",
+        "type": "by_year",
+        "sql_fn": lambda: _sql_us_fininfo_vertical("FS_USIncomeState"),
+        "path": "us_eq_stock_fininfo/is/{year}",
+        "chunksize": 300000,
+        # DDL: UNIQUE INDEX (INNERCODE, ENDDATE, REPORTTYPE, ITEMCODE) —— 源表权威主键,
+        # mark / infopubldate 不在键内 (且 infopubldate 可空, 不可入键)
+        "merge_key": ["innercode", "enddate", "reporttype", "itemcode"],
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "us_fin_cf": {
+        "desc": "美股现金流量表 (FS_USCashFlowState, 竖表, FactSet, 近5年)",
+        "type": "by_year",
+        "sql_fn": lambda: _sql_us_fininfo_vertical("FS_USCashFlowState"),
+        "path": "us_eq_stock_fininfo/cf/{year}",
+        "chunksize": 300000,
+        # DDL: UNIQUE INDEX (INNERCODE, ENDDATE, REPORTTYPE, ITEMCODE) —— 源表权威主键,
+        # mark / infopubldate 不在键内 (且 infopubldate 可空, 不可入键)
+        "merge_key": ["innercode", "enddate", "reporttype", "itemcode"],
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "us_fin_main": {
+        "desc": "美股报告期主要会计数据 (FS_USMainData, 竖表, 近5年; ⚠️存在性待 probe 确认)",
+        "type": "by_year",
+        "sql_fn": lambda: _sql_us_fininfo_vertical("FS_USMainData"),
+        "path": "us_eq_stock_fininfo/main/{year}",
+        "chunksize": 300000,
+        # DDL: UNIQUE INDEX (INNERCODE, ENDDATE, REPORTTYPE, ITEMCODE) —— 源表权威主键,
+        # mark / infopubldate 不在键内 (且 infopubldate 可空, 不可入键)
+        "merge_key": ["innercode", "enddate", "reporttype", "itemcode"],
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "us_fin_derived": {
+        "desc": "美股衍生报表数据 (FS_USDerivedData, 竖表 + ServiceTypeCode 业务口径, 近5年)",
+        "type": "by_year",
+        "sql_fn": _sql_us_fin_derived,
+        "path": "us_eq_stock_fininfo/derived/{year}",
+        "chunksize": 300000,
+        # DDL: UNIQUE INDEX (INNERCODE, ENDDATE, REPORTTYPE, SERVICETYPECODE, ITEMCODE)
+        "merge_key": ["innercode", "enddate", "reporttype", "servicetypecode", "itemcode"],
+    },
+    "us_valuation_1d": {
+        "desc": "美股估值分析日指标 (FS_USDIndiForValue, 竖表 PE/PB/PS, 日频, 字典称2020起)",
+        "type": "by_year",
+        "sql_fn": _sql_us_valuation_1d,
+        "path": "us_eq_stock_valuation_1d/{year}",
+        "chunksize": 300000,
+        "merge_key": ["innercode", "tradingday", "itemcode"],
+    },
+    "us_section_info": {
+        "desc": "美股主营业务构成 (FS_USSectionInfo, 按地区/按业务, 近5年年报; ⚠️存在性待 probe 确认)",
+        "type": "by_year",
+        "sql_fn": _sql_us_section_info,
+        "path": "us_eq_stock_section_info/{year}",
+        "chunksize": 300000,
+        "merge_key": ["innercode", "enddate", "classification", "serialnumber"],
+    },
+    "us_item_code": {
+        "desc": "美股财务科目中文对照表 (US_ItemCode, 竖表科目字典; ⚠️字典标注未授权, 可能导出失败)",
+        "type": "snapshot",
+        "sql_fn": _sql_us_item_code,
+        "path": "us_eq_item_code/all",
+        "chunksize": 300000,
+    },
+    # -- 盈利预测 / 一致预期 (group 557, 3 表全对接; 日更新, 近2年历史+未来3年预测) --
+    "us_forecast_stat": {
+        "desc": "美股盈利预测统计 (US_EX_DataStock; ❌本聚源实例暂无此表, 2026-09-05 确认, 代码保留待回灌)",
+        "type": "by_year",
+        "sql_fn": _sql_us_forecast_stat,
+        "path": "us_eq_stock_forecast_stat/{year}",
+        "chunksize": 300000,
+        # 预测口径四维 (指标类型 x 报告期类型 x 预测报告期 x 时间跨度) 全部入键
+        "merge_key": ["innercode", "enddate", "indicatortype", "forecastyeartype",
+                      "forecastyear", "timespan", "statperiod"],
+        "since_col": "t.UpdateTime",
+    },
+    "us_analyst_rating": {
+        "desc": "美股分析师评级统计 (US_EX_Stock; ❌本聚源实例暂无此表, 2026-09-05 确认, 代码保留待回灌)",
+        "type": "by_year",
+        "sql_fn": _sql_us_analyst_rating,
+        "path": "us_eq_stock_analyst_rating/{year}",
+        "chunksize": 300000,
+        "merge_key": ["innercode", "enddate", "statperiod"],
+        "since_col": "t.UpdateTime",
+    },
+    "us_target_price": {
+        "desc": "美股目标价统计 (US_EX_TargetPrice; ❌本聚源实例暂无此表, 2026-09-05 确认, 代码保留待回灌)",
+        "type": "by_year",
+        "sql_fn": _sql_us_target_price,
+        "path": "us_eq_stock_analyst_target_price/{year}",
+        "chunksize": 300000,
+        "merge_key": ["innercode", "enddate", "statperiod", "currencycode"],
+        "since_col": "t.UpdateTime",
+    },
+    # -- 行业板块 (group 555, 2 表) --
+    "us_stock_concept": {
+        "desc": "美股概念板块划分 (US_ConceptComponent; 中概股/明星股 + **标普500/纳指100/道指/罗素1000 历史成分**)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_stock_concept,
+        "probe_fn": _probe_us_stock_concept,
+        "path": "us_eq_stock_concept/all",
+        "since_col": "cc.UpdateTime",
+        # 同一证券可多次进出同一板块, InDate 入键; 待 probe 核验
+        "merge_key": ["innercode", "conceptcode", "indate"],
+    },
+    "us_stock_industry": {
+        "desc": "美股公司行业划分 (US_ExgIndustry, FactSet 35 / SIC 36 两级行业, 公司维度)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_stock_industry,
+        "probe_fn": _probe_us_stock_industry,
+        "path": "us_eq_stock_industry/all",
+        "since_col": "ei.UpdateTime",
+        # 公司维度 (无 innercode); 同一标准下按发布日多版本, 待 probe 核验
+        "merge_key": ["companycode", "standard", "infopubldate", "industry"],
+    },
+    "us_share_stru": {
+        "desc": "美股股本结构变动 (US_ShareStru; 公司总股本/内部人持股/**自由流通股本** + 证券总股本, 字典 2011-05-13 起)",
+        "type": "by_year",
+        "sql_fn": _sql_us_share_stru,
+        "probe_fn": _probe_us_share_stru,
+        "path": "us_eq_stock_share_stru/{year}",
+        "chunksize": 500000,
+        # 主键 = DDL UNIQUE INDEX IX_US_SHARESTRU (INNERCODE, ENDDATE) (用户 2026-09-06 提供建表语句), 无需实测
+        "merge_key": ["innercode", "enddate"],
+        # 股本结构会被追溯修订, 增量按 UpdateTime 抓修订 (同 us_stock_adj_quote_1d 的理由)
+        "incr_pub_col": "ss.UpdateTime",
+    },
+    # -- 融资分红 (group 160, 2 表) --
+    "us_stock_dividend": {
+        "desc": "美股分红 (US_Dividend, 除息日/派息日/每股股息, 2015-03-26至今)",
+        "type": "snapshot",
+        "chunksize": 300000,
+        "sql_fn": _sql_us_stock_dividend,
+        "path": "us_eq_stock_dividend/all",
+        "since_col": "dv.UpdateTime",
+        # 同一除息日可有多笔派息 (常规+特别股息 / 分期派发), 窄键会误合并 —— 实测 6 列组合 0 重复
+        "merge_key": ["innercode", "bonustype", "exrightdate", "dirdecipubldate", "dividendps", "dividendpayabledate"],
+    },
+    "us_stock_ipo": {
+        "desc": "美股IPO发行与上市 (US_IPOIssue, 发行价/发行量/募资, 2006-07-11至今)",
+        "type": "snapshot",
+        "chunksize": 150000,
+        "sql_fn": _sql_us_stock_ipo,
+        "path": "us_eq_stock_ipo/all",
+        "since_col": "ip.UpdateTime",
+        "merge_key": ["innercode"],
+    },
+    # -- 公司行为 (group 4065, 1 表; 复权刚需, 与 US_Dividend 配套) --
+    "us_stock_cap_events": {
+        "desc": "美股资本事件 (US_CapEvents, 拆并股/送红股+调整因子, 2016-10-27至今)",
+        "type": "snapshot",
+        "chunksize": 150000,
+        "sql_fn": _sql_us_stock_cap_events,
+        "path": "us_eq_stock_cap_events/all",
+        "since_col": "ce.UpdateTime",
+        # 同一事件可有多次公告修订 (pubdate 不同, 除权日/调整因子相同) —— 实测 5 列组合 0 重复
+        "merge_key": ["innercode", "eventcode", "exdividate", "pubdate", "eventtype"],
     },
     "cm_fut_variety": {
         "desc": "商品期货品种规格 (Fut_FuturesContract, 国内五大交易所)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_cm_fut_variety,
         "path": "cn_cm_fut_variety/all",
     },
     "cm_fut_contract": {
         "desc": "商品期货合约基本信息 (Fut_ContractMain, 国内五大交易所, 真实合约)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_cm_fut_contract,
         "path": "cn_cm_fut_contract/all",
     },
     "cm_fut_quote_1d": {
         "desc": "商品期货全合约日行情 (Fut_DailyQuote, 国内五大交易所, 1992至今)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_cm_fut_quote_1d,
         "path": "cn_cm_fut_quote_1d/{year}",
     },
@@ -4215,6 +5578,7 @@ DATASETS = {
     "hk_stock_basic": {
         "desc": "港股基本信息 (HK_SecuMain + HK_StockArchives, 含公司概况)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_hk_stock_basic,
         "path": "hk_eq_stock_basicinfo/all",
     },
@@ -4228,6 +5592,7 @@ DATASETS = {
     "hk_adj_factor": {
         "desc": "港股复权因子 (HK_AdjustingFactor, 1999至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_hk_adj_factor,
         "path": "hk_eq_stock_adj_factor/all",
     },
@@ -4241,48 +5606,56 @@ DATASETS = {
     "hk_fin_index": {
         "desc": "港股财务指标 (HK_FinancialIndex, 51字段, 1998至今)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": _sql_hk_fin_index,
         "path": "hk_eq_stock_fininfo/fin_index/{year}",
     },
     "hk_bs": {
         "desc": "港股资产负债表-竖表 (HK_BalanceSheet, 1998至今)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_hk_fininfo_vertical("HK_BalanceSheet"),
         "path": "hk_eq_stock_fininfo/bs/{year}",
     },
     "hk_is": {
         "desc": "港股利润分配表-竖表 (HK_IncomeStatement, 1998至今)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_hk_fininfo_vertical("HK_IncomeStatement"),
         "path": "hk_eq_stock_fininfo/is/{year}",
     },
     "hk_cf": {
         "desc": "港股现金流量表-竖表 (HK_CashFlowStatement, 1998至今)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_hk_fininfo_vertical("HK_CashFlowStatement"),
         "path": "hk_eq_stock_fininfo/cf/{year}",
     },
     "hk_bs_gest": {
         "desc": "港股资产负债表-简表 (HK_BalanceSheetGEST, 跨准则统一, 1997至今)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_hk_fininfo_simplified("HK_BalanceSheetGEST"),
         "path": "hk_eq_stock_fininfo/bs_gest/{year}",
     },
     "hk_is_gest": {
         "desc": "港股利润分配表-简表 (HK_IncomeStatementGEST, 跨准则统一, 1997至今)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_hk_fininfo_simplified("HK_IncomeStatementGEST"),
         "path": "hk_eq_stock_fininfo/is_gest/{year}",
     },
     "hk_cf_st": {
         "desc": "港股现金流量表-简表 (HK_CashFlowStatementST, 跨准则统一, 1996至今)",
         "type": "by_year",
+        "chunksize": 50000,
         "sql_fn": lambda: _sql_hk_fininfo_simplified("HK_CashFlowStatementST"),
         "path": "hk_eq_stock_fininfo/cf_st/{year}",
     },
     "hk_index_basic": {
         "desc": "港股指数基本信息 (SecuMain + HK_SecuMain SecuCategory=4, LEFT JOIN LC_IndexBasicInfo; LC_IndexBasicInfo 不含港股, 主信息源是证券主表)",
         "type": "snapshot",
+        "chunksize": 150000,
         "sql_fn": _sql_hk_index_basic,
         "path": "hk_eq_index_basicinfo/all",
         "basicinfo": True,
@@ -4297,27 +5670,30 @@ DATASETS = {
     "hk_index_members": {
         "desc": "港股指数成分进出 (HK_IndexComponent, 1964-07-31至今, 进出记录格式)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_hk_index_members,
         "path": "hk_eq_index_members/all",
     },
     "hk_industry": {
         "desc": "港股行业分类 (HK_ExgIndustry + HK_IndustryCategory, Standard=100 恒生分类, 含时点 ExcuteDate/CancelDate, 1980至今)",
         "type": "snapshot",
+        "chunksize": 300000,
         "sql_fn": _sql_hk_industry,
         "path": "hk_eq_stock_industry/all",
     },
     "hk_stock_dividend": {
         "desc": "港股分红方案明细 (HK_Dividend, 1999至今, 含 CashDividendPSHKD 普通现金/SpecialDividendPSHKD 特别股息分别字段, 用于识别一次性伪高股息陷阱)",
         "type": "snapshot",
+        "chunksize": 150000,
         "sql_fn": _sql_hk_stock_dividend,
         "path": "hk_eq_stock_dividend/all",
     },
     "cm_opt_iv": {
         "desc": "商品期权隐含波动率 (Opt_DailyQuote + Opt_OptionContract, 全品种, 2017至今)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_cm_opt_iv,
         "path": "cn_cm_opt_iv/{year}",
-        "year_start": 2017,
     },
     # ── 龙虎榜 + 大宗交易 + 指数资金流 (multidim_timing 策略 批2) ──
     "stock_capflow_1d": {
@@ -4328,38 +5704,36 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_stock_capflow_1d,
         "path": "cn_eq_stock_capflow_1d/{year}",
-        "year_start": 2009,
         "chunksize": 500000,
     },
     "idx_capflow": {
         "desc": "指数资金流动 (Index_CapitalFlow, 沪深300/500/1000/全指, 日频, 2010至今)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_idx_capflow,
         "path": "cn_eq_index_capflow_1d/{year}",
-        "year_start": 2010,
     },
     "margin_stat_1d": {
         "desc": "融资融券市场日度汇总 (MT_TradingStat, 全市场日度, 2010-03-31至今)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_margin_stat_1d,
         "path": "cn_eq_stock_margin_stat_1d/{year}",
-        "year_start": 2010,
     },
     "toplist_1d": {
         "desc": "龙虎榜营业部明细 (LC_7PercentChange, A股全市场, 日频, 1997至今)",
         "type": "by_year",
         "sql_fn": _sql_toplist_1d,
         "path": "cn_eq_stock_toplist_1d/{year}",
-        "year_start": 1997,
         "chunksize": 500000,
     },
     # stib_toplist_1d: 已合入 toplist_1d (LEFT JOIN LC_STIBOpTradInfo 增量字段)
     "blocktrade_1d": {
         "desc": "大宗交易成交明细 (LC_BlockTrading, A股全市场, 日频, 2002至今)",
         "type": "by_year",
+        "chunksize": 300000,
         "sql_fn": _sql_blocktrade_1d,
         "path": "cn_eq_stock_blocktrade_1d/{year}",
-        "year_start": 2002,
     },
     # NOTE: toplist_attach (CS_StockFluctuAttach) PENDING — 表名未在 gild 字典 API 中定位
     # 需在聚源 Oracle 环境执行 ALL_TAB_COMMENTS 查询后补充
@@ -4372,7 +5746,6 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_eq_opt_quote_1d,
         "path": "cn_eq_opt_quote_1d/{year}",
-        "year_start": 2015,
         "chunksize": 500000,
     },
     "eq_opt_greeks_1d": {
@@ -4380,7 +5753,6 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_eq_opt_greeks_1d,
         "path": "cn_eq_opt_greeks_1d/{year}",
-        "year_start": 2015,
         "chunksize": 500000,
     },
     "eq_fut_quote_1d": {
@@ -4388,7 +5760,6 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_eq_fut_quote_1d,
         "path": "cn_eq_fut_quote_1d/{year}",
-        "year_start": 2010,
         "chunksize": 200000,
     },
     "eq_fut_member_rank": {
@@ -4396,7 +5767,6 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_eq_fut_member_rank,
         "path": "cn_eq_fut_member_rank/{year}",
-        "year_start": 2010,
         "chunksize": 200000,
     },
     # ── 可转债 (SpecialTradingLayer ConvBondPreConvHandler 数据源) ──
@@ -4406,6 +5776,7 @@ DATASETS = {
             "含到期日/转股期/最新转股价, 全量快照, 1991至今)"
         ),
         "type": "snapshot",
+        "chunksize": 150000,
         "sql_fn": _sql_bond_convert_basic,
         "path": "cn_bond_convert/all",
     },
@@ -4419,7 +5790,6 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_bond_exchange_quote_1d,
         "path": "cn_bond_quote_1d/{year}",
-        "year_start": 1996,
         "chunksize": 500000,
     },
     "bond_convert_quote_1d": {
@@ -4431,7 +5801,6 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_bond_convert_quote_1d,
         "path": "cn_bond_convert_quote_1d/{year}",
-        "year_start": 1993,
         "chunksize": 300000,
     },
     "bond_ib_deriv_1d": {
@@ -4444,7 +5813,6 @@ DATASETS = {
         "type": "by_year",
         "sql_fn": _sql_bond_ib_deriv_1d,
         "path": "cn_bond_ib_deriv_1d/{year}",
-        "year_start": 1990,
         "chunksize": 500000,
     },
     # ── 主营业务构成 (global_pricing_power_v2 策略 — 按地区海外收入) ───────────
@@ -4458,7 +5826,6 @@ DATASETS = {
         "sql_fn": _sql_main_oper_income,
         "stib_sql_fn": _sql_stib_main_oper_income,
         "path": "cn_eq_stock_main_oper_income/{year}",
-        "year_start": 1998,
         "chunksize": 200000,
         "incr_pub_col": "t.InfoPublDate",
     },
@@ -4552,6 +5919,25 @@ def export_snapshot(engine, name, dataset, staging, dry_run=False):
 
     print(f"  查询中...", end="", flush=True)
     t0 = time.time()
+    chunksize = dataset.get("chunksize")
+
+    # 大表流式读写: 内存占用 ≈ 1 chunk, 且对 Oracle 侧分批取数, 不会一次性拉满带宽。
+    # 无 stib 合并需求时才走此路 (STIB 需 read-back concat, 见下方非流式分支)。
+    if chunksize and not dataset.get("stib_sql_fn"):
+        try:
+            rows = _save_parquet_chunked(engine, sql, None, dataset, out_path, chunksize)
+        except Exception as e:
+            print(f" 失败: {e}")
+            return []
+        print(f" {rows:,} 行 ({time.time()-t0:.1f}s)")
+        if rows == 0:
+            print(f"  WARNING: 无数据，跳过")
+            out_path.unlink(missing_ok=True)
+            return []
+        size_mb = out_path.stat().st_size / 1024 / 1024
+        print(f"  → {rel_path} ({size_mb:.1f} MB)")
+        return [(rel_path, rows)]
+
     try:
         df = pd.read_sql(sql, engine)
     except Exception as e:
@@ -4662,16 +6048,47 @@ def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
     return total_rows
 
 
-def export_by_year(engine, name, dataset, staging, year_start, year_end, dry_run=False):
+def _probe_min_year(engine, sql_template):
+    """查主表日期列的真实最小年份 —— year_start 不靠猜, 去库里问。
+
+    从 SQL 的 `EXTRACT(YEAR FROM <alias>.<col>) = :year` 反解出别名与列, 再从
+    FROM/JOIN 子句找该别名对应的表, 跑一次 `SELECT MIN(col) FROM table`。
+    失败 (表不存在 / 解析不出 / 无权限) 一律返回 None 由调用方回退到声明值, 不阻断导出。
+    """
+    m = re.search(r"EXTRACT\(YEAR FROM ([\w.]+)\)\s*=\s*:year", sql_template)
+    if not m or "." not in m.group(1):
+        return None
+    alias, col = m.group(1).split(".", 1)
+    tm = re.search(rf"(?:FROM|JOIN)\s+([\w.]+)\s+{re.escape(alias)}\b", sql_template)
+    if not tm:
+        return None
+    table = tm.group(1)
+    try:
+        with engine.connect() as conn:
+            v = conn.execute(text(f"SELECT MIN({col}) FROM {table}")).scalar()
+        return v.year if v is not None else None
+    except Exception:
+        return None
+
+
+def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
     sql_template = dataset["sql_fn"]()
     chunksize = dataset.get("chunksize")
     results = []
 
     if dry_run:
+        print(f"  年份范围: [库实测起点 - {year_end}]")
         print(f"  [DRY-RUN] SQL (per year):\n{sql_template[:500]}...")
         return [(dataset["path"].format(year="YYYY") + ".parquet", 0)]
 
-    print(f"  年份范围: [{year_start}-{year_end}]")
+    # ★ 起点唯一合法来源 = 去库里实测。没有 year_start 配置项, 不猜、不用默认值 ——
+    #   任何猜测都会造成静默截断 (2026-09-06 用户裁定)。探测不出来就跳过该数据集。
+    year_start = _probe_min_year(engine, sql_template)
+    if year_start is None:
+        print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在 / SQL 解析不出年份列 / 无权限)。"
+              f"不猜起点以免静默截断 —— 请检查该数据集的表可用性。")
+        return []
+    print(f"  年份范围: [{year_start}-{year_end}]  (起点由库实测)")
     empty_streak = 0
     for year in range(year_start, year_end + 1):
         rel_path = dataset["path"].format(year=year) + ".parquet"
@@ -4897,6 +6314,42 @@ def package_and_split(staging, output, max_bytes):
 
 
 # =============================================================================
+# 口径探测 (--probe)
+# =============================================================================
+def run_probe(engine, targets, dry_run=False):
+    """执行数据集声明的 probe_fn 探测 SQL, 结果直接打印 stdout —— 不落 parquet, 不分片。
+
+    用途: 数据字典未收录 / 口径不明的新表, 在正式全量导出前把取值域、时间覆盖、
+    行数量级摸清。结果是几十行文本, 用户直接从终端复制回 AQH, 省掉一整轮邮件搬运。
+    """
+    probed = 0
+    for key in targets:
+        ds = DATASETS[key]
+        probe_fn = ds.get("probe_fn")
+        if not probe_fn:
+            continue
+        probed += 1
+        for title, sql in probe_fn():
+            print(f"\n{'=' * 70}")
+            print(f"[{key}] {title}")
+            print("=" * 70)
+            if dry_run:
+                print(sql.strip())
+                continue
+            t0 = time.time()
+            try:
+                df = pd.read_sql(text(sql), engine)
+            except Exception as e:
+                print(f"  FAILED: {type(e).__name__}: {e}")
+                continue
+            print(df.to_string(max_rows=300, index=False))
+            print(f"  ({len(df)} 行, {time.time() - t0:.1f}s)")
+    if probed == 0:
+        print("\n无可探测数据集 (目标数据集均未声明 probe_fn)")
+        print("可探测: " + ", ".join(k for k, d in DATASETS.items() if d.get("probe_fn")))
+
+
+# =============================================================================
 # 主流程
 # =============================================================================
 def main():
@@ -4905,9 +6358,11 @@ def main():
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
-    parser.add_argument("--year-start", type=int, default=YEAR_START)
     parser.add_argument("--year-end", type=int, default=YEAR_END)
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL")
+    parser.add_argument("--probe", action="store_true",
+                        help="口径探测: 跑数据集的 probe_fn 并把结果打印到终端 (不落盘/不分片), "
+                             "用于字典未收录的新表在全量导出前摸清取值域与体积")
     parser.add_argument("--incremental", "-i", type=int, nargs="?", const=10,
                         default=None, metavar="DAYS",
                         help="增量模式: 仅导出最近 N 天 (默认 10)")
@@ -4932,6 +6387,17 @@ def main():
     if args.exclude:
         targets = [k for k in targets if k not in args.exclude]
 
+    if args.probe:
+        probe_engine = None
+        if not args.dry_run:
+            probe_engine = create_engine(
+                resolve_conn_str(args.conn_str, args.config), pool_size=1)
+            with probe_engine.connect() as conn:
+                conn.execute(text("SELECT 1 FROM DUAL"))
+            print("[Oracle] 已连接 (探测模式: 只读查询, 不写 staging)")
+        run_probe(probe_engine, targets, dry_run=args.dry_run)
+        return
+
     max_bytes = args.max_mb * 1024 * 1024
 
     is_incr = args.incremental is not None
@@ -4941,7 +6407,7 @@ def main():
     if is_incr:
         print(f"  模式: 增量 (最近 {args.incremental} 天)")
     else:
-        print(f"  年份: {args.year_start}-{args.year_end}")
+        print(f"  年份: 起点由库实测 (无 year_start 配置) - {args.year_end}")
     print(f"  分片: {args.max_mb} MB")
     print("=" * 60)
 
@@ -4977,9 +6443,8 @@ def main():
             elif ds["type"] == "snapshot":
                 results = export_snapshot(engine, key, ds, STAGING_DIR, args.dry_run)
             elif ds["type"] == "by_year":
-                ys = max(args.year_start, ds.get("year_start", args.year_start))
                 results = export_by_year(engine, key, ds, STAGING_DIR,
-                                         ys, args.year_end, args.dry_run)
+                                         args.year_end, args.dry_run)
             else:
                 continue
             all_results.extend(results)

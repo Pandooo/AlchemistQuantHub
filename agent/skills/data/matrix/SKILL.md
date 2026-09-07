@@ -110,6 +110,8 @@ class DividendEventMatrix(BaseMatrix):
 - factor score cache 不属于 matrix, 不进入 `MatrixAdapter` / `MatrixBuilder`; 它由 cache/factor 层单独治理。
 - raw 不可被 factor/strategy/web 直接消费; raw 只能作为 MatrixBuilder 的输入 (factor matrix 的输入是其他 base matrix, 间接依赖 raw)。
 - 删除 base matrix 默认要求 metadata 标 deprecated; 否则必须显式 `--allow-active`。
+- **★ 物理形态是目录, 不是单文件** (2026-07-07 目录式单日存储改造起, 全池 741/741 皆为目录形态): `.data/matrix/<name>/` 内是按年/日分块的 parquet, 同级另有 `<name>.md` 边车。**任何按 `<name>.parquet` 判存在性、拷贝或 rsync include 的代码都会静默失效** —— 判存在须同时接受 `(layer_dir / name).is_dir()`, 传输须显式 include `<name>/` 与 `<name>/**`。
+  2026-09-03 实测同一家族三处 bug, 症状都是"看起来成功、实际什么都没做": ① `quant_core/factor/dep_scan.py` 的 AST 字符串常量分支要求 `<name>.parquet` 存在, 对每个 matrix 都判 False → **整条分支是死代码**, 只以模块级字符串常量出现的 matrix 完全进不了依赖集; ② 同文件 `resolve_data_deps` 同因无法解析目录形态, 使 `pack.py analyze` 报 "Matrix 数据依赖: 0 MB"; ③ featurize `sync.py data-align` 的存在性判定与 rsync include 均只给扁平名, 结果**只把 .md 边车传到远端却打印"对齐完成"**。
 
 ## 3. 内部路由
 
@@ -236,6 +238,7 @@ matrix_contract 表 (统一状态库)
 
 - 禁止绕过注册层手写 matrix 构建脚本 (contract 缺失 → 先补 `.data/matrix_registry/` 分片, 否则池侧无法回放)
 
+- 禁止以 `<name>.parquet` 是否存在作为 matrix 存在性判据 (见 §2 目录形态; 已致三处静默失效)。
 - 禁止脚本直接 `pd.read_parquet(".data/matrix/...")` 作为消费路径。
 - 禁止脚本直接 `df.to_parquet(".data/matrix/...")` 写基础 matrix。
 - 禁止把 factor score cache 接到 MatrixAdapter/MatrixBuilder。
