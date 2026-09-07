@@ -1,5 +1,11 @@
 # 指数相关表映射
 
+> ⚠️ **美股指数成分不在本文档覆盖的表里** (2026-09-04 查证) —— `LC_IndexComponent` /
+> `LC_IndexComponentsWeight` 实测只含 A 股 (stockexchange 仅 SZ/SH; 权重表里的 `OTHER` 是北交所
+> 920xxx 不是美股)。标普500 / 纳斯达克100 / 道琼斯 / 罗素1000 的历史成分在美股库的**概念板块表**
+> `US_ConceptComponent` (ConceptCode 101-104, 带 InDate/OutDate 进出历史), 见
+> [[tables_us_stock|美股表映射]] 的硬约束第 4 条与行业板块章节。
+
 ## 1. 基本信息
 
 ### LC_IndexBasicInfo — 指数基本情况

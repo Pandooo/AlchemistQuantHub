@@ -64,7 +64,7 @@ if "factor_r1" not in sys.modules:
 import factor_r1 as FM  # noqa: E402, N812
 
 PATH_NAME = "weekly"
-ROUND_NAME = "r3"
+ROUND_NAME = "r4"   # SPEC 0.5.0: 流动性域新 round; r3 (0.4.x 宽域) 冻结只读
 VARIANT = FM.PATH_VARIANTS[PATH_NAME]
 LOOKBACK, SEQUENCE_STEPS, GROUP_SIZE = FM.feature_geometry(PATH_NAME)
 ROUND_DIR = Path(os.environ.get("AQH_FACTOR_ROUND_DIR") or (RESEARCH_DIR / "rounds" / ROUND_NAME))
@@ -239,8 +239,8 @@ PREFLIGHT_THROUGH = pd.Timestamp("2026-08-25")
 # SPEC 0.3.36: 基线 universe 由"清洗价格全集"收窄为可建模池 (身份轴无条件生效),
 # pack 内容与 provenance 结构随之改变 -> 升 10, 拒绝旧口径 pack/checkpoint 被静默复用。
 # MARKET_CAP_* 维持 9: 该分支本就走身份轴, universe 与 payload 结构均未变。
-BASE_PACK_SCHEMA_VERSION = 11        # 0.3.38: universe 改 matrix 池投影
-BASE_CHECKPOINT_SCHEMA_VERSION = 11  # 0.3.38: 同上
+BASE_PACK_SCHEMA_VERSION = 12        # 0.5.0: universe 改流动性域 (0.3.38: 11 matrix 池投影)
+BASE_CHECKPOINT_SCHEMA_VERSION = 12  # 0.5.0: 同上
 MARKET_CAP_PACK_SCHEMA_VERSION = 9
 MARKET_CAP_CHECKPOINT_SCHEMA_VERSION = 9
 PACK_SCHEMA_VERSION = BASE_PACK_SCHEMA_VERSION
@@ -269,8 +269,23 @@ ELIGIBILITY_POLICY = (
 # SPEC 0.3.36: 全局唯一 universe —— 用户 2026-09-03 裁定"全局的 universe 有且只有
 # 可建模池的规模"。对所有候选 (含无 ablation 的基线完整链) 无条件生效。
 UNIVERSE_POLICY = {
-    "id": "primary_common_non_adr_clean_with_identity_interval_non_pit_v0336",
-    "primary_common_matrix": FM.MX_PRIMARY_COMMON_NON_ADR,
+    # SPEC 0.4.0: gild chain 轴。普通股判据 (secucategory==74 普通股 ∩
+    # secumarket∈{76 AMEX, 77 NASDAQ, 78 NYSE}) 已内化进 matrix 构建, 无独立身份轴表;
+    # OTC(460) 与其余美国交易所(Arca/BZX/BATS/IEX) 均在域外。
+    # SPEC 0.5.0: 在可建模池 ∩ 活跃区间之上再施加**逐日 PIT 流动性域**
+    #   domain(t,i) = identity_support(t,i) ∧ [ADV252(t,i) ≥ adv_min_usd ∨ pct_desc(t,i) ≤ adv_top_fraction]
+    "id": "gild_chain_common_main_board_adv252_1m_or_top80_pit_v0500",
+    "primary_common_rule": "gild.secucategory==74 & secumarket in {76,77,78}",
+    "modelable_matrix": FM.MX_IS_MODELABLE,
+    "liquidity_matrix": FM.MX_ADV,
+    "liquidity_rule": "adv252 >= adv_min_usd OR pct_desc(adv252 | identity_support) <= adv_top_fraction",
+    "adv_window_sessions": FM.ADV_WINDOW_SESSIONS,
+    "adv_min_periods": FM.ADV_MIN_PERIODS,
+    "adv_min_usd": FM.ADV_MIN_USD,
+    "adv_top_fraction": FM.ADV_TOP_FRACTION,
+    "liquidity_point_in_time": True,
+    "liquidity_applies_to": "label_rank, knn_gate, scaler_fit, feature_eligibility, base_train_mask",
+    "price_fields_masked_by_liquidity": False,
     "listed_matrix": FM.MX_SECURITY_LISTED,
     "delisted_matrix": FM.MX_SECURITY_DELISTED,
     "unknown_identity": "exclude",
@@ -280,8 +295,9 @@ UNIVERSE_POLICY = {
     "research_only": True,
 }
 MARKET_CAP_UNIVERSE_POLICY = {
+    # (0.4.0: 市值候选自 0.3.35 起已退役, 本 policy 仅为兼容旧产物 provenance 保留)
     "id": "current_common_non_adr_with_identity_interval_non_pit_v0329",
-    "primary_common_matrix": FM.MX_PRIMARY_COMMON_NON_ADR,
+    "primary_common_rule": "RETIRED_FMP_IDENTITY_AXIS",
     "listed_matrix": FM.MX_SECURITY_LISTED,
     "delisted_matrix": FM.MX_SECURITY_DELISTED,
     "unknown_identity": "exclude",
@@ -329,8 +345,11 @@ def configure_runtime(
     global PACK_SCHEMA_VERSION, CHECKPOINT_SCHEMA_VERSION
     if path not in FM.PATH_VARIANTS:
         raise ValueError(f"US r3 path must be daily/weekly, got {path!r}")
-    if round_name != "r3":
-        raise ValueError(f"US 0.3.29 requires fresh rounds/r3, got {round_name!r}")
+    if round_name != "r4":
+        raise ValueError(
+            f"US 0.5.0 (流动性域) requires rounds/r4, got {round_name!r}; "
+            "r3 是 0.4.x 宽域 round, 其 pack/checkpoint 与本代码的 universe 合约不同, 冻结只读"
+        )
     if (
         head_ablation is not None
         and head_ablation not in DIAGNOSTIC_EXPERIMENT_CONFIGS
@@ -644,6 +663,7 @@ def _pack_content_sha256(payload: dict) -> str:
         payload["universe_policy"], sort_keys=True, separators=(",", ":")
     ).encode("utf-8"))
     keys.append("identity_support")
+    keys.append("liquidity_support")   # SPEC 0.5.0: 流动性域掩码进内容摘要
     if _is_market_cap_early_stop_experiment():
         digest.update(json.dumps(
             payload["market_cap_weighting"], sort_keys=True, separators=(",", ":")
@@ -715,17 +735,25 @@ def _matrix_storage_bounds(matrix_root: Path, name: str) -> tuple[
 
 
 def _preflight_matrix_names() -> tuple[tuple[str, ...], tuple[str, ...]]:
-    dynamic = list(DYNAMIC_MATRIX_NAMES)
-    # SPEC 0.3.36: 身份三矩阵是全局 universe 的事实源, 对所有候选生效 ->
-    # 无条件进数据门。旧版只在市值候选下检查, 基线缺矩阵要到 build-pack 才炸。
+    # SPEC 0.3.36: 身份矩阵是全局 universe 的事实源, 对所有候选生效 -> 无条件进数据门。
+    # SPEC 0.4.0: gild 的 ipo/delist 是**逐日 OTV**(链级端点投影到每个 bar), 不再是
+    # FMP 时代的静态快照表, 故移入 dynamic 一并做覆盖期检查; 身份轴 matrix
+    # (MX_PRIMARY_COMMON_NON_ADR) 已无对应 gild 产出 —— 普通股判据
+    # (secucategory==74 ∩ secumarket∈{76,77,78}) 内化进 matrix 构建, 不再单独出表。
+    dynamic = list(DYNAMIC_MATRIX_NAMES) + [FM.MX_IS_ACTIVE, FM.MX_ADV]   # 0.5.0: ADV252 进数据门
     static: list[str] = [
-        FM.MX_PRIMARY_COMMON_NON_ADR,
+        FM.MX_IS_MODELABLE,
         FM.MX_SECURITY_LISTED,
         FM.MX_SECURITY_DELISTED,
     ]
     if _is_market_cap_early_stop_experiment():
         dynamic.append(FM.MX_MARKET_CAP_REPAIRED)
         dynamic.append(FM.MX_NOMINAL_CLOSE)   # SPEC 0.3.32 §S2 价格门
+    if any(name is None for name in dynamic + static):
+        raise ValueError(
+            "preflight 清单含 None —— 说明引用了 0.4.0 已退役的 FMP 常量; "
+            "身份轴与市值在 gild 下无对应产出, 不得放进数据门"
+        )
     return tuple(dynamic), tuple(static)
 
 
@@ -867,8 +895,10 @@ def _common_stock_symbol_axis(
     if off_pool:
         # 数据列本应已是池层产出 (columns == 池), 出现池外列说明消费了中间层 matrix
         _log(
-            f"SPEC 0.3.38 警告: 输入含 {len(off_pool)} 个池外 symbol, "
-            f"应确认已消费 *_mdl_* 池层而非 *_clean_* 中间层; 样例={off_pool[:10]}"
+            f"SPEC 0.4.0: 输入含 {len(off_pool)} 个池外 chain (预期约 2,239) —— "
+            f"gild 价格 matrix 覆盖全部 9,574 条链, 池 (7,335) 在此处投影, "
+            f"差额是无 adj_factor 覆盖的链 (多为 2019 年前退市) 加 100 条缺陷链; "
+            f"样例={off_pool[:10]}"
         )
     return selected, audit
 
@@ -908,6 +938,64 @@ def _current_identity_support(
             f"{FM.MX_IS_ACTIVE} 缺 {len(missing_cols)} 个 symbol 列 "
             f"(样例 {missing_cols[:10]}); 股票轴与池层不一致"
         )
+    return support.astype(bool), audit
+
+
+def _liquidity_domain_support(
+    dates: pd.DatetimeIndex, symbols: list[str], identity_support: np.ndarray,
+) -> tuple[np.ndarray, dict[str, object]]:
+    """SPEC 0.5.0 流动性域 (用户 2026-09-06 两次裁定), 逐日 PIT:
+
+        domain(t,i) = identity_support(t,i) ∧ [ADV252(t,i) ≥ ADV_MIN_USD ∨ pct_desc(t,i) ≤ ADV_TOP_FRACTION]
+
+    ADV252 来自 matrix `gild_us_eq_stock_1d_adv252` (过去 252 日名义 close × volume 均值, ≥63 有效日);
+    分位在**当日 identity_support 内**按 ADV252 降序计算 (1/n 为最流动)。绝对子句与相对子句取并 ——
+    绝对门槛跨年代不等价 (2005 年 ≥$1M 只有 1,657 只), 相对子句让早年不被过度收窄。
+    返回的 support 已与 identity_support 取交。
+    """
+    frame = _load_wide(FM.MX_ADV)
+    missing_cols = [s for s in symbols if s not in frame.columns]
+    if missing_cols:
+        raise ValueError(
+            f"{FM.MX_ADV} 缺 {len(missing_cols)} 个 symbol 列 (样例 {missing_cols[:10]}); "
+            "股票轴与流动性 matrix 不一致"
+        )
+    adv = frame.reindex(index=dates, columns=symbols).to_numpy(dtype=np.float64)
+    identity_support = np.asarray(identity_support, dtype=bool)
+    valid = identity_support & np.isfinite(adv) & (adv > 0)
+    adv = np.where(valid, adv, np.nan)
+    total, count = adv.shape
+    abs_ok = valid & (adv >= FM.ADV_MIN_USD)
+    # 降序名次: NaN 用 -inf 沉底, 名次 1 = 当日最流动
+    order = np.argsort(-np.nan_to_num(adv, nan=-np.inf), axis=1, kind="stable")
+    ranks = np.empty((total, count), dtype=np.int64)
+    ranks[np.arange(total)[:, None], order] = np.arange(1, count + 1)[None, :]
+    n_valid = valid.sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        pct = ranks / np.maximum(n_valid, 1)[:, None]
+    rel_ok = valid & (pct <= FM.ADV_TOP_FRACTION)
+    support = abs_ok | rel_ok
+    members = support.sum(axis=1)
+    years = pd.DatetimeIndex(dates).year
+    per_year = {
+        int(y): int(np.median(members[years == y])) for y in np.unique(years)
+    }
+    audit = {
+        "liquidity_matrix": FM.MX_ADV,
+        "rule": "adv252 >= adv_min_usd OR pct_desc <= adv_top_fraction (within identity_support)",
+        "adv_min_usd": FM.ADV_MIN_USD,
+        "adv_top_fraction": FM.ADV_TOP_FRACTION,
+        "identity_stock_days": int(identity_support.sum()),
+        "adv_finite_stock_days": int(valid.sum()),
+        "domain_stock_days": int(support.sum()),
+        "abs_clause_stock_days": int(abs_ok.sum()),
+        "rel_clause_stock_days": int(rel_ok.sum()),
+        "abs_only_stock_days": int((abs_ok & ~rel_ok).sum()),
+        "rel_only_stock_days": int((rel_ok & ~abs_ok).sum()),
+        "members_per_day_median_by_year": per_year,
+        "members_per_day_min": int(members[LOOKBACK:].min()) if total > LOOKBACK else int(members.min()),
+        "point_in_time": True,
+    }
     return support.astype(bool), audit
 
 
@@ -1137,6 +1225,15 @@ def cmd_build_pack(args) -> int:
         f"SPEC 0.3.38 universe (matrix 池投影): {universe_audit}; "
         f"interval={identity_interval_audit}"
     )
+    # SPEC 0.5.0: 逐日 PIT 流动性域。**不置空价格字段** (刚进域的标的特征窗仍完整),
+    # 只收窄标签排名 / KNN 门 / scaler 样本 / eligibility / train mask。
+    liquidity_support, liquidity_audit = _liquidity_domain_support(
+        dates, symbols, identity_support
+    )
+    domain_support = identity_support & liquidity_support
+    if int(domain_support[LOOKBACK:].sum(axis=1).min()) < FM.MIN_CROSS_SECTION:
+        raise ValueError(f"流动性域逐日截面过小: {liquidity_audit}")
+    _log(f"SPEC 0.5.0 liquidity domain: {liquidity_audit}")
     market_cap_arr: np.ndarray | None = None
     if _is_market_cap_early_stop_experiment():
         market_cap_arr = aligned(_load_wide(FM.MX_MARKET_CAP_REPAIRED))
@@ -1159,6 +1256,9 @@ def cmd_build_pack(args) -> int:
 
     fwd_short = _forward_returns(close_arr, FM.SHORT_HORIZON)
     fwd_long = _forward_returns(close_arr, FM.LONG_HORIZON)
+    # SPEC 0.5.0: 标签只在域内截面排名 —— 域外 fwd 置 NaN, rank_cdf 的 n 即域内名数
+    fwd_short[~domain_support] = np.nan
+    fwd_long[~domain_support] = np.nan
     y_mse = FM.rank_cdf(fwd_short)
     y_rsq = FM.rank_cdf(fwd_long)
     # SPEC 0.3.34: 早停标签改 rank_cdf(fwd_long), 与训练损失同口径; 单点对 SST 的贡献
@@ -1170,7 +1270,7 @@ def cmd_build_pack(args) -> int:
 
     dates_np = dates.to_numpy(dtype="datetime64[ns]")
     feature_eligibility = _server_feat_day_availability(fields, dates_np)
-    feature_eligibility &= identity_support
+    feature_eligibility &= domain_support   # 0.5.0: serving 只给域内出分; KNN 同伴也只在域内找
     base_train_mask = _server_knn240_availability(
         close_arr,
         fwd_short,
@@ -1178,15 +1278,19 @@ def cmd_build_pack(args) -> int:
         device_name=args.knn_device,
         allow_cpu_large=args.allow_cpu_knn,
     )
-    base_train_mask &= identity_support
+    base_train_mask &= domain_support
 
     _log(
         f"fit {PATH_NAME} scaler: lookback={LOOKBACK}, "
-        f"anchor<{FM.REF_END}, three streaming passes"
+        f"anchor<{FM.REF_END}, three streaming passes (0.5.0: 只用域内 stock-day)"
     )
+    # 0.5.0: scaler 样本 = 域内 stock-day。week_norm_stats_full 以候选日 close 有限为准入
+    # (ok &= isfinite(c)), 故只需把域外 close 置 NaN, 特征窗本身不动。
+    scaler_close = close_arr.astype(np.float32).copy()
+    scaler_close[~domain_support] = np.nan
     scaler = FM.feature_norm_stats_full(
         fields,
-        close_arr.astype(np.float32),
+        scaler_close,
         dates_np,
         path=PATH_NAME,
         lookback=LOOKBACK,
@@ -1224,8 +1328,9 @@ def cmd_build_pack(args) -> int:
         "provenance": {
             "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "recipe": (
-                f"US ABCM 0.3.29 {PATH_NAME} lookback={LOOKBACK}: "
+                f"US ABCM 0.5.0 {PATH_NAME} lookback={LOOKBACK}: "
                 "[open,high,low,close,volume,direct_ohlc4]; "
+                "liquidity domain adv252>=1e6 OR top80% (PIT) on labels/knn/scaler/eligibility; "
                 "rank_cdf(10/20); KNN240 train gate; label-free serving gate; "
                 f"scaler_anchor<{FM.REF_END}; "
                 f"research_excluded_symbols={list(FM.RESEARCH_EXCLUDED_SYMBOLS)}; "
@@ -1236,6 +1341,7 @@ def cmd_build_pack(args) -> int:
             "source_excluded_symbols_observed": list(excluded_observed),
             "universe_audit": universe_audit,
             "identity_interval_audit": identity_interval_audit,
+            "liquidity_audit": liquidity_audit,
             "derived_fields": {
                 "ohlc4": "(open+high+low+close)/4",
             },
@@ -1245,14 +1351,19 @@ def cmd_build_pack(args) -> int:
     }
     # SPEC 0.3.36: 身份三矩阵与 universe 口径进入**所有** pack 的溯源, 使 pack 能自证
     # 其 universe; 旧版只有市值候选写这些字段, 基线 pack 无从判断跑的是哪个 universe。
+    # SPEC 0.4.0: 身份轴 matrix 已无对应 gild 产出 (普通股判据内化进 matrix 构建),
+    # 改写入池标志与逐日掩码 —— pack 仍能自证其 universe。
     physical_matrices.extend((
-        FM.MX_PRIMARY_COMMON_NON_ADR,
+        FM.MX_IS_MODELABLE,
+        FM.MX_IS_ACTIVE,
         FM.MX_SECURITY_LISTED,
         FM.MX_SECURITY_DELISTED,
+        FM.MX_ADV,
     ))
     payload["provenance"]["matrices"] = physical_matrices
     payload.update({
         "identity_support": identity_support.astype(bool),
+        "liquidity_support": liquidity_support.astype(bool),   # 0.5.0
         "universe_policy": UNIVERSE_POLICY,
     })
     if _is_market_cap_early_stop_experiment():
@@ -1288,6 +1399,7 @@ def load_pack() -> dict:
         "feature_eligibility", "scaler", "code_sha256", "pack_sha256",
     }
     required.update({"identity_support", "universe_policy"})  # SPEC 0.3.36 全局 universe
+    required.add("liquidity_support")   # SPEC 0.5.0 流动性域
     if _is_market_cap_early_stop_experiment():
         required.update({"market_cap", "market_cap_weighting"})
     missing = required - set(pack)
@@ -1376,6 +1488,16 @@ def load_pack() -> dict:
         raise ValueError("feature_eligibility escapes identity_support")
     if np.any(np.asarray(pack["base_train_mask"]) & ~support):
         raise ValueError("base_train_mask escapes identity_support")
+    # SPEC 0.5.0: 流动性域掩码同样无条件校验
+    liquidity = np.asarray(pack["liquidity_support"])
+    if liquidity.shape != shape or liquidity.dtype != np.bool_:
+        raise ValueError("pack liquidity_support shape/dtype mismatch")
+    if np.any(liquidity & ~support):
+        raise ValueError("liquidity_support escapes identity_support")
+    if np.any(np.asarray(pack["feature_eligibility"]) & ~liquidity):
+        raise ValueError("feature_eligibility escapes liquidity_support")
+    if np.any(np.asarray(pack["base_train_mask"]) & ~liquidity):
+        raise ValueError("base_train_mask escapes liquidity_support")
     if _is_market_cap_early_stop_experiment():
         cap = np.asarray(pack["market_cap"])
         if cap.shape != shape or np.isinf(cap).any():
@@ -1412,6 +1534,11 @@ def cmd_verify_pack(args) -> int:
             "identity_interval_audit", {}
         ),
         "identity_supported_stock_days": int(support.sum()),
+        # SPEC 0.5.0
+        "liquidity_audit": pack["provenance"].get("liquidity_audit", {}),
+        "liquidity_supported_stock_days": int(
+            np.asarray(pack["liquidity_support"], dtype=bool).sum()
+        ),
     })
     if _is_market_cap_early_stop_experiment():
         cap = np.asarray(pack["market_cap"], dtype=np.float32)
@@ -2459,7 +2586,12 @@ def train_one(pack: dict, model_year: int, seed: int, device: torch.device,
                     key: value.detach().cpu().clone()
                     for key, value in model.state_dict().items()
                 }
-            else:
+            elif epoch >= FM.EARLY_STOP_MIN_EPOCHS:
+                # SPEC 0.4.0: patience **从第 EARLY_STOP_MIN_EPOCHS 个 epoch 起算**。
+                # ep < min 时不累积, 故任何模型年最少跑满 min 个 ep。best_epoch 的记录
+                # 与 best_state 的选择不受影响 (仍从 ep1 起正常进行) —— 本门只推迟
+                # "停"的判定, 不改"选"的逻辑。
+                # 动机: 热启动年实测 best@2-3、ep22 即触发 patience, 只学 2-3 个 ep 就定型。
                 patience += 1
             epoch_metrics = {
                 # SPEC 0.3.32: short/long 窗口与字段名变更 -> 统一升 v3。
@@ -4690,6 +4822,7 @@ def cmd_smoke(args) -> int:
             "base_train_mask", "feature_eligibility",
         ]
         slice_keys.append("identity_support")  # SPEC 0.3.36: 所有 pack 都带
+        slice_keys.append("liquidity_support")  # SPEC 0.5.0
         if _is_market_cap_early_stop_experiment():
             slice_keys.append("market_cap")
         for key in slice_keys:
@@ -4884,6 +5017,7 @@ def cmd_selftest(args) -> int:
     # 与 load_pack 的无条件校验在 selftest 路径上取不到键。
     training_pack.update({
         "identity_support": np.ones((total, symbols), dtype=bool),
+        "liquidity_support": np.ones((total, symbols), dtype=bool),   # SPEC 0.5.0
         "universe_policy": (
             MARKET_CAP_UNIVERSE_POLICY
             if _is_market_cap_early_stop_experiment()
@@ -4923,7 +5057,7 @@ def cmd_selftest(args) -> int:
 
 def _add_runtime_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--path", choices=("daily", "weekly"), default="weekly")
-    parser.add_argument("--round", dest="round_name", choices=("r3",), default="r3")
+    parser.add_argument("--round", dest="round_name", choices=("r4",), default="r4")
     parser.add_argument(
         "--ablation", "--head-ablation",
         choices=tuple(DIAGNOSTIC_EXPERIMENT_CONFIGS),

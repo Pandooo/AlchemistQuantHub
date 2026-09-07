@@ -1783,6 +1783,31 @@ def _select_long_members(row: pd.Series, labels: pd.Series, method: str) -> pd.I
     raise ValueError(f"unsupported long method: {method!r}")
 
 
+def _select_short_members(row: pd.Series, labels: pd.Series, method: str) -> pd.Index:
+    """与 `_select_long_members` **对称**的空头成员选取。
+
+    2026-09-04 (用户: "多头和空头的逻辑应该是一致的"): 原实现的空头恒为最低分组
+    (G01), 与多头定义脱钩 —— 选 `top30` 时多头 30 只、空头却是 ~N/20 只整组,
+    两腿规模与集中度都不可比, 多空净值实际是 "30 只 vs 一整组" 的混合物。
+
+    对称规则:
+    - `group_top`  → 最低分组 (labels == min), 即原有行为, 向后兼容
+    - `topN`       → 分数**最低**的 N 只 (nsmallest), 与多头的 nlargest 镜像
+    """
+    method = str(method).lower()
+    if method == "group_top":
+        if labels.empty:
+            return pd.Index([])
+        return labels.index[labels == int(labels.min())]
+    if method.startswith("top") and method[3:].isdigit():
+        n = int(method[3:])
+        valid = row.dropna().astype(float)
+        if valid.empty:
+            return pd.Index([])
+        return valid.nsmallest(max(n, 1), keep="first").index
+    raise ValueError(f"unsupported short method: {method!r}")
+
+
 def _long_method_membership_frames(
     score: pd.DataFrame,
     *,

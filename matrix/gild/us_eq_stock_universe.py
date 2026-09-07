@@ -90,7 +90,6 @@ STATE_TERMINATED = "终止"
 FAR_PAST = pd.Timestamp("1900-01-01")
 FAR_FUTURE = pd.Timestamp("2100-01-01")
 
-MIN_UNIVERSE_SYMBOLS = 4_000                # 低于此值视为上游异常, fail-closed
 # 同 ticker 相邻两段的间隔 <= 该值 → 判为**同一公司行为的交接**, 拼接为一条链。
 # 用户 2026-09-03: "同 ticker 拼接一定要在两段确实是同一个公司的前提下才能由 CR 泛化"。
 # gild 没有可靠的同公司字段 —— companycode / isin 在 CR、STRR、ABX 上全都不同,
@@ -104,7 +103,6 @@ CONTIGUITY_DAYS = 30
 
 _BASIC_RAW = ".data/raw/gild/us_eq_stock_basicinfo"
 _CHANGE_RAW = ".data/raw/gild/us_eq_stock_secu_changes"
-_CALENDAR = "fmp_us_all_market_trading_calendar_1d_is_open"
 
 _BASIC_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_snapshot"}
 _CHANGE_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_history"}
@@ -228,7 +226,7 @@ def collapse_ticker_intervals(
 
     所以: 间隔 <= CONTIGUITY_DAYS 判为同一公司行为的交接 → 拼成一条链; 间隔更大判为
     ticker 空置后被无关公司复用 → 断成两条链, **两条都留**。ipo/delist 因此不是静态
-    单值, 而是**逐 bar** 的 (见 build_universe_views): 每个 bar 携带当日所在链的
+    单值, 而是**逐 bar** 的 (chain 轴版见 us_eq_stock_quote.py): 每个 bar 携带当日所在链的
     ipo/delist, 消费端按 PIT 取。`ipo_date` 在两条链交界处发生跳变, 这就是主体切换的
     信号 —— 跨该边界计算收益是错的, 消费端须自行按此判断。
 
@@ -276,213 +274,24 @@ def collapse_ticker_intervals(
 
 
 
-def _trading_dates(calendar: pd.DataFrame) -> pd.DatetimeIndex:
-    frame = calendar
-    if isinstance(frame.index, pd.MultiIndex):
-        levels = [name for name in frame.index.names if name != "biz_date"]
-        frame = frame.droplevel(levels) if levels else frame
-    index = pd.DatetimeIndex(frame.index).normalize()
-    if index.has_duplicates or not index.is_monotonic_increasing:
-        raise MatrixBuildError(f"{_CALENDAR} 日期轴必须唯一且单调")
-    return index
 
-
-def build_universe_views(
-    basic: pd.DataFrame, changes: pd.DataFrame, calendar: pd.DataFrame
-) -> dict[str, pd.DataFrame]:
-    """一次产出掩码 + 三张静态表。"""
-    universe = resolve_universe(basic, changes)
-    dates = _trading_dates(calendar)
-    intervals = collapse_ticker_intervals(
-        resolve_ticker_intervals(universe, changes), axis_end=dates[-1]
-    )
-    if len(intervals) < MIN_UNIVERSE_SYMBOLS:
-        raise MatrixBuildError(f"gild 美股 ticker 域过小: {len(intervals)}")
-    tickers = sorted(intervals["ticker"].unique())
-    column_pos = {ticker: index for index, ticker in enumerate(tickers)}
-    date_values = dates.to_numpy("datetime64[ns]")
-
-    active = np.zeros((len(dates), len(tickers)), dtype=bool)
-    meta = universe.set_index("innercode")
-    category = np.full(len(tickers), np.nan)
-
-    # ★ ipo/delist 是**逐 bar** 的, 不是静态单值 (用户 2026-09-03 裁定: "一个 ticker 有
-    #   两套 ipo 和 delist 信息, 在逐 bar 回测和构建 factor 时按照 PIT 信息来取对应
-    #   信息")。ABX 上 Barrick [1987-2019] 与 Abacus Global [2025-12-] 两条链都保留,
-    #   各自的 bar 携带各自的 ipo/delist。以 float32 "距 1970-01-01 的天数"存储:
-    #   float32 对 <= 16.7M 的整数精确, 而天数量级只有 2 万; datetime64 的日度全轴矩阵
-    #   会到 1GB 量级, 且 NaT 在 parquet 往返中不稳。缺失为 NaN。
-    ipo_days = np.full((len(dates), len(tickers)), np.nan, dtype="float32")
-    delist_days = np.full((len(dates), len(tickers)), np.nan, dtype="float32")
-    chain_index = np.full((len(dates), len(tickers)), np.nan, dtype="float32")
-    EPOCH = np.datetime64("1970-01-01", "D")
-
-    for record in intervals.itertuples(index=False):
-        col = column_pos[record.ticker]
-        lo = np.searchsorted(date_values, np.datetime64(record.start), side="left")
-        hi = np.searchsorted(date_values, np.datetime64(record.end), side="right")
-        if hi <= lo:
-            continue
-        active[lo:hi, col] = True
-        ipo_days[lo:hi, col] = float(
-            (np.datetime64(pd.Timestamp(record.start), "D") - EPOCH).astype("int64")
-        )
-        if pd.Timestamp(record.end) < FAR_FUTURE:
-            delist_days[lo:hi, col] = float(
-                (np.datetime64(pd.Timestamp(record.end), "D") - EPOCH).astype("int64")
-            )
-        chain_index[lo:hi, col] = float(record.chain_index)
-        row = meta.loc[record.innercode] if record.innercode in meta.index else None
-        if row is not None:
-            category[col] = float(row["secucategory"])
-
-    index = pd.MultiIndex.from_arrays([dates, dates], names=["ann_date", "biz_date"])
-    snapshot = pd.Index([dates[-1]], name="snapshot")
-    columns = pd.Index(tickers, name="symbol")
-    return {
-        "gild_us_eq_stock_1d_is_active": pd.DataFrame(
-            active.astype("float32"), index=index, columns=columns
-        ),
-        "gild_us_eq_stock_1d_ipo_days": pd.DataFrame(
-            ipo_days, index=index, columns=columns
-        ),
-        "gild_us_eq_stock_1d_delist_days": pd.DataFrame(
-            delist_days, index=index, columns=columns
-        ),
-        "gild_us_eq_stock_1d_chain_index": pd.DataFrame(
-            chain_index, index=index, columns=columns
-        ),
-        "gild_us_eq_stock_static_secu_category": pd.DataFrame(
-            [category], index=snapshot, columns=columns
-        ).astype("float32"),
-    }
-
-
-_UNIVERSE_LIMITATIONS = (
-    "NON_PIT 当前快照: `secucategory` / `listedstate` / ipo / delist 均取聚源最新状态, "
-    "不得回填为历史时点的证券身份。研究中作固定 universe 用。",
-    "★ 同 ticker 的段按**时间接续性**分链 (间隔 <= 30 天判交接并拼接, 更大判空置后复用"
-    "而断链, 多链取跨度最长): 拼接需要同公司证据, 不能只看 ticker 相同 (用户 2026-09-03)。"
-    "gild 无可靠同公司字段 —— companycode / isin 在 CR、STRR、ABX 上全都不同, "
-    "cap_events 的 related*innercode 全表 0 条非空。**接续性是代理证据不是直接证据**: "
-    "紧邻交接的两段若确属无关公司 (罕见但可能), 会被误拼成一列, 该列收益在交接处含一次"
-    "主体切换; 反之公司行为若跨越 30 天以上停牌 (如长期停牌后复牌换名) 会被误断。",
-    "被断链丢弃的那些段可在 `gild_us_eq_stock_ticker_lineage` 里按 innercode / isin_key "
-    "追溯 —— 该表是**未收束**的原始区间。",
-    "先前两版都有缺陷, 已废弃: ① 按 ISIN 分组取最长段 —— CR 因此只剩 [→2023-04-04] "
-    "丢掉分拆后 Crane Company 那段; ② 同 ticker 无条件并集 —— 会把 ABX 上相隔 2,554 天"
-    "的 Barrick 与 Abacus Global 拼成一列。",
-    "静态 ipo 覆盖率在有行情的域内为 91.9%, delist 在**已终止**标的内为 100% "
-    "(未终止者无退市日属正确); 全域看 ipo 45.9% / delist 25.3%, 因为含大量 1960-2000 "
-    "年代早已消失的证券。缺 ipo 者区间左端退化为轴起点。",
-    "OTC 时期不在本域 —— 聚源把 OTC 记为独立 innercode (secumarket=460) 且多用 F 后缀"
-    "外国股代码 (CYTO vs CYTOF)。这正是本域相对 FMP `ipoDate` 的核心优势。",
-    "聚源事件表 `1201 证券代码变更` 的 `beforechange` 仅 65.6% 非空, 首段 ticker 缺失时"
-    "该段不进区间表 (宁可漏收不可错收)。",
-)
-
-
-class GildUsEqStockUniverseMatrix(BaseMatrix):
-    """美股主板普通股+ADR 域: 日度掩码 + ipo/delist/类别静态表。"""
-
-    matrix_name = "gild_us_eq_stock_1d_is_active"
-    source = "gild"
-    author = "panyue"
-    form = "OTV"
-    matrix_source = (
-        "gild.us_eq_stock_basicinfo (US_SecuMain) + us_eq_stock_secu_changes "
-        "(1101 上市状态变更 / 1201 证券代码变更)"
-    )
-    transform_desc = (
-        "secucategory==74 普通股 ∩ secumarket∈{76,77,78} 主板; "
-        "按 ticker 变更事件切段并用 [ipo, delist] 夹住; 同 ISIN 段合并, 真复用取最长段"
-    )
-    derivation = "source_normalized"
-    owner_code = "matrix/gild/us_eq_stock_universe.py"
-    rebuild_hint = (
-        "先确保 .data/raw/gild/us_eq_stock_{basicinfo,secu_changes} 与 "
-        f"{_CALENDAR} 就绪, 再 build 任一声明产出名; 四个产出同源, 必须一起重建"
-    )
-    scope = "美股主板普通股; **FMP 价格清洗的身份与时序权威源**"
-    adjusted = "not applicable"
-    frequency = "1d"
-    known_limitations = _UNIVERSE_LIMITATIONS
-    outputs = (
-        MatrixOutput(
-            "gild_us_eq_stock_1d_is_active",
-            md_overrides={
-                "transform_desc": "1/0 日度掩码 = 该 ticker 在该日属于域内某个主体的有效期",
-                "extract_snippet": (
-                    "ticker 区间 = 1201 事件切段 ∩ [ipo, delist]; "
-                    "同 ISIN 合并 (换所), 不同 ISIN 取最长段 (复用)"
-                ),
-            },
-        ),
-        MatrixOutput(
-            "gild_us_eq_stock_1d_ipo_days",
-            md_overrides={
-                "transform_desc": (
-                    "★ **逐 bar PIT** 上市日, 以距 1970-01-01 的天数存 (float32 对该量级"
-                    "精确)。同 ticker 多条链时每个 bar 携带**当日所在链**的上市日 —— "
-                    "ABX 上 Barrick 段的 bar 给 1987-02-25, Abacus 段的 bar 给 2025-12-30"
-                ),
-                "extract_snippet": (
-                    "回测用: 组合建仓可用起点。**该值在两条链交界处跳变, 即主体切换信号 —— "
-                    "跨该边界计算收益是错的**"
-                ),
-            },
-        ),
-        MatrixOutput(
-            "gild_us_eq_stock_1d_delist_days",
-            md_overrides={
-                "transform_desc": (
-                    "★ **逐 bar PIT** 终止日 (天数); 当日所在链未终止则 NaN"
-                ),
-                "extract_snippet": "回测用: 持仓强制清算日; 与 is_active 右边界严格一致",
-            },
-        ),
-        MatrixOutput(
-            "gild_us_eq_stock_1d_chain_index",
-            md_overrides={
-                "transform_desc": (
-                    "当日所在链的序号 (同 ticker 内自 0 递增)。**链号变化 = 该 ticker 换了"
-                    "主体**, 是判断能否跨 bar 算收益的最直接信号"
-                ),
-                "extract_snippet": "配合 gild_us_eq_stock_ticker_lineage 可查回具体 innercode",
-            },
-        ),
-        MatrixOutput(
-            "gild_us_eq_stock_static_secu_category",
-            md_overrides={
-                "transform_desc": "聚源证券类别码; 本域恒为 74=普通股",
-                "extract_snippet": "域内只含 74 普通股; 55 优先股 / 62 ETF / 75 ADR / 207 权证等均在域外",
-            },
-        ),
-    )
-    dependencies = (
-        MatrixDependency(ref=_BASIC_RAW, ref_type="raw", fields=_BASIC_FIELDS),
-        MatrixDependency(ref=_CHANGE_RAW, ref_type="raw", fields=_CHANGE_FIELDS),
-        MatrixDependency(ref=_CALENDAR, ref_type="matrix", fields=("is_open",)),
-    )
-
-    def _raw_dependency(self, ref: str) -> MatrixDependency:
-        """按 ref 取依赖, 不用下标 —— 依赖顺序变动过一次就会静默错位。"""
-        for dep in self.dependencies:
-            if dep.ref == ref:
-                return dep
-        raise MatrixBuildError(f"未声明 {ref} 依赖")
-
-    def build(self, ctx):
-        return build_universe_views(
-            ctx.load_raw(self._raw_dependency(_BASIC_RAW), loader=_BASIC_LOADER),
-            ctx.load_raw(
-                self._raw_dependency(_CHANGE_RAW),
-                loader=_CHANGE_LOADER,
-                date_col="effectivedate",
-            ),
-            ctx.load_matrix(_CALENDAR, keep_ann=True),
-        )
-
+# ─────────────────────────────────────────────────────────────────────────────
+# SPEC 0.4.0 (2026-09-04) 退役: 原 `GildUsEqStockUniverseMatrix` (ticker 轴的
+# is_active / ipo_days / delist_days / chain_index / secu_category) 已删除。
+#
+# 原因: ticker 轴上一列可能承载多个主体 (退市后复用、借壳), 只能靠逐 bar 的
+# `chain_index` 提示消费端"这里换人了" —— 价格与掩码仍挤在同一列, 跨主体算收益
+# 全靠消费端自觉。chain 轴 (见 `matrix/gild/us_eq_stock_quote.py` 的
+# `GildUsEqStockChainUniverseMatrix`) 一列一主体, 该风险在结构上消失。
+#
+# 同名产出 `gild_us_eq_stock_1d_is_active` 等已由 chain 轴版接管, **列键含义已变**;
+# 按 ticker 消费旧版的 `matrix/fmp/us_acs_*` 清洗链同步退役 (SPEC §5.x)。
+#
+# 本模块保留的部分仍在服役: `resolve_universe` / `resolve_ticker_intervals` /
+# `_norm_ticker` 是 **ticker → chain_id 历史映射**的唯一正确路径 (命中 99.67%,
+# 只按当前 secucode 匹配仅 87.96%), 由 `gild_vs_fmp_backtest.py` 与成分股翻译消费;
+# `GildUsEqStockTickerLineageMatrix` 是其物化载体。
+# ─────────────────────────────────────────────────────────────────────────────
 
 class GildUsEqStockTickerLineageMatrix(BaseMatrix):
     """ticker 转换字典 (长表): 一行一个 (ticker, 有效区间, 永久实体 ID)。"""
@@ -534,8 +343,6 @@ class GildUsEqStockTickerLineageMatrix(BaseMatrix):
 
 __all__ = [
     "GildUsEqStockTickerLineageMatrix",
-    "GildUsEqStockUniverseMatrix",
-    "build_universe_views",
     "collapse_ticker_intervals",
     "resolve_ticker_intervals",
     "resolve_universe",

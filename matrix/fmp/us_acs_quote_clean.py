@@ -128,6 +128,7 @@ PERSIST_MIN_OBS = 5        # 持续性检验两侧各需的最小有效 bar
 PERSIST_TOLERANCE = 0.5    # |log(实际水平比 / 跳变比)| 容差, 超出即判非持续
 EVENT_ALIGN_WINDOW = 5     # 事件生效日搜索窗 (±session)
 EVENT_MAGNITUDE_TOLERANCE = 0.3  # |log(实测跳变 / 事件预期)| 容差
+EVENT_SPAN_BARS = 3       # 允许拆股调整跨最多这么多根 bar 完成 (过渡价)
 SHARES_FLOOR = 1e3        # 隐含股数物理下限
 SHARES_CEIL = 5e10        # 隐含股数物理上限 (实际最大约 160 亿)
 SHARES_MEDIAN_WINDOW = 251  # 隐含股数局部中位数窗口 (居中)
@@ -290,12 +291,33 @@ def _validate_events(
         if hi <= lo:
             stats["rejected"] += 1
             continue
-        err = np.abs(step[lo:hi, col] - expected)
-        if not np.isfinite(err).any():
+        # ★ 2026-09-04: 除相邻一日步长外, 还要匹配**跨间隔**的对数比值。
+        # 拆股生效日那根 bar 常是过渡价, 使调整分摊在两根 bar 上, 任何单日相邻
+        # 步长都对不上登记比例。实测 GNLN 登记 1:750:
+        #   06-26 $0.007 → 06-27 $3.08 (过渡日) = 440×, log 误差 0.53 > 容差 0.3 → 拒绝
+        #   06-26 $0.007 → 06-30 $5.30            = 757×, log 误差 0.01 → 应当接受
+        # 只看相邻步长会把这类事件系统性否决 (反向拆股仙股几乎都有过渡日),
+        # 否决后裸台阶留在复权价里, 任何跨接缝的多日持有都会算出上万倍假收益。
+        # 因此在 ±EVENT_SPAN_BARS 内枚举 (i<anchor<=j) 的跨间隔比值一并参与匹配。
+        cand_err: list[tuple[float, int]] = []
+        finite_step = step[lo:hi, col]
+        for k in range(len(finite_step)):
+            if np.isfinite(finite_step[k]):
+                cand_err.append((abs(float(finite_step[k]) - expected), lo + k))
+        lp = log_price[:, col]
+        for i in range(max(0, anchor - EVENT_SPAN_BARS), anchor):
+            if not np.isfinite(lp[i]):
+                continue
+            for j in range(anchor, min(len(dates), anchor + EVENT_SPAN_BARS + 1)):
+                if j <= i or not np.isfinite(lp[j]):
+                    continue
+                cand_err.append((abs(float(lp[j] - lp[i]) - expected), j))
+        if not cand_err:
             stats["rejected"] += 1
             contradicted[lo:hi, col] = True
             continue
-        best = int(np.nanargmin(err))
+        err_best, pos_best = min(cand_err, key=lambda x: x[0])
+        err = np.array([err_best]); best = 0
         if not np.isfinite(err[best]) or err[best] > EVENT_MAGNITUDE_TOLERANCE:
             stats["rejected"] += 1
             # 登记事件与价格矛盾 -> 该邻域两个事实源互相否证, 邻域内的量级跳变
@@ -303,7 +325,7 @@ def _validate_events(
             # HCTI 登记 1:249 而价格跳 153 倍), 一律按接缝置空。
             contradicted[lo:hi, col] = True
             continue
-        effective = lo + best
+        effective = int(pos_best)
         if effective != anchor:
             stats["shifted"] += 1
         ratios[effective, col] *= ratio
@@ -547,9 +569,16 @@ def build_clean_quote_views(
     )
     per_symbol_count = missing_split_candidate.sum(axis=0)
     corrupted_symbol = per_symbol_count > MAX_MISSING_SPLITS
-    drop_seam = unexplained & (
-        ~is_split_shaped | ~persistent | corrupted_symbol[None, :] | contradicted
-    )
+    # ★ 2026-09-04 修: `contradicted` 从 `unexplained` 的乘数项提到并集 ——
+    # 原式要求 `unexplained = big & ~reversed_next & ~events`, 即必须在 R2 后的
+    # 价格上**观察到**跳变才置空。但 R2 删掉的正是那根 bar, `big` 恒为 False,
+    # 于是"登记事件与价格矛盾 → 邻域按接缝置空"这条从未真正生效 (实测被拒事件
+    # 附近只有 R2 删的那一天是 NaN, 两侧仍处不同股数尺度, 任何跨接缝的多日持有
+    # 都会算出上万倍的假收益)。登记事件与价格互相否证时, 该邻域本身就不可信,
+    # 应无条件置空, 不以"能否观察到跳变"为前提。
+    drop_seam = (
+        unexplained & (~is_split_shaped | ~persistent | corrupted_symbol[None, :])
+    ) | contradicted
 
     # ── R5 改名去重 ─────────────────────────────────────────────────────
     renames = symbol_change.loc[:, ["oldSymbol", "newSymbol", "date"]].copy()

@@ -14,6 +14,142 @@ produces:
 
 # /auto-data:gild — 聚源数据库 (JYDB) 数据运维
 
+
+## 🚨 P0 — 全表导出铁律 (2026-09-04 确立, 用户裁定)
+
+**任何导出脚本的 SQL 一律全表导出, 禁止在库侧做业务维度裁剪** —— 无论用户的需求描述得多具体
+("我只要 A 股" / "只要近五年" / "只要主板")。需求的具体性决定**导哪张表**, 不决定**导表的哪一部分**。
+
+### 禁止 (会造成本地数据残缺)
+
+| ❌ 反模式 | 后果 |
+|---|---|
+| `WHERE SecuCategory / SecuMarket / Exchange / ReportArea` 等业务维度过滤 | 整类证券/市场/地区从缓存中消失 |
+| `WHERE 日期 >= '某年'` 下界截断 | 历史被砍, 且缓存里看不出砍了 |
+| **`year_start` 配置项 / 全局 `YEAR_START` / CLI `--year-start`** | 同上, 只是换成引擎参数实现 —— **已整体移除**, 见下 |
+| `WHERE SecuCode LIKE '前缀%'` | 整类标的消失 |
+| **`JOIN` 证券主表** (SecuMain / US_SecuMain / HK_SecuMain) | 主表缺失的 innercode **静默丢行**, 无任何报错 |
+| `CASE SecuMarket WHEN 83 ... WHEN 90 ... END` 只映射部分取值 | 未覆盖的市场变 NULL, 等于丢失标识 |
+| `ROW_NUMBER` 去重子查询里用 `WHERE` 限定类别/市场 | 只有该类别/市场之外代码的主体被**整条丢弃** |
+
+### 允许
+
+| ✅ | 说明 |
+|---|---|
+| `WHERE EXTRACT(YEAR FROM x) = :year` | 分片机制, 不是裁剪 |
+| `UpdateTime >= TRUNC(SYSDATE) - N` | 增量水位 |
+| `LEFT JOIN` 证券主表 | 取展示列, 主表缺失时保留事实行 |
+| `ROW_NUMBER` 去重 | 但选取偏好必须写成 **ORDER BY 优先级**, 不能是 WHERE 硬过滤 |
+| 把判别列 SELECT 出来 | `SecuCategory` / `SecuMarket` / `Exchange` 必须出现在输出中, 供消费端过滤 |
+
+### ⛔ 禁止 year_start —— 起点只能来自库实测 (2026-09-06 用户裁定)
+
+`year_start` 是**通过引擎参数实现的范围截断**, 与 SQL 里的 `WHERE 日期 >= 'x'` 完全等效。
+铁律最初只禁了 SQL 里的写法, 漏了这个入口, 结果照样出事:
+
+| 事故 | 后果 |
+|---|---|
+| 美股财务表按数据字典"近 5 年"猜 `year_start=2010` | 实际有 **1980 年起**的数据 → **静默砍掉 30 年** |
+| 50 个 by_year 数据集未声明, 静默继承全局 `YEAR_START=1990` | 港股行情字典 1980 起却实导 1990, 缺 10 年 |
+
+**只要这个配置项存在, 就一定有人 (包括 agent) 按字典声明或直觉去填**, 而字典声明反复被证明不可信
+(复权表"没有"、指数成分"不含美股"、财务"近5年" —— 全错)。所以不是"填对值", 而是**删掉这个概念**。
+
+**现行机制**: 四个 export 脚本 (`gild` / `gogoal` / `mkt` / `wind`) 已全部移除:
+- ❌ 全局 `YEAR_START` 常量
+- ❌ DATASETS 里的 `"year_start": N`
+- ❌ CLI `--year-start` 参数
+
+起点由 `_probe_min_year()` 在导出前跑一次 `SELECT MIN(<日期列>) FROM <主表>` 得到。
+**探测失败 (表不存在 / 解析不出日期列 / 无权限) 就跳过该数据集并报错, 绝不回退到任何默认年份** ——
+宁可不导, 也不静默截断。
+
+> 保留的不是配置项: SQL 里的 `:year` / `:year_start` / `:year_end` **绑定参数**是按年分片的
+> 实现机制 (每年填入区间), 与"从哪年开始扫"无关, 必须保留。`--year-end` 是上界 (默认当前年+1),
+> 不造成历史截断, 也保留。
+
+**新增 by_year 数据集时**: 不要写 `year_start`, 写了会被审计判为违规。若该数据集的 SQL 形态特殊、
+`_probe_min_year` 解析不出日期列, 应**改进探测函数**使其覆盖该形态, 而不是退回去填一个年份。
+
+### 为什么是铁律
+
+**库侧裁剪的后果在本地缓存里不可见** —— 缓存只显示"导出了什么", 不显示"被裁掉了什么"。
+agent 看缓存推断源表覆盖, 会得出**系统性错误结论**, 且这种错误无法靠检查缓存发现。
+
+> 2026-09-04 实例: `_sql_index_members` 的 `WHERE stk.SecuMarket IN (83, 90)` +
+> `JOIN SecuMain`, 让 agent 查缓存见 `stockexchange` 只有 SH/SZ, 就断言"聚源
+> `LC_IndexComponent` 不含美股指数成分" —— 这是循环论证, 被用户当场纠正。
+
+### 主表也要全量
+
+`SecuMain` / `US_SecuMain` / `HK_SecuMain` 等各市场证券主表**自身**同样按本铁律全量导出,
+不按类别/市场/上市状态裁剪 —— 它们是所有关联的枢纽, 主表残缺会连带下游全部数据集。
+
+### 例外流程
+
+若确有必须裁剪的理由 (如全导会产生亿级行且明确无消费场景), **必须 AskUserQuestion 由用户裁定**,
+并在数据集 README 与 raw_registry 的 description 中显式标注裁剪范围 —— 不允许 agent 自行决定。
+
+### gild_export.py 改造记录 (2026-09-04)
+
+一次性清理:
+
+| 项 | 数量 |
+|---|---|
+| 业务维度裁剪 (市场/类别/地区/InnerCode 段) | **81** |
+| 范围截断 (时间下界 / 交易所 / 代码前缀) | **7** |
+| 口径裁剪 (财报 IfMerged·IfAdjusted / 统计周期 / 合约类型 / 席位排名 / 行业标准 等) | **32** |
+| `INNER JOIN` 证券主表 → `LEFT JOIN` | **66** |
+| 不完整 `CASE SecuMarket` 映射补全 (补 81=BJ / 89=IB / 18=NQ, ELSE 保留原值) | **35** |
+| `ROW_NUMBER` 硬过滤 → 排序优先级 | **4** (含财报三大表共用的 `_sm_subquery_a_share`) |
+| 补判别列 (`secucategory` / `secumarket` / `ifreal` / `ifadjusted` 等) | **62** |
+
+> ⚠️ **影响面: 121 个数据集里 99 个的 SQL 发生变化**, 此前这些本地缓存**都是残缺的**。
+> 其中 `_sm_subquery_a_share` 被 fininfo / derived / notes 全域复用, 其
+> `SecuMarket IN (83, 90)` 导致**所有财报数据缺北交所**。
+> 完整清单与重导方案见 [[REIMPORT_PLAN_20260904|重导计划]]。
+
+### 🚨 事故: 删裁剪时把 WHERE 关键字一并删掉 → 年份过滤静默失效 (2026-09-05)
+
+**删 WHERE 里的条件时, 绝不能整行删掉 `WHERE ...`** —— 若该 WHERE 还有后续 `AND` 行,
+`WHERE` 关键字消失后那些 `AND` 会挂到**上一个 JOIN 的 ON 子句**上:
+
+```sql
+-- 原始
+LEFT JOIN CT_SystemConst cst_src ON cst_src.DM = t.InfoSourceCode AND cst_src.LB = 2181
+WHERE t.IfMerged = 1 AND t.IfAdjusted = 2        ← 删掉这一整行
+  AND EXTRACT(YEAR FROM t.EndDate) = :year
+-- 结果: AND EXTRACT(...) 成了 cst_src 那个 LEFT JOIN 的 ON 条件
+```
+
+**LEFT JOIN 的 ON 条件不过滤左表**, 所以年份过滤完全失效, **每年都在导出整张表**,
+且不报任何错。实测 PIT `bs` 1990 年: 正常 **46 行** → 事故版 **1,323,102 行**。
+`FROM x\n AND ...` 的形态更直接 —— 语法错误当场报错 (`yield_curve` 即此类)。
+
+影响 **27 个数据集** (财报三大表全系 / 港股财报 / 期权期货 / 龙虎榜 / 资金流 / 一致预期…),
+已全部修回 `WHERE`, 并逐个与改造前对比确认年份过滤列一致。
+
+**正确姿势**: 按**条件级**解析 WHERE 子句 (按 `AND` 切分、逐条判定、再重建
+`WHERE c1 AND c2`), 而不是对 `WHERE ...` 做整行字符串替换。若删完无条件剩余才整个去掉 WHERE。
+
+**检查脚本必须校验条件位置, 不能只查文本**: 年份/水位条件必须出现在 `WHERE` 之后;
+`FROM`/`JOIN` 行后不得直接跟 `AND`。只查"空 AND"抓不到这类事故。
+
+### 配套修复: 单年一次性载入导致内存/带宽打满 (2026-09-05)
+
+改造放开口径维度后财报行数翻倍, 暴露出既有缺陷: `export_by_year` **分年循环没问题, 但单年内
+`chunksize=None` 时走 `pd.read_sql(...)` 一次性把整年结果载入内存** (PIT 财报 224 列 × 单年数十万行),
+且单条 SELECT 无节流会拉满带宽。`export_snapshot` 同样是一次性载入且**根本没有流式分支**。
+
+修复: 按表宽度分级给 **92 个数据集**补 `chunksize` (≥150 列 → 5 万行 / ≥80 列 → 8 万 /
+≥30 列 → 15 万 / 其余 → 30 万, 目标单 chunk 峰值 < ~300MB), 并为 `export_snapshot` 增加流式分支。
+现仅 `stock_adj_factor` / `dividend` 两个走非流式 (需 STIB read-back concat, 各自 <4MB 无风险)。
+
+**保留的条件** (逐条确认过不是裁剪): 年份分片 `:year` / 增量水位 `SYSDATE` /
+`rn = 1` 去重 / **数据集定义域** (`d.IndicatorCode IN (...)` —— `usd_index` 就是美元指数,
+删了它就变成全库宏观表) / **JOIN ON 条件** (`stib.TradingDay = t.TradingDay`) /
+LEFT JOIN 后的 `COALESCE(...) IS NOT NULL` 保护。
+
 ## ⚠ 字段查询硬约束
 
 **通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/gild/FIELD_INDEX.md`, 不允许只读单表 README 外推. gild 特例: 行业分类有 `standard` 字段标识不同版本 (e.g. standard=9 旧申万到 2019, standard=38 新申万 1990-至今), 选错版本会导致样本截止. 财报分 `Q/MRQ/TTM` 多种汇总形态, 选错会导致单季度 vs 累计数据混淆.
@@ -79,7 +215,7 @@ produces:
 
 ## 🇺🇸 P0 — 美股口径必读 (2026-09-03 对接)
 
-聚源美股库 (product 105) 已对接 **基本资料(157) 7 表 + 行情交易(159) 1 表 + 融资分红(160) 2 表 + 公司行为(4065) 1 表**，共 11 个数据集。完整表映射见 `references/tables_us_stock.md`。
+聚源美股库 (product 105) 已对接 **基本资料(157) 7 表 + 财务数据(158) 7 表 + 行情交易(159) 2 表 + 融资分红(160) 2 表 + 盈利预测(557) 3 表 + 行业板块(555) 2 表 + 公司行为(4065) 1 表 + 科目字典 1 表**，共 25 个数据集。完整表映射见 `references/tables_us_stock.md`。
 
 ### 三条硬约束
 
@@ -87,7 +223,11 @@ produces:
 
 2. **US_SecuMain 不等于美股** — 主表是"美国等境外市场"，含约 700 行非美交易所证券 (新加坡/台湾/澳洲等)，且 69,930 行中 OTC 占 48,053 行 (69%)。SQL **不在库侧裁剪市场**，保留 `secumarket` 列由消费端过滤：严格三大主板用 `secumarket IN (76, 77, 78)` (AMEX/NASDAQ/NYSE)，在市约 5,500 只。
 
-3. **没有现成复权因子表** — `US_DailyQuote` 是未复权行情，聚源美股库无 `HK_AdjustingFactor` / `QT_StockAdjustFactor` 的对应物。自建复权需三表合并：`US_Dividend` (现金分红, 2015-03-26起) + `US_CapEvents` (拆并股/送红股 + AdjustmentFactor, 2016-10-27起) + `US_ADRRatioChange` (ADR比例, 2019-12-19起)。**行情从 1990 年起而事件表最早 2015 年 —— 2015 年前的美股复权聚源做不了，长历史需 CRSP / FMP。**
+3. **复权: 字典无因子表，但库内有未收录的复权行情表** (2026-09-04 实证) — `US_DailyQuote` 是未复权行情，数据字典里确实没有 `HK_AdjustingFactor` / `QT_StockAdjustFactor` 的对应物；但库里实际存在**字典未收录**的 **`US_AdjustedDailyQuote`** (复权后 OHLC × 复权类型，导出 key `us_stock_adj_quote_1d`)。probe 实测: **7024 万行 / 25,777 只 / 1980-07-28~2026-09-02**，比未复权行情早 10 年 —— **"2015 年前美股复权聚源做不了"的旧结论作废**，长历史复权不必再依赖 CRSP / FMP。复权类型 = `CT_SystemConst` LB=2311，实存只有 **1=前复权 (锚定最新日) / 2=后复权 (锚定上市首日)**，AAPL 2020-08-31 拆股窗口已证实。**列名是 `REHABILITYPE` 少一个 T**，按常规拼写会 ORA-00904。**7.3% 的行 innercode 不在 US_SecuMain，SQL 必须 LEFT JOIN**。复权语义已实证: `f(t)=∏(1-d/P_prev)×1/累计拆股比`，**含拆股 + 现金分红**（AAPL 24 次除息累乘与实测因子逐位相同），收益率意义上是税前全收益。**两条硬限制**: ① type=2 后复权因子逐日漂移 0.05~0.24% 且 open/close 不一致，**日频收益率一律用 type=1**；② type=1 前复权价的**绝对水平非 PIT 安全**（含未来分红，但收益率安全），用到价格水平的逻辑改用未复权价。三表自建链 (`US_Dividend` + `US_CapEvents` + `US_ADRRatioChange`) 转为交叉校验基准，现金分红金额等事件明细仍只能从那里拿。
+
+4. **美股指数成分不在指数成分表里** (2026-09-04 查证) — 找标普500/纳指100/道指的历史成分，别去 `LC_IndexComponent` (key `index_members`)：实测那张表 2,568,237 行 `stockexchange` **只有 SZ/SH**；权重表里占 43.7% 的 `OTHER` 是**北交所** (920xxx) 不是美股；美股旗舰指数在指数主表有条目 (SPX/NDX/DJI/RUT/IXIC) 但**成分记录为 0**；美股库十大板块里根本没有"指数"分类。**正确位置是 `US_ConceptComponent`** (分类 555，key `us_stock_concept`)：`ConceptCode` (LB=1827) 的 **101=标普500 / 102=纳斯达克100 / 103=道琼斯工业 / 104=罗素1000**，带 `InDate`/`OutDate`，**含进出历史**。⚠️ 只有这 4 个，没有罗素2000/标普400/标普600。
+
+5. **美股财务是 FactSet 体系, 与 A 股/港股不通用** (2026-09-05 接入) — 四张报表 + 估值指标都是**竖表** (`ItemCode` + `DataValue`)，科目中文释义要关联 `US_ItemCode`，**而该字典表数据字典标注「授权 ✗」**，导不出来就只能靠 `OriNameSubject` 英文原名。口径字段 `ReportType` (LB=1968: 3中期/5年度/30累计/31季度/32·34更正) 与 `Mark` 全表导出不裁剪且已入主键，**消费端必须显式过滤**否则同一报告期会拿到多版本。`FiscalYear`/`FiscalYearLength` 必看 —— **美股财年常不等于自然年**。一致预期的 `StatPeriod` 固定 **100 天**，而 A 股是 **90 天**，两者不可横向比较。
 
 ### 全类别口径
 
@@ -97,8 +237,10 @@ produces:
 
 ### 实测落地状态 (2026-09-03)
 
-**7/11 有数据**: quote_1d (3435万行, 1990-2026 连续) / dividend (19.4万) / basicinfo (11.6万) / marking (4.9万) / secu_changes (1.7万) / cap_events (7,909) / code_rel (649)。
-**4/11 本聚源实例无数据** (导出 0 行, 代码与注册均保留待回灌): `us_company_info` / `us_company_changes` / `us_stock_adr_ratio` / `us_stock_ipo`。
+**9/12 有数据**: **adj_quote_1d (7024万行, 1980-2026, 前后复权各半, 2026-09-04 落地)** / quote_1d (3435万行, 1990-2026 连续) / dividend (19.4万) / basicinfo (11.6万) / marking (4.9万) / secu_changes (1.7万) / cap_events (7,909) / **ipo (3,774, 2026-09-04 从 0 行回灌)** / code_rel (649)。
+**3/12 本聚源实例无数据** (导出 0 行, 代码与注册均保留待回灌): `us_company_info` / `us_company_changes` / `us_stock_adr_ratio`。
+
+> ⚠️ **"实例无数据"是可变状态, 不是永久结论** —— `us_stock_ipo` 2026-09-03 导出 0 行, 09-04 再导得 3,774 行 (供应商回灌)。剩下 3 个量都很小, 值得定期复测: `--only us_company_info us_company_changes us_stock_adr_ratio`。
 
 > 两处主键实测校正 (窄键把真实数据误判为重复): `dividend` 需加 `dirdecipubldate+dividendps+dividendpayabledate`
 > (同一除息日多笔派息); `cap_events` 需加 `pubdate+eventtype` (同一事件多次公告修订, 消费取最新 pubdate)。
@@ -106,7 +248,7 @@ produces:
 
 ### 全量口径 (无主观日期截断)
 
-10 个 snapshot 表 SQL **零 WHERE**, 库里有多少导多少; 唯一按年切片的 `us_stock_quote_1d` 区间为 `[1960, 当前年+1]`。
+10 个 snapshot 表 SQL **零 WHERE**, 库里有多少导多少; 按年切片的两个: `us_stock_quote_1d` 区间 `[1960, 当前年+1]`; `us_stock_adj_quote_1d` 为 `[1980, 当前年+1]` (probe 实测最早 1980-07-28；其源表按 TradingDay 过滤走不了索引，每年一次全表扫描约 15 秒，故起点贴实测值不留空扫)。
 
 > ⚠️ 全局 `YEAR_START = 1990` 是 **A 股导向的默认值**, 原调用点 `ys = max(args.year_start, ds.year_start)`
 > 使它成为所有 by_year 数据集的硬下界 —— 数据集声明的更早起点会被静默抬高。2026-09-03 已修复为
@@ -293,6 +435,24 @@ data_sources:
 - **`search --keyword` 覆盖有限** — 优先搜索本地缓存，如未命中应手动检查在线分类树
 - **推荐方式**: 先 `explore` 全览分类 → 按分类 ID 钻取，而非仅关键词搜索
 
+#### 字典未收录的表 — 以 DDL 为准 + `--probe` 实测口径
+
+**字典与库不同步是既成事实**（实例: `US_AdjustedDailyQuote` 美股复权日行情，2026-09-04 由用户提供 DDL 接入，
+`browse_gildata.py` 完全搜不到）。遇到这类表:
+
+1. **表结构以用户提供的建表 DDL 为准** — DDL 里的 `UNIQUE INDEX` 就是主键，不用像字典表那样实测校正
+2. **字典缺失的语义不臆测** — 特别是指向 `CT_SystemConst` 的枚举列，LB 未知时**不做常量 JOIN**，原值落盘
+3. **正式全量前先 probe** — 在 DATASETS 条目加 `probe_fn`（返回 `[(标题, SQL), ...]`），然后:
+
+```bash
+python3 gild_export.py --probe --only <key>        # 远端执行，结果直接打印终端
+python3 gild_export.py --probe --dry-run --only <key>   # 本机预览探测 SQL
+```
+
+`--probe` 只读查询、不落 parquet、不分片，输出几十行文本用户直接从终端复制回来 —— **省掉一整轮邮件搬运**。
+探测该问的三件事: ① 枚举列取值域与含义 ② 时间覆盖与逐年行数 ③ JOIN 主表的孤儿行数
+（正式 SQL 用 INNER JOIN，孤儿会被静默丢弃）。体积估算直接决定用户要发多少封邮件，务必先问清楚再全量导。
+
 #### 常见数据需求 → 分类/表快速索引
 
 | 数据需求 | 分类 ID | 分类名 | 主表 | 导出状态 |
@@ -337,6 +497,17 @@ data_sources:
 | 美股公司事项变更 (名称/地址) | 157 | 美股基本资料 | US_CompanyChanges (2172) | us_company_changes |
 | 美股代码关联 (跨市场迁移) | 157 | 美股基本资料 | US_CodeRelationship (2174) | us_stock_code_rel |
 | 美股日行情 | 159 | 美股行情交易 | US_DailyQuote (903) | us_stock_quote_1d |
+| 美股复权日行情 | 159 | 美股行情交易 | US_AdjustedDailyQuote (**字典未收录**) | us_stock_adj_quote_1d |
+| 美股概念板块 + **指数历史成分** | 555 | 美股行业板块 | US_ConceptComponent (897) | us_stock_concept |
+| 美股行业分类 (FactSet/SIC) | 555 | 美股行业板块 | US_ExgIndustry (2861) | us_stock_industry |
+| 美股财报三大表 (竖表) | 158 | 美股财务数据 | FS_USBalanceSheet(2848) / FS_USIncomeState(2851) / FS_USCashFlowState(2852) | us_fin_bs / us_fin_is / us_fin_cf |
+| 美股主要会计数据 / 衍生 | 158 | 美股财务数据 | FS_USMainData(2849) / FS_USDerivedData(2850) | us_fin_main / us_fin_derived |
+| 美股估值日指标 (PE/PB/PS) | 158 | 美股财务数据 | FS_USDIndiForValue (2853) | us_valuation_1d |
+| 美股主营构成 | 158 | 美股财务数据 | FS_USSectionInfo (2854) | us_section_info |
+| **美股财务科目中文字典** | — | — | US_ItemCode (3268, **未授权**) | us_item_code |
+| 美股盈利预测 (EPS/营收/分歧度) | 557 | 美股盈利预测 | US_EX_DataStock (2835) | us_forecast_stat |
+| 美股分析师评级 | 557 | 美股盈利预测 | US_EX_Stock (2834) | us_analyst_rating |
+| 美股目标价 | 557 | 美股盈利预测 | US_EX_TargetPrice (2833) | us_target_price |
 | 美股分红 (除息日/每股股息) | 160 | 美股融资分红 | US_Dividend (2994) | us_stock_dividend |
 | 美股IPO发行与上市 | 160 | 美股融资分红 | US_IPOIssue (2839) | us_stock_ipo |
 | 美股资本事件 (拆并股/送红股) | 4065 | 美股公司行为 | US_CapEvents (2995) | us_stock_cap_events |
@@ -383,6 +554,7 @@ python3 gild_export.py --only bs is cf valuation_1d stock_quote_1d  # 全量指�
 python3 gild_export.py --only stock_quote_1d --year-start 2026    # 指定年份
 python3 gild_export.py -i 30 --only stock_quote_1d valuation_1d   # 增量最近30天
 python3 gild_export.py --dry-run --only bs                        # 仅打印 SQL
+python3 gild_export.py --probe --only us_stock_adj_quote_1d       # 口径探测: 结果直接打印终端
 # 输出: ./gild_packages/ 下的 ≤48MB 分片文件（含主板+STIB合并数据）
 ```
 
@@ -549,6 +721,18 @@ agent/skills/data/gild/references/
 | us_eq_company_changes | US_CompanyChanges | — | us_company_changes |
 | us_eq_stock_code_rel | US_CodeRelationship | — | us_stock_code_rel |
 | us_eq_stock_quote_1d | US_DailyQuote (全证券类别) | — | us_stock_quote_1d |
+| us_eq_stock_adj_quote_1d | US_AdjustedDailyQuote (复权OHLC×前/后复权, 字典未收录, 1980起, 7024万行) | — | us_stock_adj_quote_1d |
+| us_eq_stock_concept | US_ConceptComponent (概念板块 + 标普500/纳指100/道指/罗素1000 历史成分) | — | us_stock_concept |
+| us_eq_stock_industry | US_ExgIndustry (FactSet/SIC 两级行业, 公司维度) | — | us_stock_industry |
+| us_eq_stock_share_stru | US_ShareStru (股本结构: 公司总股本/内部人持股/自由流通股本 + 证券股本, 2011-05 起; **注册就绪, 数据未搬运**) | — | us_share_stru |
+| us_eq_stock_fininfo/bs·is·cf | FS_USBalanceSheet / IncomeState / CashFlowState (竖表, FactSet 近5年) | — | us_fin_bs / us_fin_is / us_fin_cf |
+| us_eq_stock_fininfo/main·derived | FS_USMainData / FS_USDerivedData (竖表) | — | us_fin_main / us_fin_derived |
+| us_eq_stock_valuation_1d | FS_USDIndiForValue (估值日指标竖表, 2020起) | — | us_valuation_1d |
+| us_eq_stock_section_info | FS_USSectionInfo (主营构成, 近5年年报) | — | us_section_info |
+| us_eq_item_code | US_ItemCode (财务科目中文字典, **未授权待确认**) | — | us_item_code |
+| us_eq_stock_forecast_stat | US_EX_DataStock (盈利预测统计, FactSet) | — | us_forecast_stat |
+| us_eq_stock_analyst_rating | US_EX_Stock (评级统计, 100日窗) | — | us_analyst_rating |
+| us_eq_stock_analyst_target_price | US_EX_TargetPrice (目标价统计, 100日窗) | — | us_target_price |
 | us_eq_stock_dividend | US_Dividend | — | us_stock_dividend |
 | us_eq_stock_ipo | US_IPOIssue | — | us_stock_ipo |
 | us_eq_stock_cap_events | US_CapEvents | — | us_stock_cap_events |
