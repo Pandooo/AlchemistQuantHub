@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MKT 库通用一键导出脚本（自包含，单文件部署，参考 gild_export.py 架构）。
 
-将此文件复制到 MKT Oracle 库 (10.70.13.71:1521/rsdb) 可达的环境中执行。
+将此文件复制到 MKT Oracle 库可达的环境中执行 (连接信息见 mkt_export_config.json)。
 Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运 → 本地
 `agent/skills/data/mkt/scripts/mkt_import.py` 归档。
 
@@ -47,9 +47,11 @@ import argparse
 import hashlib
 import json
 import re
+import os
 import shutil
 import sys
 import tarfile
+import threading
 import time
 import traceback
 from datetime import datetime
@@ -63,12 +65,103 @@ import pandas as pd
 ORACLE_CLIENT_DIR = None  # 如需指定 Instant Client: "/path/to/oracle/client"
 
 # MKT 数据库连接 (Oracle 11.x)
-CONN_STR = (
-    "oracle+oracledb://mkt:mkt_gskluuju1113@"
-    "(DESCRIPTION="
-    "(ADDRESS=(PROTOCOL=TCP)(HOST = 10.70.13.71)(PORT = 1521))"
-    "(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME=rsdb)))"
-)
+# 凭据一律外置 —— 2026-09-09 之前这里硬编码着账号密码 + 主机 + 服务名,
+# 而本文件在 git 里。用法与 gild_export.py 一致。
+CONFIG_FILE_NAME = "mkt_export_config.json"   # 与本脚本同目录 / CWD, 模板见 .example
+CONFIG_PATH_ENV = "MKT_EXPORT_CONFIG"         # 显式指定配置文件路径
+DEFAULT_ORACLE_PORT = 1521
+
+_CONN_HINT = f"""MKT Oracle 连接凭据未配置。任选一种 (优先级从高到低):
+
+  1) 命令行直接给完整连接串:
+       python3 mkt_export.py --conn-str 'oracle+oracledb://<user>:<pwd>@(DESCRIPTION=...)' ...
+
+  2) 配置文件 (默认在本脚本同目录或当前目录找 {CONFIG_FILE_NAME}, 或 --config <path>):
+       {{
+         "user": "<用户名>",
+         "password": "<密码>",
+         "host": "<主机 IP>",
+         "port": {DEFAULT_ORACLE_PORT},
+         "service_name": "<服务名>"
+       }}
+     模板见 {CONFIG_FILE_NAME.replace(".json", ".example.json")};
+     该文件已被 AQH .gitignore 排除, 复制到远端后请自行创建 (chmod 600)。
+
+  3) 环境变量:
+       export MKT_ORACLE_USER=<用户名>
+       export MKT_ORACLE_PASSWORD=<密码>
+       export MKT_ORACLE_HOST=<主机 IP>
+       export MKT_ORACLE_SERVICE_NAME=<服务名>
+       export MKT_ORACLE_PORT={DEFAULT_ORACLE_PORT}          # 可选
+       # 或整串: export MKT_ORACLE_CONN_STR='oracle+oracledb://...'
+
+--list / --dry-run 不连库, 无需凭据。"""
+
+
+def _read_json_config(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"聚源导出配置文件不存在: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"配置文件顶层必须是 JSON object: {path}")
+    return data
+
+
+def _discover_config_path(explicit: str | None) -> Path | None:
+    """定位配置文件: --config > 环境变量 > 脚本同目录 > 当前目录。"""
+    if explicit:
+        return Path(explicit).expanduser()
+    if os.environ.get(CONFIG_PATH_ENV):
+        return Path(os.environ[CONFIG_PATH_ENV]).expanduser()
+    for candidate in (Path(__file__).resolve().parent / CONFIG_FILE_NAME,
+                      Path.cwd() / CONFIG_FILE_NAME):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None) -> str:
+    """解析 Oracle 连接串。优先级: --conn-str > 配置文件 > 环境变量。"""
+    if conn_str:
+        return conn_str
+
+    cfg: dict = {}
+    path = _discover_config_path(config_path)
+    if path is not None:
+        cfg = _read_json_config(path)
+        print(f"[配置] 读取 {path}")
+
+    env_map = {
+        "conn_str": "MKT_ORACLE_CONN_STR",
+        "user": "MKT_ORACLE_USER",
+        "password": "MKT_ORACLE_PASSWORD",
+        "host": "MKT_ORACLE_HOST",
+        "port": "MKT_ORACLE_PORT",
+        "service_name": "MKT_ORACLE_SERVICE_NAME",
+    }
+    for key, env_name in env_map.items():
+        if not cfg.get(key) and os.environ.get(env_name):
+            cfg[key] = os.environ[env_name]
+
+    if cfg.get("conn_str"):
+        return str(cfg["conn_str"])
+
+    missing = [k for k in ("user", "password", "host", "service_name")
+               if not str(cfg.get(k) or "").strip()]
+    if missing:
+        print(f"\n[凭据] 缺少字段: {', '.join(missing)}\n", file=sys.stderr)
+        print(_CONN_HINT, file=sys.stderr)
+        sys.exit(1)
+
+    port = int(cfg.get("port") or DEFAULT_ORACLE_PORT)
+    # quote_plus: 用户名/密码含 @ : / 等字符时不会破坏 URL 结构
+    return (
+        f"oracle+oracledb://{quote_plus(str(cfg['user']))}:{quote_plus(str(cfg['password']))}@"
+        "(DESCRIPTION="
+        f"(ADDRESS=(PROTOCOL=TCP)(HOST={cfg['host']})(PORT={port}))"
+        f"(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME={cfg['service_name']})))"
+    )
+
 
 
 YEAR_END = datetime.now().year + 1
@@ -537,6 +630,173 @@ def _probe_min_year(engine, sql_template):
     return int(m2.group(1)) if m2 else getattr(v, "year", None)
 
 
+def _extract_tables(sql: str) -> list[str]:
+    """从 SQL 提取涉及的真实表名 (排除子查询别名)。"""
+    out = []
+    for m in re.finditer(r"(?mi)\b(?:FROM|JOIN)\s+([A-Za-z_][\w$]*)", sql):
+        t = m.group(1)
+        if t.upper() in {"SELECT", "DUAL", "TABLE"} or len(t) <= 3:
+            continue
+        if t.islower() and "_" not in t:      # 形如 cf / ksp 的别名
+            continue
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def _err_digest(err) -> dict:
+    """把异常压成"必定含 ORA 码"的摘要。
+
+    2026-09-08 教训: 原来只存 `str(err)[:3000]`, 而 SQLAlchemy 异常串里 `[SQL: ...]`
+    会把整条几千字符的 SQL 塞进中段, 3000 字一刀切后 **ORA 码经常被挤掉**, 导致
+    notes_bs / notes_is 各失败 31 次却一个错误码都拿不回来。改为三层保底:
+      1. ora   — 正则单独抠出所有 ORA-xxxxx 码及其后 200 字说明 (最关键, 绝不丢)
+      2. head  — 异常串前 1500 字 (通常已含首个 ORA 行)
+      3. tail  — 异常串后 800 字 (Oracle 有时把位置信息放在末尾)
+    另存 orig (原始 DBAPI 异常) 与 statement 的 position 提示。
+    """
+    raw = str(err)
+    d = {
+        "ora": [m.group(0)[:260] for m in
+                re.finditer(r"ORA-\d{5}[^\n]{0,200}", raw)][:10],
+        "head": raw[:1500],
+        "tail": raw[-800:] if len(raw) > 2300 else "",
+        "len": len(raw),
+    }
+    orig = getattr(err, "orig", None)
+    if orig is not None:
+        d["orig"] = f"{type(orig).__name__}: {orig}"[:1200]
+    return d
+
+
+def capture_failure(engine, name, sql, err, staging):
+    """记录失败 + **自动抓取涉及表的真实列结构**, 随包搬回本机。
+
+    2026-09-08 用户反馈: 远端失败只打印在屏幕上, 无法带回; 且多数失败是"表不存在"或
+    "列不存在"。故失败时直接查 Oracle 数据字典视图 ALL_TAB_COLUMNS / ALL_TABLES ——
+    任何账号都能查自己有权限的对象, 拿到的就是权威结构, 本机据此改 SQL, 不必再人工抄。
+    """
+    info = {
+        "dataset": name,
+        "error_type": type(err).__name__,
+        "error": _err_digest(err),
+        "sql": sql[:5000],
+        "tables": {},
+    }
+    for tbl in _extract_tables(sql):
+        rec = {}
+        try:
+            with engine.connect() as conn:
+                n = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_TABLES WHERE table_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                nv = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_VIEWS WHERE view_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                rec["exists"] = bool(n or nv)
+                rec["kind"] = "table" if n else ("view" if nv else "缺失")
+                if rec["exists"]:
+                    rows = conn.execute(text(
+                        "SELECT column_name, data_type, data_length, data_precision, "
+                        "data_scale, nullable FROM ALL_TAB_COLUMNS "
+                        "WHERE table_name = UPPER(:t) ORDER BY column_id"), {"t": tbl}).fetchall()
+                    rec["columns"] = [
+                        {"name": r[0], "type": r[1], "length": r[2],
+                         "precision": r[3], "scale": r[4], "nullable": r[5]} for r in rows]
+                    rec["n_columns"] = len(rows)
+        except Exception as e2:  # noqa: BLE001
+            rec["probe_error"] = f"{type(e2).__name__}: {e2}"[:300]
+        info["tables"][tbl] = rec
+
+    _FAILURES.append(info)
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.json").write_text(
+        json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    miss = [t for t, r in info["tables"].items() if not r.get("exists")]
+    print(f"  [已捕获失败结构 → _failures/{name}.json"
+          + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
+
+
+def _tune_fetch(engine, arraysize: int) -> None:
+    """把每次网络往返取回的行数从默认 100 调到 arraysize。
+
+    **这是导出速度的最大杠杆, 不是微调。** python-oracledb 默认 `arraysize=100`,
+    意味着每 100 行就是一次客户端↔Oracle 的网络往返。按库快照:
+      LC_IndexComponentsWeight 2.59 亿行 → 259 万次往返
+      即使单次往返只要 1ms, 光延迟就 43 分钟, 数据本身还没算。
+    调到 5 万后往返降到 5188 次, 同一张表的延迟从 43 分钟压到 5 秒量级。
+
+    prefetchrows 设成 arraysize+1: 让 Oracle 在返回第一批时就预取下一批,
+    省掉每批之间的一次空等。
+    """
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _set_arraysize(conn, cursor, statement, params, context, executemany):  # noqa: ANN001
+        try:
+            cursor.arraysize = arraysize
+            cursor.prefetchrows = arraysize + 1
+        except Exception:  # noqa: BLE001
+            pass          # 非 Oracle 驱动或不支持时静默跳过, 不该因为调优而中断导出
+
+
+def write_failure_log(staging):
+    if not _FAILURES:
+        return
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    lines = [f"# 导出失败汇总 ({len(_FAILURES)} 个)", ""]
+    for f in _FAILURES:
+        lines.append(f"## {f['dataset']}")
+        e = f["error"]
+        if isinstance(e, dict):
+            for code in e.get("ora") or ["(未解析出 ORA 码)"]:
+                lines.append(f"- **{code}**")
+            lines.append(f"- 异常: {f['error_type']} (原文 {e.get('len', 0)} 字)")
+        else:
+            lines.append(f"- 错误: {f['error_type']}: {str(e)[:300]}")
+        for t, r in f["tables"].items():
+            lines.append(f"- {'✓' if r.get('exists') else '❌'} 表 `{t}` "
+                         f"{r.get('kind', '?')}, {r.get('n_columns', '?')} 列")
+        lines.append("")
+    (d / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
+
+
+
+
+_FAILURES: list[dict] = []
+_LOCK = threading.Lock()
+#: Ctrl+C 后置位。分年循环在每年开头检查它主动退出 —— 光靠 KeyboardInterrupt
+#: 不够: 它只送到主线程, 而取数阻塞在 pandas.read_sql 的 C 层。
+_STOP = threading.Event()
+
+
+def _log(msg: str) -> None:
+    with _LOCK:
+        print(msg, flush=True)
+
+
+def _install_sigint():
+    """第一次 Ctrl+C 优雅停, 第二次强杀。"""
+    import signal
+
+    def handler(sig, frame):  # noqa: ANN001, ARG001
+        if _STOP.is_set():
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出", flush=True)
+            os._exit(130)
+        _STOP.set()
+        print("\n[中断] 收到 Ctrl+C —— 当前年份写完就停, 已完成的分片保留 "
+              "(原子写入: .tmp 校验通过才 rename, 不会留半成品)。再按一次立即强退。",
+              flush=True)
+
+    try:
+        signal.signal(signal.SIGINT, handler)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def export_by_year(engine, key, dataset, staging, year_end,
                    dry_run=False, quarterly=True, force_years=None, skip_existing=False):
     """按年导出 (默认按季度分块).
@@ -667,7 +927,7 @@ def export_by_year(engine, key, dataset, staging, year_end,
 def create_manifest(staging, file_results, targets, incremental=False, lookback_days=None):
     manifest = {
         "export_time": datetime.now().isoformat(),
-        "source": "MKT Oracle (10.70.13.71:1521/rsdb)",
+        "source": "MKT Oracle",
         "incremental": incremental,
         "lookback_days": lookback_days if incremental else None,
         "incr_meta": dict(_INCR_META) if incremental else {},
@@ -741,6 +1001,10 @@ def package_and_split(staging, output, max_bytes):
 def main():
     parser = argparse.ArgumentParser(description="MKT 库通用一键导出")
     parser.add_argument("--list", action="store_true", help="列出可用数据集")
+    parser.add_argument("--arraysize", type=int, default=50000,
+                        help="每次网络往返取回行数 (oracledb 原生默认才 100)")
+    parser.add_argument("--conn-str", help="连接串 (最高优先级)")
+    parser.add_argument("--config", help=f"凭据配置文件 (默认找 {CONFIG_FILE_NAME})")
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集（用 --list 查看）")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
@@ -806,7 +1070,9 @@ def main():
             oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
         else:
             oracledb.init_oracle_client()
-        engine = create_engine(CONN_STR, pool_size=1)
+        engine = create_engine(resolve_conn_str(args.conn_str, args.config),
+                               pool_size=1)
+        _tune_fetch(engine, args.arraysize)
         with engine.connect() as conn:
             conn.execute(text("SELECT 1 FROM DUAL"))
         print("[Oracle] 已连接 MKT")
@@ -817,7 +1083,11 @@ def main():
     all_results = []
     all_failed_coverage = []
     failed = []
+    _install_sigint()
     for key in targets:
+        if _STOP.is_set():
+            print("[中断] 跳过剩余数据集")
+            break
         ds = DATASETS[key]
         print(f"\n{'─'*50}")
         print(f"[{key}] {ds['desc']}")

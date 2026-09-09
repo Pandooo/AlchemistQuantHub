@@ -145,6 +145,17 @@ class BaseMatrix:
     unique_key: tuple[str, ...] = ()
     loader: dict[str, Any] = {}  # noqa: RUF012 — 同 fields_spec
 
+    # ── PIT 输出契约 (只作用于**覆盖 build()** 的自由实现) ───────────────────
+    #: build() 返回的 frame 必须是 MultiIndex(ann_date, biz_date) × symbol。
+    #: 声明式路径 (不覆盖 build) 由 form handler 保证成形, 不走这道校验。
+    #: 关掉它意味着"我知道我落的不是标准 PIT" —— 只在明确知道后果时用。
+    pit_strict: bool = True
+    #: ann_date 允许 NaT。默认否 —— PIT 切片 (ann_date <= T) 对 NaT 恒假,
+    #: 这些行永远取不到, 等于静默丢数据。上游确有瑕疵且要保真落盘时才开。
+    pit_allow_nat_ann: bool = False
+    #: 校验 ann_date >= biz_date (公告日不早于报告期)。预告类数据可能合法违反。
+    pit_check_ann_ge_biz: bool = True
+
     # ── classmethods (对齐 BaseFactor.metadata / definition) ─────────────────
     @classmethod
     def metadata(cls) -> MatrixMetadata:

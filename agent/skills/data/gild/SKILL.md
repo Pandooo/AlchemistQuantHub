@@ -150,6 +150,188 @@ WHERE t.IfMerged = 1 AND t.IfAdjusted = 2        ← 删掉这一整行
 删了它就变成全库宏观表) / **JOIN ON 条件** (`stib.TradingDay = t.TradingDay`) /
 LEFT JOIN 后的 `COALESCE(...) IS NOT NULL` 保护。
 
+### 🚨 事故: `alias.*` 让 UNION ALL 的正确性取决于远端物理表结构 (2026-09-08)
+
+p4 批次 **63 个失败全部**出自这一类, 三个数据集: `notes_bs` × 31 年、`notes_is` × 31 年、`stock_basic`。
+主板 + 科创板 (STIB) 用 `UNION ALL` 合并时, 主板侧写 `t.*`, STIB 侧写显式列清单 —— 这看似省事,
+实则把两件事交给了本地看不见的远端表结构:
+
+| 交给远端的东西 | 一变就炸 | 实际错误 |
+|---|---|---|
+| **列数** | 聚源给主板表加一列, STIB 没加 | ORA-01789 |
+| **列序** | `t.*` 按物理列序展开, 与手写的 STIB 顺序对不上 | ORA-01790 |
+| **列名** | `t.*` 给的是 `ENDDATE`, 不是 `end_date` | ORA-00904 |
+
+三条实际都踩了:
+
+1. **列序错位** — `LC_BalanceSheetPSCN` 物理序是 `InfoSource(5) InfoSourceCode(6) IfMerged(7)`,
+   STIB 侧却按 `IfMerged / InfoSource / InfoSourceCode` 写 → 第 5 位 VARCHAR2 撞 NUMBER。
+2. **外层 ORDER BY 用 snake_case** — `ORDER BY secu_code, end_date, item_code`, 但只有 `secu_code`
+   有显式 `AS`; `end_date`/`item_code` 来自 `t.*`, 展开的是无下划线的 `ENDDATE`/`ITEMCODE`。
+3. **只给一侧加列** — `stock_basic` 批量补判别列时锚点是 `CASE ... AS exchange,`, 主板分支命中,
+   STIB 分支写的是硬编码 `'SH' AS exchange,` 没命中 → 单侧多两列。
+
+**正确姿势**: `UNION ALL` 的**每一侧都必须是显式列清单 + snake_case 别名**, 顺序在代码里写死。
+禁止在 UNION ALL 分支里用 `alias.*`。这样聚源日后加列也只是少导一列 (由列补拉流程发现),
+而不是整个数据集连续 31 年全军覆没。
+
+**顺带**: 改写时发现 STIB 独有的 `IfAdjusted` 被原 SQL 直接丢弃 —— 违反全表导出铁律, 已补回
+(主板侧 `CAST(NULL AS NUMBER(10))`)。
+
+**检查脚本已固化两条** (`check_export_sql.py` ⑦⑧, 反向注入四种破坏均能检出):
+UNION ALL 两侧列数/列名逐位一致; 外层 `ORDER BY` 的列必须是显式别名。
+注意两条都必须**按括号深度锚定**分支的 SELECT —— `stock_basic` 的 UNION 在 `WITH base AS (` 里
+(深度 1)、`hk_index_basic` 的在子查询里, 取深度最小的 SELECT 会连外层最终 SELECT 一起算进来而误报。
+
+### 🚨 事故: 只盘点了「目录形态」的包, 把单文件的 p3 整个漏掉 (2026-09-08)
+
+搬运包有两种形态: `gild_packages_p{1,2,4}/` 是**目录**(内含 `gild_export.partNNN.bin` 分片),
+而 p3 是单个 `gild_export_p3.tar.gz`。盘点脚本按 `gild_packages_p*` 遍历目录, p3 不匹配就被跳过,
+而 `ls` 的输出里它明明是第一行。
+
+**代价不是"少装了点数据"** —— p3 的数据(`margin_stat_1d` 17 文件)确实被 p4 原样覆盖(md5 逐文件相同)。
+真正的损失是**诊断证据**:
+
+| | p3 | p4 |
+|---|---|---|
+| 失败日志 | **242 个 / 15 个数据集** | 63 个 / 3 个数据集 |
+| 远端表 DDL | **24 张(全部)** | 10 张(p3 的子集, p4-only 为空) |
+| ORA 码可读 | 210/242 完整 | **0/63 全被截断** |
+
+于是发生了两件本可避免的事:
+
+1. **绕远路**: 我从 p4 日志里读不到 ORA 码(SQL 变长把码挤出了 3000 字截断), 于是花了很长时间做
+   静态推断; 而 p3 的 `notes_bs` 日志尾部**白纸黑字写着 `ORA-00904`**, 31 份全都有。
+2. **归因错误**: 我据 p4 的 SQL 断定"列序错位 → ORA-01790 是根因"。实际对比 p3/p4 两版 SQL:
+   p3 版 STIB 分支是 `InfoSource, InfoSourceCode, IfMerged` —— 与主板物理序**完全一致**;
+   p4 版才是 `IfMerged, InfoSource, InfoSourceCode`。**列序错位是 p3→p4 之间我自己改出来的回归**,
+   不是原始故障。原始故障自始至终只有一个: 外层 `ORDER BY` 用 snake_case 而内层是 `t.*`。
+
+**规矩**:
+- 盘点搬运包一律按**文件系统实际清单**遍历(`ls ~/Downloads/data/`), 不按命名模式 glob;
+  形态不同(目录/tar.gz/单分片)只影响读法, 不影响它是不是一个包。
+- 失败日志是**第一手证据, 优先于任何静态推断**。动手推断前先把所有批次的 `_failures/` 找齐,
+  按 ORA 码分类; 同一数据集在不同批次的日志要**交叉比对**(SQL 也存在 JSON 里, 能直接 diff 出回归)。
+- 定位到根因后, 回头确认它是**原始故障**还是**自己后来引入的**, 两者的复盘结论完全不同。
+
+### 🚨 「本实例没有」≠「聚源没有」(2026-09-08 再犯)
+
+p3 日志实测 5 张表 `ALL_TABLES` + `ALL_VIEWS` 双查为 0 (ORA-00942):
+`ED_ProducerPIForMP` / `ED_IndustryProduction` / `US_CompanyInfo` / `US_ADRRatioChange` / `US_ConceptComponent`。
+
+我一度表述成"远端确认不存在"。但这 5 张表**在聚源官方数据字典里全都有完整列清单**
+(table_id 560 / 577 / 895 / 2846 / 897)。所以正确表述是「**本实例缺失或未授权**」——
+前者可以找聚源开权限, 后者只能换数据源, 处置方向完全相反。核实成本只是一条 grep。
+
+> 这与 2026-09-04 那次「用被 `WHERE SecuMarket IN (83,90)` 裁剪过的缓存证明 LC_IndexComponent
+> 不含美股」是同一类错误: **把自己观测面的边界当成了世界的边界**。
+
+**连带影响必须全库扫**, 不能只看主表: 这 5 张表被 8 处引用, 其中
+`us_company_changes` 只是 `LEFT JOIN US_CompanyInfo` 取一个 `EngName` 解码列 ——
+主表 `US_CompanyChanges` 实际存在(18 列), **去掉这个 JOIN 就能正常导出**, 它是可修的 SQL 问题,
+不是数据可用性问题。把它和 `ppi` 这类真·缺表并列, 会让下一轮继续白跑。
+
+处置: `UNAVAILABLE_TABLES` 登记表 + 全量导出时自动跳过, `--only` 点名时仍尝试(用来复查权限)。
+**不删 DATASETS 定义** —— 权限开通后去掉登记即可恢复; 删了就丢失「我们要过这个数据、SQL 长什么样」的记录。
+
+### 🚨 事故: 失败日志的 ORA 码被 SQL 挤掉 (2026-09-08)
+
+`capture_failure()` 原来存 `str(err)[:3000]`。pandas 的异常格式是
+`Execution failed on sql '<整条 SQL>': <真实错误>` —— **SQL 在前, ORA 码在后**。
+`notes_is` 的 SQL 长 2985 字, 错误码正好落在第 3013 字, 被截断切掉 **13 个字符**,
+于是 62 个失败 JSON 里一个 ORA 码都没有, 只能靠静态推断。
+
+修法: `_err_digest()` 三层保底 —— ① 正则单独抠出所有 `ORA-\d{5}` 及其后 200 字 (绝不丢)
+② 头 1500 字 ③ 尾 800 字, 另存 `err.orig` (原始 DBAPI 异常)。
+`SUMMARY.md` 里改为**先列 ORA 码**再列异常类型。
+
+> 这次能定位, 靠的是 `capture_failure()` 抓回的 `ALL_TAB_COLUMNS` 真实列结构
+> (主板 26 列 / STIB 25 列、逐列类型) —— 自动抓 DDL 的价值在此: 本地字典与远端实例
+> 存在版本差异, **只有远端实测能定音**。
+
+## 📦 raw 存储形态: 按聚源原表 (2026-09-09 用户裁定)
+
+`.data/raw/gild/` 从「JOIN 后的业务宽表」改为「**聚源原表镜像**」:
+
+| | 旧 | 新 |
+|---|---|---|
+| 目录 | `cn_eq_stock_fininfo/notes_bs/2024.parquet` | `LC_BalanceSheetPSCN/2024.parquet` |
+| 列名 | `end_date` (snake_case) | `EndDate` (字典原名) |
+| JOIN 列 | 含 `secu_code` / `*_name` 解码列 | **全部丢弃**, 用时在 DuckDB 里 JOIN |
+| 与字典 | 对不上 (一个数据集可能 UNION 两张表) | **1:1** |
+
+理由: 字典即 schema 文档, 表名列名一致就能直接照着聚源官方文档写 SQL;
+JOIN 列是导出时的便利产物, 存起来既冗余又让「这张表到底有哪些列」失去权威答案。
+维表 (`SecuMain` / `CT_SystemConst` 等) 都已作为 `dim_*` 独立落地, JOIN 随时能做。
+
+转换脚本 `build_gild_new.py`, 验收脚本 `verify_gild_new.py` (四道门全绿才可替换)。
+
+### 列归属怎么判 (三条依据, 按优先级)
+
+**不能只看当前 SQL** —— parquet 是历史多个版本 SQL 累积的产物: `cn_eq_stock_dividinfo`
+有 52 列, 当前 SQL 只 SELECT 了 35 个主表列, 多出的 `id`/`inserttime`/`jsid` 是旧版导的。
+所以:
+
+1. 归一化后命中主表字典列 → 保留, **用字典原名** (大小写按字典)
+2. SQL 里追溯到 `<主表别名>.<X>` → 保留, 用 X (实例有、字典没收录, 如 `PIT_QIncomeState` 105 列)
+3. 追溯到**其他**别名 / `CASE ... AS` 计算列 → 丢弃 (JOIN 产物)
+
+### 🚨 UNION 拆行: 两个分支必须共用同一个判据列
+
+主板 + 科创板 `UNION ALL` 的数据集 (notes_bs / notes_is), 拆回两张源表要靠判据列。
+自动推导依据: **分支 i 把某列写成 `CAST(NULL AS ...)` 而分支 j 是真实列** →
+`X IS NULL` 的行归 i, `X IS NOT NULL` 的归 j。互斥且完备, 行数必然守恒。
+
+**第一版让两个分支各找各的判据, 结果不互补**: 主板选中 `if_adjusted IS NULL`,
+STIB 却选中 `info_source IS NULL` (STIB 侧把它写成 CAST(NULL)) —— 而 `info_source`
+在主板本身就有空值, 于是主板一部分行被**同时算进两张表**, notes_bs 拆完多出 16 行。
+修法: 两分支共用同一列做二分。验收门 ① 就是防这个 —— 行数不守恒直接判失败。
+
+> 残留误差: 若判据列在 j 侧本身也有空值, 那些行会被误分到 i (只错分, 不重复)。
+> 所以优先选 j 侧当判别用的列 (如 `IfAdjusted`), 它们通常非空。
+
+### 只以 JOIN 身份出现的表会整个丢失
+
+按主表提取后, `LC_StockArchives` / `LC_STIBStockArchives` 没有任何数据集会产出它们本体
+（只在 `stock_basic` 里被 JOIN），公司名称/法人/注册资本/行业等 40 多列全部拿不到。
+已补成 `dim_lc_stockarchives` / `dim_lc_stibstockarchives` 直取原表。
+
+**新增 JOIN 维表时必须同步登记 `dim_*`**, 否则那张表的数据在 raw 层就是黑洞。
+
+### 与聚源库对账 (改造后必做)
+
+本地转换出来的东西对不对, **不能自己证自己** —— 必须拿聚源库的真身来比。两个脚本:
+
+**① 在聚源环境跑**, 抓库侧快照 (自包含, 只依赖 oracledb, 可单独拷过去):
+
+```bash
+python3 snapshot_gild_db.py              # 131 张表: 结构 + 行数 + 分年行数 + 数值校验和
+python3 snapshot_gild_db.py --quick      # 只要结构和总行数 (大表 COUNT 慢时先跑这个)
+python3 snapshot_gild_db.py --resume     # 断点续跑, 每 10 张落一次盘
+```
+→ 产出 `gild_db_snapshot.json`, 搬回本机。
+
+**② 在本机对账**:
+
+```bash
+.venv/bin/python3 agent/skills/data/gild/scripts/diff_gild_new.py \
+    --snapshot ~/Downloads/gild_db_snapshot.json [--checksums]
+```
+
+结论分三级, **处置方式完全不同**:
+
+| 级别 | 含义 | 怎么办 |
+|---|---|---|
+| **FATAL** | 本地有库里没有的列 / 某年本地行数**多于**库 | 转换逻辑有 bug, 必须先修脚本重跑 |
+| **GAP** | 缺表 / 缺列 / 缺年份 / 行数少于库 | 数据没搬全 → 列入补拉清单 |
+| **DRIFT** | 行数一致但数值 SUM 对不上 | 精度或类型问题, 查类型映射 |
+
+**分年行数是最有用的一项** —— 本地按年分片存, 库侧 `GROUP BY EXTRACT(YEAR FROM 日期列)`
+一次全表扫描就能逐年比对, 能精确定位"缺的是哪一年"而不是只知道"总数少了"。
+
+**数值校验和只做 SUM 不做逐行比对**: 一次扫描, 而任何一个值错了 SUM 就对不上 ——
+用最小的代价覆盖"数值被静默改动"这一类问题。
+
 ## ⚠ 字段查询硬约束
 
 **通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/gild/FIELD_INDEX.md`, 不允许只读单表 README 外推. gild 特例: 行业分类有 `standard` 字段标识不同版本 (e.g. standard=9 旧申万到 2019, standard=38 新申万 1990-至今), 选错版本会导致样本截止. 财报分 `Q/MRQ/TTM` 多种汇总形态, 选错会导致单季度 vs 累计数据混淆.
@@ -569,7 +751,7 @@ python3 gild_export.py --probe --only us_stock_adj_quote_1d       # 口径探测
 
 ```bash
 # gild_export.py 文件本身 → macOS 剪贴板 (粘出文件而非文本)
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/gild/scripts/gild_export.py")'
+osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/panyue_ssd/Projects/AlchemistQuantHub/agent/skills/data/gild/scripts/gild_export.py")'
 ```
 
 **汇报模板** (agent 决定需要远端 export 时按此输出):

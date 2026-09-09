@@ -101,6 +101,71 @@ class MyMatrix(BaseMatrix):
   完成后原子替换目标目录。当前该形态只支持全量 `build --force`。
 - 运行: `MatrixRunner().run(MyMatrix)` 或 `.venv/bin/python3 -m quant_core.matrix build <matrix_name>`。
 
+## 自由实现: 覆盖 build() + DuckDB 查 raw + PIT 契约 (2026-09-09)
+
+声明式装载够用的场合就用声明式。但 raw 层改成**聚源原表镜像**后 (见
+[[../agent/skills/data/gild/SKILL.md|gild SKILL]]), 一张业务宽表往往要 JOIN 几张原表
+才能拼出来 —— 行情表只有 `InnerCode`, 证券代码在 `SecuMain`, 枚举值在 `CT_SystemConst`。
+这类场景走**覆盖 `build()` 的自由实现**。
+
+### 三件套
+
+```python
+class MyMatrix(BaseMatrix):
+    matrix_name = "gild_cn_eq_stock_close"
+    source = "gild"
+    dependencies = (".data/raw/gild/QT_DailyQuote", ".data/raw/gild/SecuMain")
+
+    def build(self, ctx):
+        # ① ctx.sql(): DuckDB 直接查 raw parquet, 每个关键字参数注册成一张可查的表
+        df = ctx.sql("""
+            SELECT s.SecuCode, q.TradingDay, q.ClosePrice
+            FROM quote q JOIN secu s ON q.InnerCode = s.InnerCode
+            WHERE q.ClosePrice IS NOT NULL AND s.SecuCategory = 1
+        """, quote="gild/QT_DailyQuote", secu="gild/SecuMain")
+
+        # ② ctx.to_pit(): 长表 → MultiIndex(ann_date, biz_date) × symbol
+        return ctx.to_pit(df, symbol="SecuCode", value="ClosePrice",
+                          ann_date="TradingDay")
+        # ③ 落盘前自动过 PIT 契约校验, 不合规直接报错, 不会写进 .data/matrix
+```
+
+- **`ctx.sql(query, **tables)`** — 目录 → 该目录所有 parquet (`union_by_name=true`,
+  跨年列不一致也能读); 单文件 → 那个文件。DuckDB 对 parquet 做谓词下推和 hash join,
+  比"先 `load_raw` 几张全表再 pandas merge"省一个量级的内存。
+  **DuckDB 只是取数手段, 不是一层** —— 它返回长表, 落盘前必须成形。
+- **`ctx.to_pit(df, ...)`** — `biz_date` 省略即等于 `ann_date` (行情类);
+  财报类传 `ann_date="InfoPublDate", biz_date="EndDate"`。
+  同键多行按 `agg` 归并 (默认 `last` = 同一可见日多次修订取最后一次)。
+- 仍可用原有的 `ctx.load_raw(dep)` / `ctx.load_matrix(name)` / `ctx.iter_raw_batches(...)`。
+
+### PIT 契约是硬门 (`quant_core/matrix/pit_contract.py`)
+
+`builder._build_frame` **不做任何格式转换, 拿到什么写什么**。所以覆盖 `build()` 的
+自由实现是唯一能产出坏 matrix 的路径 —— 2026-09-09 之前这条路上只检查了
+"是不是 DataFrame"和"非空"。坏 frame 会一路落盘, 直到消费端
+`get_matrix(T=...)` 切出空结果才暴露, 中间隔了好几层。
+
+现在 `execute_matrix` 在落盘前逐条校验:
+
+| 检查 | 不过就报错的理由 |
+|---|---|
+| 2 层 `MultiIndex(ann_date, biz_date)` | 单 index / 长表都做不了 PIT 切片 |
+| 两层都是 `datetime64` | 字符串日期比较会静默出错 |
+| `ann_date` 无 NaT | `ann_date <= T` 对 NaT **恒为假**, 这些行永远取不到 = 静默丢数据 |
+| `(ann_date, biz_date)` 不重复 | 同一可见日的同一业务日只能一行; 多口径拆成多个 matrix |
+| `ann_date >= biz_date` | 公告日早于报告期 = 未来信息泄漏 |
+| 列名不重复、不占用索引层名 | 后者说明 `reset_index` 后忘了 `set_index` |
+
+三个逃生口 (类属性), **只在明确知道后果时用**:
+
+- `pit_strict = False` — 整个关掉 (存量类迁移用)
+- `pit_allow_nat_ann = True` — 上游确有瑕疵且要保真落盘 (store 有 NAT_DAY 哨兵)
+- `pit_check_ann_ge_biz = False` — 预告类数据可能合法地公告早于报告期
+
+测试见 `tests/matrix/test_pit_contract.py` (契约本身) 与
+`tests/matrix/test_pit_gate_in_execute.py` (落盘拦截, 含"被拦住就不该留下任何产物")。
+
 ## 三步飞轮 (映射 auto-data)
 
 | 阶段 | 动作 |

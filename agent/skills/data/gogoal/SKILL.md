@@ -89,6 +89,64 @@ agent 看缓存推断源表覆盖, 会得出**系统性错误结论**, 且这种
 若确有必须裁剪的理由 (如全导会产生亿级行且明确无消费场景), **必须 AskUserQuestion 由用户裁定**,
 并在数据集 README 与 raw_registry 的 description 中显式标注裁剪范围 —— 不允许 agent 自行决定。
 
+## 🚀 导出改造 (2026-09-09, 与 gild 同批)
+
+gild 那边实测出来的三个问题，gogoal 逐字命中，已一并修掉。
+
+### ① 分年查询 = 每年扫一遍全表 (30 倍浪费)
+
+旧写法 `WHERE EXTRACT(YEAR FROM con_date) = :year`：**对列套函数让索引失效**，
+每个年份分片都退化成一次全表扫描。gild 侧按库快照算过总账 ——
+分年 592.8 亿行 vs 一次扫描 19.6 亿行，**30.2 倍**，这就是"导出要几天"的根源。
+
+现在改为 `_save_scan_split()`：**一次 `SELECT * FROM 表` 扫完，边读边按年份分流**
+写到各自的 parquet。顺带去掉了 `ORDER BY {date_col}` —— 那是纯粹的 Oracle
+排序开销，落地后按年份文件组织，行内顺序没有意义。
+
+> 日期列为 NULL 的行单独落 `_null_<列名>.parquet`。旧写法下这些行
+> **任何年份分片都取不到**（`EXTRACT(...) = :year` 对 NULL 恒为假），是静默丢数据。
+
+### ② 整年数据一次性进内存
+
+旧代码 `pd.read_sql(text(sql), engine)` **不带 chunksize**，一年的数据整块载入。
+现在全程流式，内存只占一个 chunk（实测 48 个 writer 并发比 1 个只多 32 MB ——
+`ParquetWriter.write_table` 立即落盘，不在内存累积）。
+
+### ③ 明文凭据 (安全)
+
+`CONN_STR` 里曾硬编码用户名/密码/主机，而本文件在 git 里。现已改为与
+`gild_export.py` 完全一致的外置方式：
+
+```bash
+# 同目录放 gogoal_export_config.json
+{"user": "...", "password": "...", "host": "...", "port": 1521, "service_name": "..."}
+# 或环境变量 GOGOAL_ORACLE_USER / _PASSWORD / _HOST / _SERVICE_NAME
+```
+
+> ⚠ **git 历史里仍有旧的明文凭据，改这个文件删不掉历史 —— 需要单独轮换密码。**
+
+### 新增的运行能力
+
+```bash
+python3 gogoal_export.py                    # 全量, 默认 2 并发
+python3 gogoal_export.py --workers 4        # 提高并发 (共享库, 调高前确认不挤占他人)
+python3 gogoal_export.py --resume           # 断点续跑, 跳过有完成标记的数据集
+python3 gogoal_export.py -i 10              # 增量模式不变 (仍逐个串行)
+```
+
+- **并发**：一表一任务丢线程池。用线程不用进程 —— `pandas.read_sql` 等 Oracle
+  返回、pyarrow 写盘，两处都放开 GIL。
+- **Ctrl+C 能停**：手动管理线程池，中断时 `cancel_futures=True` 丢弃排队任务；
+  worker 在每个 chunk 边界检查停止标志。**不用 `with ThreadPoolExecutor`** ——
+  那样退出时 `shutdown(wait=True)` 会等完所有排队任务，表现就是"按了没反应"
+  (gild 侧实测: 1.5s 按下, 9.0s 才退出, 正好等于全跑完的时间)。第二次 Ctrl+C 强退。
+- **中断不打包**：半成品 tar.gz 装到本地会被当成完整包。退出码 130。
+- **`--resume` 只认完成标记** `_scan_done.json`，不认"目录里有 parquet"——
+  后者可能是导到一半的残留，认它就会静默跳过缺失的年份。
+- **失败自动抓 DDL**：查 `ALL_TAB_COLUMNS` 把真实列结构写进 `_failures/`，
+  随包搬回，不必再从屏幕抄错误。
+- **arraysize 50000**（原生默认才 100）。实测收益有限（1.4 倍），真正的瓶颈是 ①。
+
 ## ⚠ 字段查询硬约束
 
 **通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"** (P3 通用, 6 数据源共享).

@@ -21,6 +21,7 @@ from quant_core.matrix.base import BaseMatrix, MatrixDependency, MatrixFrameStre
 from quant_core.matrix.builder import MatrixBuilder
 from quant_core.matrix.matrix_query import MatrixAdapter
 from quant_core.matrix.meta_sync import md_meta_from_matrix_class
+from quant_core.matrix.pit_contract import validate_pit_frame
 from quant_core.matrix.raw_loader import load_raw_frame
 
 
@@ -87,6 +88,70 @@ class MatrixBuildContext:
             file_stems=file_stems,
             batch_size=batch_size,
         )
+
+
+    # ── DuckDB: 直接对 raw parquet 写 SQL ────────────────────────────────
+    def sql(self, query: str, /, **tables: str) -> pd.DataFrame:
+        """用 DuckDB 查 raw parquet, 返回 DataFrame。
+
+            df = ctx.sql('''
+                    SELECT s.SecuCode, q.TradingDay, q.ClosePrice
+                    FROM quote q
+                    JOIN secu  s ON q.InnerCode = s.InnerCode
+                    WHERE q.ClosePrice IS NOT NULL
+                 ''',
+                 quote="gild/QT_DailyQuote", secu="gild/SecuMain")
+
+        每个关键字参数注册成一个可查的表名, 值是 ``.data/raw`` 下的相对路径:
+        目录 → 该目录所有 parquet (``union_by_name=true``, 跨年列不一致也能读);
+        单文件 → 那个文件。
+
+        **为什么要有这个**: raw 层 2026-09-09 改成聚源原表镜像后, 一张业务宽表往往要
+        JOIN 好几张原表才能拼出来 (行情 + SecuMain 拿证券代码 + CT_SystemConst 解码)。
+        用 pandas 先 load_raw 再 merge, 要把几张全表读进内存; DuckDB 直接对 parquet
+        做谓词下推和 hash join, 内存占用和代码量都小一个量级。
+
+        注意 DuckDB 只是**取数手段**, 返回的仍是长表 —— 落盘前必须用 ``to_pit()``
+        成形, 否则过不了 PIT 契约校验。
+        """
+        try:
+            import duckdb
+        except ImportError as e:
+            raise RuntimeError(
+                "ctx.sql() 需要 duckdb: uv add duckdb") from e
+        if not tables:
+            raise ValueError("ctx.sql() 至少要注册一张表, 如 quote='gild/QT_DailyQuote'")
+
+        raw_root = self.project_root / ".data/raw"
+        con = duckdb.connect()
+        try:
+            for alias, rel in tables.items():
+                path = raw_root / rel
+                if path.is_dir():
+                    pattern = str(path / "*.parquet")
+                    if not any(path.glob("*.parquet")):
+                        raise FileNotFoundError(f"raw 目录无 parquet: {path}")
+                    src = f"read_parquet('{pattern}', union_by_name=true)"
+                else:
+                    f = path if path.suffix == ".parquet" else path.with_suffix(".parquet")
+                    if not f.exists():
+                        raise FileNotFoundError(f"raw 文件不存在: {f}")
+                    src = f"read_parquet('{f}')"
+                con.execute(f'CREATE VIEW "{alias}" AS SELECT * FROM {src}')
+            return con.execute(query).df()
+        finally:
+            con.close()
+
+    def to_pit(self, df: pd.DataFrame, **kwargs: Any) -> pd.DataFrame:
+        """长表 → PIT matrix (MultiIndex(ann_date, biz_date) × symbol)。
+
+            ctx.to_pit(df, symbol="SecuCode", value="ClosePrice", ann_date="TradingDay")
+
+        biz_date 省略即等于 ann_date。详见 ``pit_contract.to_pit``。
+        """
+        from quant_core.matrix.pit_contract import to_pit as _to_pit
+
+        return _to_pit(df, **kwargs)
 
 
 def execute_matrix(
@@ -177,6 +242,15 @@ def execute_matrix(
             if incremental:
                 continue  # 增量段无新数据是正常态
             raise ValueError(f"{matrix_cls.__name__}.build() 产出 {name!r} 为空 frame")
+        # ★ PIT 契约: builder 拿到什么就写什么, 不做任何成形 —— 所以这里是
+        #   自由实现路径上唯一能拦住坏 frame 的地方。不拦, 坏 matrix 要到消费端
+        #   get_matrix(T=...) 切出空结果才暴露, 中间隔了好几层。
+        if getattr(matrix_cls, "pit_strict", True):
+            validate_pit_frame(
+                df, f"{matrix_cls.__name__}→{name}",
+                allow_nat_ann=getattr(matrix_cls, "pit_allow_nat_ann", False),
+                check_ann_ge_biz=getattr(matrix_cls, "pit_check_ann_ge_biz", True),
+            )
         md_meta = md_meta_from_matrix_class(matrix_cls, output=outputs_by_name.get(name))
         time_range = _time_range_from_col(df, matrix_cls.time_range_col)
         if time_range:

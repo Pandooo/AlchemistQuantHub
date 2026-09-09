@@ -27,12 +27,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tarfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import traceback
 from datetime import datetime
+import pathlib
 from pathlib import Path
 
 import pandas as pd
@@ -56,12 +60,105 @@ ORACLE_CLIENT_DIR = None
 if _HAS_ORACLE:
     oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
 
-CONN_STR = (
-    "oracle+oracledb://GOGOAL2:Gogoal2_12345$@"
-    "(DESCRIPTION=(ADDRESS_LIST="
-    "(ADDRESS=(PROTOCOL=TCP)(HOST=10.70.13.30)(PORT=1521)))"
-    "(CONNECT_DATA=(SERVICE_NAME=hqdbadg)))"
-)
+# 凭据一律外置 —— 2026-09-09 之前这里硬编码着用户名/密码/主机, 而本文件在 git 里。
+# 用法与 gild_export.py 完全一致: 同目录放 gogoal_export_config.json,
+# 或设 GOGOAL_ORACLE_USER / _PASSWORD / _HOST / _SERVICE_NAME 环境变量。
+# ⚠ git 历史里仍有旧的明文凭据, 需要单独轮换密码, 改这个文件删不掉历史。
+CONFIG_FILE_NAME = "gogoal_export_config.json"   # 与本脚本同目录 / CWD, 模板见 .example
+CONFIG_PATH_ENV = "GOGOAL_EXPORT_CONFIG"         # 显式指定配置文件路径
+DEFAULT_ORACLE_PORT = 1521
+
+_CONN_HINT = f"""GoGoal Oracle 连接凭据未配置。任选一种 (优先级从高到低):
+
+  1) 命令行直接给完整连接串:
+       python3 gogoal_export.py --conn-str 'oracle+oracledb://<user>:<pwd>@(DESCRIPTION=...)' ...
+
+  2) 配置文件 (默认在本脚本同目录或当前目录找 {CONFIG_FILE_NAME}, 或 --config <path>):
+       {{
+         "user": "<用户名>",
+         "password": "<密码>",
+         "host": "<主机 IP>",
+         "port": {DEFAULT_ORACLE_PORT},
+         "service_name": "<服务名>"
+       }}
+     模板见 {CONFIG_FILE_NAME.replace(".json", ".example.json")};
+     该文件已被 AQH .gitignore 排除, 复制到远端后请自行创建 (chmod 600)。
+
+  3) 环境变量:
+       export GOGOAL_ORACLE_USER=<用户名>
+       export GOGOAL_ORACLE_PASSWORD=<密码>
+       export GOGOAL_ORACLE_HOST=<主机 IP>
+       export GOGOAL_ORACLE_SERVICE_NAME=<服务名>
+       export GOGOAL_ORACLE_PORT={DEFAULT_ORACLE_PORT}          # 可选
+       # 或整串: export GOGOAL_ORACLE_CONN_STR='oracle+oracledb://...'
+
+--list / --dry-run 不连库, 无需凭据。"""
+
+
+def _read_json_config(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"聚源导出配置文件不存在: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"配置文件顶层必须是 JSON object: {path}")
+    return data
+
+
+def _discover_config_path(explicit: str | None) -> Path | None:
+    """定位配置文件: --config > 环境变量 > 脚本同目录 > 当前目录。"""
+    if explicit:
+        return Path(explicit).expanduser()
+    if os.environ.get(CONFIG_PATH_ENV):
+        return Path(os.environ[CONFIG_PATH_ENV]).expanduser()
+    for candidate in (Path(__file__).resolve().parent / CONFIG_FILE_NAME,
+                      Path.cwd() / CONFIG_FILE_NAME):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None) -> str:
+    """解析 Oracle 连接串。优先级: --conn-str > 配置文件 > 环境变量。"""
+    if conn_str:
+        return conn_str
+
+    cfg: dict = {}
+    path = _discover_config_path(config_path)
+    if path is not None:
+        cfg = _read_json_config(path)
+        print(f"[配置] 读取 {path}")
+
+    env_map = {
+        "conn_str": "GOGOAL_ORACLE_CONN_STR",
+        "user": "GOGOAL_ORACLE_USER",
+        "password": "GOGOAL_ORACLE_PASSWORD",
+        "host": "GOGOAL_ORACLE_HOST",
+        "port": "GOGOAL_ORACLE_PORT",
+        "service_name": "GOGOAL_ORACLE_SERVICE_NAME",
+    }
+    for key, env_name in env_map.items():
+        if not cfg.get(key) and os.environ.get(env_name):
+            cfg[key] = os.environ[env_name]
+
+    if cfg.get("conn_str"):
+        return str(cfg["conn_str"])
+
+    missing = [k for k in ("user", "password", "host", "service_name")
+               if not str(cfg.get(k) or "").strip()]
+    if missing:
+        print(f"\n[凭据] 缺少字段: {', '.join(missing)}\n", file=sys.stderr)
+        print(_CONN_HINT, file=sys.stderr)
+        sys.exit(1)
+
+    port = int(cfg.get("port") or DEFAULT_ORACLE_PORT)
+    # quote_plus: 用户名/密码含 @ : / 等字符时不会破坏 URL 结构
+    return (
+        f"oracle+oracledb://{quote_plus(str(cfg['user']))}:{quote_plus(str(cfg['password']))}@"
+        "(DESCRIPTION="
+        f"(ADDRESS=(PROTOCOL=TCP)(HOST={cfg['host']})(PORT={port}))"
+        f"(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME={cfg['service_name']})))"
+    )
+
 
 YEAR_END = datetime.now().year + 1
 
@@ -69,6 +166,37 @@ OUTPUT_DIR = Path("./gogoal_packages")
 STAGING_DIR = Path("./gogoal_staging")
 MAX_MB = 48
 _INCR_META: dict[str, dict] = {}
+_FAILURES: list[dict] = []
+#: scan 模式完成标记 —— --resume 判断"这张表导完了没"的唯一依据
+SCAN_DONE = "_scan_done.json"
+_LOCK = threading.Lock()
+#: Ctrl+C 后置位。worker 在任务与 chunk 边界主动退出 —— 光靠 KeyboardInterrupt
+#: 不够: 它只送到主线程, worker 阻塞在 pandas.read_sql 的 C 层, 且
+#: ThreadPoolExecutor 退出 with 块时会 shutdown(wait=True) 等完所有排队任务。
+_STOP = threading.Event()
+
+
+def _log(msg: str) -> None:
+    with _LOCK:
+        print(msg, flush=True)
+
+
+def _install_sigint():
+    """第一次 Ctrl+C 优雅停, 第二次强杀。"""
+    import signal
+
+    def handler(sig, frame):  # noqa: ANN001, ARG001
+        if _STOP.is_set():
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出", flush=True)
+            os._exit(130)
+        _STOP.set()
+        print("\n[中断] 收到 Ctrl+C —— 正在跑的分片会在下一个 chunk 边界停下, "
+              "已完成的表保留。再按一次立即强退。", flush=True)
+
+    try:
+        signal.signal(signal.SIGINT, handler)
+    except Exception:  # noqa: BLE001
+        pass
 
 # 所有表共有的系统列。
 #
@@ -111,6 +239,174 @@ def _probe_min_year(engine, table: str, date_col: str):
     except Exception:
         return None
 
+
+def _extract_tables(sql: str) -> list[str]:
+    """从 SQL 提取涉及的真实表名 (排除子查询别名)。"""
+    out = []
+    for m in re.finditer(r"(?mi)\b(?:FROM|JOIN)\s+([A-Za-z_][\w$]*)", sql):
+        t = m.group(1)
+        if t.upper() in {"SELECT", "DUAL", "TABLE"} or len(t) <= 3:
+            continue
+        if t.islower() and "_" not in t:      # 形如 cf / ksp 的别名
+            continue
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def _err_digest(err) -> dict:
+    """把异常压成"必定含 ORA 码"的摘要。
+
+    2026-09-08 教训: 原来只存 `str(err)[:3000]`, 而 SQLAlchemy 异常串里 `[SQL: ...]`
+    会把整条几千字符的 SQL 塞进中段, 3000 字一刀切后 **ORA 码经常被挤掉**, 导致
+    notes_bs / notes_is 各失败 31 次却一个错误码都拿不回来。改为三层保底:
+      1. ora   — 正则单独抠出所有 ORA-xxxxx 码及其后 200 字说明 (最关键, 绝不丢)
+      2. head  — 异常串前 1500 字 (通常已含首个 ORA 行)
+      3. tail  — 异常串后 800 字 (Oracle 有时把位置信息放在末尾)
+    另存 orig (原始 DBAPI 异常) 与 statement 的 position 提示。
+    """
+    raw = str(err)
+    d = {
+        "ora": [m.group(0)[:260] for m in
+                re.finditer(r"ORA-\d{5}[^\n]{0,200}", raw)][:10],
+        "head": raw[:1500],
+        "tail": raw[-800:] if len(raw) > 2300 else "",
+        "len": len(raw),
+    }
+    orig = getattr(err, "orig", None)
+    if orig is not None:
+        d["orig"] = f"{type(orig).__name__}: {orig}"[:1200]
+    return d
+
+def capture_failure(engine, name, sql, err, staging):
+    """记录失败 + **自动抓取涉及表的真实列结构**, 随包搬回本机。
+
+    2026-09-08 用户反馈: 远端失败只打印在屏幕上, 无法带回; 且多数失败是"表不存在"或
+    "列不存在"。故失败时直接查 Oracle 数据字典视图 ALL_TAB_COLUMNS / ALL_TABLES ——
+    任何账号都能查自己有权限的对象, 拿到的就是权威结构, 本机据此改 SQL, 不必再人工抄。
+    """
+    info = {
+        "dataset": name,
+        "error_type": type(err).__name__,
+        "error": _err_digest(err),
+        "sql": sql[:5000],
+        "tables": {},
+    }
+    for tbl in _extract_tables(sql):
+        rec = {}
+        try:
+            with engine.connect() as conn:
+                n = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_TABLES WHERE table_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                nv = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_VIEWS WHERE view_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                rec["exists"] = bool(n or nv)
+                rec["kind"] = "table" if n else ("view" if nv else "缺失")
+                if rec["exists"]:
+                    rows = conn.execute(text(
+                        "SELECT column_name, data_type, data_length, data_precision, "
+                        "data_scale, nullable FROM ALL_TAB_COLUMNS "
+                        "WHERE table_name = UPPER(:t) ORDER BY column_id"), {"t": tbl}).fetchall()
+                    rec["columns"] = [
+                        {"name": r[0], "type": r[1], "length": r[2],
+                         "precision": r[3], "scale": r[4], "nullable": r[5]} for r in rows]
+                    rec["n_columns"] = len(rows)
+        except Exception as e2:  # noqa: BLE001
+            rec["probe_error"] = f"{type(e2).__name__}: {e2}"[:300]
+        info["tables"][tbl] = rec
+
+    _FAILURES.append(info)
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.json").write_text(
+        json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    miss = [t for t, r in info["tables"].items() if not r.get("exists")]
+    print(f"  [已捕获失败结构 → _failures/{name}.json"
+          + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
+
+def create_manifest(staging, file_results, incremental=False, lookback_days=None):
+    manifest = {
+        "export_time": datetime.now().isoformat(),
+        "incremental": incremental,
+        "lookback_days": lookback_days if incremental else None,
+        "incr_meta": dict(_INCR_META) if incremental else {},
+        "datasets": {},
+        "files": [],
+        "total_rows": 0,
+        "total_size": 0,
+    }
+    for rel_path, rows in file_results:
+        full_path = staging / rel_path
+        if not full_path.exists():
+            continue
+        size = full_path.stat().st_size
+        ds_name = rel_path.split("/")[0]
+        if ds_name not in manifest["datasets"]:
+            manifest["datasets"][ds_name] = {"files": 0, "rows": 0, "size": 0}
+        manifest["datasets"][ds_name]["files"] += 1
+        manifest["datasets"][ds_name]["rows"] += rows
+        manifest["datasets"][ds_name]["size"] += size
+        md5 = hashlib.md5(full_path.read_bytes()).hexdigest()
+        manifest["files"].append({"path": rel_path, "size": size, "rows": rows, "md5": md5})
+        manifest["total_rows"] += rows
+        manifest["total_size"] += size
+    with open(staging / "manifest.json", "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    return manifest
+
+def package_and_split(staging, output, max_bytes):
+    output.mkdir(parents=True, exist_ok=True)
+    tar_gz_path = output / "gild_export.tar.gz"
+    print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
+    t0 = time.time()
+    with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
+        tar.add(str(staging), arcname="gild")
+    total_size = tar_gz_path.stat().st_size
+    print(f" {total_size / 1024 / 1024:.1f} MB ({time.time()-t0:.1f}s)")
+
+    if total_size <= max_bytes:
+        print(f"[分片] 无需分片 (≤ {max_bytes // 1024 // 1024} MB)")
+        return [tar_gz_path]
+
+    n_parts = (total_size + max_bytes - 1) // max_bytes
+    print(f"[分片] {total_size / 1024 / 1024:.1f} MB → {n_parts} 个分片")
+    parts = []
+    with open(tar_gz_path, "rb") as f:
+        for i in range(1, n_parts + 1):
+            chunk = f.read(max_bytes)
+            if not chunk:
+                break
+            part_path = output / f"gild_export.part{i:03d}.bin"
+            with open(part_path, "wb") as pf:
+                pf.write(chunk)
+            print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
+            parts.append(part_path)
+    tar_gz_path.unlink()
+    return parts
+
+def _tune_fetch(engine, arraysize: int) -> None:
+    """把每次网络往返取回的行数从默认 100 调到 arraysize。
+
+    **这是导出速度的最大杠杆, 不是微调。** python-oracledb 默认 `arraysize=100`,
+    意味着每 100 行就是一次客户端↔Oracle 的网络往返。按库快照:
+      LC_IndexComponentsWeight 2.59 亿行 → 259 万次往返
+      即使单次往返只要 1ms, 光延迟就 43 分钟, 数据本身还没算。
+    调到 5 万后往返降到 5188 次, 同一张表的延迟从 43 分钟压到 5 秒量级。
+
+    prefetchrows 设成 arraysize+1: 让 Oracle 在返回第一批时就预取下一批,
+    省掉每批之间的一次空等。
+    """
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _set_arraysize(conn, cursor, statement, params, context, executemany):  # noqa: ANN001
+        try:
+            cursor.arraysize = arraysize
+            cursor.prefetchrows = arraysize + 1
+        except Exception:  # noqa: BLE001
+            pass          # 非 Oracle 驱动或不支持时静默跳过, 不该因为调优而中断导出
 
 def _build_year_sql(table: str, date_col: str, year: int) -> str:
     return f"SELECT * FROM {table} WHERE EXTRACT(YEAR FROM {date_col}) = :year ORDER BY {date_col}"
@@ -660,8 +956,11 @@ _set_dedup_keys(["trade_date"], ["exchange", "trade_date"])
 # 导出引擎
 # =============================================================================
 
-def _get_engine():
-    return create_engine(CONN_STR, pool_size=1, pool_pre_ping=True)
+def _get_engine(conn_str=None, config=None, workers=1, arraysize=50000):
+    eng = create_engine(resolve_conn_str(conn_str, config),
+                        pool_size=workers, max_overflow=0, pool_pre_ping=True)
+    _tune_fetch(eng, arraysize)
+    return eng
 
 
 def _postprocess(df: pd.DataFrame, cfg: dict = None) -> pd.DataFrame:
@@ -675,6 +974,109 @@ def _postprocess(df: pd.DataFrame, cfg: dict = None) -> pd.DataFrame:
         df = df.drop(columns=cols_to_drop)
     df.columns = [c.lower() for c in df.columns]
     return df
+
+
+def write_failure_log(staging):
+    if not _FAILURES:
+        return
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    lines = [f"# 导出失败汇总 ({len(_FAILURES)} 个)", ""]
+    for f in _FAILURES:
+        lines.append(f"## {f['dataset']}")
+        e = f["error"]
+        if isinstance(e, dict):
+            for code in e.get("ora") or ["(未解析出 ORA 码)"]:
+                lines.append(f"- **{code}**")
+            lines.append(f"- 异常: {f['error_type']} (原文 {e.get('len', 0)} 字)")
+        else:
+            lines.append(f"- 错误: {f['error_type']}: {str(e)[:300]}")
+        for t, r in f["tables"].items():
+            lines.append(f"- {'✓' if r.get('exists') else '❌'} 表 `{t}` "
+                         f"{r.get('kind', '?')}, {r.get('n_columns', '?')} 列")
+        lines.append("")
+    (d / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
+
+
+def _save_scan_split(engine, key, cfg, staging, chunksize=200_000):
+    """**一次全表扫描**, 边读边按年份分流写各自的 parquet。
+
+    替代原来的"每年一次 EXTRACT(YEAR FROM col) = :year"。两个问题一起解决:
+
+    ① 重复扫描: 对列套函数让索引失效, 每个年份分片都退化成一次全表扫描。
+       gild 那边实测过总账 —— 分年 592.8 亿行 vs 一次扫描 19.6 亿行, **30 倍**。
+       gogoal 的 SQL 是同一个写法, 同一个坑。
+    ② 整年进内存: 原来 `pd.read_sql(sql, engine)` 不带 chunksize, 一年的数据
+       整块载入。这里改成流式, 内存只占一个 chunk。
+
+    顺带去掉了 `ORDER BY {date_col}` —— 排序纯粹是 Oracle 的额外开销,
+    落地后本地按年份文件组织, 顺序没有意义。
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table, date_col = cfg["table"], cfg["date_col"]
+    out_dir = staging / key
+    if out_dir.exists():
+        stale = [f for f in out_dir.rglob("*") if f.is_file()]
+        if stale:
+            _log(f"  [清理] {key} 有 {len(stale)} 个未完成的旧分片, 重导前清空")
+            for f in stale:
+                f.unlink()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    path_tmpl = cfg["path"]
+    writers, schema, counts = {}, None, {}
+    TMP = ".__writing__"
+
+    def _rel(key_year: str) -> str:
+        if key_year.startswith("_null_"):
+            return f"{key_year}.parquet"
+        return path_tmpl.format(year=key_year) + ".parquet"
+
+    try:
+        for chunk in pd.read_sql(text(f"SELECT * FROM {table}"), engine, chunksize=chunksize):
+            if _STOP.is_set():
+                raise KeyboardInterrupt("用户中断")
+            chunk = _postprocess(chunk, cfg)
+            if chunk.empty:
+                continue
+            col = next((c for c in chunk.columns if c.lower() == date_col.lower()), None)
+            if col is None:
+                raise KeyError(f"{table} 无日期列 {date_col}; 实际列 {list(chunk.columns)[:10]}")
+            ser = pd.to_datetime(chunk[col], errors="coerce")
+            keys = ser.map(lambda t: f"_null_{date_col.lower()}" if pd.isna(t) else str(t.year))
+            for kk, sub in chunk.groupby(keys, sort=False):
+                tb = pa.Table.from_pandas(sub, preserve_index=False)
+                if schema is None:
+                    schema = pa.schema([pa.field(f.name, pa.float64(), nullable=True)
+                                        if pa.types.is_null(f.type) else f for f in tb.schema],
+                                       metadata=tb.schema.metadata)
+                tb = tb.cast(schema)
+                if kk not in writers:
+                    fp = out_dir / _rel(kk)
+                    fp.parent.mkdir(parents=True, exist_ok=True)
+                    writers[kk] = pq.ParquetWriter(str(fp) + TMP, schema, compression="zstd")
+                    counts[kk] = 0
+                writers[kk].write_table(tb)
+                counts[kk] += len(sub)
+    finally:
+        for w in writers.values():
+            w.close()
+
+    out = {}
+    for kk, n in counts.items():
+        fp = out_dir / _rel(kk)
+        pathlib.Path(str(fp) + TMP).replace(fp)
+        out[str(fp.relative_to(staging))] = n
+    # 完成标记: --resume 只认这个, 不认"目录里有 parquet" (那可能是导到一半的残留)
+    (out_dir / SCAN_DONE).write_text(json.dumps({
+        "dataset": key, "table": table, "date_col": date_col, "mode": "scan",
+        "rows": sum(out.values()), "files": len(out),
+        "finished_at": datetime.now().isoformat(timespec="seconds"),
+    }, ensure_ascii=False), encoding="utf-8")
+    return out
 
 
 def _export_by_year(engine, key: str, cfg: dict, years: list[int],
@@ -858,6 +1260,13 @@ def main():
     parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int,
                         metavar="DAYS", help="增量模式 (默认最近10天)")
     parser.add_argument("--dry-run", action="store_true", help="仅打印SQL不执行")
+    parser.add_argument("--workers", type=int, default=2,
+                        help="并发连接数 (默认 2)。GoGoal 是共享库, 调高前确认不挤占他人")
+    parser.add_argument("--arraysize", type=int, default=50000,
+                        help="每次网络往返取回行数 (oracledb 原生默认才 100)")
+    parser.add_argument("--resume", action="store_true", help="跳过已完成的数据集")
+    parser.add_argument("--conn-str", help="连接串 (最高优先级)")
+    parser.add_argument("--config", help=f"凭据配置文件 (默认找 {CONFIG_FILE_NAME})")
     parser.add_argument("--max-mb", type=int, default=MAX_MB, help="分片上限MB")
     parser.add_argument("--no-package", action="store_true", help="不打包(仅导出到staging)")
     args = parser.parse_args()
@@ -880,8 +1289,9 @@ def main():
         print(f"可用: {list(DATASETS.keys())}")
         sys.exit(1)
 
-    # 清理旧 staging
-    if STAGING_DIR.exists():
+    # 清理旧 staging —— --resume 时必须保留, 否则完成标记连同已导数据一起被删,
+    # "续跑"变成"从头再来"且毫无提示。
+    if STAGING_DIR.exists() and not args.resume:
         shutil.rmtree(STAGING_DIR)
 
     year_end = args.year_end or YEAR_END
@@ -895,11 +1305,14 @@ def main():
         print(f"  模式: DRY-RUN (仅打印SQL)")
     print(f"{'='*60}\n")
 
+    _install_sigint()
+    _T0 = time.time()
     engine = None
     if not args.dry_run:
         print("连接 GoGoal Oracle RAC...")
         try:
-            engine = _get_engine()
+            engine = _get_engine(args.conn_str, args.config,
+                                 args.workers, args.arraysize)
             with engine.connect() as conn:
                 conn.execute(text("SELECT 1 FROM DUAL"))
             print("  ✓ 连接成功\n")
@@ -907,32 +1320,95 @@ def main():
             print(f"  ✗ 连接失败: {e}")
             sys.exit(1)
 
-    for key in keys:
-        cfg = DATASETS[key]
-        print(f"─── {key} ({cfg['desc']}) ───")
+    # 增量模式保持逐个串行 (只取最近 N 天, 本来就快, 且要写 _INCR_META)
+    if args.incremental or args.dry_run:
+        for key in keys:
+            cfg = DATASETS[key]
+            print(f"─── {key} ({cfg['desc']}) ───")
+            if cfg["type"] == "by_year" and not args.dry_run:
+                _ys = _probe_min_year(engine, cfg["table"], cfg["date_col"])
+                if _ys is None:
+                    print("  ✗ 跳过: 无法从库中探测数据起点 (表不存在/无权限)。"
+                          "不猜起点以免静默截断")
+                    continue
+                ds_years = list(range(_ys, year_end + 1))
+            else:
+                ds_years = list(range(1990, year_end + 1))
+            try:
+                if cfg["type"] == "by_year":
+                    _export_by_year(engine, key, cfg, ds_years, dry_run=args.dry_run,
+                                    incremental_days=args.incremental)
+                else:
+                    _export_snapshot(engine, key, cfg, dry_run=args.dry_run)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ✗ 导出失败: {e}")
+                traceback.print_exc()
+            print()
+    else:
+        # 全量: 一表一任务并发 (by_year 走一次扫描分流, snapshot 整表一片)
+        todo = [k for k in keys
+                if not (args.resume and (STAGING_DIR / k / SCAN_DONE).exists())]
+        if len(keys) - len(todo):
+            print(f"[续跑] 跳过已完成的 {len(keys) - len(todo)} 个数据集")
+        print(f"[导出] {len(todo)} 个数据集 "
+              f"(并发 {args.workers} / arraysize {args.arraysize:,})\n")
 
-        # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
-        if cfg["type"] == "by_year" and not args.dry_run:
-            _ys = _probe_min_year(engine, cfg["table"], cfg["date_col"])
-            if _ys is None:
-                print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/无权限)。不猜起点以免静默截断")
-                continue
-            print(f"  起点由库实测: {_ys}")
-            ds_years = list(range(_ys, year_end + 1))
-        else:
-            ds_years = list(range(1990, year_end + 1))
+        def _one(key):
+            if _STOP.is_set():
+                return None
+            cfg = DATASETS[key]
+            t0 = time.time()
+            try:
+                if cfg["type"] == "by_year":
+                    got = _save_scan_split(engine, key, cfg, STAGING_DIR)
+                    _log(f"  ✓ {key} [一次扫描] {sum(got.values()):,} 行 → "
+                         f"{len(got)} 片 ({time.time()-t0:.0f}s)")
+                    return list(got.items())
+                _export_snapshot(engine, key, cfg)
+                (STAGING_DIR / key / SCAN_DONE).write_text(
+                    json.dumps({"dataset": key, "mode": "snapshot"}, ensure_ascii=False),
+                    encoding="utf-8")
+                return []
+            except KeyboardInterrupt:
+                return None       # 中断不算失败: 没有完成标记, 下次自然重导
+            except Exception as e:  # noqa: BLE001
+                with _LOCK:
+                    capture_failure(engine, key,
+                                    f"SELECT * FROM {cfg.get('table', '?')}", e, STAGING_DIR)
+                _log(f"  ✗ {key} 失败: {type(e).__name__}: {str(e)[:100]}")
+                return None
 
+        ex = ThreadPoolExecutor(max_workers=args.workers)
+        interrupted, done = False, 0
         try:
-            if cfg["type"] == "by_year":
-                _export_by_year(engine, key, cfg, ds_years,
-                                dry_run=args.dry_run,
-                                incremental_days=args.incremental)
-            elif cfg["type"] == "snapshot":
-                _export_snapshot(engine, key, cfg, dry_run=args.dry_run)
-        except Exception as e:
-            print(f"  ✗ 导出失败: {e}")
-            traceback.print_exc()
-        print()
+            futs = {ex.submit(_one, k): k for k in todo}
+            for f in as_completed(futs):
+                done += 1
+                try:
+                    f.result()
+                except KeyboardInterrupt:
+                    pass
+                except Exception as e:  # noqa: BLE001
+                    _log(f"  ✗ {futs[f]} worker 异常: {type(e).__name__}: {e}")
+                if done % 10 == 0 or done == len(todo):
+                    el = time.time() - _T0
+                    _log(f"  ── {done}/{len(todo)} 个数据集, 已用 {el/60:.1f} 分, "
+                         f"预计还需 {el/done*(len(todo)-done)/60:.1f} 分")
+                if _STOP.is_set():
+                    interrupted = True
+                    break
+        except KeyboardInterrupt:
+            interrupted = True
+            _STOP.set()
+        finally:
+            # 不用 with: 那样退出时 shutdown(wait=True) 会等完所有排队任务,
+            # 表现就是"Ctrl+C 按了没反应"
+            ex.shutdown(wait=True, cancel_futures=True)
+        write_failure_log(STAGING_DIR)
+        if interrupted:
+            print(f"\n[已中断] staging 保留在 {STAGING_DIR}, 下次加 --resume 接着跑。"
+                  f"\n          **不打包** —— 半成品 tar.gz 装到本地会被当成完整包。")
+            return 130
 
     if not args.dry_run and not args.no_package:
         _package(max_mb=max_mb, incremental=bool(args.incremental), lookback_days=args.incremental)
