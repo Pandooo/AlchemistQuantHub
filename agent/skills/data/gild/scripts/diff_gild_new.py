@@ -39,14 +39,15 @@ def local_tables():
     out = {}
     if not DST.is_dir():
         return out
-    for d in sorted(os.listdir(DST)):
-        p = DST / d
+    # 递归找"含 parquet 的目录", 键用相对 DST 的路径。
+    # 只扫一级不行: gild 改成原表镜像后目录就是表名 (一级), 但这个源仍按业务路径存,
+    # 有 cn_eq_barra_cne5/rsk 这样的二级目录, 只扫一级会全判成"整表缺失"。
+    for p in sorted(DST.rglob("*")):
         if not p.is_dir():
             continue
         fs = sorted(glob.glob(str(p / "*.parquet")))
-        if not fs:
-            continue
-        out[d] = fs
+        if fs:
+            out[str(p.relative_to(DST))] = fs
     return out
 
 

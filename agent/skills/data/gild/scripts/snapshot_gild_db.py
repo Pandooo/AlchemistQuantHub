@@ -138,10 +138,19 @@ def q1(cur, sql, default=None):
 def snap_table(cur, tbl, ycol, quick):
     rec = {"table": tbl}
     # ① 结构 (权威, 来自数据字典视图)
+    # 表名可能带 schema 前缀 (MKT.T_XXX)。ALL_TAB_COLUMNS.table_name 只存表名,
+    # owner 是单独一列 —— 整串传进去查不到, 会把表误报成"不存在", 让人以为是权限问题。
+    owner, _, bare = tbl.rpartition(".")
     try:
-        cur.execute("""
-            SELECT column_name, data_type, data_length, data_precision, data_scale, nullable
-            FROM ALL_TAB_COLUMNS WHERE table_name = UPPER(:t) ORDER BY column_id""", t=tbl)
+        if owner:
+            cur.execute("""
+                SELECT column_name, data_type, data_length, data_precision, data_scale, nullable
+                FROM ALL_TAB_COLUMNS WHERE table_name = UPPER(:t) AND owner = UPPER(:o)
+                ORDER BY column_id""", t=bare, o=owner)
+        else:
+            cur.execute("""
+                SELECT column_name, data_type, data_length, data_precision, data_scale, nullable
+                FROM ALL_TAB_COLUMNS WHERE table_name = UPPER(:t) ORDER BY column_id""", t=bare)
         cols = [{"name": r[0], "type": r[1], "len": r[2], "prec": r[3],
                  "scale": r[4], "null": r[5]} for r in cur.fetchall()]
     except Exception as e:  # noqa: BLE001

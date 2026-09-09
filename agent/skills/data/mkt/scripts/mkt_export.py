@@ -55,6 +55,7 @@ import threading
 import time
 import traceback
 from datetime import datetime
+import pathlib
 from pathlib import Path
 
 import pandas as pd
@@ -797,6 +798,171 @@ def _install_sigint():
         pass
 
 
+
+def _db_column_types(engine, table: str) -> dict[str, str]:
+    """问数据库要每列的真实类型 —— 不从数据猜。返回 {列名大写: 'date'|'num'|'str'}。
+
+    2026-09-09 故障: 首个 chunk 里全是 NULL 的列, pyarrow 推成 null 类型, 旧代码
+    一律当数值提升为 float64; 后续 chunk 该列出现真实日期时 cast 直接失败
+    (Unsupported cast from timestamp[us] to double), C_EX_Stock / C_EX_TargetPrice
+    整张表导不出来。
+
+    `SELECT * FROM t WHERE 1=0` 只取元数据不取行, 成本可以忽略。
+    拿不到时返回空 dict, 调用方退回旧的推断逻辑 (不因为取不到类型就中断导出)。
+    """
+    try:
+        with engine.connect() as conn:
+            res = conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
+            desc = res.cursor.description
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for col in desc or []:
+        name, tcode = col[0], col[1]
+        t = str(tcode).upper()
+        if "DATE" in t or "TIMESTAMP" in t:
+            out[name.upper()] = "date"
+        elif "NUMBER" in t or "FLOAT" in t or "BINARY_DOUBLE" in t or "BINARY_FLOAT" in t:
+            out[name.upper()] = "num"
+        else:
+            out[name.upper()] = "str"
+    return out
+
+
+def _coerce_by_db_types(df, dbtypes: dict):
+    """按数据库类型把全 NULL 的列转成正确 dtype, 这样 arrow schema 一次定对。
+
+    只动"整列都是空"的列 —— 有值的列 pandas 已经推对了, 强转反而可能损坏
+    (如把带前导零的代码列转成数值)。
+    """
+    if not dbtypes:
+        return df
+    for c in df.columns:
+        kind = dbtypes.get(str(c).upper())
+        if not kind or not df[c].isna().all():
+            continue
+        if kind == "date":
+            df[c] = pd.to_datetime(df[c], errors="coerce")
+        elif kind == "num":
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        else:
+            df[c] = df[c].astype("string")
+    return df
+
+
+def _save_scan_split(engine, key, dataset, staging, chunksize):
+    """**一次全表扫描**, 边读边按 V_DATE 的年份把行分流到各自的 parquet。
+
+    替代"每年一次查询": mkt 的分年条件是 `SUBSTR(V_DATE,1,4) = :year`, 对列套了函数
+    → 索引失效 → **每个年份分片都是一次全表扫描**。edbdata 自 1952 年起有 70+ 个分片,
+    等于把整张表扫 70 遍。一次扫描分流后只扫 1 遍。
+
+    覆盖度质量门不受影响: `_verify_year_coverage` 读的是落地后的 parquet,
+    与数据怎么查出来无关, 各年份文件写完后照样逐年过门。
+
+    返回 {年份: (相对路径, 行数)}。
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = dataset.get("source_table") or dataset.get("table")
+    ycol = dataset.get("date_col") or "trade_date"   # 规范化后的名字, 见 _post_process
+    sql = f"SELECT * FROM {table}"
+    tmp_suffix = ".__writing__"
+    writers: dict[str, object] = {}
+    paths: dict[str, pathlib.Path] = {}
+    schema = None
+    counts: dict[str, int] = {}
+    dbtypes = _db_column_types(engine, table)
+
+    def _year_of(v):
+        """取年份。_post_process 已把 V_DATE 转成 datetime 并改名 trade_date,
+        所以这里既要认 Timestamp 也要认没转成功时残留的 'YYYYMMDD' 字符串。"""
+        if v is None or (isinstance(v, float) and pd.isna(v)) or pd.isna(v):
+            return f"_null_{ycol.lower()}"
+        if hasattr(v, "year"):
+            return str(v.year)
+        s = str(v)
+        return s[:4] if len(s) >= 4 and s[:4].isdigit() else f"_null_{ycol.lower()}"
+
+    try:
+        for chunk in pd.read_sql(sql, engine, chunksize=chunksize):
+            if _STOP.is_set():
+                raise KeyboardInterrupt("用户中断")
+            # 必须走 _post_process: 它做剔除内部字段 / 列名小写 / v_date→trade_date 重命名。
+            # 不走的话 scan 落地的列名是原始的 V_DATE, 与已有 28 个年份文件 (trade_date)
+            # 对不上, 覆盖度校验会直接报"找不到 trade_date", 下游读取也全断。
+            chunk = _coerce_by_db_types(_post_process(chunk, key), dbtypes)
+            col = next((c for c in chunk.columns if c.upper() == ycol.upper()), None)
+            if col is None:
+                raise KeyError(f"{table} 无日期列 {ycol}; 实际列 {list(chunk.columns)[:10]}")
+            keys = chunk[col].map(_year_of)
+            for k, sub in chunk.groupby(keys, sort=False):
+                tb = pa.Table.from_pandas(sub, preserve_index=False)
+                if schema is None:
+                    schema = pa.schema(
+                        [pa.field(f.name, pa.float64(), nullable=True)
+                         if pa.types.is_null(f.type) else f for f in tb.schema],
+                        metadata=tb.schema.metadata)
+                tb = tb.cast(schema)
+                if k not in writers:
+                    rel = dataset["path"].format(year=k) + ".parquet"
+                    out = staging / rel
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    paths[k] = out
+                    writers[k] = pq.ParquetWriter(
+                        str(out) + tmp_suffix, schema, compression="zstd")
+                    counts[k] = 0
+                writers[k].write_table(tb)
+                counts[k] += len(sub)
+    finally:
+        for w in writers.values():
+            w.close()
+
+    # 全部写完才改名 —— 中断留下的是 .__writing__, 不会被当成完成品
+    out: dict[str, tuple] = {}
+    for k, n in counts.items():
+        tmp = pathlib.Path(str(paths[k]) + tmp_suffix)
+        tmp.replace(paths[k])
+        out[k] = (str(paths[k].relative_to(staging)), n)
+    return out
+
+
+def export_scan(engine, key, dataset, staging, dry_run=False):
+    """scan 模式导一个数据集, 写完逐年过覆盖度门。返回 (results, failed_coverage)。"""
+    if dry_run:
+        print(f"  [DRY-RUN] 一次全表扫描: SELECT * FROM "
+              f"{dataset.get('source_table') or dataset.get('table')}")
+        return [(dataset["path"].format(year="YYYY") + ".parquet", 0)], []
+
+    cs = dataset.get("chunksize") or 200000
+    min_days = dataset.get("min_days_per_year", 200)
+    min_span = dataset.get("min_month_span", 10)
+    t0 = time.time()
+    got = _save_scan_split(engine, key, dataset, staging, cs)
+    n = sum(v[1] for v in got.values())
+    print(f"  [一次扫描] {n:,} 行 → {len(got)} 个年份片 ({time.time()-t0:.0f}s)")
+
+    results, failed = [], []
+    for k, (rel, rows) in sorted(got.items()):
+        results.append((rel, rows))
+        if not k.isdigit():
+            continue                       # NULL 日期片不参与年度覆盖度校验
+        ok, msg = _verify_year_coverage(staging / rel, int(k), min_days, min_span)
+        if not ok:
+            failed.append((int(k), msg))
+            print(f"    ✗ {k} 覆盖度未过: {msg}")
+    return results, failed
+
+
+
+def export_scan_shim(engine, key, dataset, staging, year_end, dry_run=False,
+                     quarterly=True, force_years=None, skip_existing=False):
+    """把 export_scan 套成 export_by_year 的签名 —— scan 不需要 year_end/quarterly/
+    force_years (一次扫全表, 年份由数据决定), 但主循环按老签名调用。"""
+    return export_scan(engine, key, dataset, staging, dry_run=dry_run)
+
+
 def export_by_year(engine, key, dataset, staging, year_end,
                    dry_run=False, quarterly=True, force_years=None, skip_existing=False):
     """按年导出 (默认按季度分块).
@@ -1009,6 +1175,10 @@ def main():
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
     parser.add_argument("--year-end", type=int, default=YEAR_END)
+    parser.add_argument("--per-year", action="store_true",
+                        help="回到「每年一次查询」的老模式。默认一次全表扫描内部按年分流 —— "
+                             "SUBSTR(V_DATE,1,4)=:year 对列套函数索引失效, edbdata 70+ 个分片"
+                             "就是把整张表扫 70 遍")
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL 不连库")
     parser.add_argument("--quarterly", action="store_true", default=True,
                         help="按季度分块查询 (默认启用, 降低单次失败影响)")
@@ -1101,7 +1271,8 @@ def main():
                     engine, key, ds, STAGING_DIR, args.incremental, args.dry_run
                 )
             elif ds["type"] == "by_year":
-                results, failed_coverage = export_by_year(
+                results, failed_coverage = (
+                    export_by_year if args.per_year else export_scan_shim)(
                     engine, key, ds, STAGING_DIR,
                     args.year_end, args.dry_run,
                     quarterly=args.quarterly,

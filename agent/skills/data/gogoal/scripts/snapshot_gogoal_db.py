@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""在朝阳永续 Oracle 环境跑, 抓「表结构 + 行数 + 分年行数 + 数值校验和」快照。
+
+    python3 snapshot_gogoal_db.py                    # 全部 (含校验和, 慢)
+    python3 snapshot_gogoal_db.py --quick            # 跳过校验和 (少几次全表扫描)
+    python3 snapshot_gogoal_db.py --only LC_Dividend SecuMain
+    python3 snapshot_gogoal_db.py --resume           # 跳过已抓到的表, 断点续跑
+
+产物: gogoal_db_snapshot.json  (搬回本机, 用 diff_gogoal.py 与 .data/raw/gild_new 对账)
+
+自包含: 只依赖 oracledb + 标准库, 不 import 项目任何模块 —— 可以单独拷到 gild 环境跑。
+连接串优先级: --conn-str > 环境变量 GILD_CONN_STR > 同目录 gogoal_export_config.json
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import re
+import time
+from pathlib import Path
+from urllib.parse import unquote_plus
+
+# Windows 控制台默认不是 UTF-8, 打印中文可能 UnicodeEncodeError 崩掉整轮 —— 先兜住
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+try:
+    import oracledb
+except ImportError:
+    sys.exit("需要 oracledb: pip install oracledb")
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "gogoal_db_snapshot.json"
+ORACLE_CLIENT_DIR = os.environ.get("ORACLE_CLIENT_DIR", "/Volumes/panyue_ssd/oracle/instantclient_23_3")
+
+# ── 要抓的表 + 各自的年份分片列 (由本地 gild_new 计划生成, 见文件末尾 TABLES) ──
+
+
+# 凭据加载与 gogoal_export.py 完全一致 —— 同一个 gogoal_export_config.json, 同一组环境变量,
+# 同样的查找顺序。区别只在最后一步: gild_export 走 SQLAlchemy (返回 oracle+oracledb:// URL),
+# 本脚本走 oracledb 原生 connect(), 需要的是 user/password/dsn 三件套。
+CONFIG_FILE_NAME = "gogoal_export_config.json"
+CONFIG_PATH_ENV = "GOGOAL_EXPORT_CONFIG"
+DEFAULT_ORACLE_PORT = 1521
+
+_CONN_HINT = f"""朝阳永续 Oracle 连接凭据未配置。与 gogoal_export.py 用的是同一套 (优先级从高到低):
+
+  1) 命令行给完整连接串 (oracledb 原生格式, 注意不是 SQLAlchemy 的 oracle+oracledb://):
+       python3 snapshot_gogoal_db.py --conn-str '<user>/<pwd>@<host>:{DEFAULT_ORACLE_PORT}/<service_name>'
+
+  2) 配置文件 (脚本同目录或当前目录的 {CONFIG_FILE_NAME}, 或 --config <path>):
+       {{
+         "user": "<用户名>",
+         "password": "<密码>",
+         "host": "<主机 IP>",
+         "port": {DEFAULT_ORACLE_PORT},
+         "service_name": "<服务名>"
+       }}
+     ★ 直接把跑 gogoal_export.py 那份配置拷过来即可, 字段完全相同。
+
+  3) 环境变量:
+       GOGOAL_ORACLE_USER / GOGOAL_ORACLE_PASSWORD / GOGOAL_ORACLE_HOST / GOGOAL_ORACLE_SERVICE_NAME
+       GOGOAL_ORACLE_PORT (可选)"""
+
+
+def _discover_config_path(explicit):
+    """定位配置文件: --config > 环境变量 > 脚本同目录 > 当前目录 (与 gild_export 同序)。"""
+    if explicit:
+        return Path(explicit).expanduser()
+    if os.environ.get(CONFIG_PATH_ENV):
+        return Path(os.environ[CONFIG_PATH_ENV]).expanduser()
+    for cand in (Path(__file__).resolve().parent / CONFIG_FILE_NAME,
+                 Path.cwd() / CONFIG_FILE_NAME):
+        if cand.exists():
+            return cand
+    return None
+
+
+def resolve_conn(cli, config_path=None):
+    """返回 oracledb.connect(**kwargs) 用的参数字典。"""
+    if cli:
+        return {"dsn": cli}          # 用户自带整串, 原样透传
+
+    cfg = {}
+    path = _discover_config_path(config_path)
+    if path is not None:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            cfg = data
+            print(f"[配置] 读取 {path}")
+
+    for key, env in (("conn_str", "GOGOAL_ORACLE_CONN_STR"),
+                     ("user", "GOGOAL_ORACLE_USER"),
+                     ("password", "GOGOAL_ORACLE_PASSWORD"),
+                     ("host", "GOGOAL_ORACLE_HOST"),
+                     ("port", "GOGOAL_ORACLE_PORT"),
+                     ("service_name", "GOGOAL_ORACLE_SERVICE_NAME")):
+        if not cfg.get(key) and os.environ.get(env):
+            cfg[key] = os.environ[env]
+
+    # 整串形态: gild_export 存的是 SQLAlchemy URL, 这里要拆回原生三件套
+    if cfg.get("conn_str"):
+        raw = str(cfg["conn_str"])
+        m = re.match(r"(?i)^oracle\+oracledb://([^:]+):([^@]+)@(.+)$", raw)
+        if m:
+            return {"user": unquote_plus(m.group(1)),
+                    "password": unquote_plus(m.group(2)),
+                    "dsn": m.group(3)}
+        return {"dsn": raw}
+
+    missing = [k for k in ("user", "password", "host", "service_name")
+               if not str(cfg.get(k) or "").strip()]
+    if missing:
+        print(f"\n[凭据] 缺少字段: {', '.join(missing)}\n", file=sys.stderr)
+        print(_CONN_HINT, file=sys.stderr)
+        sys.exit(1)
+
+    port = int(cfg.get("port") or DEFAULT_ORACLE_PORT)
+    return {"user": str(cfg["user"]), "password": str(cfg["password"]),
+            "dsn": f"{cfg['host']}:{port}/{cfg['service_name']}"}
+
+
+def q1(cur, sql, default=None):
+    """跑一条只取单值的查询, 失败返回 default —— 一张表出问题不该中断整轮。"""
+    try:
+        cur.execute(sql)
+        r = cur.fetchone()
+        return r[0] if r else default
+    except Exception as e:  # noqa: BLE001
+        return f"ERR: {type(e).__name__}: {str(e)[:120]}"
+
+
+def snap_table(cur, tbl, ycol, quick):
+    rec = {"table": tbl}
+    # ① 结构 (权威, 来自数据字典视图)
+    # 表名可能带 schema 前缀 (MKT.T_XXX)。ALL_TAB_COLUMNS.table_name 只存表名,
+    # owner 是单独一列 —— 整串传进去查不到, 会把表误报成"不存在", 让人以为是权限问题。
+    owner, _, bare = tbl.rpartition(".")
+    try:
+        if owner:
+            cur.execute("""
+                SELECT column_name, data_type, data_length, data_precision, data_scale, nullable
+                FROM ALL_TAB_COLUMNS WHERE table_name = UPPER(:t) AND owner = UPPER(:o)
+                ORDER BY column_id""", t=bare, o=owner)
+        else:
+            cur.execute("""
+                SELECT column_name, data_type, data_length, data_precision, data_scale, nullable
+                FROM ALL_TAB_COLUMNS WHERE table_name = UPPER(:t) ORDER BY column_id""", t=bare)
+        cols = [{"name": r[0], "type": r[1], "len": r[2], "prec": r[3],
+                 "scale": r[4], "null": r[5]} for r in cur.fetchall()]
+    except Exception as e:  # noqa: BLE001
+        return {"table": tbl, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+    if not cols:
+        return {"table": tbl, "exists": False}
+    rec["exists"] = True
+    rec["columns"] = cols
+    rec["n_columns"] = len(cols)
+
+    # ② 行数 + 分年行数 —— 合并成**一次**全表扫描。
+    #    分年是最有价值的一项 (本地按年分片存, 能精确定位缺哪一年), 而它的
+    #    GROUP BY 本身就覆盖了总行数, 没必要再单跑一次 COUNT(*) 扫第二遍。
+    #    年份列为 NULL 的行不进任何年份桶, 用一次小查询单独补上。
+    ok_by_year = False
+    if ycol:
+        rec["year_col"] = ycol
+        try:
+            cur.execute(f"""
+                SELECT EXTRACT(YEAR FROM {ycol}), COUNT(*)
+                FROM {tbl} GROUP BY EXTRACT(YEAR FROM {ycol}) ORDER BY 1""")
+            by, nulls = {}, 0
+            for y, c in cur.fetchall():
+                if y is None:
+                    nulls = int(c)
+                else:
+                    by[int(y)] = int(c)
+            rec["rows_by_year"] = by
+            # ★ 年份列为 NULL 的行: 按年导出的 SQL 是
+            #   `WHERE EXTRACT(YEAR FROM col) = :year`, 这些行**永远导不出来**,
+            #   本地按年分片也存不下它们 —— 是全表导出铁律的一个真实缺口。
+            rec["rows_null_year"] = nulls
+            rec["rows"] = sum(by.values()) + nulls
+            rec["year_min"] = min(by) if by else None
+            rec["year_max"] = max(by) if by else None
+            ok_by_year = True
+        except Exception as e:  # noqa: BLE001
+            rec["rows_by_year_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+    if not ok_by_year:
+        rec["rows"] = q1(cur, f"SELECT COUNT(*) FROM {tbl}")
+
+    if quick:
+        return rec
+
+    # ④ 数值校验和 —— 抓前 3 个 NUMBER 列的 SUM, 用来验证本地数值没有被静默改动
+    #    (只做 SUM 不做逐行比对: 一次全表扫描, 而任何值错了 SUM 就对不上)
+    nums = [c["name"] for c in cols if c["type"] == "NUMBER"][:3]
+    if nums:
+        expr = ", ".join(f"SUM({n})" for n in nums)
+        try:
+            cur.execute(f"SELECT {expr} FROM {tbl}")
+            r = cur.fetchone()
+            rec["checksums"] = {n: (float(v) if v is not None else None)
+                                for n, v in zip(nums, r)}
+        except Exception as e:  # noqa: BLE001
+            rec["checksums_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+    # ⑤ 主键候选的 distinct 数 (前 2 列), 用来验证本地没有丢行/重复
+    rec["distinct"] = {}
+    for c in [c["name"] for c in cols][:2]:
+        rec["distinct"][c] = q1(cur, f"SELECT COUNT(DISTINCT {c}) FROM {tbl}")
+    return rec
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--conn-str", help="oracledb 原生连接串, 如 user/pwd@host:1521/service")
+    ap.add_argument("--config", help=f"凭据配置文件路径 (默认找 {CONFIG_FILE_NAME})")
+    ap.add_argument("--quick", action="store_true",
+                help="跳过数值校验和与 distinct 统计 (仍会抓结构/行数/分年行数)")
+    ap.add_argument("--only", nargs="*")
+    ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--out", default=str(OUT))
+    args = ap.parse_args()
+
+    if os.path.isdir(ORACLE_CLIENT_DIR):
+        try:
+            oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
+        except Exception:  # noqa: BLE001
+            pass
+
+    out = Path(args.out)
+    done = {}
+    if args.resume and out.exists():
+        done = json.loads(out.read_text(encoding="utf-8"))
+        print(f"[续跑] 已有 {len(done)} 张表")
+
+    targets = {t: y for t, y in TABLES.items()
+               if not args.only or t in args.only}
+    todo = [t for t in targets if t not in done]
+    print(f"目标 {len(targets)} 张表, 待抓 {len(todo)} 张 "
+          f"({'quick' if args.quick else '含校验和'})")
+
+    conn = oracledb.connect(**resolve_conn(args.conn_str, args.config))
+    cur = conn.cursor()
+    t0 = time.time()
+    for i, tbl in enumerate(todo, 1):
+        s = time.time()
+        rec = snap_table(cur, tbl, targets[tbl], args.quick)
+        done[tbl] = rec
+        n = rec.get("rows")
+        desc = "不存在" if not rec.get("exists") else (
+            f"{n:,} 行 × {rec['n_columns']} 列" if isinstance(n, int)
+            else f"{n} × {rec['n_columns']} 列")
+        print(f"  [{i}/{len(todo)}] {tbl:32s} "
+              f"{desc} "
+              f"({time.time()-s:.1f}s)", flush=True)
+        if i % 10 == 0:                       # 每 10 张落一次盘, 中断不白跑
+            out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
+    cur.close(); conn.close()
+
+    out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
+    ok = sum(1 for v in done.values() if v.get("exists"))
+    print(f"\n[完成] {len(done)} 张表 (存在 {ok} / 缺失 {len(done)-ok}), "
+          f"耗时 {time.time()-t0:.0f}s → {out}")
+    print("把这个 JSON 搬回本机, 跑 diff_gogoal.py 对账")
+    return 0
+
+
+# 要对账的朝阳永续表 → 年份分片列 (None = 快照型, 不分年)
+TABLES = {
+    "T_Api_Stock_Score": 'con_date',
+    "bas_comp_capstructure": 'declare_date',
+    "bas_stk_hisdistribution": 'declare_date',
+    "bas_stk_information": None,
+    "con_forecast_idx": 'con_date',
+    "con_forecast_roll_idx": 'con_date',
+    "con_forecast_roll_stk": 'con_date',
+    "con_forecast_stk": 'con_date',
+    "con_rating_stk": 'con_date',
+    "con_target_price_stk": 'con_date',
+    "der_adjust_speed_cicc": 'con_date',
+    "der_adjust_speed_citic": 'con_date',
+    "der_adjust_speed_gics": 'con_date',
+    "der_adjust_speed_idx": 'con_date',
+    "der_adjust_speed_sw": 'con_date',
+    "der_author_acc_eval": None,
+    "der_author_honor": None,
+    "der_author_rating_eval": None,
+    "der_con_dev_cicc": 'con_date',
+    "der_con_dev_citic": 'con_date',
+    "der_con_dev_gics": 'con_date',
+    "der_con_dev_idx": 'con_date',
+    "der_con_dev_roll_cicc": 'con_date',
+    "der_con_dev_roll_citic": 'con_date',
+    "der_con_dev_roll_gics": 'con_date',
+    "der_con_dev_roll_idx": 'con_date',
+    "der_con_dev_roll_stk": 'con_date',
+    "der_con_dev_roll_sw": 'con_date',
+    "der_con_dev_stk": 'con_date',
+    "der_con_dev_sw": 'con_date',
+    "der_conf_cicc": 'con_date',
+    "der_conf_citic": 'con_date',
+    "der_conf_gics": 'con_date',
+    "der_conf_idx": 'con_date',
+    "der_conf_stk": 'con_date',
+    "der_conf_sw": 'con_date',
+    "der_const_adjust_cicc": 'con_date',
+    "der_const_adjust_citic": 'con_date',
+    "der_const_adjust_gics": 'con_date',
+    "der_const_adjust_idx": 'con_date',
+    "der_const_adjust_sw": 'con_date',
+    "der_core_author": None,
+    "der_crystalball_author": None,
+    "der_diver_cicc": 'con_date',
+    "der_diver_citic": 'con_date',
+    "der_diver_gics": 'con_date',
+    "der_diver_idx": 'con_date',
+    "der_diver_stk": 'con_date',
+    "der_diver_sw": 'con_date',
+    "der_excess_stock": 'appraisal_date',
+    "der_focus_cicc": 'con_date',
+    "der_focus_citic": 'con_date',
+    "der_focus_gics": 'con_date',
+    "der_focus_idx": 'con_date',
+    "der_focus_stk": 'con_date',
+    "der_focus_sw": 'con_date',
+    "der_forecast_adjust_num": 'con_date',
+    "der_forecast_rank": 'con_date',
+    "der_forecast_roll_rank": 'con_date',
+    "der_new_fortune_author": None,
+    "der_organ_focus_cicc": 'con_date',
+    "der_organ_focus_citic": 'con_date',
+    "der_organ_focus_gics": 'con_date',
+    "der_organ_focus_idx": 'con_date',
+    "der_organ_focus_sw": 'con_date',
+    "der_organ_forecast": 'con_date',
+    "der_prob_below_stock": 'declare_date',
+    "der_prob_excess_stock": 'declare_date',
+    "der_rating_adjust_num": 'con_date',
+    "der_rating_strength_cicc": 'con_date',
+    "der_rating_strength_citic": 'con_date',
+    "der_rating_strength_gics": 'con_date',
+    "der_rating_strength_idx": 'con_date',
+    "der_rating_strength_rank": 'con_date',
+    "der_rating_strength_sw": 'con_date',
+    "der_report_extre": 'con_date',
+    "der_report_num": 'con_date',
+    "fin_main_indicators": 'declare_date',
+    "fin_performance_express": 'declare_date',
+    "fin_performance_forecast": 'declare_date',
+    "fin_stk_risk_ann": 'trade_date',
+    "fin_stk_risk_delisting": 'trade_date',
+    "fin_stk_risk_dflt": 'trade_date',
+    "fin_stk_risk_mgmt": 'trade_date',
+    "fin_stk_risk_perf": 'trade_date',
+    "qt_idx_constituents": 'into_date',
+    "qt_indus_categories": None,
+    "qt_indus_constituents": 'into_date',
+    "qt_stk_daily": 'trade_date',
+    "qt_trade_date": None,
+    "rpt_author_information": None,
+    "rpt_earnings_adjust": 'current_create_date',
+    "rpt_forecast_stk": 'create_date',
+    "rpt_gogoal_rating": None,
+    "rpt_organ_information": None,
+    "rpt_rating_adjust": 'current_create_date',
+    "rpt_rating_compare": None,
+    "rpt_report_author": None,
+    "rpt_report_capital": 'create_date',
+    "rpt_report_event": 'create_date',
+    "rpt_report_reliability": None,
+    "rpt_report_type": None,
+    "rpt_target_price_adjust": 'current_create_date',
+    "t_factor_emotion_stk": 'con_date',
+    "t_factor_growth_stk": 'con_date',
+    "t_factor_profit_stk": 'con_date',
+    "t_factor_scale_stk": 'con_date',
+    "t_factor_value_stk": 'con_date',
+}
+
+
+
+if __name__ == "__main__":
+    sys.exit(main())
