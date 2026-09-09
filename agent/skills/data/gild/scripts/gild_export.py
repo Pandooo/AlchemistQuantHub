@@ -446,6 +446,58 @@ def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
             writer.close()
     return total_rows
 
+
+def _db_column_types(engine, table: str) -> dict[str, str]:
+    """问数据库要每列的真实类型 —— 不从数据猜。返回 {列名大写: 'date'|'num'|'str'}。
+
+    2026-09-09 故障: 首个 chunk 里全是 NULL 的列, pyarrow 推成 null 类型, 旧代码
+    一律当数值提升为 float64; 后续 chunk 该列出现真实日期时 cast 直接失败
+    (Unsupported cast from timestamp[us] to double), C_EX_Stock / C_EX_TargetPrice
+    整张表导不出来。
+
+    `SELECT * FROM t WHERE 1=0` 只取元数据不取行, 成本可以忽略。
+    拿不到时返回空 dict, 调用方退回旧的推断逻辑 (不因为取不到类型就中断导出)。
+    """
+    try:
+        with engine.connect() as conn:
+            res = conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
+            desc = res.cursor.description
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for col in desc or []:
+        name, tcode = col[0], col[1]
+        t = str(tcode).upper()
+        if "DATE" in t or "TIMESTAMP" in t:
+            out[name.upper()] = "date"
+        elif "NUMBER" in t or "FLOAT" in t or "BINARY_DOUBLE" in t or "BINARY_FLOAT" in t:
+            out[name.upper()] = "num"
+        else:
+            out[name.upper()] = "str"
+    return out
+
+
+def _coerce_by_db_types(df, dbtypes: dict):
+    """按数据库类型把全 NULL 的列转成正确 dtype, 这样 arrow schema 一次定对。
+
+    只动"整列都是空"的列 —— 有值的列 pandas 已经推对了, 强转反而可能损坏
+    (如把带前导零的代码列转成数值)。
+    """
+    if not dbtypes:
+        return df
+    for c in df.columns:
+        kind = dbtypes.get(str(c).upper())
+        if not kind or not df[c].isna().all():
+            continue
+        if kind == "date":
+            df[c] = pd.to_datetime(df[c], errors="coerce")
+        elif kind == "num":
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        else:
+            df[c] = df[c].astype("string")
+    return df
+
+
 def _save_scan_split(engine, table, ycol, staging, chunksize):
     """**一次全表扫描**, 边读边按年份把行分流到各自的 parquet —— 分年导出的替代。
 
@@ -475,6 +527,7 @@ def _save_scan_split(engine, table, ycol, staging, chunksize):
             for f in stale:
                 f.unlink()
     out_dir.mkdir(parents=True, exist_ok=True)
+    dbtypes = _db_column_types(engine, table)
     writers: dict[str, Any] = {}
     schema = None
     counts: dict[str, int] = {}
@@ -488,7 +541,7 @@ def _save_scan_split(engine, table, ycol, staging, chunksize):
         for chunk in pd.read_sql(build_sql(table, None), engine, chunksize=chunksize):
             if _STOP.is_set():
                 raise KeyboardInterrupt("用户中断")
-            chunk = _rename(chunk, table)
+            chunk = _coerce_by_db_types(_rename(chunk, table), dbtypes)
             if ycol not in chunk.columns:
                 col = next((c for c in chunk.columns if c.upper() == ycol.upper()), None)
                 if col is None:
