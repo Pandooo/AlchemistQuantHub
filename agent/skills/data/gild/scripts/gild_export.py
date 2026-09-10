@@ -1067,9 +1067,8 @@ def main():
     ap.add_argument("--bench-year-at", type=int, default=2023, help="--bench-year 用哪一年")
     ap.add_argument("--bench", nargs="*", metavar="TABLE",
                     help="测速模式: 在不同 arraysize 下取 20 万行计时, 不落盘")
-    ap.add_argument("--per-year", action="store_true",
-                    help="回到「每年一次查询」的老模式。默认是一次全表扫描内部按年分流 —— "
-                         "实测前者要扫 592.8 亿行 (257h), 后者 19.6 亿行 (8.5h), 差 30 倍")
+    ap.add_argument("--scan", action="store_true",
+                    help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 (2026-09-10)。仅在 probe_index.py 确认该表日期列无索引 (按年分片同样是全表扫描, 且要扫 N 次) 时才值得开。")
     ap.add_argument("--workers", type=int, default=2,
                     help="并发连接数 (默认 2)。聚源是共享库, 调高前先确认不会挤占他人")
     ap.add_argument("--max-mb", type=int, default=MAX_MB)
@@ -1120,7 +1119,7 @@ def main():
 
     plan = plan_tasks(engine, targets, STAGING_DIR, args.year_end,
                       only_years, args.dry_run, args.resume, args.workers,
-                      scan_split=not args.per_year)
+                      scan_split=args.scan)
     print(f"[导出] {len(targets)} 张表 / {len(plan)} 个分片 "
           f"(并发 {args.workers}) → {STAGING_DIR}")
 

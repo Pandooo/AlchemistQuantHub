@@ -185,6 +185,11 @@ def _convert_dates(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+
+# ★ 按年/按季的日期条件一律用**半开区间**, 不用 SUBSTR(col,1,4)=:year (2026-09-10):
+#   对列套函数会让索引失效, 每个分片都退化成一次全表扫描, DBA 会告警。
+#   这些日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字典序即时间序, 字符串比较照样 sargable。
+#   参数用 'YYYYMMDD' 字符串: y0='20240101' y1='20250101' / q0='20240101' q1='20240401'。
 # =============================================================================
 # SQL 定义
 # =============================================================================
@@ -216,28 +221,28 @@ ORDER BY S_INFO_WINDCODE, TRADE_DT"""
 def _sql_bs():
     return """
 SELECT * FROM AShareBalanceSheet
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
 
 
 def _sql_is():
     return """
 SELECT * FROM AShareIncome
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
 
 
 def _sql_cf():
     return """
 SELECT * FROM AShareCashFlow
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
 
 
 def _sql_fin_indicator():
     return """
 SELECT * FROM AShareFinancialIndicator
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
 
 
@@ -259,7 +264,7 @@ def _sql_fin_derivative():
     """
     return """
 SELECT * FROM AShareFinancialderivative
-WHERE SUBSTR(ENDDATE, 1, 4) = :year
+WHERE ENDDATE >= :y0 AND ENDDATE < :y1
 ORDER BY S_INFO_COMPCODE, ENDDATE, STATEMENT_TYPE, REPORT_TYPE"""
 
 
@@ -291,7 +296,7 @@ ORDER BY S_INFO_WINDCODE, ENTRY_DT"""
 def _sql_consensus():
     return """
 SELECT * FROM AShareConsensusData
-WHERE SUBSTR(EST_DT, 1, 4) = :year
+WHERE EST_DT >= :y0 AND EST_DT < :y1
 ORDER BY S_INFO_WINDCODE, EST_DT, EST_REPORT_DT"""
 
 
@@ -304,21 +309,21 @@ def _sql_consensus_rolling():
     """
     return """
 SELECT * FROM AShareConsensusRollingData
-WHERE SUBSTR(EST_DT, 1, 4) = :year
+WHERE EST_DT >= :y0 AND EST_DT < :y1
 ORDER BY S_INFO_WINDCODE, EST_DT, ROLLING_TYPE"""
 
 
 def _sql_profit_express():
     return """
 SELECT * FROM AShareProfitExpress
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
 
 
 def _sql_profit_notice():
     return """
 SELECT * FROM AShareProfitNotice
-WHERE SUBSTR(S_PROFITNOTICE_PERIOD, 1, 4) = :year
+WHERE S_PROFITNOTICE_PERIOD >= :y0 AND S_PROFITNOTICE_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, S_PROFITNOTICE_DATE, S_PROFITNOTICE_PERIOD"""
 
 
@@ -426,7 +431,7 @@ def _sql_hk_bs():
     """
     return """
 SELECT * FROM HKGSDBalanceSheet
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_COMPCODE, REPORT_PERIOD, REPORT_TYPE, STATEMENT_TYPE"""
 
 
@@ -438,7 +443,7 @@ def _sql_hk_is():
     """
     return """
 SELECT * FROM HKGSDIncome
-WHERE SUBSTR(END_DT, 1, 4) = :year
+WHERE END_DT >= :y0 AND END_DT < :y1
 ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
 
 
@@ -450,7 +455,7 @@ def _sql_hk_cf():
     """
     return """
 SELECT * FROM HKGSDCashFlow
-WHERE SUBSTR(END_DT, 1, 4) = :year
+WHERE END_DT >= :y0 AND END_DT < :y1
 ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
 
 
@@ -470,14 +475,14 @@ ORDER BY F_INFO_WINDCODE, PRICE_DATE"""
 def _sql_fund_stock_portfolio():
     return """
 SELECT * FROM ChinaMutualFundStockPortfolio
-WHERE SUBSTR(F_PRT_ENDDATE, 1, 4) = :year
+WHERE F_PRT_ENDDATE >= :y0 AND F_PRT_ENDDATE < :y1
 ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE, S_INFO_STOCKWINDCODE"""
 
 
 def _sql_fund_asset_portfolio():
     return """
 SELECT * FROM ChinaMutualFundAssetPortfolio
-WHERE SUBSTR(F_PRT_ENDDATE, 1, 4) = :year
+WHERE F_PRT_ENDDATE >= :y0 AND F_PRT_ENDDATE < :y1
 ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE"""
 
 
@@ -1097,16 +1102,22 @@ def _post_process(df: pd.DataFrame, preserve_cols: set[str] | None = None) -> pd
 
 
 def _make_params(dataset: dict, year: int) -> dict:
-    """根据数据集的参数方案生成 SQL 参数。"""
+    """按年分片的绑定参数。
+
+    2026-09-10: SQL 从 `SUBSTR(col,1,4) = :year` 改成 sargable 的半开区间
+    `col >= :y0 AND col < :y1` (对列套函数会让索引失效, 每片都退化成全表扫描),
+    参数必须跟着改, 否则绑定变量对不上直接报错。
+    日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字符串比较即时间序。
+    """
     scheme = dataset.get("params", "year_substr")
     if scheme == "year_range":
+        # 这一支本来就是范围条件 (>= :year_start AND <= :year_end), 保持原样
         return {"year_start": f"{year}0101", "year_end": f"{year}1231"}
-    else:
-        return {"year": str(year)}
+    return {"y0": f"{year}0101", "y1": f"{year + 1}0101"}
 
 
 def _sql_to_incremental_by_pub_date(sql: str, pub_col: str, lookback_days: int) -> tuple[str, str] | None:
-    """将 year_substr SQL (WHERE SUBSTR(date_col, 1, 4) = :year ...) 替换为
+    """将 year_substr SQL (WHERE date_col >= :y0 AND date_col < :y1 ...) 替换为
     披露日过滤 (WHERE pub_col >= TO_CHAR(SYSDATE - N, 'YYYYMMDD'))。
 
     财报增量必须按公告日(ANN_DT/S_PROFITNOTICE_DATE)而非报告期, 否则错过跨年披露。
@@ -1443,7 +1454,7 @@ def _save_scan_split(engine, key, dataset, staging, chunksize):
     """**一次全表扫描**, 边读边按年份分流写各自的 parquet。
 
     替代"每年一次查询"。wind 有两种旧写法, 都有问题:
-      · `SUBSTR(REPORT_PERIOD, 1, 4) = :year` —— 对列套函数, **索引直接失效**, 14 个数据集中招
+      · `REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1` —— 对列套函数, **索引直接失效**, 14 个数据集中招
       · `TRADE_DT >= :y0 AND <= :y1` —— 虽然 sargable, 但取一整年往往仍走全表扫描
     gild 侧按库快照算过总账: 分年 592.8 亿行 vs 一次扫描 19.6 亿行, **30.2 倍**。
 
@@ -1850,9 +1861,10 @@ def main():
     parser.add_argument("--arraysize", type=int, default=50000,
                         help="每次网络往返取回行数 (oracledb 原生默认才 100)")
     parser.add_argument("--resume", action="store_true", help="跳过已完成的数据集")
-    parser.add_argument("--per-year", action="store_true",
-                        help="回到「每年一次查询」的老模式。默认一次全表扫描内部分流 —— "
-                             "14 个数据集原本用 SUBSTR(col,1,4)=:year, 索引直接失效")
+    parser.add_argument("--scan", action="store_true",
+                        help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 "
+                             "(2026-09-10)。仅在 probe_index.py 确认该表日期列无索引时才值得开: "
+                             "那种情况按年分片同样扫全表, 而且要扫 N 次。")
     parser.add_argument("--conn-str", help="连接串 (最高优先级)")
     parser.add_argument("--config", help=f"凭据配置文件 (默认找 {CONFIG_FILE_NAME})")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
@@ -1947,7 +1959,7 @@ def main():
                                    ensure_ascii=False), encoding="utf-8")
                 return r
             if ds["type"] == "by_year":
-                if args.per_year or args.dry_run:
+                if not args.scan or args.dry_run:
                     return export_by_year(engine, key, ds, STAGING_DIR,
                                           args.year_end, args.dry_run)
                 got = _save_scan_split(engine, key, ds, STAGING_DIR,

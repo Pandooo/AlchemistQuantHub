@@ -409,7 +409,11 @@ def _tune_fetch(engine, arraysize: int) -> None:
             pass          # 非 Oracle 驱动或不支持时静默跳过, 不该因为调优而中断导出
 
 def _build_year_sql(table: str, date_col: str, year: int) -> str:
-    return f"SELECT * FROM {table} WHERE EXTRACT(YEAR FROM {date_col}) = :year ORDER BY {date_col}"
+    """按年取一片。用**半开区间**而不是 EXTRACT(YEAR FROM col) = :year ——
+    对列套函数会让索引失效, 每个年份分片都退化成一次全表扫描 (2026-09-10 DBA 告警)。
+    半开区间而不是 BETWEEN: 后者会把次年元旦零点那一刻算进来, 同一行落进两个分片。"""
+    return (f"SELECT * FROM {table} "
+            f"WHERE {date_col} >= :y0 AND {date_col} < :y1 ORDER BY {date_col}")
 
 
 def _build_snapshot_sql(table: str) -> str:
@@ -1177,7 +1181,7 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
             continue
 
         try:
-            df = pd.read_sql(text(sql), engine, params={"year": year})
+            df = pd.read_sql(text(sql), engine, params={"y0": datetime(year, 1, 1), "y1": datetime(year + 1, 1, 1)})
         except Exception as e:
             print(f"  ✗ {year}: {e}")
             continue
@@ -1313,6 +1317,8 @@ def main():
     parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int,
                         metavar="DAYS", help="增量模式 (默认最近10天)")
     parser.add_argument("--dry-run", action="store_true", help="仅打印SQL不执行")
+    parser.add_argument("--scan", action="store_true",
+                       help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 (2026-09-10)。仅在 probe_index.py 确认该表日期列无索引 (按年分片同样是全表扫描, 且要扫 N 次) 时才值得开。")
     parser.add_argument("--workers", type=int, default=2,
                         help="并发连接数 (默认 2)。GoGoal 是共享库, 调高前确认不挤占他人")
     parser.add_argument("--arraysize", type=int, default=50000,
@@ -1374,7 +1380,7 @@ def main():
             sys.exit(1)
 
     # 增量模式保持逐个串行 (只取最近 N 天, 本来就快, 且要写 _INCR_META)
-    if args.incremental or args.dry_run:
+    if args.incremental or args.dry_run or not args.scan:
         for key in keys:
             cfg = DATASETS[key]
             print(f"─── {key} ({cfg['desc']}) ───")

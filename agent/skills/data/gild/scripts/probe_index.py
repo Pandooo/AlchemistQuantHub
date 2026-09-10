@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""探测各表的日期列索引与分区 —— 决定「按年分片」到底走索引还是全表扫描。
+
+    python3 probe_index.py --src gild            # 用哪个源的表清单
+    python3 probe_index.py --src gild --explain  # 额外对每张表跑一次执行计划
+
+背景 (2026-09-10 DBA 反馈): 全表扫描会被告警, 要改回按年分片。但按年分片有两种,
+执行计划天差地别:
+
+    WHERE EXTRACT(YEAR FROM col) = :year        对列套函数 → 索引失效 → 全表扫描
+    WHERE col >= :y0 AND col < :y1              sargable  → 有索引才走 range scan
+
+如果日期列**没有索引**, 第二种照样是全表扫描 —— 而且要扫 N 次 (N = 年份数),
+比一次扫描更糟, DBA 只会更不满。所以改之前必须先知道:
+
+  ① 日期列上有没有索引 (ALL_IND_COLUMNS)
+  ② 表是不是按日期分区的 (ALL_TAB_PARTITIONS) —— 分区表按分区取是最优解,
+     连索引都不需要, Oracle 直接做 partition pruning
+  ③ 表有多大 (ALL_TABLES.num_rows / blocks) —— 小表全表扫描根本不值得优化
+
+产物 index_probe_<src>.json 搬回本机, 据此为每张表选分片策略。
+
+自包含: 只依赖 oracledb + 标准库。凭据与各源 export 共用同一份配置。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+try:
+    import oracledb
+except ImportError:
+    sys.exit("需要 oracledb: pip install oracledb")
+
+HERE = Path(__file__).resolve().parent
+
+
+def resolve_conn(cli, src):
+    """凭据沿用各源 export 的配置文件与环境变量, 不另起一套。"""
+    if cli:
+        return {"dsn": cli}
+    cfg = {}
+    for p in (HERE / f"{src}_export_config.json", Path.cwd() / f"{src}_export_config.json"):
+        if p.exists():
+            cfg = json.loads(p.read_text(encoding="utf-8"))
+            print(f"[配置] 读取 {p}")
+            break
+    pfx = f"{src.upper()}_ORACLE_"
+    for k, env in (("user", "USER"), ("password", "PASSWORD"),
+                   ("host", "HOST"), ("port", "PORT"), ("service_name", "SERVICE_NAME")):
+        if not cfg.get(k) and os.environ.get(pfx + env):
+            cfg[k] = os.environ[pfx + env]
+    miss = [k for k in ("user", "password", "host", "service_name") if not cfg.get(k)]
+    if miss:
+        sys.exit(f"[凭据] 缺少字段 {miss}; 放 {src}_export_config.json 或设 {pfx}* 环境变量")
+    return {"user": str(cfg["user"]), "password": str(cfg["password"]),
+            "dsn": f"{cfg['host']}:{int(cfg.get('port') or 1521)}/{cfg['service_name']}"}
+
+
+def q(cur, sql, **kw):
+    try:
+        cur.execute(sql, **kw)
+        return cur.fetchall()
+    except Exception as e:  # noqa: BLE001
+        return [("ERR", f"{type(e).__name__}: {str(e)[:120]}")]
+
+
+def probe(cur, table: str, date_col: str | None) -> dict:
+    owner, _, bare = table.rpartition(".")
+    rec: dict = {"table": table, "date_col": date_col}
+
+    # ① 规模: num_rows/blocks 来自统计信息, 可能过期, 仅供判断量级
+    rows = q(cur, """
+        SELECT num_rows, blocks, partitioned, last_analyzed FROM ALL_TABLES
+        WHERE table_name = UPPER(:t)""" + (" AND owner = UPPER(:o)" if owner else ""),
+             **({"t": bare, "o": owner} if owner else {"t": bare}))
+    if rows and rows[0][0] != "ERR":
+        r = rows[0]
+        rec.update(num_rows=r[0], blocks=r[1], partitioned=r[2],
+                   last_analyzed=str(r[3]) if r[3] else None)
+
+    # ② 索引: 列出每个索引的列顺序, 重点看日期列是不是**首列**
+    #    (复合索引里日期列不在首位时, 范围条件通常用不上它)
+    idx = q(cur, """
+        SELECT index_name, column_name, column_position FROM ALL_IND_COLUMNS
+        WHERE table_name = UPPER(:t)""" + (" AND table_owner = UPPER(:o)" if owner else "") +
+            " ORDER BY index_name, column_position",
+            **({"t": bare, "o": owner} if owner else {"t": bare}))
+    by_idx: dict[str, list] = {}
+    if idx and idx[0][0] != "ERR":
+        for name, col, pos in idx:
+            by_idx.setdefault(name, []).append((int(pos), col))
+    rec["indexes"] = {k: [c for _, c in sorted(v)] for k, v in by_idx.items()}
+
+    dc = (date_col or "").upper()
+    rec["date_col_indexed"] = bool(dc) and any(
+        cols and cols[0].upper() == dc for cols in rec["indexes"].values())
+    rec["date_col_in_any_index"] = bool(dc) and any(
+        dc in [c.upper() for c in cols] for cols in rec["indexes"].values())
+
+    # ③ 分区: 有日期分区的话按分区取最优, 连索引都不需要
+    parts = q(cur, """
+        SELECT COUNT(*) FROM ALL_TAB_PARTITIONS
+        WHERE table_name = UPPER(:t)""" + (" AND table_owner = UPPER(:o)" if owner else ""),
+              **({"t": bare, "o": owner} if owner else {"t": bare}))
+    rec["n_partitions"] = parts[0][0] if parts and parts[0][0] != "ERR" else 0
+    if rec["n_partitions"]:
+        pk = q(cur, """
+            SELECT column_name FROM ALL_PART_KEY_COLUMNS
+            WHERE name = UPPER(:t) ORDER BY column_position""", t=bare)
+        rec["partition_key"] = [r[0] for r in pk] if pk and pk[0][0] != "ERR" else []
+
+    # ④ 建议
+    if rec["n_partitions"] and dc and dc in [c.upper() for c in rec.get("partition_key", [])]:
+        rec["verdict"] = "分区裁剪 — 按年范围条件即可命中分区, 不扫全表"
+    elif rec["date_col_indexed"]:
+        rec["verdict"] = "索引首列 — 范围条件走 INDEX RANGE SCAN"
+    elif rec["date_col_in_any_index"]:
+        rec["verdict"] = "日期列在复合索引非首位 — 范围条件多半用不上, 需实测执行计划"
+    elif (rec.get("num_rows") or 0) < 2_000_000:
+        rec["verdict"] = "小表 — 全表扫描代价可接受, 不必分片"
+    else:
+        rec["verdict"] = "★ 大表且日期列无索引 — 按年分片会变成 N 次全表扫描, 比一次扫描更糟"
+    return rec
+
+
+def explain(cur, table: str, date_col: str, is_char: bool) -> str:
+    """实测执行计划: 范围条件到底走没走索引。"""
+    lo, hi = ("'20230101'", "'20240101'") if is_char else \
+             ("DATE '2023-01-01'", "DATE '2024-01-01'")
+    sql = f"SELECT * FROM {table} WHERE {date_col} >= {lo} AND {date_col} < {hi}"
+    try:
+        cur.execute(f"EXPLAIN PLAN FOR {sql}")
+        cur.execute("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY())")
+        lines = [r[0] for r in cur.fetchall() if r[0]]
+    except Exception as e:  # noqa: BLE001
+        return f"EXPLAIN 失败: {type(e).__name__}: {str(e)[:100]}"
+    ops = [ln.strip() for ln in lines
+           if "TABLE ACCESS" in ln or "INDEX" in ln or "PARTITION" in ln]
+    return " | ".join(ops[:4]) or "(无关键算子)"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True, choices=["gild", "gogoal", "wind", "mkt"])
+    ap.add_argument("--tables", nargs="*", help="只探这几张表 (默认全部)")
+    ap.add_argument("--explain", action="store_true", help="额外跑执行计划 (更慢但最可信)")
+    ap.add_argument("--char-date", action="store_true",
+                    help="日期列是 VARCHAR 'YYYYMMDD' (wind/mkt 用)")
+    ap.add_argument("--conn-str")
+    ap.add_argument("--out")
+    args = ap.parse_args()
+
+    tabs = TABLES.get(args.src, {})
+    if args.tables:
+        tabs = {t: tabs.get(t) for t in args.tables}
+    if not tabs:
+        sys.exit(f"{args.src} 没有表清单 —— 本脚本的 TABLES 需要与对应 export 同步生成")
+
+    conn = oracledb.connect(**resolve_conn(args.conn_str, args.src))
+    cur = conn.cursor()
+    out = {}
+    print(f"探测 {len(tabs)} 张表 ({args.src})\n")
+    for i, (t, dc) in enumerate(tabs.items(), 1):
+        rec = probe(cur, t, dc)
+        if args.explain and dc:
+            rec["plan"] = explain(cur, t, dc, args.char_date)
+        out[t] = rec
+        nr = rec.get("num_rows")
+        print(f"  [{i}/{len(tabs)}] {t:34s} "
+              f"{(f'{nr:,}' if isinstance(nr, int) else '?'):>14s} 行  {rec['verdict']}")
+        if rec.get("plan"):
+            print(f"        计划: {rec['plan'][:120]}")
+    cur.close()
+    conn.close()
+
+    p = Path(args.out or (HERE / f"index_probe_{args.src}.json"))
+    p.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    bad = [t for t, r in out.items() if r["verdict"].startswith("★")]
+    print(f"\n★ 大表且日期列无索引: {len(bad)} 张")
+    for t in bad[:15]:
+        print(f"   {t}")
+    print(f"\n→ {p}  (搬回本机决定各表的分片策略)")
+    return 0
+
+
+# 表清单: {表名: 日期列}。由 gen_probe_tables.py 从各 export 的 DATASETS 生成。
+TABLES: dict[str, dict[str, str | None]] = {
+    "gild": {
+        "Bond_BondIndexQuote": 'TRADINGDAY',
+        "Bond_CBYieldCurve": 'ENDDATE',
+        "Bond_ChinaBondIndexQuote": 'TRADINGDAY',
+        "Bond_Code": None,
+        "Bond_ConBDBasicInfo": None,
+        "Bond_ConBDExchangeQuote": 'TRADINGDAY',
+        "Bond_Deriv": 'TRADINGDAY',
+        "Bond_ExchangeQuote": 'TRADINGDAY',
+        "Bond_IndexBasicInfo": None,
+        "CT_IndustryType": None,
+        "CT_Product": None,
+        "CT_SystemConst": None,
+        "C_ED_IDXSystemConst": None,
+        "C_ED_IndicatorMain": None,
+        "C_ED_IndicatorTree": None,
+        "C_ED_MacroIndicatorData": 'ENDDATE',
+        "C_EX_DataStock": 'ENDDATE',
+        "C_EX_Stock": 'ENDDATE',
+        "C_EX_TargetPrice": 'ENDDATE',
+        "C_RR_ProfitForecast": 'WRITINGDATE',
+        "ED_ConsumerPriceIndex": None,
+        "ED_GrossDomesticProduct": None,
+        "FIN_TTMDerivative": 'ENDDATE',
+        "FS_USBalanceSheet": 'ENDDATE',
+        "FS_USCashFlowState": 'ENDDATE',
+        "FS_USDIndiForValue": 'TRADINGDAY',
+        "FS_USDerivedData": 'ENDDATE',
+        "FS_USIncomeState": 'ENDDATE',
+        "Fut_ContractMain": None,
+        "Fut_DailyQuote": 'ENDDATE',
+        "Fut_FuturesContract": None,
+        "Fut_MemberRankByContract": 'ENDDATE',
+        "Fut_TradingQuote": 'TRADINGDAY',
+        "Fut_WRStatByOption": None,
+        "HK_AdjustingFactor": None,
+        "HK_BalanceSheet": 'ENDDATE',
+        "HK_CashFlowStatement": 'ENDDATE',
+        "HK_Dividend": None,
+        "HK_ExgIndustry": None,
+        "HK_FinancialIndex": 'ENDDATE',
+        "HK_IncomeStatement": 'ENDDATE',
+        "HK_IndexComponent": None,
+        "HK_IndustryCategory": None,
+        "HK_SecuMain": None,
+        "HK_StockArchives": None,
+        "Index_CapitalFlow": 'TRADINGDAY',
+        "LC_7PercentChange": 'TRADINGDAY',
+        "LC_AreaCode": None,
+        "LC_BalanceSheetPSCN": 'ENDDATE',
+        "LC_BlockTrading": 'TRADINGDAY',
+        "LC_Buyback": None,
+        "LC_BuybackAttach": None,
+        "LC_DIndicesForValuation": 'TRADINGDAY',
+        "LC_Dividend": None,
+        "LC_ExecutivesHoldings": 'ENDDATE',
+        "LC_ExgIndChange": None,
+        "LC_ExgIndustry": None,
+        "LC_FSDerivedData": 'ENDDATE',
+        "LC_FSPerformedLetters": 'ENDDATE',
+        "LC_FinancialExpense": 'ENDDATE',
+        "LC_FixedAssetsDepreciation": 'ENDDATE',
+        "LC_FreeFloat": None,
+        "LC_IncomeStatementPSCN": 'ENDDATE',
+        "LC_IndexBasicInfo": None,
+        "LC_IndexComponent": 'INDATE',
+        "LC_IndexComponentsWeight": 'ENDDATE',
+        "LC_IndexDerivative": 'TRADINGDAY',
+        "LC_IntAssetsDetail": 'ENDDATE',
+        "LC_IntangibleAsset": 'INFOPUBLDATE',
+        "LC_IntangibleAssetNew": 'ENDDATE',
+        "LC_LeaderPosition": None,
+        "LC_MainOperIncome": 'ENDDATE',
+        "LC_MainSHListNew": 'ENDDATE',
+        "LC_PerformanceForecast": 'ENDDATE',
+        "LC_RewardStat": None,
+        "LC_SHNumber": 'ENDDATE',
+        "LC_STIBBalanceSheetPS": 'ENDDATE',
+        "LC_STIBIncomeStatePS": 'ENDDATE',
+        "LC_STIBOpTradInfo": None,
+        "LC_STIBStockArchives": None,
+        "LC_ShareStru": None,
+        "LC_SpecialTrade": None,
+        "LC_StockArchives": None,
+        "LC_StockHoldingSt": 'ENDDATE',
+        "LC_SuppCustDetail": None,
+        "LC_SuspendResumption": None,
+        "MF_AdjustingFactor": None,
+        "MF_AssetAllocation": 'REPORTDATE',
+        "MF_BondPortifolioDetail": 'REPORTDATE',
+        "MF_Dividend": None,
+        "MF_FundArchives": None,
+        "MF_FundFuturesDetail": 'REPORTDATE',
+        "MF_FundManagerNew": None,
+        "MF_InvestAdvisorOutline": None,
+        "MF_KeyStockPortfolio": 'REPORTDATE',
+        "MF_NetValue": 'ENDDATE',
+        "MF_SharesChange": 'ENDDATE',
+        "MF_StockPortfolioDetail": 'REPORTDATE',
+        "MF_TrusteeOutline": None,
+        "MT_TradingStat": 'TRADINGDAY',
+        "Opt_DailyGreeks": 'TRADINGDATE',
+        "Opt_DailyQuote": 'TRADINGDATE',
+        "Opt_OptionContract": None,
+        "PIT_BalanceSheet": 'ENDDATE',
+        "PIT_CashFlowState": 'ENDDATE',
+        "PIT_CashFlowStateTTM": 'ENDDATE',
+        "PIT_IncomeState": 'ENDDATE',
+        "PIT_IncomeStateTTM": 'ENDDATE',
+        "PIT_QCashFlowState": 'ENDDATE',
+        "PIT_QIncomeState": 'ENDDATE',
+        "QT_DailyQuote": 'TRADINGDAY',
+        "QT_HKDailyQuote": 'TRADINGDAY',
+        "QT_HKDailyQuoteIndex": 'TRADINGDAY',
+        "QT_IndexQuote": 'TRADINGDAY',
+        "QT_OSIndexQuote": 'TRADINGDAY',
+        "QT_PriceLimit": 'TRADINGDAY',
+        "QT_StockAdjustFactor": None,
+        "SecuMain": None,
+        "US_AdjustedDailyQuote": 'TRADINGDAY',
+        "US_CapEvents": None,
+        "US_CodeRelationship": None,
+        "US_CompanyChanges": None,
+        "US_DailyQuote": 'TRADINGDAY',
+        "US_Dividend": None,
+        "US_ExgIndustry": None,
+        "US_IPOIssue": None,
+        "US_ItemCode": None,
+        "US_SecuChanges": None,
+        "US_SecuMain": None,
+        "US_SecuMarking": None,
+        "US_ShareStru": 'ENDDATE',
+    },
+    "gogoal": {
+        "T_Api_Stock_Score": 'con_date',
+        "bas_comp_capstructure": 'declare_date',
+        "bas_stk_hisdistribution": 'declare_date',
+        "bas_stk_information": None,
+        "con_forecast_idx": 'con_date',
+        "con_forecast_roll_idx": 'con_date',
+        "con_forecast_roll_stk": 'con_date',
+        "con_forecast_stk": 'con_date',
+        "con_rating_stk": 'con_date',
+        "con_target_price_stk": 'con_date',
+        "der_adjust_speed_cicc": 'con_date',
+        "der_adjust_speed_citic": 'con_date',
+        "der_adjust_speed_gics": 'con_date',
+        "der_adjust_speed_idx": 'con_date',
+        "der_adjust_speed_sw": 'con_date',
+        "der_author_acc_eval": None,
+        "der_author_honor": None,
+        "der_author_rating_eval": None,
+        "der_con_dev_cicc": 'con_date',
+        "der_con_dev_citic": 'con_date',
+        "der_con_dev_gics": 'con_date',
+        "der_con_dev_idx": 'con_date',
+        "der_con_dev_roll_cicc": 'con_date',
+        "der_con_dev_roll_citic": 'con_date',
+        "der_con_dev_roll_gics": 'con_date',
+        "der_con_dev_roll_idx": 'con_date',
+        "der_con_dev_roll_stk": 'con_date',
+        "der_con_dev_roll_sw": 'con_date',
+        "der_con_dev_stk": 'con_date',
+        "der_con_dev_sw": 'con_date',
+        "der_conf_cicc": 'con_date',
+        "der_conf_citic": 'con_date',
+        "der_conf_gics": 'con_date',
+        "der_conf_idx": 'con_date',
+        "der_conf_stk": 'con_date',
+        "der_conf_sw": 'con_date',
+        "der_const_adjust_cicc": 'con_date',
+        "der_const_adjust_citic": 'con_date',
+        "der_const_adjust_gics": 'con_date',
+        "der_const_adjust_idx": 'con_date',
+        "der_const_adjust_sw": 'con_date',
+        "der_core_author": None,
+        "der_crystalball_author": None,
+        "der_diver_cicc": 'con_date',
+        "der_diver_citic": 'con_date',
+        "der_diver_gics": 'con_date',
+        "der_diver_idx": 'con_date',
+        "der_diver_stk": 'con_date',
+        "der_diver_sw": 'con_date',
+        "der_excess_stock": 'appraisal_date',
+        "der_focus_cicc": 'con_date',
+        "der_focus_citic": 'con_date',
+        "der_focus_gics": 'con_date',
+        "der_focus_idx": 'con_date',
+        "der_focus_stk": 'con_date',
+        "der_focus_sw": 'con_date',
+        "der_forecast_adjust_num": 'con_date',
+        "der_forecast_rank": 'con_date',
+        "der_forecast_roll_rank": 'con_date',
+        "der_new_fortune_author": None,
+        "der_organ_focus_cicc": 'con_date',
+        "der_organ_focus_citic": 'con_date',
+        "der_organ_focus_gics": 'con_date',
+        "der_organ_focus_idx": 'con_date',
+        "der_organ_focus_sw": 'con_date',
+        "der_organ_forecast": 'con_date',
+        "der_prob_below_stock": 'declare_date',
+        "der_prob_excess_stock": 'declare_date',
+        "der_rating_adjust_num": 'con_date',
+        "der_rating_strength_cicc": 'con_date',
+        "der_rating_strength_citic": 'con_date',
+        "der_rating_strength_gics": 'con_date',
+        "der_rating_strength_idx": 'con_date',
+        "der_rating_strength_rank": 'con_date',
+        "der_rating_strength_sw": 'con_date',
+        "der_report_extre": 'con_date',
+        "der_report_num": 'con_date',
+        "fin_main_indicators": 'declare_date',
+        "fin_performance_express": 'declare_date',
+        "fin_performance_forecast": 'declare_date',
+        "fin_stk_risk_ann": 'trade_date',
+        "fin_stk_risk_delisting": 'trade_date',
+        "fin_stk_risk_dflt": 'trade_date',
+        "fin_stk_risk_mgmt": 'trade_date',
+        "fin_stk_risk_perf": 'trade_date',
+        "qt_idx_constituents": 'into_date',
+        "qt_indus_categories": None,
+        "qt_indus_constituents": 'into_date',
+        "qt_stk_daily": 'trade_date',
+        "qt_trade_date": None,
+        "rpt_author_information": None,
+        "rpt_earnings_adjust": 'current_create_date',
+        "rpt_forecast_stk": 'create_date',
+        "rpt_gogoal_rating": None,
+        "rpt_organ_information": None,
+        "rpt_rating_adjust": 'current_create_date',
+        "rpt_rating_compare": None,
+        "rpt_report_author": None,
+        "rpt_report_capital": 'create_date',
+        "rpt_report_event": 'create_date',
+        "rpt_report_reliability": None,
+        "rpt_report_type": None,
+        "rpt_target_price_adjust": 'current_create_date',
+        "t_factor_emotion_stk": 'con_date',
+        "t_factor_growth_stk": 'con_date',
+        "t_factor_profit_stk": 'con_date',
+        "t_factor_scale_stk": 'con_date',
+        "t_factor_value_stk": 'con_date',
+    },
+    "wind": {
+        "AIndexDescription": None,
+        "AIndexEODPrices": 'TRADE_DT',
+        "AIndexMembers": None,
+        "AIndexMembersWIND": None,
+        "AIndexValuation": 'TRADE_DT',
+        "AIndexWindIndustriesEOD": 'TRADE_DT',
+        "ASHARESTOCKREPO": None,
+        "ASHARETYPECODE": None,
+        "AShareBalanceSheet": 'report_period',
+        "AShareCapitalization": None,
+        "AShareCashFlow": 'report_period',
+        "AShareConsensusData": 'est_dt',
+        "AShareConsensusRollingData": 'est_dt',
+        "AShareDescription": None,
+        "AShareDividend": None,
+        "AShareEODDerivativeIndicator": 'TRADE_DT',
+        "AShareEODPrices": 'TRADE_DT',
+        "AShareFinancialIndicator": 'report_period',
+        "AShareFinancialderivative": 'enddate',
+        "AShareFreeFloat": None,
+        "AShareIncome": 'report_period',
+        "AShareIndustriesClass": None,
+        "AShareMarginTrade": 'TRADE_DT',
+        "AShareMoneyFlow": 'TRADE_DT',
+        "AShareProfitExpress": 'report_period',
+        "AShareProfitNotice": 's_profitnotice_period',
+        "ChinaMutualFundAssetPortfolio": 'F_PRT_ENDDATE',
+        "ChinaMutualFundDescription": None,
+        "ChinaMutualFundNAV": 'PRICE_DATE',
+        "ChinaMutualFundStockPortfolio": 'F_PRT_ENDDATE',
+        "HKGSDBalanceSheet": 'REPORT_PERIOD',
+        "HKGSDCashFlow": 'END_DT',
+        "HKGSDIncome": 'END_DT',
+        "HKShareDescription": None,
+        "WIND": None,
+    },
+    "mkt": {
+        "MKT.EDBDATA": 'trade_date',
+        "MKT.EDBINFO": None,
+        "MKT.T_BARRA_CNE5S_LOCALID_RSK": 'trade_date',
+        "MKT.T_BARRA_CNE5_LOCALID_DRET": 'trade_date',
+    },
+}
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -187,6 +187,11 @@ RENAME_COLS = {
 }
 
 
+
+# ★ 按年/按季的日期条件一律用**半开区间**, 不用 SUBSTR(col,1,4)=:year (2026-09-10):
+#   对列套函数会让索引失效, 每个分片都退化成一次全表扫描, DBA 会告警。
+#   这些日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字典序即时间序, 字符串比较照样 sargable。
+#   参数用 'YYYYMMDD' 字符串: y0='20240101' y1='20250101' / q0='20240101' q1='20240401'。
 # =============================================================================
 # SQL 定义 (支持按年/按季度范围)
 # =============================================================================
@@ -216,7 +221,7 @@ SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME,
        INDNAME, IND, PRICE, CAPITALIZATION, YLD, ESTU,
        ISOCURR, INTRA_MONTH_ADDITION, V_ZQDM
 FROM MKT.T_BARRA_CNE5S_LOCALID_RSK
-WHERE SUBSTR(V_DATE, 1, 4) = :year
+WHERE V_DATE >= :y0 AND V_DATE < :y1
 ORDER BY V_DATE, V_ZQDM, ESTU"""
 
 
@@ -231,7 +236,7 @@ SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME,
        INDNAME, IND, PRICE, CAPITALIZATION, YLD, ESTU,
        ISOCURR, INTRA_MONTH_ADDITION, V_ZQDM
 FROM MKT.T_BARRA_CNE5S_LOCALID_RSK
-WHERE SUBSTR(V_DATE, 1, 6) IN (:m1, :m2, :m3)
+WHERE V_DATE >= :q0 AND V_DATE < :q1
 ORDER BY V_DATE, V_ZQDM, ESTU"""
 
 
@@ -240,7 +245,7 @@ def _sql_dret():
     return """
 SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME, RETURN, V_ZQDM
 FROM MKT.T_BARRA_CNE5_LOCALID_DRET
-WHERE SUBSTR(V_DATE, 1, 4) = :year
+WHERE V_DATE >= :y0 AND V_DATE < :y1
 ORDER BY V_DATE, V_ZQDM"""
 
 
@@ -249,7 +254,7 @@ def _sql_dret_quarter():
     return """
 SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME, RETURN, V_ZQDM
 FROM MKT.T_BARRA_CNE5_LOCALID_DRET
-WHERE SUBSTR(V_DATE, 1, 6) IN (:m1, :m2, :m3)
+WHERE V_DATE >= :q0 AND V_DATE < :q1
 ORDER BY V_DATE, V_ZQDM"""
 
 
@@ -276,7 +281,7 @@ def _sql_edbdata():
     return """
 SELECT TRADE_CODE, DT AS TRADE_DATE, N_CLOSE
 FROM MKT.EDBDATA
-WHERE SUBSTR(DT, 1, 4) = :year
+WHERE DT >= :y0 AND DT < :y1
 ORDER BY TRADE_CODE, DT"""
 
 
@@ -285,7 +290,7 @@ def _sql_edbdata_quarter():
     return """
 SELECT TRADE_CODE, DT AS TRADE_DATE, N_CLOSE
 FROM MKT.EDBDATA
-WHERE SUBSTR(DT, 1, 6) IN (:m1, :m2, :m3)
+WHERE DT >= :q0 AND DT < :q1
 ORDER BY TRADE_CODE, DT"""
 
 
@@ -390,14 +395,17 @@ def _post_process(df: pd.DataFrame, dataset_key: str) -> pd.DataFrame:
 
 
 def _make_params(dataset: dict, year: int) -> dict:
+    """按年分片的绑定参数 —— SQL 已改成 sargable 半开区间 `col >= :y0 AND col < :y1`
+    (原 `SUBSTR(V_DATE,1,4) = :year` 对列套函数, 索引失效, 每片扫全表)。
+    V_DATE 是定长零填充 VARCHAR 'YYYYMMDD', 字符串比较即时间序。"""
     scheme = dataset.get("params", "year_substr")
     if scheme == "year_range":
         return {"year_start": f"{year}0101", "year_end": f"{year}1231"}
-    return {"year": str(year)}
+    return {"y0": f"{year}0101", "y1": f"{year + 1}0101"}
 
 
 def _sql_to_incremental(sql: str, lookback_days: int) -> tuple[str, str] | None:
-    """将 SUBSTR(V_DATE, 1, 4) = :year 替换为
+    """将 V_DATE >= :y0 AND V_DATE < :y1 替换为
     REPLACE(V_DATE, '-', '') >= TO_CHAR(SYSDATE - N, 'YYYYMMDD').
 
     REPLACE 兼容 V_DATE 'YYYY-MM-DD' / 'YYYYMMDD' 两种存储格式.
@@ -495,7 +503,11 @@ def _export_one_year_quarterly(engine, key, dataset, out_path: Path) -> int:
     all_dfs = []
     for q in [1, 2, 3, 4]:
         months = QUARTER_MONTHS[q]
-        params_q = {f"m{i+1}": f"{year}{m}" for i, m in enumerate(months)}
+        # 季度条件也从 `SUBSTR(V_DATE,1,6) IN (:m1,:m2,:m3)` 改成半开区间, 同样为了走索引。
+        # 第 4 季度的上界跨年 → 次年 0101。
+        q_start = f"{year}{months[0]}01"
+        q_end = f"{year + 1}0101" if q == 4 else f"{year}{QUARTER_MONTHS[q + 1][0]}01"
+        params_q = {"q0": q_start, "q1": q_end}
         try:
             df_q = pd.read_sql(sql_q, engine, params=params_q)
         except Exception as e:
@@ -1175,8 +1187,8 @@ def main():
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
     parser.add_argument("--year-end", type=int, default=YEAR_END)
-    parser.add_argument("--per-year", action="store_true",
-                        help="回到「每年一次查询」的老模式。默认一次全表扫描内部按年分流 —— "
+    parser.add_argument("--scan", action="store_true",
+                        help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 (2026-09-10)。仅在 probe_index.py 确认该表日期列无索引 (按年分片同样是全表扫描, 且要扫 N 次) 时才值得开。。默认一次全表扫描内部按年分流 —— "
                              "SUBSTR(V_DATE,1,4)=:year 对列套函数索引失效, edbdata 70+ 个分片"
                              "就是把整张表扫 70 遍")
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL 不连库")
@@ -1272,7 +1284,7 @@ def main():
                 )
             elif ds["type"] == "by_year":
                 results, failed_coverage = (
-                    export_by_year if args.per_year else export_scan_shim)(
+                    export_scan_shim if args.scan else export_by_year)(
                     engine, key, ds, STAGING_DIR,
                     args.year_end, args.dry_run,
                     quarterly=args.quarterly,
