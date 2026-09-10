@@ -27,8 +27,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -44,26 +46,77 @@ except ImportError:
 HERE = Path(__file__).resolve().parent
 
 
-def resolve_conn(cli, src):
-    """凭据沿用各源 export 的配置文件与环境变量, 不另起一套。"""
+DEFAULT_ORACLE_PORT = 1521
+
+
+def _discover_config_path(src: str, explicit: str | None):
+    """定位配置文件: --config > <SRC>_EXPORT_CONFIG > 脚本同目录 > 当前目录。
+    与各源 export / snapshot 完全同序, 不另起一套。"""
+    if explicit:
+        return Path(explicit).expanduser()
+    env = os.environ.get(f"{src.upper()}_EXPORT_CONFIG")
+    if env:
+        return Path(env).expanduser()
+    name = f"{src}_export_config.json"
+    for cand in (HERE / name, Path.cwd() / name):
+        if cand.exists():
+            return cand
+    return None
+
+
+def resolve_conn(cli, src: str, config_path: str | None = None) -> dict:
+    """返回 oracledb.connect(**kwargs) 用的参数字典。
+
+    支持的形态与各源 export / snapshot 完全一致 (2026-09-10 对齐):
+      ① --conn-str 整串, 原样透传
+      ② 配置文件 / 环境变量里的 `conn_str` —— export 存的是 SQLAlchemy URL
+         (oracle+oracledb://user:pwd@dsn), 这里要拆回 oracledb 原生三件套
+      ③ user / password / host / port / service_name 分字段
+    """
     if cli:
         return {"dsn": cli}
-    cfg = {}
-    for p in (HERE / f"{src}_export_config.json", Path.cwd() / f"{src}_export_config.json"):
-        if p.exists():
-            cfg = json.loads(p.read_text(encoding="utf-8"))
-            print(f"[配置] 读取 {p}")
-            break
+
+    cfg: dict = {}
+    path = _discover_config_path(src, config_path)
+    if path is not None and path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            cfg = data
+            print(f"[配置] 读取 {path}")
+
     pfx = f"{src.upper()}_ORACLE_"
-    for k, env in (("user", "USER"), ("password", "PASSWORD"),
-                   ("host", "HOST"), ("port", "PORT"), ("service_name", "SERVICE_NAME")):
-        if not cfg.get(k) and os.environ.get(pfx + env):
-            cfg[k] = os.environ[pfx + env]
-    miss = [k for k in ("user", "password", "host", "service_name") if not cfg.get(k)]
-    if miss:
-        sys.exit(f"[凭据] 缺少字段 {miss}; 放 {src}_export_config.json 或设 {pfx}* 环境变量")
+    for key, env in (("conn_str", "CONN_STR"), ("user", "USER"),
+                     ("password", "PASSWORD"), ("host", "HOST"),
+                     ("port", "PORT"), ("service_name", "SERVICE_NAME")):
+        if not cfg.get(key) and os.environ.get(pfx + env):
+            cfg[key] = os.environ[pfx + env]
+
+    # 整串形态: export 存的是 SQLAlchemy URL, 拆回原生三件套 (含 %40 → @ 反转义)
+    if cfg.get("conn_str"):
+        raw = str(cfg["conn_str"])
+        m = re.match(r"(?i)^oracle\+oracledb://([^:]+):([^@]+)@(.+)$", raw)
+        if m:
+            return {"user": unquote_plus(m.group(1)),
+                    "password": unquote_plus(m.group(2)),
+                    "dsn": m.group(3)}
+        return {"dsn": raw}
+
+    missing = [k for k in ("user", "password", "host", "service_name")
+               if not str(cfg.get(k) or "").strip()]
+    if missing:
+        print(f"\n[凭据] 缺少字段: {', '.join(missing)}", file=sys.stderr)
+        print(f"任选一种 (与 {src}_export.py 共用):\n"
+              f"  1) --conn-str 'user/pwd@host:1521/service'\n"
+              f"  2) 同目录放 {src}_export_config.json "
+              f'{{"user":..,"password":..,"host":..,"port":1521,"service_name":..}}\n'
+              f"     或整串 {{\"conn_str\": \"oracle+oracledb://...\"}}\n"
+              f"  3) 环境变量 {pfx}USER / {pfx}PASSWORD / {pfx}HOST / {pfx}SERVICE_NAME\n"
+              f"     或整串 {pfx}CONN_STR", file=sys.stderr)
+        sys.exit(1)
+
+    port = int(cfg.get("port") or DEFAULT_ORACLE_PORT)
     return {"user": str(cfg["user"]), "password": str(cfg["password"]),
-            "dsn": f"{cfg['host']}:{int(cfg.get('port') or 1521)}/{cfg['service_name']}"}
+            "dsn": f"{cfg['host']}:{port}/{cfg['service_name']}"}
 
 
 def q(cur, sql, **kw):
@@ -156,7 +209,8 @@ def main() -> int:
     ap.add_argument("--explain", action="store_true", help="额外跑执行计划 (更慢但最可信)")
     ap.add_argument("--char-date", action="store_true",
                     help="日期列是 VARCHAR 'YYYYMMDD' (wind/mkt 用)")
-    ap.add_argument("--conn-str")
+    ap.add_argument("--conn-str", help="oracledb 原生整串, 如 user/pwd@host:1521/service")
+    ap.add_argument("--config", help="凭据配置文件路径 (默认找 <src>_export_config.json)")
     ap.add_argument("--out")
     args = ap.parse_args()
 
@@ -166,7 +220,7 @@ def main() -> int:
     if not tabs:
         sys.exit(f"{args.src} 没有表清单 —— 本脚本的 TABLES 需要与对应 export 同步生成")
 
-    conn = oracledb.connect(**resolve_conn(args.conn_str, args.src))
+    conn = oracledb.connect(**resolve_conn(args.conn_str, args.src, args.config))
     cur = conn.cursor()
     out = {}
     print(f"探测 {len(tabs)} 张表 ({args.src})\n")
