@@ -492,6 +492,44 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
 
 ---
 
+### §4.8 深度学习研究项目的三文件划分 (用户 2026-09-08 裁定, **新轮次强制**)
+
+> **适用**: 含 `train_*.py` / `nn.Module` 的深度模型研究项目 (与 §4.7 同一适用面)。
+> **生效范围**: **从新开的轮次起强制**; 已完成的历史轮次**不回改** —— 回改会让其
+> pack / checkpoint 的代码指纹失效, 等于销毁既有产物 (见下方"为什么要带轮次号")。
+
+深度模型研究项目的 exploration 代码按**职责**拆成三个文件, 且**文件名带轮次号**:
+
+| 文件 | 职责 | 不该出现的东西 |
+|---|---|---|
+| `feature_r{N}.py` | 整理数据 + 构建 dataloader —— matrix 装载、特征面板拼装、标签构造、掩码/域判定、位置级 scaler 拟合、pack 落盘与校验 | 训练循环、模型前向、BaseFactor 类 |
+| `train_r{N}.py` | 托管训练 / 验证 / 推理 —— 训练循环、早停、resume、checkpoint 读写、serving 推理、GPU 调度 | matrix 直接装载、特征构造逻辑、BaseFactor 类 |
+| `factor_r{N}.py` | 构建因子 —— 模型结构 (`nn.Module`)、损失函数、纯函数算子层, 以及供 `factor.py` 消费的推理契约 | I/O、训练循环、matrix 装载 |
+
+`exploration/factor.py` (BaseFactor 生产入口) **不带轮次号**, 始终指向当前对外发布的那一轮。
+
+**★ 为什么文件名要带轮次号 (这是本规范的主要收益)**
+
+深度模型项目普遍用 `_code_sha256()` 对训练器相关文件取**整文件指纹**, 并让
+`load_pack()` / `_validate_checkpoint()` / serving loader 拿它做硬校验。后果是:
+**改训练器任何一行, 既有的 pack 与全部 checkpoint 立刻被现行代码拒绝加载**。
+
+2026-09-08 的 `us_abcm_research` r5 实测到这个代价: 为加 8 个风格通道而修改共用的
+`train_r1.py` / `factor_r1.py`, 直接让 r3 + r4 的 **2 个正式 pack (各 1.7-2.9 GB) 与
+96 个 checkpoint** 无法再被加载, `infer` / `diagnostic-infer` / `verify-serving` 全线阻断 ——
+只能靠 `git checkout` 旧版文件才能回到那两轮。文件名带轮次号后, 新轮次写新文件,
+旧轮次的三件套原样保留, **历史产物永久可加载**, 指纹天然隔离。
+
+**实现要点**
+
+- `_code_sha256()` 用 `Path(__file__)` / `Path(FM.__file__)` 动态取值 (不要硬编码文件名),
+  这样新轮次的三文件自动构成新指纹, 无需改校验逻辑。
+- 新轮次通常从上一轮**复制**三文件再改, 而不是继承/import —— 复制的冗余换来的是
+  历史轮次的完全冻结, 在这个场景下是值得的。
+- 轮次目录 (`rounds/r{N}/`) 与三文件的 `r{N}` 保持一致, 便于溯源。
+- 参考实现: `factor/panyue/us_rnn_research/exploration/` 的 `feature.py` / `train.py` /
+  `factor.py` 已是三职责划分 (仅未带轮次号)。
+
 ## §5 下一步路由
 
 construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
@@ -529,3 +567,4 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 | Python API | `quant_core.utils.round_manager` (next_round_dir / save_round_metadata) | rounds/r{N} 创建 (§4.2) |
 | 派生产物 | `factor/{user}/{name}/exploration/factor.py` | 主稳定本 (§4.5) |
 | 派生产物 | `factor/{user}/{name}/rounds/r{N}/_metadata.json` | round 级 phases 状态 (§4.2) |
+| 派生产物 | `exploration/{feature,train,factor}_r{N}.py` | 深度模型项目三文件划分 (§4.8, 新轮次强制) |

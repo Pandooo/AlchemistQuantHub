@@ -28,7 +28,10 @@ from __future__ import annotations
 from functools import lru_cache
 
 from pathlib import Path
+import warnings
+
 import numpy as np
+import pandas as pd   # SPEC 0.6.0 (r5): 风格通道 rolling 统计量
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -38,11 +41,37 @@ import torch.nn.functional as F
 # r3 (`*_r3_ohlcv_ohlc4_ex_atri`, 0.4.x 宽域) 产物冻结只读, 其 pack 指纹已随本次代码改动失效。
 VARIANT = "us_abcm_r4_ohlcv_ohlc4_liq1m"
 PATH_VARIANTS = {
-    "daily": "us_abcm_daily_r4_ohlcv_ohlc4_liq1m",
-    "weekly": "us_abcm_weekly_r4_ohlcv_ohlc4_liq1m",
+    "daily": "us_abcm_daily_r5_style14_liq1m",
+    "weekly": "us_abcm_weekly_r5_style14_liq1m",
 }
-FIELDS = ("open", "high", "low", "close", "volume", "ohlc4")
+# ══════════════════════════════════════════════════════════════════════════
+# SPEC 0.6.0 (r5): d_in 6 -> 14。前 6 维与 r1-r4 逐位相同, 第 7-14 维为 8 个
+# 量价派生风格通道 (SPEC 3.7)。风格通道**不除以窗口末日 close** (非价格型),
+# 故 PRICE_FIELD_INDICES 保持不变。
+# ══════════════════════════════════════════════════════════════════════════
+PRICE_FIELDS = ("open", "high", "low", "close", "volume", "ohlc4")
+STYLE_FIELDS = ("mom", "rev", "vol", "beta", "ivol", "size", "liq", "turn")
+FIELDS = PRICE_FIELDS + STYLE_FIELDS
 PRICE_FIELD_INDICES = (0, 1, 2, 3, 5)
+STYLE_FIELD_INDICES = tuple(range(len(PRICE_FIELDS), len(FIELDS)))   # (6..13)
+# SPEC 3.7 逐通道窗口 (与 exploration/stage2_style_decomp.py 逐参数一致, 保证
+# A9「风格剥净」检验与模型输入同源可比)
+STYLE_MOM_LOOKBACK = 252          # 12-1 动量的长端
+STYLE_MOM_SKIP = 21               # 剔除最近 21 日 (避开短期反转)
+STYLE_MOM_MIN_PERIODS = 189
+STYLE_REV_LOOKBACK = 21
+STYLE_REV_MIN_PERIODS = 15
+STYLE_VOL_WINDOW = 60
+STYLE_VOL_MIN_PERIODS = 30
+STYLE_BETA_WINDOW = 252
+STYLE_BETA_MIN_PERIODS = 120
+STYLE_IVOL_WINDOW = 60
+STYLE_IVOL_MIN_PERIODS = 30
+# SPEC 3.1 market_proxy: 域内等权日收益。**不用 ^GSPC** —— ① fmp_global_benchmark
+# 属 FMP 链, SPEC 5.0 已将 FMP 整体降为 RETIRED 且明令不得进 pack; ② 该 matrix 仅
+# 覆盖 2010-01-04 起, 而训练窗需回溯 2009 及以前 (weekly 再前推 150 日)。
+STYLE_MARKET_PROXY = "domain_equal_weight"
+STYLE_MIN_CROSS_SECTION = 30      # 截面 rank 的最小有效名数, 不足则该日整行留 NaN
 def _load_research_exclusions() -> tuple[str, ...]:
     """SPEC 0.3.35: research 层排除清单**整体退役**, 恒返回空。
 
@@ -66,6 +95,9 @@ RESEARCH_EXCLUDED_SYMBOL_SET = frozenset(RESEARCH_EXCLUDED_SYMBOLS)
 RESEARCH_UNIVERSE_POLICY_ID = "matrix_layer_identity_plus_liquidity_domain_v0500"
 # SPEC 0.5.0 §3.1 流动性域 (用户 2026-09-06): domain = identity_support ∧ [ADV252 ≥ ADV_MIN_USD ∨ pct_desc ≤ ADV_TOP_FRACTION]
 MX_ADV = "gild_us_eq_stock_1d_adv252"   # 过去 252 日日均成交额 (美元), PIT, chain 轴
+# SPEC 0.6.0 (r5) 风格通道数据源 —— 全部现成, r5 不新建任何 matrix
+MX_STYLE_MARKET_CAP = "gild_us_eq_stock_1d_market_cap"   # size / turn 的分母
+
 ADV_WINDOW_SESSIONS = 252                # matrix 侧口径 (matrix/gild/us_eq_stock_liquidity.py), 此处只作合约记录
 ADV_MIN_PERIODS = 63
 ADV_MIN_USD = 1_000_000.0                # 绝对子句
@@ -128,15 +160,54 @@ MX_NOMINAL_CLOSE = "gild_us_eq_stock_1d_close"   # 0.4.0: 名义(未复权)价�
 # best_r2 收在 0.0677~0.0692 (sigma 约 0.0006), 结果一致性显著好于收敛路径一致性
 # (best@28/36/38), seed 间离散度小; 且 3 恰为并行度上限 (一卡一 seed, 年链串行不可拆)。
 # 取 SEEDS 前三个而非另选, 以便与 0.3.x 的同 seed 结果可比。
-SEEDS = (990203, 3407, 1729)      # SPEC §3.4 (0.4.0)
+# SPEC 0.6.0 (r5, 用户 2026-09-07): 单 seed。取 r4 weekly 三 seed 的**首个**, 使 r5 与 r4
+# 可作同 seed 配对比较 (A7)。dag / infer 都按 SEEDS 迭代, 故这里改 1 个即全链路自洽。
+# ★ 但 formal **不得**因此放行 —— formal 的门已与 SEEDS 解耦, 独立检查 FORMAL_MIN_SEEDS
+#   (见下)。单 seed 结果只是研究对照读数, 不是可发布因子 (SPEC round_r5_score_path)。
+SEEDS = (990203,)                 # SPEC §3.4 (0.6.0 / r5 单 seed)
+R4_SEEDS = (990203, 3407, 1729)   # r4 三 seed, 仅供对照引用与历史记录
+# formal 聚合的最小 seed 数, **独立于 SEEDS** —— 否则把 SEEDS 改成 1 个就会让
+# formal 静默放行一个"单 seed 的 formal", 违反 SPEC "r5 不具 formal 资格"。
+FORMAL_MIN_SEEDS = 3              # SPEC §3.4 formal_n_seeds (0.4.0)
 HISTORY_WINDOW_BARS = 3000        # SPEC §3.1: matrix 拉取窗 [继承 abcm r2]
 FEATURE_CONTRACT = {
-    "schema": "aqh.us_abcm.features.v2",
+    # SPEC 0.6.0 (r5): schema v3 —— d_in 6 -> 14。旧 v2 (6 通道) pack/checkpoint
+    # 即使 shape 兼容也禁止互相加载。
+    "schema": "aqh.us_abcm.features.v3",
     "fields": list(FIELDS),
     "price_field_indices": list(PRICE_FIELD_INDICES),
+    "style_field_indices": list(STYLE_FIELD_INDICES),
     "volume_field_index": VOLUME_FIELD_INDEX,
     "derived_fields": {
         "ohlc4": "(open+high+low+close)/4",
+    },
+    # SPEC 3.7: 8 个量价派生风格通道
+    "style_channels": {
+        "fields": list(STYLE_FIELDS),
+        "post_transform": "domain_cross_sectional_rank -> zscore -> fillna(0)",
+        "rank_domain": "liquidity_support (SPEC 0.5.0 流动性域, PIT)",
+        "divided_by_window_last_close": False,
+        "market_proxy": STYLE_MARKET_PROXY,
+        "windows": {
+            "mom": {"lookback": STYLE_MOM_LOOKBACK, "skip": STYLE_MOM_SKIP,
+                    "min_periods": STYLE_MOM_MIN_PERIODS},
+            "rev": {"lookback": STYLE_REV_LOOKBACK,
+                    "min_periods": STYLE_REV_MIN_PERIODS},
+            "vol": {"window": STYLE_VOL_WINDOW,
+                    "min_periods": STYLE_VOL_MIN_PERIODS},
+            "beta": {"window": STYLE_BETA_WINDOW,
+                     "min_periods": STYLE_BETA_MIN_PERIODS},
+            "ivol": {"window": STYLE_IVOL_WINDOW,
+                     "min_periods": STYLE_IVOL_MIN_PERIODS},
+            "size": {"source": MX_STYLE_MARKET_CAP, "transform": "log"},
+            "liq": {"source": MX_ADV, "transform": "log"},
+            "turn": {"formula": "log(close_nominal * volume / market_cap)"},
+        },
+        "matrices": [MX_STYLE_MARKET_CAP, MX_ADV],
+        "point_in_time": True,
+        "eligibility_impact": (
+            "none — 风格通道缺失只填 0, 不剔样本; 否则剔除与市值相关会破坏 r4<->r5 可比性"
+        ),
     },
     "scaler_ref_end": REF_END,
     "universe_policy": {
@@ -607,6 +678,156 @@ def rank_cdf(returns: np.ndarray) -> np.ndarray:
 
 
 # ══════════════════════════════════════════════════════════════════════════
+# SPEC 0.6.0 (r5) 风格通道 —— 8 个量价派生风格 (SPEC 3.7)
+# ══════════════════════════════════════════════════════════════════════════
+
+def _cs_rank_zscore(values: np.ndarray, domain: np.ndarray,
+                    min_cross_section: int = STYLE_MIN_CROSS_SECTION) -> np.ndarray:
+    """逐日在 domain 内做截面 rank -> zscore; 域外与缺失留 NaN (调用方填 0)。
+
+    用 uniform rank 的 zscore 而非原始值 zscore:
+      · 对厚尾稳健 (turn / vol / size 分布极偏), 无需 winsorize 自由度;
+      · **不含任何除以截面统计量的构造** —— SPEC ⑫ 教训: alpha/风格类量的截面
+        均值天然接近 0 且会跨零, 除法在此类量上系统性危险; rank 变换无此风险;
+      · 每个截面日分布恒等 (均匀分布的 zscore, 域约 ±1.73), 位置级 scaler 的
+        MeanAD winsorize 因此稳定, 不会出现 ⑭ 型 std -> 0 退化。
+    """
+    T, N = values.shape
+    out = np.full((T, N), np.nan, dtype=np.float64)
+    for t_idx in range(T):
+        row = values[t_idx]
+        m = domain[t_idx] & np.isfinite(row)
+        n = int(m.sum())
+        if n < min_cross_section:
+            continue
+        # argsort-argsort 得 0..n-1 升序名次 (与 rank_cdf 同法, 平局按出现序)
+        ranks = np.argsort(np.argsort(row[m])).astype(np.float64)
+        u = (ranks + 0.5) / n
+        sd = u.std()
+        if sd <= 0:
+            continue
+        out[t_idx, m] = (u - u.mean()) / sd
+    return out
+
+
+def _rolling_std(frame: pd.DataFrame, window: int, min_periods: int) -> np.ndarray:
+    return frame.rolling(window, min_periods=min_periods).std().to_numpy(dtype=np.float64)
+
+
+def build_style_channels(
+    close_adj: np.ndarray,
+    close_nominal: np.ndarray,
+    volume: np.ndarray,
+    market_cap: np.ndarray,
+    adv252: np.ndarray,
+    domain: np.ndarray,
+    *,
+    log: object = None,
+) -> tuple[np.ndarray, dict]:
+    """构造 SPEC 3.7 的 8 个风格通道 -> (T, N, 8) float32, 缺失已填 0。
+
+    参数
+    ----
+    close_adj      : (T,N) cash-total-return-adjusted close, 用于收益率类通道
+    close_nominal  : (T,N) 未复权名义价, 仅用于 turn 的美元成交额
+    volume         : (T,N) 当日实际成交量 (不复权)
+    market_cap     : (T,N) 市值
+    adv252         : (T,N) 过去 252 日日均成交额 (美元, PIT)
+    domain         : (T,N) bool, 截面 rank 的域 (liquidity_support)
+
+    PIT 保证: 所有通道只使用 <= t 的数据 —— 全部为后视 rolling 窗口, 无 shift(-n);
+    截面 rank 在同一交易日内做, 不跨日。
+    """
+    def _say(msg: str) -> None:
+        if log is not None:
+            log(msg)
+
+    T, N = close_adj.shape
+    dfa = pd.DataFrame(close_adj.astype(np.float64))
+    ret = dfa.pct_change(fill_method=None)
+    ret_np = ret.to_numpy(dtype=np.float64)
+
+    # ── 市场代理: 域内等权日收益 (SPEC 3.1 market_proxy) ──────────────────
+    masked_ret = np.where(domain & np.isfinite(ret_np), ret_np, np.nan)
+    with warnings.catch_warnings():
+        # 域为空的日子 (轴起点 / 全休市) nanmean 会告警; 下一行统一按 0 处理
+        warnings.simplefilter("ignore", RuntimeWarning)
+        mkt = np.nanmean(masked_ret, axis=1)
+    mkt = np.where(np.isfinite(mkt), mkt, 0.0)
+    mkt_s = pd.Series(mkt)
+    _say(f"    style: market proxy = 域内等权, 有效日 {int(np.isfinite(mkt).sum())}/{T}")
+
+    raw: dict[str, np.ndarray] = {}
+
+    # ── 7. mom: 12-1 动量 P[t-21]/P[t-252]-1 ────────────────────────────
+    p_skip = dfa.shift(STYLE_MOM_SKIP)
+    p_long = dfa.shift(STYLE_MOM_LOOKBACK)
+    valid_mom = dfa.notna().rolling(
+        STYLE_MOM_LOOKBACK, min_periods=1).sum().to_numpy() >= STYLE_MOM_MIN_PERIODS
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mom = p_skip.to_numpy() / p_long.to_numpy() - 1.0
+    raw["mom"] = np.where(valid_mom, mom, np.nan)
+
+    # ── 8. rev: 1 月反转 P[t]/P[t-21]-1 ─────────────────────────────────
+    valid_rev = dfa.notna().rolling(
+        STYLE_REV_LOOKBACK, min_periods=1).sum().to_numpy() >= STYLE_REV_MIN_PERIODS
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rev = dfa.to_numpy() / dfa.shift(STYLE_REV_LOOKBACK).to_numpy() - 1.0
+    raw["rev"] = np.where(valid_rev, rev, np.nan)
+
+    # ── 9. vol: 60 日收益标准差 ─────────────────────────────────────────
+    raw["vol"] = _rolling_std(ret, STYLE_VOL_WINDOW, STYLE_VOL_MIN_PERIODS)
+
+    # ── 10. beta: cov(R_i, R_m, 252) / var(R_m, 252) ────────────────────
+    cov = ret.rolling(STYLE_BETA_WINDOW,
+                      min_periods=STYLE_BETA_MIN_PERIODS).cov(mkt_s).to_numpy(dtype=np.float64)
+    var = mkt_s.rolling(STYLE_BETA_WINDOW,
+                        min_periods=STYLE_BETA_MIN_PERIODS).var().to_numpy(dtype=np.float64)[:, None]
+    beta = np.divide(cov, var, out=np.full_like(cov, np.nan),
+                     where=np.isfinite(var) & (var > 0))
+    raw["beta"] = beta
+
+    # ── 11. ivol: 特质波动 = std(R_i - beta_i * R_m, 60) ────────────────
+    resid = ret_np - beta * mkt[:, None]
+    raw["ivol"] = _rolling_std(pd.DataFrame(resid), STYLE_IVOL_WINDOW, STYLE_IVOL_MIN_PERIODS)
+
+    # ── 12. size / 13. liq / 14. turn: log 前先剔非正值 ────────────────
+    # ★ 质检实测 volume 与 adv252 的 min = 0 (停牌 / 无成交), market_cap min 约 10 万;
+    #   log(0) = -inf 会污染整条截面, 故非正值一律转 NaN 再交给截面 rank 排除。
+    def _safe_log(arr: np.ndarray) -> np.ndarray:
+        a = np.asarray(arr, dtype=np.float64)
+        return np.log(np.where(np.isfinite(a) & (a > 0), a, np.nan))
+
+    raw["size"] = _safe_log(market_cap)
+    raw["liq"] = _safe_log(adv252)
+    dollar_volume = np.asarray(close_nominal, dtype=np.float64) * np.asarray(volume, dtype=np.float64)
+    mc = np.asarray(market_cap, dtype=np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        turnover = np.where(np.isfinite(mc) & (mc > 0), dollar_volume / mc, np.nan)
+    raw["turn"] = _safe_log(turnover)
+
+    # ── 统一后处理: 域内截面 rank -> zscore -> 填 0 ─────────────────────
+    audit: dict[str, object] = {"market_proxy": STYLE_MARKET_PROXY, "channels": {}}
+    out = np.zeros((T, N, len(STYLE_FIELDS)), dtype=np.float32)
+    domain_cells = int(domain.sum())
+    for k, name in enumerate(STYLE_FIELDS):
+        if name not in raw:
+            raise KeyError(f"风格通道 {name} 未构造")
+        z = _cs_rank_zscore(raw[name], domain)
+        filled = domain & ~np.isfinite(z)
+        out[:, :, k] = np.nan_to_num(z, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+        cov_rate = 1.0 - (int(filled.sum()) / max(domain_cells, 1))
+        audit["channels"][name] = {
+            "domain_coverage": round(cov_rate, 6),
+            "filled_cells": int(filled.sum()),
+        }
+        _say(f"    style[{k + 6}] {name:5s} 域内覆盖 {cov_rate:.4f} "
+             f"(填 0 {int(filled.sum()):,} 格)")
+    audit["domain_cells"] = domain_cells
+    return out, audit
+
+
+# ══════════════════════════════════════════════════════════════════════════
 # 全局标准化统计量 (= abcm r2 week_norm_stats_full: 均值中心 MeanAD)
 # ══════════════════════════════════════════════════════════════════════════
 
@@ -804,8 +1025,11 @@ def build_day_sample(fields_arr: np.ndarray, close_arr: np.ndarray, t: int,
     x = np.zeros((N, sl, Fn, gs), dtype=np.float32)
 
     wlc = close_arr[t].astype(np.float64)
-    wlc = np.where(np.abs(wlc) > 1e-8, wlc, 1.0)
-    inv_close = (1.0 / wlc).astype(np.float64)
+    # SPEC 0.6.0 (r5) — ⑭ 修复的 CPU 侧对偶: 与 train_r1._batch_gpu 一样改用
+    # **除法** 而非乘倒数, 使 G2「GPU/CPU 两路采样一致」能判 max_diff = 0。
+    # float64 下 x*(1/x) 同样可能差 ULP, 只是被精度掩盖; 除法则由 IEEE 754
+    # 保证 x/x 精确为 1.0。两路必须用同一运算, 否则一致性回归无意义。
+    safe_close = np.where(np.abs(wlc) > 1e-8, wlc, 1.0)
 
     for g in range(sl):
         g_end = t - g * gs + 1
@@ -815,7 +1039,7 @@ def build_day_sample(fields_arr: np.ndarray, close_arr: np.ndarray, t: int,
         out_idx = sl - 1 - g
         data = fields_arr[g_start:g_end].astype(np.float64)
         data = data.transpose(1, 2, 0)
-        data[:, PRICE_FIELD_INDICES, :] *= inv_close[:, None, None]
+        data[:, PRICE_FIELD_INDICES, :] /= safe_close[:, None, None]
         x[:, out_idx, :, :] = data
 
     valid = np.any(

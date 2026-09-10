@@ -6,6 +6,8 @@
     turnover=成交额/流通市值(circulation_a×未复权close); 价格 ÷ 窗口末日后复权 close;
     per-position (150,6) 均值中心 MeanAD±7.5 winsorize + zscore (anchor < 2017-01-01)
   · 标签: y_mse=rank_cdf(fwd10) / y_rsq=rank_cdf(fwd20) / y_eval=raw fwd20 (早停)
+    ★ r5 例外 (SPEC 1.7.0 §3.3A): 三个标签先对 [1|10 CNE5 风格|32 CNE5S 行业] 逐日
+      截面取 OLS 残差再走上述通路; KNN240 训练准入门仍吃**原始** fwd10 不变
   · 训练样本域: server literal finite(y_neu_KNN240) & 日频可用性；分钟路再 AND 8 bar 可用性
   · 训练: 10年窗+1年val / warm-start同seed跨年 / Adam 1e-4 每年新建 / clip15 /
     epochs200 / patience20 (无 warmup) / batch=1 截面日 / 逐 epoch shuffle / 全程 fp32
@@ -17,6 +19,9 @@
 用法 (远端, 项目根为 cwd):
   python exploration/train_r2.py build-pack --path daily        # matrix → pack (含 scaler, 一次)
   python exploration/train_r2.py train-stage1 --path weekly --round r3 --year 2017 --seed 990203
+  python exploration/train_r2.py build-pack --path weekly --round r5      # r5 自建中性化 pack
+  python exploration/train_r2.py dag --path weekly --round r5 --years 2017-2026 \
+    --max-parallel 1 --gpu-ids 0 --seeds 990203                           # r5 单卡单 seed 年链
   python exploration/train_r2.py dag --path weekly --round r3 --years 2017-2026 \
     --max-parallel 2 --gpu-ids 0,1
   python exploration/train_r2.py infer --path weekly --round r3 --years 2017-2026
@@ -61,6 +66,16 @@ R4_VARIANTS = {
     "weekly": "weekly_r4_alpha8_risk8",
     "daily": "daily_r4_alpha8_risk8",
     "intraday": "intraday30m_r4_alpha8_risk8",
+}
+# R5 = 监督式风险剥离实验 (SPEC 1.7.0 §3.3A): 骨架逐位继承 R3 weekly, 唯一差异是
+# y_mse/y_rsq/y_eval 三个标签改用 MSCI CNE5 中性化残差。只支持 weekly 单路。
+R5_VARIANTS = {
+    "weekly": "weekly_r5_barra_neutral",
+}
+# R6 = 成长倾斜 (SPEC §3.3B): 只剥「质量(PB-ROE) + 红利(股息率)」两维, 其余暴露全保留
+# (含成长与市值)。与 r5「全剥十风格+行业」相对 —— r5 实测剥太多导致可学信号大幅减少。
+R6_VARIANTS = {
+    "weekly": "weekly_r6_growth_tilt",
 }
 
 # train_r2.py 引入 R4 运行时参数化后文件指纹必然变化。R3 已完成 checkpoint
@@ -131,6 +146,31 @@ def configure_runtime(path: str = "weekly", round_name: str = "r2",
             Path(r4_pack_override) if r4_pack_override
             else ROUND_DIR.parent / "r3" / "cache" / f"pack_{PACK_VARIANT}.pt"
         )
+    elif round_name == "r6":
+        if path not in R6_VARIANTS:
+            raise ValueError(f"r6 只覆盖 weekly 单路 (SPEC §3.3B), 收到 path={path!r}")
+        canonical_variant = R6_VARIANTS[path]
+        if variant is not None and variant != canonical_variant:
+            raise ValueError(f"r6 variant 必须为 {canonical_variant!r}，收到 {variant!r}")
+        VARIANT = canonical_variant
+        ALPHA_COUNT, RISK_COUNT = FM.N_ALPHA, FM.N_RISK
+        PACK_VARIANT = VARIANT
+        PACK_PATH = ROUND_DIR / "cache" / f"pack_{PACK_VARIANT}.pt"
+    elif round_name == "r5":
+        if path not in R5_VARIANTS:
+            raise ValueError(
+                f"r5 只覆盖 weekly 单路 (SPEC §3.3A), 收到 path={path!r}"
+            )
+        canonical_variant = R5_VARIANTS[path]
+        if variant is not None and variant != canonical_variant:
+            raise ValueError(
+                f"r5 variant 必须为 {canonical_variant!r}，收到 {variant!r}"
+            )
+        VARIANT = canonical_variant
+        # 头宽与 R3 一致 (16α+16risk); 标签口径差异使 pack 不可与 R3 共用, 必须自建。
+        ALPHA_COUNT, RISK_COUNT = FM.N_ALPHA, FM.N_RISK
+        PACK_VARIANT = VARIANT
+        PACK_PATH = ROUND_DIR / "cache" / f"pack_{PACK_VARIANT}.pt"
     else:
         VARIANT = variant or (
             R3_VARIANTS[path] if round_name == "r3" else RECIPE.variant
@@ -150,8 +190,22 @@ def _is_clean_r3_round() -> bool:
 
 
 def _is_clean_faithful_round() -> bool:
-    """r3/r4 均为 2017 clean-start、同 seed 严格年度链。"""
-    return ROUND_NAME in {"r3", "r4"}
+    """r3/r4/r5/r6 均为 2017 clean-start、同 seed 严格年度链。"""
+    return ROUND_NAME in {"r3", "r4", "r5", "r6"}
+
+
+def _is_r5_round() -> bool:
+    """r5 = CNE5 全风格+行业中性化标签轮次 (SPEC §3.3A)。"""
+    return ROUND_NAME == "r5"
+
+
+def _is_r6_round() -> bool:
+    """r6 = 成长倾斜轮次 (SPEC §3.3B): 只剥质量(PB-ROE)与红利(股息率)。"""
+    return ROUND_NAME == "r6"
+
+
+def _is_neutralized_round() -> bool:
+    return _is_r5_round() or _is_r6_round()
 
 # 依赖 matrix (全部 ricequant 日线域; 宽留存 → 不需要 universe/ST/suspended)
 MX_HIGH = "ricequant_cn_eq_stock_quote_1d_high"
@@ -162,6 +216,35 @@ MX_ADJ = "ricequant_cn_eq_stock_quote_1d_adj_factor"
 MX_AMOUNT = "ricequant_cn_eq_stock_quote_1d_total_turnover"
 MX_VOLUME = "ricequant_cn_eq_stock_quote_1d_volume"
 MX_CIRC = "ricequant_cn_eq_stock_shares_1d_circulation_a"
+
+# R5 标签中性化专用 (SPEC 1.7.0 §3.3A / §5); 只进标签, 不进模型输入张量。
+# ★ 逐项字面量, 不用 f-string 生成 —— cloud_deploy 打包器按 AST 字符串常量提取数据
+# 载荷集, 计算式命名会让这些 matrix 静默漏传 (featurize SKILL §5.3.2 同类教训)。
+MX_CNE5_BETA = "mkt_cn_eq_stock_barra_cne5_1d_beta"
+MX_CNE5_MOMENTUM = "mkt_cn_eq_stock_barra_cne5_1d_momentum"
+MX_CNE5_SIZE = "mkt_cn_eq_stock_barra_cne5_1d_size"
+MX_CNE5_EARNINGS_YIELD = "mkt_cn_eq_stock_barra_cne5_1d_earnings_yield"
+MX_CNE5_RESIDUAL_VOLATILITY = "mkt_cn_eq_stock_barra_cne5_1d_residual_volatility"
+MX_CNE5_GROWTH = "mkt_cn_eq_stock_barra_cne5_1d_growth"
+MX_CNE5_BOOK_TO_PRICE = "mkt_cn_eq_stock_barra_cne5_1d_book_to_price"
+MX_CNE5_LEVERAGE = "mkt_cn_eq_stock_barra_cne5_1d_leverage"
+MX_CNE5_LIQUIDITY = "mkt_cn_eq_stock_barra_cne5_1d_liquidity"
+MX_CNE5_NON_LINEAR_SIZE = "mkt_cn_eq_stock_barra_cne5_1d_non_linear_size"
+MX_CNE5_INDUSTRY = "mkt_cn_eq_stock_barra_cne5_1d_industry"
+MX_CNE5_DIVIDEND_YIELD = "mkt_cn_eq_stock_barra_cne5_1d_dividend_yield"
+# r6 剥离维度: 质量(PB-ROE standard 因子) + 红利(股息率)。PB-ROE 是 factor result 域
+# 产物不是 matrix, 按 P3 「result 结构统一可自由读」直接读取。
+PB_ROE_RESULT_REL = "value/recon_pb_roe/score.parquet"
+# 股息率脏值门限: 供应商全期 110 个点 (0.00063%) 超过 100 (最大 10000), 是不可能的
+# 股息率; 超门限一律置缺失, 不参与回归 (matrix 层按纪律不改数值, 在此消费端处理)。
+DIVIDEND_YIELD_MAX = 100.0
+# 顺序即设计阵列序, 与 SPEC §3.3A 风格表一一对应
+MX_CNE5_STYLES = (
+    MX_CNE5_BETA, MX_CNE5_MOMENTUM, MX_CNE5_SIZE, MX_CNE5_EARNINGS_YIELD,
+    MX_CNE5_RESIDUAL_VOLATILITY, MX_CNE5_GROWTH, MX_CNE5_BOOK_TO_PRICE,
+    MX_CNE5_LEVERAGE, MX_CNE5_LIQUIDITY, MX_CNE5_NON_LINEAR_SIZE,
+)
+CNE5_MATRIX_NAMES = (*MX_CNE5_STYLES, MX_CNE5_INDUSTRY)
 
 INTRADAY_FIELDS = ("high", "open", "low", "close", "amount", "avgprice")
 DAILY_MATRIX_NAMES = (
@@ -180,6 +263,10 @@ def _required_matrix_names(path: str) -> tuple[str, ...]:
     if path not in TRAINING_RECIPES:
         raise ValueError(f"未知 path={path}")
     names = list(DAILY_MATRIX_NAMES)
+    if _is_r5_round():
+        names.extend(CNE5_MATRIX_NAMES)
+    if _is_r6_round():
+        names.append(MX_CNE5_DIVIDEND_YIELD)
     if path == "intraday":
         names.extend(
             _intraday_matrix(field, slot)
@@ -337,6 +424,147 @@ def _forward_returns(close_adj: np.ndarray, horizon: int) -> np.ndarray:
     with np.errstate(invalid="ignore", divide="ignore"):
         out[: T - horizon - 1] = num / den - 1.0
     return out
+
+
+def _load_r6_exposures(dates: pd.DatetimeIndex, syms: list[str]) -> tuple[np.ndarray, dict]:
+    """r6 剥离维度: [质量(PB-ROE), 红利(股息率)] → (T, N, 2)。
+
+    · PB-ROE 取 standard factor result (`.data/factor/result/value/recon_pb_roe`),
+      是**月频**截面 (月末), 按月末值前向填充到每个交易日; 填充上限 63 个交易日
+      (约 3 个月) —— 超过即视为失效置缺失, 避免末端用陈旧值 (该 standard 分数
+      当前只到 2026-03-31, 训练标签止于 2025 年底故不受影响)。
+    · 股息率取 CNE5 同源 matrix, 超过 DIVIDEND_YIELD_MAX 的供应商脏值置缺失。
+    """
+    from quant_core.runtime import paths
+
+    pb_path = paths.factor_result_root() / PB_ROE_RESULT_REL
+    if not pb_path.exists():
+        raise FileNotFoundError(f"r6 需要 PB-ROE standard 分数, 未找到: {pb_path}")
+    pb = pd.read_parquet(pb_path)
+    if isinstance(pb.index, pd.MultiIndex):
+        pb = pb.copy()
+        pb.index = pb.index.get_level_values(0)
+        pb = pb[~pb.index.duplicated(keep="last")]
+    pb.index = pd.to_datetime(pb.index).normalize()
+    pb = pb.sort_index().reindex(columns=syms)
+    pb_daily = pb.reindex(index=pb.index.union(dates)).ffill(limit=63).reindex(index=dates)
+    n_pb = int(pb_daily.notna().sum(axis=1).median())
+    _log(f"r6 质量维 PB-ROE: 源 {len(pb)} 个月末截面 → 日频 ffill(≤63日), "
+         f"逐日非空中位 {n_pb}")
+
+    dy = _load_wide(MX_CNE5_DIVIDEND_YIELD).reindex(index=dates, columns=syms)
+    dirty = int((dy > DIVIDEND_YIELD_MAX).sum().sum())
+    dy = dy.mask(dy > DIVIDEND_YIELD_MAX)
+    n_dy = int(dy.notna().sum(axis=1).median())
+    _log(f"r6 红利维 股息率: 剔除 >{DIVIDEND_YIELD_MAX:.0f} 的脏值 {dirty} 个, "
+         f"逐日非空中位 {n_dy}")
+
+    # ★ 暴露先做逐日截面秩变换再进回归 (2026-09-09 实测必需)。
+    # OLS 只保证 Pearson 正交, 不保证秩正交; 而因子评价用的是秩 (IC/分层)。红利维是
+    # 零膨胀右偏分布 (28.6% 为 0 即不分红, 中位 0.49 而 99 分位 6.65), 直接用原值回归
+    # 时残差与股息率的秩相关仍有 +0.038、与 PB-ROE 有 +0.068, 剥不干净甚至符号翻转。
+    # 秩变换后分布均匀, 线性回归才能在秩层面有效剥离 (CNE5 十风格本身已是标准化暴露,
+    # 所以 r5 无此问题)。代价: 丢失量级信息 (股息率 10% 与 1% 压成排名差), 对"不暴露于
+    # 红利"这一目标可接受。
+    expo = np.stack([
+        FM.rank_cdf(pb_daily.to_numpy(dtype=np.float64)).astype(np.float64),
+        FM.rank_cdf(dy.to_numpy(dtype=np.float64)).astype(np.float64),
+    ], axis=2)
+    prov = {
+        "quality": f"factor_result:{PB_ROE_RESULT_REL} (月频 ffill<=63 交易日)",
+        "dividend": MX_CNE5_DIVIDEND_YIELD,
+        "dividend_dirty_dropped": dirty,
+        "industry_in_design": False,
+        "exposure_transform": "逐日截面 rank_cdf (秩正交所必需)",
+        "note": "只剥质量与红利; 成长/市值/动量等暴露全部保留 (SPEC §3.3B)",
+    }
+    return expo, prov
+
+
+def _cne5_design_matrix(expo_t: np.ndarray, industry_t: np.ndarray | None,
+                        industry_codes: np.ndarray | None) -> np.ndarray:
+    """单日设计阵 `[1 | 连续暴露 | (可选) 行业哑变量]`。
+
+    r5 (§3.3A): 暴露 = CNE5 十风格, 带 32 行业哑变量。
+    r6 (§3.3B): 暴露 = [质量(PB-ROE), 红利(股息率)], **不带**行业 —— 本轮目标是暴露
+                成长, 而成长股天然集中在少数行业, 剥行业会连带削掉要保留的成长暴露。
+
+    截距与行业哑变量满秩共线 (哑变量按行求和恒为 1) — 不做 drop-one, 由
+    lstsq 最小范数解吸收; 拟合值与残差对该共线唯一。
+    """
+    n = expo_t.shape[0]
+    blocks = [np.ones((n, 1)), expo_t]
+    if industry_t is not None and industry_codes is not None:
+        blocks.append((industry_t[:, None] == industry_codes[None, :]).astype(np.float64))
+    return np.concatenate(blocks, axis=1)
+
+
+def _cne5_neutralize(labels: dict[str, np.ndarray], styles: np.ndarray,
+                     industry: np.ndarray | None,
+                     fit_mask: np.ndarray) -> dict[str, np.ndarray]:
+    """逐交易日截面把标签对 CNE5 风险空间取 OLS 残差 (SPEC 1.7.0 §3.3A)。
+
+    Parameters
+    ----------
+    labels : 标签名 → (T, N) 原始标签 (NaN 表示无标签)
+    styles : (T, N, 10) CNE5 风格暴露, 取信号日 t 当日值
+    industry : (T, N) CNE5S 行业编号
+    fit_mask : (T, N) bool —— **回归拟合域, 必须等于训练准入域**
+
+    ★ 拟合域必须与训练准入域一致 (2026-09-08 修正)。OLS 残差只在**拟合样本内**
+    与自变量正交; 若在比训练域更宽的样本上拟合, 被排除的那批样本会主导风险因子
+    系数, 减掉后网络真正看到的残差反而获得一个大的反向暴露。实测 2017-02-15:
+    在「有暴露+有标签」的 3,109 只上拟合、训练只吃 2,813 只时, 被排除的 296 只
+    次新/停牌股 (fwd20 均值 +24.6%, 市值暴露 −1.79) 把市值系数从 +0.0042 拽到
+    −0.0178 (符号相反), 训练样本上残差与市值的秩相关由原始标签的 −0.027 恶化到
+    **+0.405**; 改在训练域拟合后为 +0.002。
+
+    Returns
+    -------
+    残差字典 (仅 fit_mask 且标签有效处有值, 其余 NaN)
+
+    单日可用样本 < MIN_CROSS_SECTION 时整日残差置 NaN (与 rank_cdf /
+    eval_rsquare 的最小截面纪律一致)。
+    """
+    if industry is not None:
+        finite_ind = np.isfinite(industry)
+        industry_codes = np.unique(industry[finite_ind]).astype(np.float64)
+        if industry_codes.size == 0:
+            raise ValueError("行业编号全缺, 无法构造哑变量")
+        n_ind = int(industry_codes.size)
+    else:
+        industry_codes = None
+        n_ind = 0
+    _log(f"标签中性化: {styles.shape[2]} 个连续暴露 + {n_ind} 行业哑变量 + 截距 "
+         f"= {1 + styles.shape[2] + n_ind} 列; "
+         f"拟合域 = 训练准入域 ({int(fit_mask.sum()):,} 个样本)")
+
+    names = list(labels)
+    resid = {name: np.full_like(labels[name], np.nan, dtype=np.float64)
+             for name in names}
+    n_days = n_skipped = 0
+    for t in range(styles.shape[0]):
+        fit_t = fit_mask[t]
+        if not fit_t.any():
+            continue
+        # 逐标签的有效行不同 (fwd10 与 fwd20 末端截断长度不同), 但设计阵共享。
+        for name in names:
+            m = fit_t & np.isfinite(labels[name][t])
+            k = int(m.sum())
+            if k < FM.MIN_CROSS_SECTION:
+                n_skipped += 1
+                continue
+            design = _cne5_design_matrix(
+                styles[t, m],
+                industry[t, m] if industry is not None else None,
+                industry_codes,
+            )
+            y = labels[name][t, m].astype(np.float64)
+            beta, *_ = np.linalg.lstsq(design, y, rcond=None)
+            resid[name][t, m] = y - design @ beta
+        n_days += 1
+    _log(f"CNE5 中性化完成: {n_days} 个交易日, 截面不足跳过 {n_skipped} 个 (日×标签)")
+    return resid
 
 
 def _server_daily_returns(close_adj: np.ndarray) -> np.ndarray:
@@ -517,6 +745,7 @@ def _load_intraday_bars(dates: pd.DatetimeIndex, syms: list[str]) -> np.ndarray:
 
 
 def cmd_build_pack(args) -> int:
+    # r5 必须自建 pack: 标签口径改变使其与 R3 pack 语义不同, 且训练器指纹已变。
     if ROUND_NAME == "r4":
         raise RuntimeError(
             f"r4/{RECIPE.path} 必须复用对应 R3 path pack，"
@@ -566,19 +795,89 @@ def cmd_build_pack(args) -> int:
 
     fwd10 = _forward_returns(c_adj, FM.SHORT_HORIZON)
     fwd20 = _forward_returns(c_adj, FM.LONG_HORIZON)
-    y_mse = FM.rank_cdf(fwd10)
-    y_rsq = FM.rank_cdf(fwd20)
-    y_eval = fwd20.astype(np.float32)                     # raw, 保留 NaN (勿填 0)
+    label_10, label_20 = fwd10, fwd20     # r1–r4: 标签即原始收益 (SPEC §3.1)
 
     dates_np = dates.to_numpy(dtype="datetime64[ns]")
     # server base mask 的 feat_day availability；实际 y_neu mask 不消费 listed_days。
     daily_raw = np.stack([o_adj, h_adj, l_adj, c_adj, vol, turnover], axis=2)
     feat_day_available = _server_feat_day_availability(daily_raw, dates_np)
+    # ★ 训练准入门必须先于标签中性化算出 —— 中性化的回归拟合域要与它对齐。
+    #   这里喂的是**原始** fwd10 (server literal 语义: 判同伴 fwd10 横截面非退化),
+    #   与标签口径无关, 任何轮次都不得改喂残差。
     base_train_mask = _server_knn240_availability(
         c_adj, fwd10, feat_day_available,
         device_name=args.knn_device,
         allow_cpu_large=args.allow_cpu_knn,
     )
+
+    cne5_provenance: dict[str, object] = {}
+    if _is_neutralized_round():
+        # 标签先对风险空间取残差, 再走原有 rank_cdf / 早停通路。设计阵取信号日 t 当日
+        # 暴露 —— 标签是 t+1 起的未来收益, 故不构成前视。
+        #   r5 (§3.3A): 剥 10 CNE5 风格 + 32 行业 (全剥, 实测削弱模型)
+        #   r6 (§3.3B): 只剥 质量(PB-ROE) + 红利(股息率), 不含行业, 成长/市值全保留
+        if _is_r5_round():
+            styles = np.stack(
+                [_load_wide(name).reindex(index=dates, columns=syms)
+                 .to_numpy(dtype=np.float64) for name in MX_CNE5_STYLES],
+                axis=2,
+            )
+            industry = _load_wide(MX_CNE5_INDUSTRY) \
+                .reindex(index=dates, columns=syms).to_numpy(dtype=np.float64)
+            extra_prov: dict[str, object] = {
+                "styles": list(MX_CNE5_STYLES), "industry": MX_CNE5_INDUSTRY,
+            }
+            cne5_available = np.isfinite(styles).all(axis=2) & np.isfinite(industry)
+        else:
+            styles, extra_prov = _load_r6_exposures(dates, syms)
+            industry = None
+            cne5_available = np.isfinite(styles).all(axis=2)
+
+        # ★ 拟合域 == 训练准入域 (2026-09-08 修正)。见 _cne5_neutralize docstring:
+        #   在更宽的样本上拟合会把风险因子系数交给网络永远看不到的次新/停牌股主导,
+        #   反向给训练残差注入市值倾斜 (实测秩相关 −0.027 → +0.405)。
+        before = int(base_train_mask.sum())
+        fit_mask = base_train_mask & cne5_available
+        after = int(fit_mask.sum())
+        _log(f"训练准入 AND 剥离维暴露: {before:,} → {after:,} "
+             f"(剔除 {before - after:,} = {1 - after / max(before, 1):.4%})")
+
+        if _is_r6_round():
+            # ★ r6 用**秩空间回归**: 先 rank_cdf 再取残差 (与 r5 的先残差后秩变换相反)。
+            # 依据 (2026-09-09 三个探针日实测): r6 的两个剥离维分布偏斜, 按 r5 顺序做完
+            # 残差仍与质量/红利有 +0.025~+0.067 的秩相关、2024 年甚至从 -0.141 过度校正
+            # 到 +0.067; 改在秩空间回归后压到 ±0.008, 而成长暴露保留不变。因子评价用的
+            # 就是秩 (IC/分层), 所以秩正交才是本轮要达成的目标。
+            src = {"fwd10": FM.rank_cdf(fwd10).astype(np.float64),
+                   "fwd20": FM.rank_cdf(fwd20).astype(np.float64)}
+        else:
+            src = {"fwd10": fwd10, "fwd20": fwd20}
+        resid = _cne5_neutralize(src, styles, industry, fit_mask)
+        del styles
+        cne5_provenance = {
+            **extra_prov,
+            "design": ("[1 | 10 style | industry one-hot]" if _is_r5_round()
+                       else "[1 | PB-ROE | dividend_yield]") + ", lstsq 最小范数解",
+            "order": ("rank_cdf_then_residual" if _is_r6_round() else "residual_then_rank_cdf"),
+            "fit_domain": "base_train_mask & exposure_available (== 训练准入域)",
+            "exposure_lag_days": 0,
+            "fit_samples": after,
+        }
+        # ★ 只替换标签, 不动 fwd10 本体 —— 上面的 KNN240 准入门已用原始收益算完。
+        label_10, label_20 = resid["fwd10"], resid["fwd20"]
+        base_train_mask = fit_mask
+
+    if _is_r6_round():
+        # 秩变换已在中性化之前完成, 此处不再重复; 早停同样用秩空间残差
+        # (eval_rsquare 内部会逐截面 zscore, 对分布形状不敏感)。
+        y_mse = label_10.astype(np.float32)
+        y_rsq = label_20.astype(np.float32)
+        y_eval = label_20.astype(np.float32)
+    else:
+        y_mse = FM.rank_cdf(label_10)
+        y_rsq = FM.rank_cdf(label_20)
+        y_eval = label_20.astype(np.float32)              # raw, 保留 NaN (勿填 0)
+
     payload = {
         "path": RECIPE.path,
         "variant": PACK_VARIANT,
@@ -623,6 +922,10 @@ def cmd_build_pack(args) -> int:
     PACK_PATH.parent.mkdir(parents=True, exist_ok=True)
     matrices = [MX_HIGH, MX_OPEN, MX_LOW, MX_CLOSE, MX_ADJ,
                 MX_AMOUNT, MX_VOLUME, MX_CIRC]
+    if _is_r5_round():
+        matrices.extend(CNE5_MATRIX_NAMES)
+    if _is_r6_round():
+        matrices.append(MX_CNE5_DIVIDEND_YIELD)
     if RECIPE.kind == "intraday":
         matrices.extend(
             _intraday_matrix(field, slot)
@@ -631,10 +934,20 @@ def cmd_build_pack(args) -> int:
     payload["provenance"] = {
         "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "code_sha256": _code_sha256(),
-        "recipe": f"abcm_server literal {RECIPE.path}: KNN240 availability + daily feature gate; "
-                  "rank_cdf(10/20), raw20 eval, pre-2017 path scaler",
+        "recipe": (
+            f"abcm_server literal {RECIPE.path}: KNN240 availability + daily feature gate; "
+            + ("CNE5-neutralized rank_cdf(10/20), CNE5-neutralized raw20 eval, "
+               "pre-2017 path scaler (SPEC 1.7.0 §3.3A)"
+               if _is_neutralized_round() else
+               "rank_cdf(10/20), raw20 eval, pre-2017 path scaler")
+        ),
         "matrices": matrices,
-        "mask_recipe": "finite(y_neu_knn240) & feat_day_available; intraday additionally minute_close_8bar",
+        **({"cne5_neutralization": cne5_provenance} if cne5_provenance else {}),
+        "mask_recipe": (
+            "finite(y_neu_knn240) & feat_day_available"
+            + (" & finite(neutralize_exposure)" if _is_neutralized_round() else "")
+            + "; intraday additionally minute_close_8bar"
+        ),
     }
     # 内容身份不包含 pack_identity 自身，避免递归；新包把完整关键数组与
     # provenance 的确定性摘要内嵌，旧 R3 包则在 load_pack 时按同一算法补算。

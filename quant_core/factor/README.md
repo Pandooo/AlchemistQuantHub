@@ -93,6 +93,7 @@ factor standard/backtest skill scripts     ← StateIndex + factor.py/SPEC.md �
 quant_core.factor.FactorRunner (Runner 子类)
 ├── execute_factor                         ← BaseFactor 严格逐 bar (物理切片 [T-window+1, T])
 ├── target universe 标准化                  ← 显式 universe / factor.py:universe / 上游 factor 继承
+│   └── 成分缺失时 **不再静默退回全域** (2026-09-09): 见下方「目标池降级契约」
 └── data_loader (MatrixAdapter 默认走 spec.matrix_name)
         ↓
 quant_core.factor.backtest                 ← IC / 分组 / forward returns / staggered / 标准 score 回测
@@ -104,6 +105,30 @@ quant_core.factor.leakage_audit            ← 前视/乱序/forward return 产�
 ```
 
 ---
+
+## 目标池降级契约 (2026-09-09)
+
+`load_target_universe_frame(context, score_index, *, columns=None, strict=False)` 对
+「拿不到成分」区分两种语义, 不再一律静默返回 `None`:
+
+| 情形 | 含义 | 行为 |
+|---|---|---|
+| `context is None` | 调用方**未指定**目标池 | 返回 `None`, 不告警 (正常, 不施加池约束) |
+| `context` 非 None 且成分 matrix 不可用, `strict=False` (默认) | 指定了池却拿不到 | 返回 `None` + **`RuntimeWarning`** |
+| 同上, `strict=True` | 同上 | 抛 `FileNotFoundError`, 点名 pool 与 matrix_name |
+
+**为什么保留默认返回 `None`**: `data/pipeline/sources/factor_standard/pipeline.py` 有两处
+调用**依赖**该返回值生成自己的 `universe matrix missing` 告警字段, 改成默认抛错会打断
+standard 因子回测网格。故按「静默更新 + 向前兼容」只加告警与可选严格开关。
+
+> **回归背景**: 历史实现吞掉 `FileNotFoundError` 静默降级。2026-09-09 实测: 全域 /
+> 沪深300 / 中证500 三个目标池跑出**逐字节相同**的 `long_nav.parquet` (md5 一致),
+> 而各自 `params.json` 仍如实记着 `universe: hs300` / `csi500` —— 失败完全不可见。
+> 根因是 resolver 默认解析到 gild 源成分 matrix, 而 gild 当时只建了 csi800/csi1000/
+> csi2000/csi_all, 独缺 300 与 500 (已补建)。
+>
+> 本地回归验证 5 例: 未指定池 / 指定池且成分可用 / 指定池但成分缺失 (默认告警 + `strict=True` 抛错)
+> / 空 score_index。测试脚本按仓库纪律只落本地 `tests/`, 不入 git (见 CLAUDE.md 测试脚本目录纪律)。
 
 ## 类层级
 

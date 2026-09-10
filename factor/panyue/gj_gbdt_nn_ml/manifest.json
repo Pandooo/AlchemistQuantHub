@@ -12,7 +12,14 @@
     "method": "research_replication",
     "workflow_kind": "replication",
     "entry_command": "/auto-factor-replicate:factor",
-    "skills": ["spec", "construct", "backtest", "align", "standard", "experience"]
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
   },
   "origin": "research_replication",
   "source_report": "Alpha掘金系列之九: 基于多目标、多模型的机器学习指数增强策略 (2023-12-13, 国金证券, 高智威/王晓康)"

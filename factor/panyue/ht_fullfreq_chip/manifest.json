@@ -15,7 +15,14 @@
     "method": "cross_report_variant",
     "workflow_kind": "variant",
     "entry_command": "/auto-factor-replicate:factor",
-    "skills": ["spec", "construct", "backtest", "align", "standard", "experience"]
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
   },
   "origin": "self_built",
   "source_reports": [
@@ -58,5 +65,6 @@
     "正式checkpoint尚未训练",
     "backtest resolver尚未实际解析fixed_interval",
     "半年checkpoint registry v2与standardizer按因子过滤尚未完成"
-  ]
+  ],
+  "source_report": "基于全频段量价特征的选股模型（华泰证券，2023-12-08）+ 如何捕捉长时间序列量价数据的规律（华泰证券，2024-03-14）+ 基于筹码分层结构的端到端AI因子（华泰证券，2026-06-02）"
 }

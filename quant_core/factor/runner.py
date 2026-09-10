@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+import warnings
+
 import pandas as pd
 
 from quant_core.data.matrix import MatrixAdapter
@@ -654,8 +656,12 @@ class FactorRunner(Runner):
         score_index: pd.Index,
         *,
         columns: pd.Index | list[str] | None = None,
+        strict: bool = False,
     ) -> pd.DataFrame | None:
-        return load_target_universe_frame(context, score_index, columns=columns)
+        """见模块级同名函数; ``strict=True`` 时目标池成分缺失将 fail-closed。"""
+        return load_target_universe_frame(
+            context, score_index, columns=columns, strict=strict
+        )
 
     def load_close(
         self,
@@ -1129,8 +1135,24 @@ def load_target_universe_frame(
     *,
     project_root: Path | None = None,
     columns: pd.Index | list[str] | None = None,
+    strict: bool = False,
 ) -> pd.DataFrame | None:
-    """Load a boolean target-universe membership frame for score dates."""
+    """Load a boolean target-universe membership frame for score dates.
+
+    Args:
+        strict: 当 ``context`` 已指定目标池、但其成分 matrix 不可用时的行为。
+            ``False`` (默认, 保持历史行为) 返回 ``None`` 并发 ``RuntimeWarning``;
+            ``True`` 抛 ``FileNotFoundError``。
+
+    ``context is None`` 表示调用方**没有指定**目标池, 返回 ``None`` 是正常语义
+    (不施加任何池约束), 不受 ``strict`` 影响。
+
+    ``context`` 非 None 却拿不到成分 matrix 则是**配置或数据缺失**: 历史实现在此
+    静默返回 ``None``, 使回测悄悄退回全域而调用方无从察觉 —— 2026-09-09 曾因此让
+    三个不同目标池 (全域/沪深300/中证500) 跑出逐字节相同的结果, 且参数文件里仍如实
+    记着 ``universe: hs300``。故默认改为发出告警 (行为不变, 打破静默), 需要
+    fail-closed 的调用方显式传 ``strict=True``。
+    """
 
     if context is None:
         return None
@@ -1146,7 +1168,15 @@ def load_target_universe_frame(
             end=dates.max().date().isoformat(),
             warn_stale=False,
         )
-    except (FileNotFoundError, KeyError, ValueError):
+    except (FileNotFoundError, KeyError, ValueError) as exc:
+        message = (
+            f"目标池已指定为 {context.pool!r} (来源 {context.inferred_from!r}), 但成分 matrix "
+            f"{context.matrix_name!r} 不可用: {type(exc).__name__}: {exc}. "
+            "调用方将退回不受池约束的全域 —— 结果会与「未指定目标池」逐字节相同。"
+        )
+        if strict:
+            raise FileNotFoundError(message) from exc
+        warnings.warn(message, RuntimeWarning, stacklevel=2)
         return None
     if not isinstance(frame.index, pd.DatetimeIndex):
         frame = frame.copy()

@@ -151,3 +151,4 @@ class GildCsiA500MemberMatrix(_GildIndexMemberBase):
     matrix_source = "gild.cn_eq_index_members — 中证A500 000510.XSHG"
     scope = "A股 中证A500 (000510.XSHG) 历史成分"
     _index_code = "000510.XSHG"
+

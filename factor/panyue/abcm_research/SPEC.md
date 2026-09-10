@@ -1,6 +1,8 @@
 # SPEC — abcm_research (华源 V3 复现与超越)
 
-> **SPEC 版本**: `1.6.2` (2026-07-21) — R4 Weekly `8α+8risk` 已完成并通过与 R3 Weekly 的受控消融；本轮在不重训 Weekly 的前提下，把同一“仅头宽 16/16→8/8”变体扩展到 Daily 与 Intraday，并在三路齐备后分别构建华源源码语义的 SHORT 与 LONG 五 seed 树聚合。四卡分属两个独立执行面：资产 001 的 ECS 只负责进入 2×H20 GPU Pod，资产 002 直接进入 2×RTX PRO 5000 物理机；两端只通过同一根挂载 `/lakebase` 交换代码、状态与产物。Daily 前四个 seed 一卡一链实测两类硬件的 epoch 吞吐、显存和利用率，再按实测容量调度余下链；不得改变算法、batch、FP32、年度窗口或 seed 串行语义。Stage-2 必须由 R4 专用 GPU/ECS 编排进入，禁止复用会启动 server/core40 的 R3 wrapper；R3 label cache 只读，旧 manifest 所需的逐数组重算身份证明只能写入 R4 reference namespace，不得回写 R3。
+> **SPEC 版本**: `1.8.1` (2026-09-10) — **R6 成长倾斜实验完成** (§3.3B 口径 / §7.1D 四池结果)：承接 R5 的负面结论 (全剥十风格+行业后 IC 0.135→0.118、多头年化 14.58%→11.31%, 机制是剥离维与模型的量价输入同源), R6 改为**只剥质量 (PB-ROE) 与红利 (股息率) 两维**, 成长/市值/行业及其余量价派生风格全部保留, 让因子自然向成长倾斜; 并改用**秩空间回归** (先 rank_cdf 后取残差, 与 R5 顺序相反), 把剥离维的残余秩相关由 ±0.067 压到 ±0.008。单 seed 990203、weekly 单路、2018–2026、featurize 单张 4090，对照 R5 (同 seed 同代码路径) 与 R3 weekly。R5 口径 (§3.3A) 原样保留供对照。这是对 §3.1「原始收益、不中性化」的**用户裁决偏离**，只在 R5/R6 内生效；r1–r4 的原始收益口径一律不变。
+>
+> **上一版 (1.6.2/1.6.3) 摘要**: — R4 Weekly `8α+8risk` 已完成并通过与 R3 Weekly 的受控消融；本轮在不重训 Weekly 的前提下，把同一“仅头宽 16/16→8/8”变体扩展到 Daily 与 Intraday，并在三路齐备后分别构建华源源码语义的 SHORT 与 LONG 五 seed 树聚合。四卡分属两个独立执行面：资产 001 的 ECS 只负责进入 2×H20 GPU Pod，资产 002 直接进入 2×RTX PRO 5000 物理机；两端只通过同一根挂载 `/lakebase` 交换代码、状态与产物。Daily 前四个 seed 一卡一链实测两类硬件的 epoch 吞吐、显存和利用率，再按实测容量调度余下链；不得改变算法、batch、FP32、年度窗口或 seed 串行语义。Stage-2 必须由 R4 专用 GPU/ECS 编排进入，禁止复用会启动 server/core40 的 R3 wrapper；R3 label cache 只读，旧 manifest 所需的逐数组重算身份证明只能写入 R4 reference namespace，不得回写 R3。
 
 > **用途**: 人与助理在动代码之前对齐逻辑的合约文件。
 > **定位**: 本项目是 `xlstm_factorvae_multifreq` r1→r6 六轮消解的**统一收束续作** — 历史消解过程全部固化为 [ABLATION_MAP.md](ABLATION_MAP.md) (假设条件 × 报告实验痕迹 × 消融路径), 本 SPEC 只保留**当前定型基线的干净参数空间**。研究目标 = **复现并超越华源 v3** (`remote_hy_scores_v3`)。
@@ -103,10 +105,13 @@ ABCM 框架的核心经济假设 (源码/研报一致): 个股收益可分解为
 |---|---|---|---|---|
 | `weekly_r2_faithful` / `weekly_r3_server_aligned` | 150 日分成 30 个 5 日块，`(N,30,6,5)`；通道 `[high,open,low,close,vwap4,turnover]` | 5 价格通道除 150 日窗末 close；`(150,6)` 均值中心 MeanAD±7.5、clip 后 zscore，anchor `<2017-01-01` | valid k3→k3 + shortcut k5，宽 5→1 | r3: `finite(y_neu_knn240) & feat_day_available` |
 | `weekly_r4_alpha8_risk8` | 与 `weekly_r3_server_aligned` 逐位相同 | 与 R3 weekly 逐位相同 | 与 R3 weekly 逐位相同 | 与 R3 weekly 相同；alpha 与 ASTGNN risk 输出维度均改为 8 |
+| `weekly_r5_barra_neutral` | 与 `weekly_r3_server_aligned` 逐位相同 | 与 R3 weekly 逐位相同 | 与 R3 weekly 逐位相同 | R3 weekly mask **再 AND** `finite(cne5_exposure)`；头宽保持 16α+16risk；**三个标签全部换成 CNE5 中性化残差** (§3.3A) |
 | `daily_r2_faithful` / `daily_r3_faithful` / `daily_r4_alpha8_risk8` | 30 日分成 6 个 5 日块，`(N,6,6,5)`；字段同 weekly | 5 价格通道除 30 日窗末 close；独立 `(30,6)` 同款 MeanAD scaler | 与 weekly 同一块 | `finite(y_neu_knn240) & feat_day_available`；R4 仅头维改 8/8 |
 | `intraday30m_r2_faithful` / `intraday30m_r3_faithful` / `intraday30m_r4_alpha8_risk8` | 30 日序列，每日 8 个 30m bar，`(N,30,6,8)`；通道 `[high,open,low,close,amount,vwap]` | OHLC/vwap 除前一交易日分钟末 close；amount 除日频流通市值；`(30,6,8)` 混合式 `median ± 7.5·median(|x-mean|)`，clip 后 zscore，anchor `<2017-01-01` | Conv334: valid k3→k3→k4 + shortcut k8，宽 8→1 | 主路 mask 再 AND 样本日 8 个 minute close 全 finite 且非 0；R4 仅头维改 8/8 |
 
 faithful family 的共享语义：双向 GRU64×2、`out[:,-1]`、无 proj、alpha/risk 截面 zscore、risk 空间 ASTGNN、忠实 init、`rank_cdf(fwd10)` MSE + `rank_cdf(fwd20)` L1-R² + 0.5 orth、raw20 L2-R² 早停、10 年 train + 1 年 val、val 裁 12、Adam 1e-4、clip15、200 ep、patience20、fp32、5 seed。r2/r3 的头维度为 16α+16risk；R4 同时把 alpha 与 ASTGNN risk 头改为 8，因而 weak=16。
+
+R5 (`weekly_r5_barra_neutral`) 继承 R3 weekly 的全部共享语义与 16α+16risk 头维度，**唯一算法差异是三个标签的取值口径**：`fwd10 / fwd20 / raw fwd20` 三者先各自做 CNE5 风险中性化取残差，再进入原有的 `rank_cdf` / 早停通路 (§3.3A)。损失函数形式、优化器、早停规则、warm-start 年链、精度与 pack 几何全部不变。R5 为单 seed 实验轮次，不做 5 seed 集成，也不进 Stage-2 树。
 
 `y_neu_knn240` 的**数值**不进入 NN loss；server literal runtime 只借其非空性做训练样本 availability。严格定义为过去 240 日收益完整、相关最高 30 个同伴可形成非退化 fwd10 横截面、且本股 fwd10 有效。训练/验证/推理 mask 必须分离：训练用该 availability；验证额外 AND `finite(raw_fwd20)`；serving 只能用截至 T 的 feature eligibility，严禁读取任何 forward label。
 
@@ -125,7 +130,7 @@ faithful family 的共享语义：双向 GRU64×2、`out[:,-1]`、无 proj、alp
 | `fillna_value` | `0` | - | scaler 后填 | 源码 + 📖 2023-06 p8 | 缺失处理 |
 | `history_window_bars` | `3000` | bar | 不得因数据缺口下调 (P13) | [继承旧线口径] | matrix 拉取窗 |
 | `universe` | 逆向 v3 规则: 非科创满 1 年 + 科创 (2025 前满 2 年/2025 起满 1 年) + 剔 ST/停牌 | - | 训练与评价一致 | [用户裁决, 验证 v3 97-100% ⊂ 规则] | 训练样本池; ⚠️ 华源实际宽留存 (≥2 天入样/不剔 ST), 为开放消融 ABLATION_MAP §D5 |
-| `label` | 连续 `fwd_ret20 = adj_close.shift(-21)/adj_close.shift(-1) - 1` 截面 zscore (仅 L_mse 内) | - | **原始收益, 不中性化** | 源码 + 📖 ABCM p7 (原始收益标签原则) | 训练目标 |
+| `label` | 连续 `fwd_ret20 = adj_close.shift(-21)/adj_close.shift(-1) - 1` 截面 zscore (仅 L_mse 内) | - | **原始收益, 不中性化** (r1–r4 恒定; **r5 例外见 §3.3A**) | 源码 + 📖 ABCM p7 (原始收益标签原则) | 训练目标 |
 
 ### 3.2 编码器 (定型骨架, 源码对齐 + 悬案近似)
 
@@ -156,6 +161,156 @@ faithful family 的共享语义：双向 GRU64×2、`out[:,-1]`、无 proj、alp
 | `train_eval_label_split` | 无 (训练=早停同标签同 L1 形) | ⚠️ 源码为**双标签分离** (训练列≠早停列, L1 形≠平方形) | 源码 ABCM_DAY :195-198,818-826,878-905 → 开放消融 ABLATION_MAP §D4 | 隐式正则 |
 | `losscfg_binding` | 口径绑定变体名 (`_losscfg_for`: `*_r1/*_r5/*_r6` → rw0/val_r2/short20) | 杜绝 launcher 丢 flag 口径漂移 | [8-bug 修复 #1, 2026-06-28] | 训练入口权威 |
 
+### 3.3A R5 CNE5 中性化标签 (仅 `weekly_r5_barra_neutral` 生效)
+
+> **[用户裁决 2026-09-08]** 本节是对 §3.1 `label = 原始收益, 不中性化` 与源码 / 📖 ABCM p7
+> 「原始收益标签原则」的**显式偏离**，只在 R5 变体内生效，不回写 r1–r4，也不改变 faithful
+> family 的既有定义。立项动机：用监督方式先剥离人工定义好的风险，让网络的表征容量集中在
+> 风格与行业之外的 alpha 上，而不是把解释力花在已知可被线性对冲掉的暴露上。
+>
+> ⚠️ 历史对照：r3 曾因 agent **擅自**把原始收益中性化而被判为复现偏差 bug。本轮的区别在于
+> 它是用户主动立项的受控实验、独立 namespace、且不声称是华源复现——**不得**因为 R5 存在
+> 就放宽 r1–r4 任何一轮的原始收益口径。
+
+**风险因子集** (用户选定 MSCI 官方口径，非供应商近似):
+
+| 成分 | 来源 | 维度 |
+|---|---|---:|
+| 截距 (等价 CNE5 country 因子，raw `country` 列恒为 1.0) | 回归常数列 | 1 |
+| CNE5 十大风格暴露 | `mkt_cn_eq_stock_barra_cne5_1d_{beta,momentum,size,earnings_yield,residual_volatility,growth,book_to_price,leverage,liquidity,non_linear_size}` | 10 |
+| CNE5S 官方行业哑变量 | `mkt_cn_eq_stock_barra_cne5_1d_industry` 的 32 类编号 one-hot | 32 |
+
+截距与 32 个行业哑变量满秩共线 (行业哑变量按行求和恒为 1)。**不做任何 drop-one 或约束改写**，
+直接用 `lstsq` 最小范数解 —— 拟合值与残差对该共线唯一，共线只影响系数不影响标签。
+
+**中性化定义** (逐交易日截面，`t` 为信号日):
+
+```text
+X_t      = [1 | 10 风格暴露(t) | 32 行业 one-hot(t)]     # 全部取 t 日暴露
+resid(y) = y_t − X_t · lstsq(X_t, y_t)                   # OLS 残差
+```
+
+暴露取 **t 日值**而非滞后值：标签本身是 `t+1 → t+21` 的未来收益，用 t 日收盘后即可得的暴露
+不构成前视。matrix 四节 `.md` 中「日度传导须滞后一个交易日」的告诫针对的是把暴露当特征直接
+喂进当日信号，与本处标签侧回归无关。
+
+**三个标签的变换** (顺序 = 先回归取残差、再做原有秩变换，用户 2026-09-08 选定):
+
+| 标签 | r3 口径 | R5 口径 | 消费位置 |
+|---|---|---|---|
+| `y_mse` | `rank_cdf(fwd10)` | `rank_cdf(resid(fwd10))` | `L_mse` |
+| `y_rsq` | `rank_cdf(fwd20)` | `rank_cdf(resid(fwd20))` | `L_r2` (L1 相对残差) |
+| `y_eval` | `raw fwd20` | `resid(fwd20)` (raw 残差，不做 rank_cdf) | 早停 L2-R² |
+
+先残差后秩变换的理由：`rank_cdf` 的作用是把收益压成 (0,1) 均匀分布做分布稳健化，剥离风险应
+作用在**经济量 (收益) 本身**上；若先秩变换再回归，剥离的是排名而非收益，残差也不再均匀分布，
+与源码 `rank_cdf` 的设计意图脱钩。
+
+**训练准入**：R3 weekly mask (`finite(y_neu_knn240) & feat_day_available`) 再 AND
+`finite(10 风格) & finite(industry)`。验证态额外 AND `finite(resid(fwd20))`。
+
+**★ 回归拟合样本域 = 训练准入域** (2026-09-08 修正, 本节最关键的实现约束):
+
+逐日 OLS 必须**只在训练准入域内拟合**, 不得在更宽的样本 (如「全部有暴露且有标签的股票」)
+上拟合。理由: OLS 残差只在**拟合样本内**与自变量正交; 拟合域一旦宽于训练域, 被排除的那批
+样本会共同决定风险因子系数, 减掉该系数后, 网络真正看到的那批样本的残差反而获得一个大的
+**反向**风险暴露 —— 与本节的立项意图恰好相反。
+
+实测证据 (2017-02-15 截面): 回归域 3,109 只 vs 训练域 2,813 只, 被排除的 296 只 (9.5%)
+是次新股与长期停牌股 —— 其 20 日前瞻收益均值 **+24.6%** (最大 +470%)、市值暴露均值 −1.79
+(训练域 −1.28)。市值列系数在宽域拟合为 −0.0178, 在训练域拟合为 +0.0042 (**符号相反**)。
+训练样本上标签与市值暴露的秩相关:
+
+| 标签 | 与市值暴露秩相关 |
+|---|---:|
+| 原始 `fwd20` | −0.027 |
+| 宽域拟合的中性化残差 (**错误实现**) | **+0.405** |
+| 训练域拟合的残差 (**本 SPEC 口径**) | +0.002 |
+
+修正后残差对 10 个风格的最大 |秩相关| 为 0.058。该缺陷影响面覆盖 21% 的交易日, 在
+2015–2017 最重 (2016 全年中位 0.170, 等于没剥离), 而这段落在 r5 全部十个模型年的训练窗
+`[Y−11, Y−2]` 内, 单 seed 无集成可稀释 —— 若不修, r5 跑赢也无法区分是学到残差 alpha
+还是学到被注入的市值倾斜。
+
+工程落点: `cmd_build_pack` 必须**先**算 `base_train_mask` (KNN240 + 日频特征门), 再以
+`base_train_mask & cne5_available` 作为 `_cne5_neutralize` 的 `fit_mask`; 非拟合域样本的
+残差保持 NaN。KNN240 准入门自身仍吃**原始** fwd10 (server literal 语义), 任何轮次都不得
+改喂残差。验证态是拟合域的子集 (额外 AND `finite(resid(fwd20))`), 其正交性有轻微损失,
+属于可接受残差, 不另做二次拟合。
+
+**立项前数据实测** (2026-09-08，全 A 股 2007-01-01 ~ 2026-08-17):
+
+| 检验项 | 实测 |
+|---|---|
+| 有 `fwd20` 的样本中暴露完整的占比 | **99.892%** (15,361,746 / 15,378,323) |
+| 逐日覆盖率 | 中位 99.86%，最低 98.13%，低于 90% 的交易日 **0 / 4747** |
+| 风险因子对 `fwd20` 截面方差的解释力 R² | 0.069 ~ 0.182 (2015/2018/2021/2024/2025 探针日) |
+| `corr(resid, raw)` / `σ(resid)/σ(raw)` | 0.90 ~ 0.97 / 0.90 ~ 0.97 |
+
+覆盖率损失可忽略，**不触发 P13 数据妥协门控**，无需调整任何 SPEC 数值参数。剥离幅度温和：
+去掉的是 3%~10% 的截面标准差，方向性信息大部分保留。
+
+### 3.3B R6 成长倾斜标签 (仅 `weekly_r6_growth_tilt` 生效)
+
+> **[用户裁决 2026-09-09]** r5 的结论是**全剥十风格+行业伤模型** (IC 0.135→0.118, 多头年化
+> 14.58%→11.31%)。机制不是"模型混乱"—— r5 的 IC 胜率仍有 89.6% —— 而是 CNE5 十风格里
+> 动量/残差波动/流动性/beta/市值**本身就是量价派生**, 而 ABCM 的输入只有 6 个量价通道,
+> 全剥等于掐断量价模型的主要传导路径。
+>
+> r6 改为**只剥不想要的两维、其余全保留**, 目标是让因子自然向成长倾斜:
+>
+> | 维度 | 处理 | 理由 |
+> |---|---|---|
+> | 质量 (PB-ROE) | **剥离** | 与成长对立的低估值/高盈利族 |
+> | 红利 (股息率) | **剥离** | 同上; 高分红与高成长天然对立 |
+> | **成长** | **保留** | 本轮要暴露的目标维度 |
+> | 市值 | **保留** [用户裁决] | 剥它会重蹈 r5 削弱量价传导; 小盘 beta 风险留到回测后用暴露归因查, 不事先剥 |
+> | 动量/波动/流动性/beta/杠杆/非线性市值 | **保留** | 均为量价派生, 剥了伤模型 |
+> | 行业 | **保留 (不进设计阵)** | 成长股天然集中在少数行业, 剥行业会连带削掉要保留的成长暴露 |
+
+**设计阵**: `[1 | 质量(PB-ROE) | 红利(股息率)]` —— 仅 3 列, 不含行业哑变量。
+
+**★ 与 r5 相反: 秩空间回归 (先秩变换、后取残差)**
+
+r5 是"先回归取残差、再 rank_cdf"; r6 反过来。依据是 2026-09-09 三个探针日实测 —— OLS 只保证
+Pearson 正交, 不保证秩正交, 而因子评价 (IC/分层) 用的正是秩:
+
+| 顺序 | 残差×质量 | 残差×红利 | 残差×成长 |
+|---|---:|---:|---:|
+| A 先残差后秩变换 (r5 口径) | +0.025 ~ +0.066 | +0.046 ~ +0.067 | 保留 |
+| **B 先秩变换后回归 (r6 采用)** | **−0.003 ~ +0.006** | **−0.007 ~ +0.008** | 保留 (略强) |
+
+A 方案在 2024-06-28 甚至把红利暴露从 −0.141 **过度校正到 +0.067**。根因是红利维为零膨胀右偏
+分布 (28.6% 为 0 即不分红, 中位 0.49 而 99 分位 6.65), 线性回归剥不掉其秩效应; CNE5 十风格
+本身是标准化暴露, 所以 r5 无此问题。两个暴露另在进设计阵前做逐日截面 `rank_cdf`。
+
+因此 r6 三个标签均为**秩空间残差**, 不再二次秩变换; 早停同样用秩空间残差
+(`eval_rsquare` 内部逐截面 zscore, 对分布形状不敏感)。
+
+**数据**:
+
+| 项 | 来源 | 说明 |
+|---|---|---|
+| 质量 | standard factor `RECON_PB_ROE` (`.data/factor/result/value/recon_pb_roe`) | 东方证券《基本面因子的重构》p43 口径 `rank(ROE重构) − rank(−BP重构)`; **月频**, 按月末值前向填充到日频, 上限 63 交易日 |
+| 红利 | `mkt_cn_eq_stock_barra_cne5_1d_dividend_yield` | CNE5 rsk 表 `yld` 列, 与十风格同源; **非** CNE5 十风格之一、未参与其正交化 |
+
+**★ PB-ROE 回溯 (2026-09-09 [用户裁决])**: 该 standard 分数原起点 2010-01-29, 而模型年 Y 的
+训练窗为 `[Y−11, Y−2]` —— 2017 模型年会缺 2006–2009 共四年 (约 40% 训练样本), 逐年递减至 2021
+归零。用户选择**先回溯数据再训练**: 已沿依赖链 `RECON_PB_ROE ← {RECON_BP, RECON_QUART_ROE}`
+用 `factor_standard init --start 2006-01-01 --force` 重算三者, 均扩到 **243 个月末截面
+(2006-01-25 → 2026-03-31)**。回溯后训练样本损失由 **30.3% 降到 0.53%**。
+
+> 已知数据瑕疵 (不影响本轮): PB-ROE 后处理会给**未上市股票**也赋值 (2006-01-25 因子非空 5,497
+> 而当时仅 1,345 只上市)。红利维天然只在实际上市股票上有值, 设计阵要求两维同时非缺, 故幽灵值
+> 被自动挡住 —— 实测各年"有暴露"数 1,350/1,585/2,409/5,109 与当年真实上市数吻合。
+
+**剥离维脏值**: 股息率全期 110 个点 (0.00063%) 超过 100 (最大 10000), 为供应商脏值;
+matrix 层按纪律不改数值, 消费端 (`DIVIDEND_YIELD_MAX=100`) 置缺失后再进回归。
+
+**其余一切继承 R3 weekly**: 输入几何、scaler、ResNet、BiGRU、ASTGNN、16α+16risk 头宽、损失
+形式、优化器、早停规则、10 年 train + 1 年 val、warm-start 年链、fp32、单 seed 990203、
+模型年 2017–2026 / 正式 2018–2026、拟合域 = 训练准入域 (§3.3A 的修正同样适用)。
+
 ### 3.4 训练
 
 | 参数 | 当前值 | 约束 | 来源 | 影响 |
@@ -172,6 +327,10 @@ faithful family 的共享语义：双向 GRU64×2、`out[:,-1]`、无 proj、alp
 | `r3_formal_years` | `2018–2026` | 禁止拼入整段 2017 | `start_date_repro=2018-01-01` + 用户确认的官方边界 | 2017 serving 只作对拍/链路审计，不对外发布 |
 | `r4_checkpoint_years` | `2017–2026` | 三路各自必须连续；Weekly 已完成只读保留 | R4 逐 path 继承 R3 年度链 | 15 条 seed 链×10 年 = 150 checkpoint；本轮新增 100 |
 | `r4_formal_years` | `2018–2026` | 禁止拼入整段 2017 | 与 R3 发布边界相同 | 2017 serving 只作 warm-start pre-roll |
+| `r5_checkpoint_years` | `2017–2026` | 必须连续；单 seed 年链严格串行 | 与 R3/R4 同构 | 10 checkpoint (1 seed × 10 年)；2017 为 warm-start pre-roll |
+| `r5_formal_years` | `2018–2026` | 与 R3/R4 发布边界相同 | [用户指令 2026-09-08 "18 到 26 年"] | 9 个正式 serving 年 |
+| `r5_seed` | `990203` | 单 seed；不做 5 seed 集成 | [用户指令 2026-09-08 "挑选一个 seed"]；取 R3/R4 seed 列表首位以便同 seed 对照 | 实验轮次不产出集成因子, 不进 Stage-2 树 |
+| `r5_baseline` | R3 `weekly_r3_server_aligned` 的**同 seed (990203) 单 seed** 产物 | 只读复用, 不重训 | [用户裁决 2026-09-08 "基线在历史轮次中有结果"] | 单 seed 对单 seed；**不得**拿 R3 五 seed 集成冒充对照 |
 | `n_seeds` | `5` | ≥1 | 源码 :2130 + 📖 2022-03 p5 | seed 集成宽度 |
 | `batch_size_dates` | `1` (每批 1 个交易日全截面 `[N,seq,feat]`) | 固定 | 源码 :519-560 + [用户裁决] | 截面损失域 |
 | `precision` | `fp32`（faithful r2/r3/r4 固定） | 禁止为吞吐改成 bf16/fp16/TF32 口径 | `tmp/abcm_server` + [用户裁决] | 数值语义与已训链一致 |
@@ -205,6 +364,8 @@ faithful family 的共享语义：双向 GRU64×2、`out[:,-1]`、无 proj、alp
 | `env_vars` | `AQH_XLSTM_ROUND_DIR` / `AQH_XLSTM_CHECKPOINT_DIR` 等 | [继承] | 命名沿用旧线, 功能性保留未改名 |
 
 > **r3 阿里云覆盖**: 正式计算平台改为 aliyuncs GPU Pod 的 `2×H20`。调度单元是“单 path/seed 的 2017→2026 连续年链”，共 15 条；GPU0/GPU1 各运行 2 个显式绑卡 worker（总并发 4），worker 间 `(path,seed)` 分片互斥，链内年份不可并行（保证同 seed 年度 warm-start）。checkpoint 与内部 serving 覆盖 2017–2026，但正式 formal 只覆盖 2018–2026；2017 是 server 对拍与 2018 warm-start 的 pre-roll，不得因为共用一个年份变量而扩大发布边界。daily/intraday 的算法仍是 r2 已批准 faithful recipe，但 r3 checkpoint namespace 使用 `daily_r3_faithful` / `intraday30m_r3_faithful`，避免跨 round 口径混淆。
+
+> **r5 featurize 覆盖**: R5 是**单卡单 seed 实验轮次**, 执行面与 r3/r4 的 aliyuncs 双执行面完全脱钩 —— 租用 featurize 平台单张 **RTX 4090**, 独立 clean namespace `weekly_r5_barra_neutral`。因训练器新增中性化标签逻辑, `code_sha256` 必然改变, R3/R4 的 pack 与 checkpoint 身份校验不再匹配, 故 R5 **必须自建 pack**, 不得复用远端已有 pack, 也不得读取 R3/R4 任何权重 (warm-start 只在 R5 自己的年链内部发生, 2017 冷启)。pack 构建同样在 4090 实例上执行 (本机 24GB RAM 不做 ~11GB scaler 拼接)。云盘为跨实例共享且总量有限, 写 pack 前必须先验剩余空间 ≥ pack 体积 × 2, 否则原子写会被静默截断。训练结束后按既定纪律立刻回拉产物 → 校验完整 → 退还实例。
 
 > **r4 阿里云覆盖**: Weekly 50 checkpoint / 100 serving / 1 formal 已完成且不得重训。本轮在两个独立执行面新增 Daily 与 Intraday 各 5 条 seed 年链：执行面 A 由堡垒机资产 001 登录 ECS，再严格执行 `kubectl exec -it sample-test-deploy-test-7b4cd7d77c-sk92v -c demo -n nffund -- bash` 进入只含 2×H20 的 Pod；执行面 B 由堡垒机资产 002 直接进入只含 2×RTX PRO 5000 的物理机。两端共享根挂载 `/lakebase`，不得把 5000 Pro 误当成 Pod 内 GPU。首轮 Daily 在 H20 GPU0/GPU1 分别跑 seed `990203/3407`，在 5000 Pro GPU0/GPU1 分别跑 `1729/1447`，seed42 排队；两个执行面分别做设备 probe、写 UUID/型号/环境指纹与互斥 owner marker。完成可比首年样本后，根据每张卡实测稳态 epoch 吞吐与显存峰值分配后续并发；每个 `(path,seed)` 只归属一个 worker，同 seed 2017→2026 严格串行。Stage-1 最终门禁为 150 checkpoint、300 serving（150 score + 150 weak，R4 weak lastdim=16）和 3 个 2018–2026 formal。随后分别生成 `huayuan_short_ensemble` 与 `huayuan_long_ensemble`；不得重启 Weekly、读取 R3/R2 权重或擅自组合长短树。
 
@@ -321,13 +482,14 @@ R4 每路 weak 为 16 维，所以 SHORT/LONG combined 均为 48 维。SHORT 与
 
 ## 5 数据合约
 
-faithful r2/r3/r4 的 pack 实际日频依赖固定为 8 项：quote `open/high/low/close/adj_factor/total_turnover/volume` 与 shares `circulation_a`。`vwap4=(O+H+L+C)/4` 在 pack 内按可信源公式确定性计算；server literal 宽留存不消费上市日/ST/停牌/universe matrix，因此这些不能被误列为训练启动门槛。
+faithful r2/r3/r4 的 pack 实际日频依赖固定为 8 项 (R5 在此之上追加 11 个 CNE5 matrix, 仅供标签中性化, 不进入模型输入张量)：quote `open/high/low/close/adj_factor/total_turnover/volume` 与 shares `circulation_a`。`vwap4=(O+H+L+C)/4` 在 pack 内按可信源公式确定性计算；server literal 宽留存不消费上市日/ST/停牌/universe matrix，因此这些不能被误列为训练启动门槛。
 
 | 字段组 | matrix | window | PIT 口径 | 缺失处理 | 状态 |
 |---|---|---:|---|---|---|
 | 日线 OHLC/均价/换手 | `ricequant_cn_eq_stock_quote_1d_{open,high,low,close}`, `ricequant_cn_eq_stock_vwap_1d_vwap`, `ricequant_cn_eq_stock_turnover_1d_today` | 3000 | ann_date<=T | scaler 后填 0 | 已建, 消费中 |
 | 复权/市值/成交额 | `ricequant_cn_eq_stock_quote_1d_adj_factor`, `ricequant_cn_eq_stock_valuation_1d_market_cap`, `ricequant_cn_eq_stock_quote_1d_total_turnover` | 3000 | ann_date<=T | 缺失不入样本 | 已建 |
 | universe/ST/停牌/上市日 | `ricequant_cn_eq_stock_universe_1d_all_market_member`, `ricequant_cn_cs_st`, `ricequant_cn_eq_stock_quote_1d_suspended`, `ricequant_cn_cs_basicinfo_listed_date` | 1 | ann_date<=T | 掩码剔除 | 已建 |
+| **R5 标签中性化** (仅 `weekly_r5_barra_neutral`) | `mkt_cn_eq_stock_barra_cne5_1d_{beta,momentum,size,earnings_yield,residual_volatility,growth,book_to_price,leverage,liquidity,non_linear_size,industry}` 共 11 个 | 1 | ann_date<=T (取 t 日暴露, 标签为 t+1 起未来收益, 无前视) | 暴露缺失 → 该样本不入训练/验证 | **已建 2026-09-08** (`matrix/mkt/cn_eq_barra_cne5.py`, 覆盖 2000-01-04 ~ 2026-08-17, 与行情日期轴一致) |
 | intraday 30m | `ricequant_cn_cs_quote_30m_{open,high,low,close,avgprice,amount}_slot{0-7}` 48 个（待按 canonical 命名落地） | 3000 | T 日收盘后 | scaler 后填 0 | **MISS**：2026-07-10 matrix catalog 仅有首半小时 volume 聚合，48 个 slot matrix 尚未存在；训练逻辑可施工，真数据 build-pack/训练须先走 data skill 补齐 |
 
 - 消费一律走 `MatrixAdapter` (P0 铁律: factor 代码只从 `quant_core.factor` 导入依赖)。
@@ -386,6 +548,69 @@ faithful r2/r3/r4 的 pack 实际日频依赖固定为 8 项：quote `open/high/
 | `execution_matrix` | daily：2 新跑+2 复用=4 输入/2 相对对；intraday：同；long 树：同；short 树：2 新跑 native 无相对对；weekly 重切：2 新跑+2 复用，区间截至 06-01 | — | 每项 monthly/weekly 各 20 组；新跑合计 10 项、复用 8 项、比较输入 18 项、相对对 8 个 |
 | `output_root` | `rounds/r4/results/{daily,intraday}_r3_reuse_comparison/`、`stage2_tree_comparison/`；weekly 重切目录实现时定（不覆盖已交付报告原文，报告随之更新注明区间） | R4 独立 namespace | 同 §7.1A 纪律 |
 
+### 7.1C R5 CNE5 中性化因子评价 (2026-09-09)
+
+| 参数 | 当前值 | 来源 | 备注 |
+|---|---|---|---|
+| `candidate` | `ABCM_R5_BARRA_NEUTRAL` = r5 单 seed 990203 的 `alpha_mean`, 9 年 serving 拼接 | 本轮唯一产物 | `rounds/r5/factors/ABCM_R5_BARRA_NEUTRAL/score.parquet`; 2,092 日 × 5,545 股 |
+| `start` / `end` | `2018-01-02` / `2026-08-17` | r5_formal_years + pack 水位 | 与 serving 覆盖逐日对齐, 不外推 |
+| `n_groups` | **`10` 与 `20` 两套** | [用户 2026-09-07 因子分析标准六件套] | 六件套明确要「10 组与 20 组多头绝对+相对年化与回撤」; §7.2 的 20 组仍是主口径, 10 组为并列附加 |
+| `rebalance_mode` / `period` | `month_end`/`21` 与 `week_end`/`5` 两套 | §3.5 `eval_horizons` + P13 | 与 r3/r4 双频口径一致, 便于日后同口径对上 R3 |
+| `entry_lag` / 费率 | `1` / 单边 `0.0015` 买卖对称含印花税 | P13 | T+1 收盘调仓, 全部 NAV/年化/回撤报 **NET** |
+| `direction` / `standardize` / `winsorize_sigma` | `high` / `rank_pct` / `None` | 继承 §7.2 | 高分做多; 评价层排序; 不在 rank_pct 前造边界 ties |
+| `backtest_universe` + mask | `all_market` ∩ 上市≥365 日 ∩ 非 ST ∩ 非停牌 | 继承 §7.1 `fair_universe` 的可交易约束 | 训练池即全市场, 评价不另收窄 |
+| `benchmark` | **`equal_weight`** (同池等权, 独立 RQAlpha NET) | [本轮选择 2026-09-09] | ⚠️ 偏离 §7.2「不创建市场/等权基准」—— 那条是为 R4↔R3 受控消融写的, 前提是有明示 factor 基线。r5 的对照基线 (R3 weekly 同 seed) 尚在阿里云 lakebase 未取回, 而六件套要求「多头相对基准走势」, 故本轮先用同池等权承载「相对」口径 |
+| `baseline_pending` | R3 `weekly_r3_server_aligned` **同 seed 990203 单 seed** serving | §3.4 `r5_baseline` | **尚未取回** (在 aliyuncs `/lakebase/.../rounds/r3`, 需过堡垒机 MFA)。取回后必须补一份 r5↔r3 同口径直接对比, 届时基准改回明示 factor candidate; 在此之前**不得**用等权基准的相对数字冒充 r5 vs r3 结论 |
+
+> **单 seed 噪声下界未测**: r5 是单 seed, 与 R3 单 seed 的任何差值都混有实现噪声 (换卡换 torch 栈)。绝对指标可读, 差值归因须谨慎; 若日后要给因果结论, 需补「同标签口径换卡重训」的对照臂。
+
+### 7.1D R6 成长倾斜因子评价 + 四池对照 (2026-09-10)
+
+r6 与 r5/华源V3 **逐项使用同一组回测参数** (§7.1C 那张表), 只换两样: `--round-dir`
+指向本轮, 以及股票池。口径一致靠参数相同保证, 不靠共用目录。
+
+| 池 | 入参 | 成分来源 | 基准 |
+|---|---|---|---|
+| 全域 | `--backtest-universe all_market` | — | `equal_weight` (全市场等权) |
+| 沪深300 / 中证500 | `--backtest-universe hs300` / `csi500` | `gild_cn_eq_stock_universe_1d_{hs300,csi500}_member` | 偏股混合基金指数 |
+| **TMT 板块** | `--target-universe-file rounds/r6/universe/sw_tmt_member.parquet` | **`gild_cn_eq_stock_universe_1d_sw_tmt_member`** (新建, 申万一级 电子 270000 + 计算机 710000 + 传媒 720000 + 通信 730000) | `equal_weight` = **池内等权** (`_build_equal_weight_schedule` 内 `eligible &= target_mask`, 已核实) |
+
+> TMT 走 `--target-universe-file` 而非 `--backtest-universe tmt`, 是因为
+> `quant_core.data.universe` 的池名表只认指数代码, 而 TMT 是行业口径聚合、无指数代码;
+> 给它加别名属 quant_core 改动 (要过 improve+align 两道门), 而回测本身已有这个通用入口。
+> 成分定义落在 matrix 里 (可复用), 脚本只做一次「matrix → 回测入参」投影。
+
+**★ 四池结果 (多头年化, 六条曲线同窗口 2018-01-02 → 2026-06-12 / 2,047 交易日重算;
+截到 06-12 是因为华源V3 分数止于此日, 不截则 V3 会多出 45 天无信号持仓)**
+
+| 候选 | TMT 板块 | 全域 | 沪深300 | 中证500 | TMT 增益 |
+|---|---:|---:|---:|---:|---:|
+| 华源 V3 (对标目标) | +40.21% | +28.87% | +19.25% | +16.77% | +11.35pp |
+| **r6 只剥质量+红利** | **+26.04%** | +13.35% | +3.27% | +3.51% | **+12.68pp** |
+| r5 全剥十风格+行业 | +17.01% | +10.68% | +0.54% | +2.59% | +6.33pp |
+| r3 原始标签 (5 seed) | — | +14.58% | — | — | — |
+
+**结论 (三条, 与 §3.3B 的立论对照)**:
+
+1. **r6 优于 r5 成立, 且在成长板块上放大 3.4 倍** —— 全域领先 2.67pp, TMT 领先 9.03pp。
+   剥掉质量+红利让模型更适配科技成长股; 全剥十风格连这份适配一起削掉。
+2. **但「倾斜」不体现为 CNE5 成长暴露** —— 分数×成长暴露的截面秩相关时间均值 r6 仅
+   **+0.0156**, 反低于 r5 的 +0.0475 (华源V3 更是 −0.0131)。CNE5 的 growth 量的是
+   财务增速且已被正交化, 与「在 TMT 板块选对股」不是一回事。
+   **教训: 不可用单一暴露维度给倾斜效果定性** (同 [[model-quality-vs-portfolio-construction]]
+   那条「不可用单一构造否定模型改进」)。
+3. **剥离维没剥掉** —— r6 分数与质量 (PB-ROE) 的秩相关仍有 **+0.1421**, 与从不做剥离的
+   华源V3 (+0.1383) 几乎相同; 红利同理 (+0.0956 vs +0.0947)。标签上扣掉了, 模型用 6 个
+   量价通道又重构了回来。机制: 质量因子与低流动性/低波动高度共线, 而这两维正是本模型族
+   最强的暴露 (均约 −0.21)。**监督式剥离要改变因子暴露, 剥离维必须既非模型信息源、
+   又不可被信息源重构** —— 质量与红利两个条件都不满足。
+
+> **TMT 板块本身对量价模型友好是共性**: 三个候选换到 TMT 都涨 (+6.33~+12.68pp), 故 r6
+> 的 26.04% 不可全部归因于本轮改动; 可归因的是「增益最大」这个相对事实。
+>
+> **单 seed 保留项不变**: r6 与 r5 同为单 seed 990203 可直接比; 与 r3 (5 seed 集成) 的
+> 0.56pp 差距混有集成收益, 不构成 r6≈r3 的因果结论。
+
 ### 7.2 标准 Backtest (FactorScoreBacktestParams, 见 exploration/backtest_r1*.py)
 
 | 参数 | 月度 | 周度 | 来源 |
@@ -433,10 +658,17 @@ faithful r2/r3/r4 的 pack 实际日频依赖固定为 8 项：quote `open/high/
 
 2026-07-10 用户裁决覆盖旧轮次排期：D1 的 daily 与 intraday 训练逻辑并入 r2 代码族实现；weekly 因 literal runtime mask 与 2017 warm-start 偏差单独进入 r3 干净重训。intraday 数据层 MISS 不得通过缩窗口、改字段或直读 raw 绕过。
 
+2026-09-08 用户立项 **R5 监督式风险剥离**: 在 R3 weekly 骨架上把三个训练/早停标签全部换成 MSCI CNE5 (10 风格 + 32 行业 + 截距) 中性化残差 (§3.3A), 单 seed 990203、weekly 单路、2018–2026, 对照 R3 同 seed 单 seed 产物。这是 ABLATION_MAP §D 之外由用户直接开辟的新消融维度 (标签空间), 与 §D4 `train_eval_label_split` (标签**分离**) 正交 —— D4 问的是训练与早停该不该用不同标签, R5 问的是标签该不该先扣掉已知风险。R5 结论无论正负都**不回写** r1–r4 的原始收益口径。
+
 ## 11 版本记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| 1.8.1 | 2026-09-10 | **R6 训练+四池回测完成** (§7.1D): 全域多头年化 +13.35% / TMT 板块 **+26.04%**, 对 r5 的领先幅度由全域 2.67pp 放大到 TMT 9.03pp; 新建 `gild_cn_eq_stock_universe_1d_sw_tmt_member` (申万一级 电子+计算机+传媒+通信) 承载 TMT 池。**两条负面事实同时记录**: ① 倾斜未体现为 CNE5 成长暴露 (r6 +0.0156 < r5 +0.0475) ② 剥离维被模型从量价重构回来 (质量 +0.1421, 与不做剥离的华源V3 +0.1383 几乎相同)。 |
+| 1.8.0 | 2026-09-09 | 用户立项 **R6 成长倾斜**: 只剥质量(PB-ROE)+红利(股息率), 成长/市值/行业及其余量价派生风格全部保留 (§3.3B); 采用**秩空间回归**(与 r5 顺序相反, 实测剥离维秩相关由 ±0.067 压到 ±0.008); 新建股息率 matrix; 按用户裁决把 PB-ROE 沿依赖链回溯到 2006-01-25, 训练样本损失 30.3%→0.53%。 |
+| 1.7.2 | 2026-09-09 | 新增 §7.1C **R5 因子评价参数**: 10/20 组 × 月度/周度四套, entry_lag=1 + 单边 0.0015 NET, all_market ∩ 上市≥365 ∩ 非 ST ∩ 非停牌; 基准本轮用同池等权 (明示偏离 §7.2, 因 R3 同 seed 基线尚在阿里云未取回), 并登记 baseline_pending 与单 seed 噪声下界未测的解读限制。 |
+| 1.7.1 | 2026-09-08 | **修正 §3.3A 回归拟合样本域**: 明确规定逐日 OLS 只在训练准入域 (`base_train_mask & cne5_available`) 内拟合。原实现在「全部有暴露且有标签」的更宽样本上拟合, 使被排除的次新/停牌股主导市值系数, 反向给训练残差注入市值倾斜 (训练样本上与市值秩相关 −0.027 → **+0.405**, 修正后 +0.002); 该缺陷会让十条年链全部吃到污染并使 r5↔r3 对照不可归因。`cmd_build_pack` 相应重排为 mask 先于中性化。 |
+| 1.7.0 | 2026-09-08 | 用户立项 **R5 监督式风险剥离实验**：新增 §3.3A CNE5 中性化标签口径 (10 风格 + 32 官方行业 + 截距, lstsq 最小范数解, 先残差后 rank_cdf)，三个标签 (`y_mse`/`y_rsq`/`y_eval`) 全部改用残差；变体 `weekly_r5_barra_neutral` 沿用 R3 weekly 全部骨架与 16α+16risk 头宽，单 seed 990203、2018–2026、featurize 单张 4090；新建 11 个 `mkt_cn_eq_stock_barra_cne5_1d_*` matrix (MSCI 官方源) 并完成 99.89% 覆盖率实测。**显式偏离** §3.1「原始收益不中性化」，仅 R5 生效，不回写 r1–r4。 |
 | 1.6.3 | 2026-07-24 | 用户裁决 §7.1B：daily/intraday stage1 复刻 weekly 头宽消融（R3 native 基线只读复用，轴不一致 fail-closed）；stage2 `huayuan_long_ensemble_combined` vs R3 复用、`huayuan_short_ensemble_combined` R4-only native；全部回测截止 2026-06-01，weekly 按同口径重切。 |
 | 1.6.2 | 2026-07-21 | 补齐 R4 专用 Stage-2 编排与 exact-set gate；R3 wrapper 禁止复用，R3 label cache 保持物理只读，旧 pack identity 的确定性重算证明只落 R4 reference namespace。 |
 | 1.6.1 | 2026-07-20 | 固化双执行面事实拓扑：资产 001 的 ECS 仅通过精确 `kubectl exec` 进入 2×H20 Pod，资产 002 直达 2×RTX PRO 5000 物理机；两端分别只有 GPU0/GPU1，并通过统一根挂载 `/lakebase` 共享研究代码、状态与产物。 |

@@ -22,7 +22,7 @@
     ]
   },
   "origin": "self_built",
-  "source_report": "自研；湍流研究仅提供研究逻辑启发，不复刻流体方程",
+  "source_report": "自研；湍流研究仅提供“稳定态—扰动—传导—耗散—转捩”的研究逻辑启发，不复刻流体方程",
   "doc_id": null,
   "spec_version": "v0.2.0",
   "status": "active",

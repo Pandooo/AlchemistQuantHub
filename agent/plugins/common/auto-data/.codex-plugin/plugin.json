@@ -1,7 +1,7 @@
 {
   "name": "auto-data",
-  "version": "1.10.0",
-  "description": "数据模块编排插件 — 9 源 skill (gild/ricequant/fmp/crsp/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix/factor-standard/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; raw 更新后 matrix → factor → strategy 全局增量的血缘更新流程 (data-pipeline-update) 已内联到 /data command. CRSP skill 通过 WRDS PostgreSQL 以MFA安全、只读、schema-first方式访问CIZ 2.0。走 raw → matrix → cache → align/dq 数据飞轮。",
+  "version": "1.11.0",
+  "description": "数据模块编排插件 — 11 源 skill (gild/ricequant/fmp/crsp/ifind/wind/mysteel/gogoal/mkt/ugreen/tinysoft) + 4 数据 skill (matrix/factor-standard/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; raw 更新后 matrix → factor → strategy 全局增量的血缘更新流程 (data-pipeline-update) 已内联到 /data command. CRSP skill 通过 WRDS PostgreSQL 以MFA安全、只读、schema-first方式访问CIZ 2.0。走 raw → matrix → cache → align/dq 数据飞轮。",
   "author": {
     "name": "panyue"
   },
@@ -16,8 +16,8 @@
   ],
   "interface": {
     "displayName": "AQH Auto Data",
-    "shortDescription": "9 源数据运维，含 CRSP/WRDS CIZ 2.0 与统一 matrix 入口",
-    "longDescription": "数据模块编排插件 — 9 源 skill (gild/ricequant/fmp/crsp/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix/factor-standard/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; raw 更新后 matrix → factor → strategy 全局增量的血缘更新流程 (data-pipeline-update) 已内联到 /data command. CRSP skill 通过 WRDS PostgreSQL 以MFA安全、只读、schema-first方式访问CIZ 2.0。走 raw → matrix → cache → align/dq 数据飞轮。\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "shortDescription": "10 源数据运维，含 CRSP/WRDS、绿联 NAS 内网池与统一 matrix 入口",
+    "longDescription": "数据模块编排插件 — 11 源 skill (gild/ricequant/fmp/crsp/ifind/wind/mysteel/gogoal/mkt/ugreen/tinysoft) + 4 数据 skill (matrix/factor-standard/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; raw 更新后 matrix → factor → strategy 全局增量的血缘更新流程 (data-pipeline-update) 已内联到 /data command. CRSP skill 通过 WRDS PostgreSQL 以MFA安全、只读、schema-first方式访问CIZ 2.0。走 raw → matrix → cache → align/dq 数据飞轮。\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [

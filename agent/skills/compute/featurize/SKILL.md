@@ -152,6 +152,27 @@ nvidia-cuda-mps-control -d
 
 ### 3.6 多实例横向扩容 (共享云盘)
 
+#### ★★ 铁律: 先单卡跑通, 再租第二张 (用户 2026-09-08 明令)
+
+**新代码路径的首次运行, 一律只租一张卡。** 确认全链路真的跑起来 —— build-pack 落盘并通过
+readback → 训练进程起来 → **至少完成 1 个 epoch** —— 之后才允许租第二张横向扩容。
+
+**代价是双倍的**: 2026-09-08 的 r6 首跑, agent 同时租两张 5090 去跑一条**从未跑通过的**
+build-pack 路径 (6 通道 + 六套标签, 全新写的), 连续两次因 pack 越过 4 GiB 被静默截断而失败
+—— 每次失败都是**两张卡一起空转计费**, 而第二张卡自始至终只在"等第一张建 pack",
+一个 epoch 都没跑过。用户原话: 「等你解决完问题, 单卡正常运行后再租第二张。
+毕竟你也没办法给我赚回这 3 块钱。」
+
+**判据** —— 满足以下**任一**条即属"新路径", 必须单卡首跑:
+① build-pack / 特征或标签构造逻辑有改动; ② 训练器文件的 `code_sha256` 变了;
+③ 换了 round; ④ pack 结构或体积有实质变化; ⑤ 上一次同类任务失败过且原因未完全确认。
+**只有在完全相同的代码 + 完全相同的 pack 上做纯粹横向扩容 (加 seed / 加变体),
+才可以直接开多卡。**
+
+**共享云盘让这条铁律几乎零成本**: 第一张卡建好的 pack 在 NFS 上, 第二张卡开机即用、
+零重建零重传 —— 所以"先单卡后多卡"不浪费时间, 只是把故障时的风险敞口从 N 张卡降到 1 张。
+
+
 同账号多实例共享 `/home/featurize/work` (同一 NFS, 各实例 `nfs_addr` 相同), 因此 matrix / pack / 持久 venv **新实例开机即用, 零重传零重装**。但:
 
 - **必须按卡分配互不相交的训练单元 (seed / year / factor)**: 训练器的 checkpoint 归属锁多用 `fcntl.flock`, **跨 NFS 主机不可靠**, 不能靠它防两台机器同跑一个单元。
@@ -332,6 +353,16 @@ Featurize 的 `/home/featurize/work` 是云盘语义的持久目录。实例重�
 4. **训练完成判定以产物为准, 不以 run.sh 退出码一票否决**: 若 `score.parquet`、checkpoint、status/log 已写出, 但报告渲染或汇总失败, 必须判定为“核心训练完成、收尾失败”, 立刻 collect 核心产物, 再本地修复报告。
 5. **关机前/失败后必须给出回收状态**: 汇报里要明确 `可立即 collect` / `可重开同 workspace collect` / `需要重训` 三选一, 并说明依据。
 
+6. **★ 云盘只有 100G 且跨实例共享 —— 写大 pack 前必须验空间** (2026-09-08 实测故障): `_atomic_torch_save` 走「写 tmp → os.replace」, 需要**两份空间**。云盘剩 15G 时构建 ~6G 的 pack, 文件写到 3.86 GiB 被**静默截断** —— 磁盘写满不抛异常, 产出一个大小可观但 zip 中央目录缺失的坏文件, 只有 readback 才暴露 (`RuntimeError: PytorchStreamReader failed reading zip archive: failed finding central directory`); 当时两张卡同时失败并继续空转计费。**run 脚本必须前置硬门**:
+
+```bash
+FREE_GB=$(df -BG --output=avail /home/featurize/work | tail -1 | tr -dc '0-9')
+NEED_GB=14   # pack 体积 x2 (原子写峰值) + 余量
+[ "${FREE_GB:-0}" -lt "$NEED_GB" ] && { echo "云盘空间不足"; exit 1; }
+```
+
+**可安全清理的对象** (按收益排序): ① 旧 round 的 `pack_*.pt` —— 前提是**本地已有该轮 checkpoint 与 serving**(删前逐轮核对文件数); pack 是可重建中间件, 但 `pack_sha256` 跨架构不可复现, 故删后无法本地复算该轮推理, 只影响"重算"不影响已落盘结论。② `archive/` 旧归档。③ 已收束项目的 `.data/cache/*_packs/`。④ **当前研究链不引用的 matrix 源** —— 判据是 `_preflight_matrix_names()` 的实际清单 + `grep -hoE '"(gild|fmp|ricequant|wind)_[a-z0-9_]+"' feature_*.py train_*.py`, **不要按 pack.py 的载荷集判断** (它 AST 扫整个 exploration/, 会把一次性分析脚本与本地评价脚本的依赖也算进去)。⑤ 注意 **NFS 的 `df` 统计有延迟**, 删除后可能仍显示旧值, `sync` 后或稍等再查。
+
 开机后持久状态探测:
 
 ```bash
@@ -354,14 +385,27 @@ Featurize workspace 通常已经带可用的系统 Python + PyTorch CUDA 环境�
 |---|---|---|
 | `/environment/miniconda3/bin/python` | Featurize 预置 Python | **远端运行优先使用**; 若能 `import torch` 且 `torch.cuda.is_available()` 为 True, 直接跳过 PyTorch 安装 |
 | `/environment/miniconda3/envs/system/bin/python` | 平台系统服务环境 | 仅用于平台服务观测, 不作为训练默认入口 |
-| `/home/featurize/work/aqh/envs/aqh-system-site/bin/python` | AQH 持久 venv | **小依赖缺失时优先创建/复用**; 使用 `--system-site-packages` 继承系统 PyTorch, 小依赖装这里, 关机后继续存在 |
+| `/home/featurize/work/aqh/envs/aqh-5090/bin/python` | **Blackwell (RTX 5090 / sm_120) 专用** | ★ **租 5090 时必须用它**, 见下方「6.0.1 Blackwell 适配」; torch 2.8.0+cu128, arch list 含 sm_100/sm_120 |
+| `/home/featurize/work/aqh/envs/aqh-system-site/bin/python` | AQH 持久 venv | **小依赖缺失时优先创建/复用**; 使用 `--system-site-packages` 继承系统 PyTorch, 小依赖装这里, 关机后继续存在。⚠️ 其 torch 是 2.5.1+cu121, **在 5090 上不可用** |
 | `/home/featurize/work/aqh/code/.venv/bin/python` | 旧项目自建 venv | 仅兼容旧任务; 新任务不要把唯一环境放在会被 deploy 覆盖的 `code/.venv`; 若目录存在但无 `bin/python`, 视为坏环境, 先改名留存再重建 |
 
-开机后先执行只读探测:
+开机后先执行只读探测。★ **必须实测一次 kernel, 不能只看 `torch.cuda.is_available()`** —— 原因见 6.0.1:
 
 ```bash
 ssh -p {port} featurize@workspace.featurize.cn \
-  '/environment/miniconda3/bin/python -c "import sys, torch; print(sys.executable); print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else \"NO_CUDA\")"'
+  '/environment/miniconda3/bin/python -c "
+import sys, torch
+print(sys.executable, torch.__version__)
+print(\"arch list:\", torch.cuda.get_arch_list())
+print(\"available:\", torch.cuda.is_available())
+if torch.cuda.is_available():
+    cap = torch.cuda.get_device_capability(0)
+    print(\"device:\", torch.cuda.get_device_name(0), f\"sm_{cap[0]}{cap[1]}\")
+    try:
+        x = torch.randn(2048, 2048, device=\"cuda\"); print(\"kernel OK:\", float((x@x).sum()))
+    except RuntimeError as e:
+        print(\"KERNEL FAIL:\", e)
+"'
 ```
 
 判定:
@@ -380,6 +424,34 @@ ssh -p {port} featurize@workspace.featurize.cn \
 ssh -p {port} featurize@workspace.featurize.cn \
   'cd /home/featurize/work/aqh && /environment/miniconda3/bin/python -m venv --system-site-packages envs/aqh-system-site && envs/aqh-system-site/bin/python -m pip install -i https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple pyarrow scipy pyyaml loguru matplotlib'
 ```
+
+### 6.0.1 ★ Blackwell (RTX 5090) 适配 — `is_available()` 会骗人
+
+**现象** (2026-09-07 us_rnn_research 实测): RTX 5090 是 Blackwell 架构, 计算能力 **sm_120**。
+Featurize 的系统 Python 与 AQH 既有持久 venv 的 torch 都**编译时不含 sm_120 kernel**:
+
+| 环境 | torch | `get_arch_list()` | `is_available()` | 实际跑 kernel |
+|---|---|---|---|---|
+| `/environment/miniconda3/bin/python` (系统) | 2.2.2+cu121 | sm_50…**sm_90** | **True** | ❌ `RuntimeError: no kernel image is available for execution on the device` |
+| `envs/aqh-system-site` | 2.5.1+cu121 | sm_80/86/**90** | **True** | ❌ 同上 |
+| **`envs/aqh-5090`** | **2.8.0+cu128** | sm_90/**sm_100**/**sm_120** | True | ✅ 实测 matmul 通过 |
+
+**关键陷阱**: `torch.cuda.is_available()` 只检查驱动能否枚举设备, **返回 True 与能否执行 kernel 无关**。
+按 6.0 原判定 (只看 `is_available()`) 会把系统 Python 判成 PASS, 然后在训练第一个 batch 才炸,
+且错误发生在 GPU 异步执行点、堆栈可能指向无关代码 —— 白烧开机时间。
+
+**规则**:
+
+1. 探测**必须包含一次真实 kernel 执行** (见 6.0 探测命令), 不接受只看 `is_available()`。
+2. 判定用 `sm_{major}{minor} in torch.cuda.get_arch_list()`, 而不是 torch 版本号。
+3. 租 5090 (及后续 Blackwell 卡) 时, run 脚本的 `PY` 一律指向 `envs/aqh-5090/bin/python3`。
+   远端 `/home/featurize/work/aqh/PY_BIN` 文件记录了当前应使用的解释器路径, 可直接读取。
+4. `envs/aqh-5090` 在 NFS 云盘上, **同账号多实例共享、开机即用**, 不需要重装 (§3.6)。
+   若日后出现更新的架构 (sm_130+), 按同样方式新建 `envs/aqh-<arch>`, **不要覆盖既有环境** ——
+   老卡实例还在用它。
+5. run 脚本应把这条做成**硬门**: 启动训练前先跑一次 `x @ x`, 不通过就 `exit 1`,
+   而不是让它在第一个 batch 才暴露。参考实现:
+   `factor/panyue/us_rnn_research/cloud_deploy/run_r1_featurize.sh` 的「前置检查」段。
 
 ### 6.1 部署 + 初始化
 
