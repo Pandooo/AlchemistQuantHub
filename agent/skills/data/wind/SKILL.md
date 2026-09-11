@@ -16,6 +16,75 @@ produces:
 # /auto-data:wind — Wind 金融终端数据运维
 
 
+## 🚀 导出改造 (2026-09-09, 与 gild/gogoal 同批)
+
+### ① 14 个数据集的分年查询让索引失效
+
+`WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year` —— **对列套函数, 索引直接失效**,
+每个年份分片退化成一次全表扫描。中招的 14 个:
+`bs / is / cf / fin_indicator / fin_derivative / consensus / consensus_rolling /
+profit_express / profit_notice / hk_bs / hk_is / hk_cf /
+fund_stock_portfolio / fund_asset_portfolio`。
+
+另外 11 个用 `TRADE_DT >= :y0 AND <= :y1`,虽然 sargable, 但取一整年往往仍走全表扫描
+(gild 侧实测: 范围写法只比 EXTRACT 快 1.58 倍, 远不是索引生效该有的量级)。
+
+现在统一走 `_save_scan_split()`: **一次 `SELECT * FROM 主表` 扫完, 边读边按年份分流**。
+gild 侧按库快照算过总账 —— 分年 592.8 亿行 vs 一次扫描 19.6 亿行, **30.2 倍**。
+想退回老模式用 `--per-year`。
+
+### ② wind 的日期是字符串, 分流逻辑与 gild/gogoal 不同
+
+`TRADE_DT` / `REPORT_PERIOD` / `END_DT` 都是 **VARCHAR8**(`'20240101'`), 不是 DATE。
+所以取年份**直接切前 4 位**, 不走 `pd.to_datetime`(格式杂且慢)。
+实测覆盖了 `None` 和空串 `''` 两种空值, 都会归进 `_null_<列名>.parquet` ——
+旧写法下这些行在任何年份分片里都取不到, 是静默丢数据。
+
+各数据集的日期列登记在 `DATE_COL`(25 个, 其中 23 个由 SQL 自动提取,
+`index_eod_wanda` / `opt_valuation_1d` 因带表别名前缀而手工补)。
+
+### ③ 明文凭据 (安全)
+
+`CONN_STR` 里曾硬编码账号密码 + 主机 IP + 服务名, 而本文件在 git 里。现已改为与
+`gild_export.py` 一致的外置方式:
+
+```bash
+# 同目录放 wind_export_config.json
+{"user": "...", "password": "...", "host": "...", "port": 1521, "service_name": "..."}
+# 或环境变量 WIND_ORACLE_USER / _PASSWORD / _HOST / _SERVICE_NAME
+```
+
+> ⚠ **git 历史里仍有旧的明文凭据, 改这个文件删不掉历史 —— 需要单独轮换。**
+
+### 新增的运行能力
+
+```bash
+python3 wind_export.py                  # 全量, 默认 2 并发
+python3 wind_export.py --workers 4      # 提高并发 (共享库, 调高前确认不挤占他人)
+python3 wind_export.py --resume         # 断点续跑, 跳过有完成标记的数据集
+python3 wind_export.py --no-package     # 只导不打包 (产物留 staging, 便于检查)
+python3 wind_export.py --per-year       # 退回老的分年查询模式
+```
+
+- **Ctrl+C 能停**: 手动管理线程池, 中断时 `cancel_futures=True` 丢弃排队任务;
+  worker 在每个 chunk 边界检查停止标志。**不用 `with ThreadPoolExecutor`** ——
+  那样退出时 `shutdown(wait=True)` 会等完所有排队任务, 表现就是"按了没反应"
+  (gild 侧实测: 1.5s 按下, 9.0s 才退出, 正好等于全跑完的时间)。第二次 Ctrl+C 强退。
+- **`--resume` 只认完成标记** `_scan_done.json`, 不认"目录里有 parquet"——
+  后者可能是导到一半的残留, 认它就会静默跳过缺失年份。
+- **staging 的清理时机**: `--resume` 时不清 (否则"续跑"变成"从头再来");
+  打包后只在**全部成功**时清理, 有失败则保留供续跑。
+- **失败自动抓 DDL**: 查 `ALL_TAB_COLUMNS` 把真实列结构写进 `_failures/`, 随包搬回。
+- **arraysize 50000**(原生默认才 100)。实测收益有限(1.4 倍), 真正瓶颈是 ①。
+
+### 仍待处理
+
+- **9 个数据集是显式列清单**(其余 29 个已是 `SELECT *`), 有缺列风险 ——
+  gild 那边实测出 933 个字段当初没 SELECT。等 gild 导完后按同样方式对账确认。
+- **2 个数据集含 JOIN**(`index_eod_wanda` / `opt_valuation_1d`), 有行数炸开风险 ——
+  gild 侧 25 张表因 JOIN 炸开, 最高 67 倍。一次扫描取的是主表, JOIN 的对手表
+  需要另行登记为独立数据集。
+
 ## 🚨 P0 — 全表导出铁律 (2026-09-04 确立, 用户裁定)
 
 **任何导出脚本的 SQL 一律全表导出, 禁止在库侧做业务维度裁剪** —— 无论用户的需求描述得多具体

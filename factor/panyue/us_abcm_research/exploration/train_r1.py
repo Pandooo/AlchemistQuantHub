@@ -239,8 +239,10 @@ PREFLIGHT_THROUGH = pd.Timestamp("2026-08-25")
 # SPEC 0.3.36: 基线 universe 由"清洗价格全集"收窄为可建模池 (身份轴无条件生效),
 # pack 内容与 provenance 结构随之改变 -> 升 10, 拒绝旧口径 pack/checkpoint 被静默复用。
 # MARKET_CAP_* 维持 9: 该分支本就走身份轴, universe 与 payload 结构均未变。
-BASE_PACK_SCHEMA_VERSION = 12        # 0.5.0: universe 改流动性域 (0.3.38: 11 matrix 池投影)
-BASE_CHECKPOINT_SCHEMA_VERSION = 12  # 0.5.0: 同上
+# SPEC 0.6.0 (r5): 12 -> 13。d_in 6 -> 14 (追加 8 风格通道) + ⑭ 采样缺陷修复,
+# 二者都改变了模型看到的输入张量, 旧 pack/checkpoint 即使 shape 兼容也禁止加载。
+BASE_PACK_SCHEMA_VERSION = 13        # 0.6.0: d_in 14 风格增强 + GPU 采样改除法
+BASE_CHECKPOINT_SCHEMA_VERSION = 13  # 0.6.0: 同上
 MARKET_CAP_PACK_SCHEMA_VERSION = 9
 MARKET_CAP_CHECKPOINT_SCHEMA_VERSION = 9
 PACK_SCHEMA_VERSION = BASE_PACK_SCHEMA_VERSION
@@ -345,10 +347,12 @@ def configure_runtime(
     global PACK_SCHEMA_VERSION, CHECKPOINT_SCHEMA_VERSION
     if path not in FM.PATH_VARIANTS:
         raise ValueError(f"US r3 path must be daily/weekly, got {path!r}")
-    if round_name != "r4":
+    if round_name != "r5":
         raise ValueError(
-            f"US 0.5.0 (流动性域) requires rounds/r4, got {round_name!r}; "
-            "r3 是 0.4.x 宽域 round, 其 pack/checkpoint 与本代码的 universe 合约不同, 冻结只读"
+            f"US 0.6.0 (风格增强, d_in=14) requires rounds/r5, got {round_name!r}; "
+            "r3/r4 是 6 通道 round —— 其 pack/checkpoint 与本代码的特征合约 "
+            "(FIELDS 14 维) 及 code_sha256 均不同, 冻结只读。"
+            "若需重跑 r3/r4 的推理/诊断, 从 git 取回 0.5.6 版 train_r1.py + factor_r1.py。"
         )
     if (
         head_ablation is not None
@@ -741,6 +745,9 @@ def _preflight_matrix_names() -> tuple[tuple[str, ...], tuple[str, ...]]:
     # (MX_PRIMARY_COMMON_NON_ADR) 已无对应 gild 产出 —— 普通股判据
     # (secucategory==74 ∩ secumarket∈{76,77,78}) 内化进 matrix 构建, 不再单独出表。
     dynamic = list(DYNAMIC_MATRIX_NAMES) + [FM.MX_IS_ACTIVE, FM.MX_ADV]   # 0.5.0: ADV252 进数据门
+    # SPEC 0.6.0 (r5): 风格通道的两个新数据源同样进数据门 —— 它们现在是模型输入,
+    # 覆盖期不足会直接污染第 12/14 通道, 必须与量价同等对待。
+    dynamic += [FM.MX_STYLE_MARKET_CAP, FM.MX_NOMINAL_CLOSE]
     static: list[str] = [
         FM.MX_IS_MODELABLE,
         FM.MX_SECURITY_LISTED,
@@ -748,7 +755,7 @@ def _preflight_matrix_names() -> tuple[tuple[str, ...], tuple[str, ...]]:
     ]
     if _is_market_cap_early_stop_experiment():
         dynamic.append(FM.MX_MARKET_CAP_REPAIRED)
-        dynamic.append(FM.MX_NOMINAL_CLOSE)   # SPEC 0.3.32 §S2 价格门
+    dynamic = list(dict.fromkeys(dynamic))   # 0.6.0: 去重 (nominal_close 两处都要)
     if any(name is None for name in dynamic + static):
         raise ValueError(
             "preflight 清单含 None —— 说明引用了 0.4.0 已退役的 FMP 常量; "
@@ -1248,10 +1255,42 @@ def cmd_build_pack(args) -> int:
         )
 
     ohlc4_arr = (open_arr + high_arr + low_arr + close_arr) / 4.0
-    fields = np.stack(
-        [open_arr, high_arr, low_arr, close_arr, volume_arr, ohlc4_arr],
+    # ══════════════════════════════════════════════════════════════════════
+    # SPEC 0.6.0 (r5): d_in 6 -> 14 —— 追加 8 个量价派生风格通道 (SPEC 3.7)
+    # ══════════════════════════════════════════════════════════════════════
+    # 风格通道的截面 rank 域 = domain_support (identity ∧ liquidity), 与标签
+    # 排名 / KNN 门 / scaler 样本 / eligibility 同域, 保证风格值的截面含义与
+    # 模型实际训练的域自洽 (SPEC 3.1 style_rank_domain)。
+    _log("SPEC 0.6.0 (r5): 构造 8 个风格通道 (mom/rev/vol/beta/ivol/size/liq/turn)")
+    style_market_cap_arr = aligned(_load_wide(FM.MX_STYLE_MARKET_CAP))
+    style_adv_arr = aligned(_load_wide(FM.MX_ADV))
+    nominal_close_arr = aligned(_load_wide(FM.MX_NOMINAL_CLOSE))
+    for array in (style_market_cap_arr, style_adv_arr, nominal_close_arr):
+        array[~identity_support] = np.nan
+    style_arr, style_audit = FM.build_style_channels(
+        close_arr,
+        nominal_close_arr,
+        volume_arr,
+        style_market_cap_arr,
+        style_adv_arr,
+        domain_support,
+        log=_log,
+    )
+    _log(f"SPEC 0.6.0 style channels audit: {style_audit}")
+    fields = np.concatenate(
+        [
+            np.stack(
+                [open_arr, high_arr, low_arr, close_arr, volume_arr, ohlc4_arr],
+                axis=2,
+            ).astype(np.float32),
+            style_arr,
+        ],
         axis=2,
-    ).astype(np.float32)
+    )
+    if fields.shape[2] != len(FM.FIELDS):
+        raise RuntimeError(
+            f"pack 通道数 {fields.shape[2]} != 特征合约 {len(FM.FIELDS)}"
+        )
     FM.validate_feature_panel_contract(fields)
 
     fwd_short = _forward_returns(close_arr, FM.SHORT_HORIZON)
@@ -1297,6 +1336,66 @@ def cmd_build_pack(args) -> int:
         log_every=200,
     )
 
+    # ══════════════════════════════════════════════════════════════════════
+    # SPEC 0.6.0 (r5) G1 — scaler 退化位置扫描门 (fail-closed)
+    # ══════════════════════════════════════════════════════════════════════
+    # ⑭ 的根因是「位置级 scaler 在某个位置退化 (std -> 0), 被 1e-8 兜底后放大
+    # 5e7 倍, 把浮点舍入误差变成一个伪特征通道」。旧代码对此**静默兜底**, 缺陷
+    # 潜伏了 4 个 round。本门把它变成硬错误。
+    #
+    # ★ 但有**一个已知的结构性常数位置**必须区别对待: 窗口末日的 close 要除以
+    #   窗口末日的 close, 恒等于 1.0 —— 该位置零方差是特征几何的必然结果, 不是
+    #   缺陷。实测 r4 weekly pack 正是 (149, close, std=1.0e-8), 与 ⑭ 记载一致。
+    #   处理方式是**规范化而非兜底**: 把该位置的 std 显式置 1.0。修复后该位置的
+    #   值恒为 1.0 且 mu = 1.0, 故标准化输出恒为 0 (携带零信息, 无害);
+    #   std=1.0 使其不再放大任何数值, 从根上消除 ⑭ 型放大通道。
+    #
+    # 判据 1e-7 的来源: ⑭ 实测 weekly 900 / daily 180 个位置中 std 的 1% 分位是
+    # 0.018-0.039, 与退化位置的 1e-8 差 6 个数量级 —— 阈值落在中间任何位置都等价。
+    # r5 尤其需要本门: 8 个新通道各引入 lookback 个新 scaler 位置 (weekly 共
+    # 1,200 个), 必须证明其中没有第二个退化位置。
+    scaler = np.asarray(scaler)
+    scaler_std = scaler[3]
+    scaler_mu = scaler[2]
+    structural_const = (LOOKBACK - 1, FM.CLOSE_FIELD_INDEX)
+    degenerate = {tuple(int(v) for v in pos) for pos in np.argwhere(scaler_std <= 1e-7)}
+    unexpected = sorted(degenerate - {structural_const})
+    if unexpected:
+        detail = [
+            f"(pos={i}, field={FM.FIELDS[j]}, std={float(scaler_std[i, j]):.3e}, "
+            f"mu={float(scaler_mu[i, j]):.6f})"
+            for i, j in unexpected[:20]
+        ]
+        raise RuntimeError(
+            f"G1 scaler 退化位置扫描 FAIL: {len(unexpected)} 个**未预期**位置 "
+            f"std <= 1e-7 (标准化放大 >= 1e7 倍, 会把浮点舍入误差放大成伪特征通道 "
+            f"—— 见 SPEC ⑭)。前 20 个: {detail}。"
+            "唯一允许的结构性常数位置是窗口末日 close (除以自己恒为 1)。"
+            "禁止调高兜底值或把新位置加进白名单绕过本门; "
+            "应先查该位置为何退化 (典型: 某通道在该位置恒为常数, 说明构造有误)。"
+        )
+    if structural_const in degenerate:
+        i, j = structural_const
+        mu_value = float(scaler_mu[i, j])
+        if abs(mu_value - 1.0) > 1e-6:
+            raise RuntimeError(
+                f"G1 结构性常数位置语义校验 FAIL: (pos={i}, field={FM.FIELDS[j]}) "
+                f"零方差但 mu={mu_value:.9f} != 1.0 —— 末日 close 除以自己应恒为 1.0, "
+                "偏离说明归一化口径已漂移"
+            )
+        scaler[3][i, j] = 1.0
+        _log(
+            f"G1 结构性常数位置已规范化: pos={i} field={FM.FIELDS[j]} "
+            f"std 1e-8 兜底 -> 1.0 (值恒为 1.0, mu=1.0, 标准化输出恒 0; "
+            "从根上消除 ⑭ 型 5e7 倍放大通道)"
+        )
+    _log(
+        f"G1 scaler 退化扫描 PASS: {scaler_std.size} 个位置 "
+        f"(结构性常数 {1 if structural_const in degenerate else 0} 个已规范化为 std=1.0), "
+        f"规范化后 min_std={float(scaler_std.min()):.4e}, "
+        f"p01={float(np.percentile(scaler_std, 1)):.4e}"
+    )
+
     physical_matrices = list(DYNAMIC_MATRIX_NAMES)
     payload = {
         "schema_version": PACK_SCHEMA_VERSION,
@@ -1328,8 +1427,11 @@ def cmd_build_pack(args) -> int:
         "provenance": {
             "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "recipe": (
-                f"US ABCM 0.5.0 {PATH_NAME} lookback={LOOKBACK}: "
-                "[open,high,low,close,volume,direct_ohlc4]; "
+                f"US ABCM 0.6.0 (r5 style14) {PATH_NAME} lookback={LOOKBACK}: "
+                "[open,high,low,close,volume,direct_ohlc4"
+                ",mom,rev,vol,beta,ivol,size,liq,turn]; "
+                "style = domain cs-rank -> zscore -> fillna(0), 不除末日close; "
+                "GPU/CPU 采样均用除法 (SPEC 0.6.0 修 ⑭ 缺陷); "
                 "liquidity domain adv252>=1e6 OR top80% (PIT) on labels/knn/scaler/eligibility; "
                 "rank_cdf(10/20); KNN240 train gate; label-free serving gate; "
                 f"scaler_anchor<{FM.REF_END}; "
@@ -1345,6 +1447,8 @@ def cmd_build_pack(args) -> int:
             "derived_fields": {
                 "ohlc4": "(open+high+low+close)/4",
             },
+            "style_channels_audit": style_audit,          # SPEC 0.6.0 (r5)
+            "scaler_min_std": float(scaler_std.min()),    # G1 实测值
             "coverage_start": str(pd.Timestamp(dates[0]).date()),
             "coverage_end": str(pd.Timestamp(dates[-1]).date()),
         },
@@ -1354,6 +1458,8 @@ def cmd_build_pack(args) -> int:
     # SPEC 0.4.0: 身份轴 matrix 已无对应 gild 产出 (普通股判据内化进 matrix 构建),
     # 改写入池标志与逐日掩码 —— pack 仍能自证其 universe。
     physical_matrices.extend((
+        FM.MX_STYLE_MARKET_CAP,   # SPEC 0.6.0 (r5): size / turn
+        FM.MX_NOMINAL_CLOSE,      # SPEC 0.6.0 (r5): turn 的美元成交额
         FM.MX_IS_MODELABLE,
         FM.MX_IS_ACTIVE,
         FM.MX_SECURITY_LISTED,
@@ -1909,7 +2015,18 @@ def _batch_gpu(gp: _GpuPack, t: int) -> tuple | None:
         return None
     win_base = t - gs * sl + 1
     wlc = gp.close[t]
-    inv_close = torch.where(wlc.abs() > 1e-8, 1.0 / wlc, torch.ones_like(wlc))
+    # ══════════════════════════════════════════════════════════════════════
+    # SPEC 0.6.0 (r5) — ⑭ 缺陷修复 (硬约束② 的兑现)
+    # ══════════════════════════════════════════════════════════════════════
+    # 旧实现是 float32 **乘倒数** `x * (1/x)`, 在窗口末日 close 除以自己的位置
+    # 上得 1.0 或 0.99999994 (差半个 ULP); 而该位置的位置级 scaler 恒退化为
+    # mu=1, std=1e-8 (兜底), 放大 5.00e7 倍 —— 半个 ULP 的差被放大成 -2.98023,
+    # 形成一个命中率约 13% 的二值噪声通道。
+    # 改用**除法**: IEEE 754 保证 `x / x` 对任意有限非零 x 精确返回 1.0。
+    # 详见 SPEC ⑭ 与 [[us_rnn_research]] SPEC §9 R13 (该项目已验证改后两路
+    # 采样 max_diff = 0)。
+    # ★ 不得改回乘倒数 —— 即使出于性能考虑。除法在这里是正确性要求, 不是风格。
+    safe_close = torch.where(wlc.abs() > 1e-8, wlc, torch.ones_like(wlc))
     x = torch.zeros(
         n_symbols, sl, len(FM.FIELDS), gs,
         device=gp.device, dtype=torch.float32,
@@ -1923,7 +2040,11 @@ def _batch_gpu(gp: _GpuPack, t: int) -> tuple | None:
         data = win[g_start - win_base: g_end - win_base]
         data = data.permute(1, 2, 0)
         data = data.clone()
-        data[:, FM.PRICE_FIELD_INDICES, :] *= inv_close[:, None, None]
+        # ⑭ 修复: 除法而非乘倒数。风格通道 (STYLE_FIELD_INDICES) 非价格型,
+        # 不参与此归一化 —— PRICE_FIELD_INDICES 仍是 (0,1,2,3,5)。
+        data[:, FM.PRICE_FIELD_INDICES, :] = (
+            data[:, FM.PRICE_FIELD_INDICES, :] / safe_close[:, None, None]
+        )
         x[:, out_idx, :, :] = data
     x = torch.clamp(x, gp.lo, gp.hi)
     x = (x - gp.mean) / (gp.std + 1e-8)
@@ -4522,8 +4643,16 @@ def cmd_formal(args) -> int:
             seed_frames.append(score)
             serving_meta_sha256[str(year)][str(seed)] = _sha256_file(
                 _serving_paths(year, seed)[2])
-        if len(seed_frames) != len(FM.SEEDS):
-            raise RuntimeError(f"formal {year}: seed 不足 5")
+        # SPEC 0.6.0: 门与 FM.SEEDS **解耦**。旧写法 len(FM.SEEDS) 会让 r5 (SEEDS 改为
+        # 单 seed) 静默放行一个"单 seed 的 formal"; formal 的语义是多 seed 集成,
+        # 最小 seed 数是独立常量。r5 在此**必然失败, 这是设计** —— 其 score 走
+        # diagnostic 口径 (SPEC round_r5_score_path)。
+        if len(seed_frames) < FM.FORMAL_MIN_SEEDS:
+            raise RuntimeError(
+                f"formal {year}: seed 数 {len(seed_frames)} < FORMAL_MIN_SEEDS "
+                f"{FM.FORMAL_MIN_SEEDS} —— formal 是多 seed 等权集成, 单/双 seed 不构成 formal。"
+                "若这是 r5 单 seed 轮, 请改用 diagnostic 口径出分, 不要放宽本门。"
+            )
         combined = seed_frames[0].copy()
         for frame in seed_frames[1:]:
             combined = combined + frame
@@ -5051,13 +5180,67 @@ def cmd_selftest(args) -> int:
             )
         finally:
             CKPT_ROOT = original_ckpt_root
+
+    _selftest_two_path_sampling(training_pack)
     _log("selftest: ALL PASS")
     return 0
 
 
+def _selftest_two_path_sampling(pack: dict) -> None:
+    """SPEC 0.6.0 (r5) G2 — GPU/CPU 两路采样一致性回归。
+
+    ⑭ 的缺陷之所以潜伏 4 个 round, 正是因为**没有任何回归项比对两条采样路径**:
+    训练/serving 走 `_batch_gpu` (float32), 而 `factor.py` 生产推理走
+    `FM.build_feature_path_sample` (float64 中间量), 两者在退化 scaler 位置
+    相差 2.98 而无人发现。本门把「两路必须逐元素一致」变成硬回归。
+
+    判据 max_diff = 0 (而非 1e-5): 修复后两路对末日 close 位置都走除法,
+    IEEE 754 保证 x/x 精确为 1.0, 该位置两路都是精确的 (mu=1 时差为 0)。
+    其余位置在 CPU 上以 float64 计算后转 float32, 与 GPU 的 float32 逐元素
+    一致 —— 实测参照 [[us_rnn_research]] feature.py cmd_verify_pack 的同名检查。
+    若本门 FAIL, 说明又出现了一处「两路运算不同」, 必须查明而非放宽阈值。
+    """
+    device = torch.device("cpu")
+    gp = _GpuPack(pack, device)
+    fields = pack["fields"]
+    close = pack["close_adj"]
+    scaler = pack["scaler"]
+    n_dates = fields.shape[0]
+    probes = [t for t in (n_dates - 1, n_dates - 2, LOOKBACK + 1) if LOOKBACK <= t < n_dates]
+    if not probes:
+        _log("selftest G2: 样本日不足, 跳过")
+        return
+    worst = 0.0
+    for t_idx in probes:
+        batch = _batch_gpu(gp, t_idx)
+        if batch is None:
+            continue
+        x_gpu = batch[0].detach().cpu().numpy()
+        x_cpu, _ = FM.build_feature_path_sample(
+            fields, close, t_idx, scaler, path=PATH_NAME, lookback=LOOKBACK,
+        )
+        if x_gpu.shape != x_cpu.shape:
+            raise RuntimeError(
+                f"G2 两路采样形状不一致: gpu={x_gpu.shape} cpu={x_cpu.shape}"
+            )
+        diff = np.abs(x_gpu - x_cpu)
+        worst = max(worst, float(diff.max()) if diff.size else 0.0)
+        if diff.size and diff.max() > 0.0:
+            pos = np.unravel_index(int(np.argmax(diff)), diff.shape)
+            field_name = FM.FIELDS[int(pos[2])]
+            raise RuntimeError(
+                f"G2 GPU/CPU 两路采样一致性 FAIL: t={t_idx} max_diff={diff.max():.6g} "
+                f"at (symbol={pos[0]}, step={pos[1]}, field={field_name}, pos_in_group={pos[3]}); "
+                "两路必须逐元素相同 —— 这正是 SPEC ⑭ 缺陷的检出方式, "
+                "禁止放宽阈值绕过, 应查明哪一路的运算与另一路不同。"
+            )
+    _log(f"selftest G2 两路采样一致 PASS: {len(probes)} 个截面日, max_diff={worst:.6g}")
+
+
 def _add_runtime_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--path", choices=("daily", "weekly"), default="weekly")
-    parser.add_argument("--round", dest="round_name", choices=("r4",), default="r4")
+    # SPEC 0.6.0 (r5): 本代码只服务 r5 (d_in=14); r3/r4 冻结只读, 见 configure_runtime
+    parser.add_argument("--round", dest="round_name", choices=("r5",), default="r5")
     parser.add_argument(
         "--ablation", "--head-ablation",
         choices=tuple(DIAGNOSTIC_EXPERIMENT_CONFIGS),

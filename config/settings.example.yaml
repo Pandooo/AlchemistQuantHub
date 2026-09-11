@@ -109,6 +109,68 @@ data_sources:
     enabled: false
   mysteel:
     enabled: false
+  # 绿联 NAS (UGREEN DXP) — 内网私有数据池, SMB 挂载后经 symlink 接入 .data
+  # 密码只写 settings.yaml (已 gitignore) 或环境变量 AQH__DATA_SOURCES__UGREEN__PASSWORD;
+  # 更推荐先跑一次 `ugreen_nas.py keychain` 存进 macOS Keychain, 之后走 -N 免密挂载 (密码不再上命令行)
+  ugreen:
+    enabled: false
+    host: "192.168.31.127"           # DHCP 可能变; mdns_host 的解析结果优先于此
+    mdns_host: "dxp2800gt-7649.local"
+    lan_prefix: "192.168.31."        # 用于判断本机是否在 NAS 所在局域网
+    share: "market"                  # SMB 顶层共享名
+    username: ""
+    password: ""
+    web_port: 9999                   # 绿联云 Web UI
+    sftp_port: 22                    # 需在 NAS 后台开启 SSH 服务才可用
+    mount_root: "~/mnt"              # 脚本自挂时的父目录; Finder 挂的 /Volumes/<share> 会被优先复用
+    # rsync daemon (NAS 已开 873) —— 大批量同步优先走这条, 不走 SMB 挂载点
+    # 原因: daemon 模式两端各有一个 rsync 进程, 增量协商真正生效;
+    #       SMB 挂载点模式只有本地一端, 会退化成"带 stat 的 cp"
+    # 密码只写本文件或环境变量 AQH__DATA_SOURCES__UGREEN__RSYNC__PASSWORD,
+    # 经 RSYNC_PASSWORD env 传给 rsync (不落盘、不进 ps 命令行)
+    rsync:
+      enabled: true
+      port: 873
+      module: "market"             # rsync daemon 模块 → NAS 的 /volume2/market
+      username: "panyue10"
+      password: ""                 # ← 你自己填
+    links:                           # 池内分层 → .data 落点 (symlink)
+      derived:                       # level2 衍生因子 parquet — 正式 raw 源, 可转 matrix
+        pool_subpath: "derived"
+        data_path: ".data/raw/ugreen"
+      level2:                        # level2 原始 7z 归档 — 不直接转 matrix, 仅供加工作业寻址
+        pool_subpath: "股票level2"
+        data_path: ".data/raw/ugreen_level2"
+
+  # 天软 TinySoft — 两条独立通道, 凭据体系分开, 向天软市场部分别申请
+  #   history  : pyTSL 历史取数 (pip install tspytsl; 支持 Linux/macOS/Windows, 不依赖天软客户端)
+  #   realtime : tshq_py 盘中推送 (基于 NATS; guid 是独立于账密的订阅权限口令, 必须单独申请)
+  # 真实凭据只写 settings.yaml (已 gitignore) 或环境变量 AQH__DATA_SOURCES__TINYSOFT__*
+  tinysoft:
+    enabled: false
+    history:
+      server: "tsl.tinysoft.com"   # 以销售给的为准
+      port: 443
+      username: ""
+      password: ""
+      proxy_ip: ""                 # HTTP 代理; 直连可留空
+      proxy_port: 0
+      proxy_user: ""
+      proxy_password: ""
+      connect_timeout_seconds: 30
+    realtime:
+      server: ""                   # NATS 服务器地址
+      port: 0
+      username: ""
+      password: ""
+      guid: ""                     # ★ 订阅权限口令, 与账密分开申请
+      tls: 1
+      compressed: false
+    fetch:
+      lv2_cache_enabled: true
+      release_cache_per_symbol: true
+      max_workers: 2
+    entitlements: []
 
 # quant_core 配置
 quant_core:

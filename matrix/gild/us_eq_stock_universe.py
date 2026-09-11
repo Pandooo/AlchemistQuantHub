@@ -107,12 +107,17 @@ _CHANGE_RAW = ".data/raw/gild/us_eq_stock_secu_changes"
 _BASIC_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_snapshot"}
 _CHANGE_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_history"}
 
+# 退市公告命中链数下限 (fail-closed): 实测 3052 条, 低于此值说明 innercode→chain
+# 映射断裂或上游事件缺失 —— 静默少剔比多剔更危险 (会把已退市标的留在 universe)。
+MIN_DELIST_CHAINS = 2000
+
 _BASIC_FIELDS = (
     "innercode", "secucode", "engname", "secucategory", "secumarket",
     "listeddate", "delistingdate", "listedstate", "isin", "companycode",
 )
 _CHANGE_FIELDS = (
     "innercode", "secucode", "eventtype", "beforechange", "afterchange", "effectivedate",
+    "infopubldate",
 )
 
 
@@ -341,8 +346,154 @@ class GildUsEqStockTickerLineageMatrix(BaseMatrix):
         return intervals.sort_values(["ticker", "start"]).reset_index(drop=True)
 
 
+
+def build_delist_announce_view(
+    changes: pd.DataFrame, lineage: pd.DataFrame
+) -> pd.DataFrame:
+    """`1101 上市→终止` 事件 → chain 轴的退市公告日静态表 (1xN)。
+
+    公告日缺失时以 `effectivedate` 兜底 —— 语义统一为「已知将退市的最早时点」。
+    同链多次退市事件取最早, 保守剔除。
+    """
+    EPOCH = np.datetime64("1970-01-01", "D")
+    if "chain_id" not in lineage.columns or "innercode" not in lineage.columns:
+        raise MatrixBuildError("chain_lineage 缺 chain_id / innercode 列")
+    chains = sorted(lineage["chain_id"].astype(str).unique())
+
+    frame = changes.copy()
+    for col in ("eventtype", "beforechange", "afterchange"):
+        if col not in frame.columns:
+            raise MatrixBuildError(f"secu_changes 缺 {col} 列")
+    delist = frame[
+        (pd.to_numeric(frame["eventtype"], errors="coerce") == 1101)
+        & (frame["beforechange"].astype(str) == "上市")
+        & (frame["afterchange"].astype(str) == "终止")
+    ].copy()
+    if delist.empty:
+        raise MatrixBuildError("未找到任何「上市→终止」事件, 上游 secu_changes 异常")
+
+    pub = pd.to_datetime(delist.get("infopubldate"), errors="coerce")
+    eff = pd.to_datetime(delist["effectivedate"], errors="coerce")
+    delist["cut"] = pub.fillna(eff)
+    n_fallback = int(pub.isna().sum())
+    delist = delist.dropna(subset=["cut"])
+
+    i2c = dict(
+        zip(
+            pd.to_numeric(lineage["innercode"], errors="coerce").astype("Int64"),
+            lineage["chain_id"].astype(str),
+            strict=True,
+        )
+    )
+    delist["chain_id"] = pd.to_numeric(delist["innercode"], errors="coerce").astype("Int64").map(i2c)
+    hit = delist.dropna(subset=["chain_id"])
+    per_chain = hit.groupby("chain_id")["cut"].min()          # 同链多次取最早
+    n_hit = int(per_chain.size)
+    if n_hit < MIN_DELIST_CHAINS:
+        raise MatrixBuildError(
+            f"退市公告命中链数过少: {n_hit} < {MIN_DELIST_CHAINS}; "
+            "疑似 innercode→chain 映射断裂或上游事件缺失"
+        )
+
+    aligned = per_chain.reindex(chains)
+    days = np.array(
+        [
+            np.nan
+            if pd.isna(v)
+            else float((np.datetime64(pd.Timestamp(v), "D") - EPOCH).astype("int64"))
+            for v in aligned
+        ],
+        dtype="float32",
+    )
+    print(
+        f"[delist_announce] 链 {len(chains)} 列, 有退市公告 {n_hit}, "
+        f"公告日缺失回退 effectivedate {n_fallback} 条"
+    )
+    snapshot = pd.Index([pd.Timestamp(hit["cut"].max())], name="snapshot")
+    return pd.DataFrame([days], index=snapshot, columns=pd.Index(chains, name="symbol"))
+
+
+class GildUsEqStockDelistAnnounceMatrix(BaseMatrix):
+    """chain 轴的**退市公告日**静态表 —— universe 剔除"即将退市"标的的事实源。
+
+    与既有 `gild_us_eq_stock_static_delist_days` 的区别 (二者不可混用):
+
+    | matrix | 语义 | 用途 |
+    |---|---|---|
+    | `static_delist_days` | 链的**最晚交易日** (有价格的最后一天) | 划支持区间 |
+    | 本表 `static_delist_announce_days` | `1101 上市状态变更`(上市→终止) 的**信息发布日** | PIT 剔除即将退市标的 |
+
+    ★ 已实测的两条限制, 消费前必读:
+
+    1. **公告几乎没有提前量** —— 生效日 − 公告日的分位: 5%/25%/50% 均为 **0 天**,
+       75% 为 1 天, 95% 为 9 天; 7138 条有公告日的记录里 3677 条 (51%) 公告即生效当日,
+       另有 45 条公告晚于生效。gild 记的是**上市状态变更的最终生效**, 不是交易所的
+       退市预警 (deficiency notice)。故本表能做到「公告日起剔除」, 做不到「提前 N 天预警」。
+    2. **公告日缺失 10.1%** (798 / 7936) —— 本表按 `infopubldate.fillna(effectivedate)`
+       兜底, 使掩码语义统一为「已知将退市的最早时点」。分年覆盖率: 2018-2023 为 76%-88%,
+       2024 起 96%-99%。
+
+    ★ **不得用「退市生效日前 N 个交易日」反推剔除** —— 那用了当时不可知的信息, 是前视。
+    """
+
+    matrix_name = "gild_us_eq_stock_static_delist_announce_days"
+    source = "gild"
+    author = "panyue"
+    form = "OTV"
+    matrix_source = "gild.us_eq_stock_{secu_changes,basicinfo}"
+    transform_desc = (
+        "chain 轴静态表 (1xN, 列轴与 gild_us_eq_stock_1d_is_active 一致); "
+        "值 = 该链最早一次「上市→终止」事件的信息发布日 (距 1970-01-01 天数); "
+        "无退市记录的在市链为 NaN"
+    )
+    derivation = "source_normalized"
+    owner_code = "matrix/gild/us_eq_stock_universe.py"
+    rebuild_hint = "依赖 gild_us_eq_stock_chain_lineage 的 chain 轴; 后者重建后本表须一并重建"
+    scope = "美股主板普通股; universe 的退市剔除掩码"
+    adjusted = "not applicable"
+    frequency = "static"
+    known_limitations = (
+        "★ 公告提前量中位数 = 0 天 (51% 的记录公告即生效当日) —— 本表只能实现"
+        "「公告日起剔除」, 无法实现「提前预警」; gild 记的是上市状态变更的最终生效, "
+        "不是交易所 deficiency notice。",
+        "公告日缺失 10.1% (798/7936), 已按 effectivedate 兜底; "
+        "分年覆盖率 2018-2023 仅 76%-88%, 2024 起 96%-99%。",
+        "★ 严禁用「退市生效日前 N 个交易日」反推剔除 —— 当时不可知, 属前视。",
+        "同一链有多次「上市→终止」事件时取**最早**一次 (保守: 尽早剔除)。",
+    )
+    outputs = (
+        MatrixOutput(
+            "gild_us_eq_stock_static_delist_announce_days",
+            md_overrides={
+                "transform_desc": "退市公告日 (距 1970-01-01 天数); NaN = 无退市记录"
+            },
+        ),
+    )
+    dependencies = (
+        MatrixDependency(ref=_CHANGE_RAW, ref_type="raw", fields=_CHANGE_FIELDS),
+        MatrixDependency(ref="gild_us_eq_stock_chain_lineage", ref_type="matrix"),
+    )
+
+    def _raw_dependency(self, ref: str) -> MatrixDependency:
+        for dep in self.dependencies:
+            if dep.ref == ref:
+                return dep
+        raise MatrixBuildError(f"未声明 {ref} 依赖")
+
+    def build(self, ctx):
+        changes = ctx.load_raw(
+            self._raw_dependency(_CHANGE_RAW),
+            loader=_CHANGE_LOADER,
+            date_col="effectivedate",
+        )
+        lineage = ctx.load_matrix("gild_us_eq_stock_chain_lineage")
+        return build_delist_announce_view(changes, lineage)
+
+
 __all__ = [
+    "GildUsEqStockDelistAnnounceMatrix",
     "GildUsEqStockTickerLineageMatrix",
+    "build_delist_announce_view",
     "collapse_ticker_intervals",
     "resolve_ticker_intervals",
     "resolve_universe",

@@ -32,6 +32,27 @@ def _as_date(value: date | datetime | str | pd.Timestamp) -> date:
     return pd.Timestamp(value).date()
 
 
+PLAN_ENGINES: tuple[str, ...] = ("rqalpha", "lightbacktest")
+
+
+def resolve_plan_engine(engine: Any) -> Any:
+    """把 ``"rqalpha"`` / ``"lightbacktest"`` / 引擎实例 / None 统一解析为可 ``run(strategy, **kw)`` 的引擎对象。"""
+    if engine is None:
+        return RQAlphaPlusRunner()
+    if isinstance(engine, str):
+        key = engine.strip().lower()
+        if key in ("", "rqalpha"):
+            return RQAlphaPlusRunner()
+        if key == "lightbacktest":
+            from quant_core.lightbacktest.plan_engine import LightBacktestPlanEngine
+
+            return LightBacktestPlanEngine()
+        raise ValueError(f"未知回测引擎 {engine!r}; 可选 {PLAN_ENGINES}")
+    if not hasattr(engine, "run"):
+        raise TypeError(f"engine 必须提供 run(strategy, **kwargs) 接口, 收到 {type(engine)}")
+    return engine
+
+
 def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
@@ -467,11 +488,25 @@ class HoldingPlanBacktestRunner(BacktestRunner):
 
     runner_name = "holding_plan_relay"
 
-    def __init__(self, engine: RQAlphaPlusRunner | None = None) -> None:
-        self.engine = engine or RQAlphaPlusRunner()
+    def __init__(self, engine: RQAlphaPlusRunner | Any | str | None = None) -> None:
+        """``engine``: 引擎实例, 或字符串 ``"rqalpha"`` (默认) / ``"lightbacktest"``
+        (`quant_core.lightbacktest.LightBacktestPlanEngine`, 向量化轻量引擎, 同一套检查点/续算约定)。"""
+        self.engine = resolve_plan_engine(engine)
 
-    @staticmethod
+    def _engine_identity(self) -> dict[str, Any] | None:
+        """非 RQAlpha 引擎把身份与语义配置写进合约指纹: 换引擎 / 换引擎实例配置必然 FULL_REPLAY,
+        且落到不同的 checkpoints/<fingerprint> 目录, 不会拿对方格式的检查点续算。
+        RQAlpha 引擎返回 None 以保持既有历史目录的指纹不变。"""
+        if isinstance(self.engine, RQAlphaPlusRunner):
+            return None
+        contract = self.engine.contract() if hasattr(self.engine, "contract") else {}
+        return {
+            "engine_kind": getattr(self.engine, "runner_name", type(self.engine).__qualname__),
+            "engine_contract": _jsonable(contract),
+        }
+
     def _contract_fingerprint(
+        self,
         *,
         initial_cash: float,
         data_contract_fingerprint: str,
@@ -494,6 +529,9 @@ class HoldingPlanBacktestRunner(BacktestRunner):
             "data_contract_fingerprint": data_contract_fingerprint,
             "engine": {key: value for key, value in engine_kwargs.items() if key not in non_semantic_keys},
         }
+        identity = self._engine_identity()
+        if identity is not None:
+            payload["engine_identity"] = identity
         return _fingerprint(payload)
 
     @staticmethod

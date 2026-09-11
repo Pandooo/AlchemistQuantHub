@@ -25,7 +25,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
+
+# 平台统一单边综合费率 (买卖对称, 含印花税, 纯比例). 回测铁律 (CLAUDE.md P13); 事实源在此
+# (不依赖 rqalpha), `rqalpha_bridge.cost` 与 `quant_core.lightbacktest` 都从这里读。
+SINGLE_SIDE_COST: float = 0.0015
 
 
 # ---- 子配置 -----------------------------------------------------------
@@ -204,6 +208,61 @@ class BacktestConstraints:
             volume_limit_pct=volume_limit_pct,
             slippage_bps=slippage_bps,
         )
+
+    # ClassVar: 不是 dataclass 字段, 不进 __init__/to_dict/__eq__
+    PRESETS: ClassVar[tuple[str, ...]] = ("optimistic", "corporate_actions", "realistic", "strict")
+
+    # A 股默认分红 / 拆股事件流 (米筐, 已在 matrix 层), 供 corporate_actions 预设与 realistic 组合使用
+    CN_DIVIDEND_MATRIX: ClassVar[str] = "ricequant_cn_eq_stock_dividend_event"
+    CN_SPLIT_MATRIX: ClassVar[str] = "ricequant_cn_eq_stock_split_event"
+
+    def is_all_off(self) -> bool:
+        """等价于历史默认 (乐观全关)。"""
+        return self == BacktestConstraints()
+
+    @classmethod
+    def corporate_actions(cls, *, base: "BacktestConstraints | None" = None) -> "BacktestConstraints":
+        """在 ``base`` (默认乐观全关) 之上接入分红 / 拆股事件流。
+
+        RQAlpha 的账户估值用原始收盘价, 分红入账与送转加股只能靠 ``get_dividend`` /
+        ``get_split`` 事件流; 桥接层在这两项为 off 时返回 None, 除权日跳空会被记成亏损
+        (2026-09-11 实测沪深300 等权 15 个月少算 3.6%, 与除权日期分布同步)。
+        """
+        out = base or cls()
+        out.dividend = DividendConfig(mode="matrix", matrix_name=cls.CN_DIVIDEND_MATRIX)
+        out.split = SplitConfig(mode="matrix", matrix_name=cls.CN_SPLIT_MATRIX)
+        return out
+
+    @classmethod
+    def resolve(
+        cls, value: "BacktestConstraints | dict[str, Any] | str | None"
+    ) -> "BacktestConstraints | None":
+        """统一解析回测参数里的约束声明 (SPEC.7 / CLI / 代码三处共用)。
+
+        - None / "" / "none" → None (调用方保持历史默认, 即 optimistic 全关)
+        - "optimistic" / "realistic" / "strict" → 对应工厂 (strict 走全默认字段, 需 matrix 时自行传 dict)
+        - dict → from_dict; 实例原样返回
+        """
+        if value is None:
+            return None
+        if isinstance(value, cls):
+            return value
+        if isinstance(value, str):
+            key = value.strip().lower()
+            if key in ("", "none", "null"):
+                return None
+            if key == "optimistic":
+                return cls.optimistic()
+            if key == "corporate_actions":
+                return cls.corporate_actions()
+            if key == "realistic":
+                return cls.corporate_actions(base=cls.realistic())
+            if key == "strict":
+                return cls.strict()
+            raise ValueError(f"未知回测约束预设 {value!r}; 可选 {cls.PRESETS} 或 dict")
+        if isinstance(value, dict):
+            return cls.from_dict(value)
+        raise TypeError(f"constraints 接受 None/str/dict/BacktestConstraints, 收到 {type(value)}")
 
     # ---- 序列化 (透传 mod_config 时用) ----
     def to_dict(self) -> dict[str, Any]:

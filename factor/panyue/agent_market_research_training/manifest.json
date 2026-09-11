@@ -25,16 +25,16 @@
   "path": "factor/panyue/agent_market_research_training",
   "pause_reason": null,
   "pipeline_method": {
-    "entry_command": ".venv/bin/python3 factor/panyue/agent_market_research_training/exploration_v4/run_v4.py --config factor/panyue/agent_market_research_training/config_v4.yaml --stage preflight-through-alignment",
-    "method": "workflow_beta_alpha_skill_bundle_network_v4",
     "plugin": "auto-factor-replicate",
+    "method": "workflow_beta_alpha_skill_bundle_network_v4",
+    "workflow_kind": "exploration",
+    "entry_command": ".venv/bin/python3 factor/panyue/agent_market_research_training/exploration_v4/run_v4.py --config factor/panyue/agent_market_research_training/config_v4.yaml --stage preflight-through-alignment",
     "skills": [
       "spec",
       "construct",
       "align",
       "experience"
-    ],
-    "workflow_kind": "exploration"
+    ]
   },
   "schema_version": "research_manifest.v1",
   "source_report": "自研：近十年A股市场回顾、研究专题、季度展望、年度展望等历史报告",

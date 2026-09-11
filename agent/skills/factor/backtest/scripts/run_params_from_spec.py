@@ -456,6 +456,9 @@ def build_factor_run_params_from_spec(
     listed_date_field: str | None = None,
     autocorr_lags: str | None = None,
     require_universe_preprocess: bool | None = None,
+    barra_fields: str | None = None,
+    engine: str | None = None,
+    constraints: str | None = None,
 ) -> FactorRunParams:
     raw = parse_spec7_backtest_params(spec_md)
     score_raw = raw["score"]
@@ -564,6 +567,12 @@ def build_factor_run_params_from_spec(
     resolved_exclude_untradeable = _parse_bool(_override(bt_sources, "exclude_untradeable", bv("exclude_untradeable"), exclude_untradeable, "CLI:--exclude-untradeable"))
     resolved_require_pre = _parse_bool(_override(bt_sources, "require_universe_preprocess", bv("require_universe_preprocess"), require_universe_preprocess, "CLI:--require-universe-preprocess"))
     resolved_lags = _parse_lags(_override(bt_sources, "autocorr_lags", bv("autocorr_lags"), autocorr_lags, "CLI:--autocorr-lags"))
+    resolved_barra = _split_csv(_override(bt_sources, "barra_fields", bv("barra_fields"), barra_fields, "CLI:--barra-fields"))
+    resolved_engine = _override(bt_sources, "engine", bv("engine"), engine, "CLI:--engine")
+    resolved_constraints = _override(bt_sources, "constraints", bv("constraints"), constraints, "CLI:--constraints")
+    resolved_constraints = _as_str_or_none(resolved_constraints)
+    if resolved_constraints and resolved_constraints.strip().startswith("{"):
+        resolved_constraints = json.loads(resolved_constraints)
 
     bt_close = _override(bt_sources, "close_field", bv("close_field") or score_params.close_field, close_field, "CLI:--close-field")
     _ = bv("adj_factor_field")
@@ -614,6 +623,9 @@ def build_factor_run_params_from_spec(
         listed_date_field=_as_str_or_none(listed_date_field_value),
         autocorr_lags=resolved_lags or (1, 5, 20),
         require_universe_preprocess=True if resolved_require_pre is None else bool(resolved_require_pre),
+        barra_fields=resolved_barra or None,
+        engine=str(_as_str_or_none(resolved_engine) or "rqalpha").lower(),
+        constraints=resolved_constraints or None,
     )
 
     runtime_sources: dict[str, str] = {}
@@ -674,6 +686,9 @@ def _add_common_overrides(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--listed-date-field", default=None)
     parser.add_argument("--autocorr-lags", default=None)
     parser.add_argument("--require-universe-preprocess", type=_parse_bool, default=None)
+    parser.add_argument("--barra-fields", default=None, help="Barra/CNE5 风格暴露 matrix 名, 逗号分隔; 覆盖 SPEC.7 barra_fields")
+    parser.add_argument("--engine", default=None, choices=[None, "rqalpha", "lightbacktest"], help="执行引擎: rqalpha (逐单撮合) | lightbacktest (向量化轻量引擎); 覆盖 SPEC.7 engine")
+    parser.add_argument("--constraints", default=None, help="回测约束: optimistic | realistic | strict | JSON dict; 覆盖 SPEC.7 constraints")
 
 
 def params_from_args(args: argparse.Namespace) -> FactorRunParams:
@@ -713,6 +728,9 @@ def params_from_args(args: argparse.Namespace) -> FactorRunParams:
         listed_date_field=args.listed_date_field,
         autocorr_lags=args.autocorr_lags,
         require_universe_preprocess=args.require_universe_preprocess,
+        barra_fields=args.barra_fields,
+        engine=args.engine,
+        constraints=args.constraints,
     )
 
 

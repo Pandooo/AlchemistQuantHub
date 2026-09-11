@@ -305,6 +305,16 @@ def install(staging: Path, cache_dir: Path, dedup: bool = False):
     """
     cache_dir.mkdir(parents=True, exist_ok=True)
 
+    # 远端导出失败时抓的表结构 (_failures/) 随包带回, 供本机改 SQL 用
+    fail_src = next((p for p in staging.rglob("_failures") if p.is_dir()), None)
+    if fail_src:
+        fail_dst = cache_dir / "_failures"
+        if fail_dst.exists():
+            shutil.rmtree(fail_dst)
+        shutil.copytree(fail_src, fail_dst)
+        n_f = len(list(fail_dst.glob("*.json")))
+        print(f"[失败结构] {n_f} 个 → {fail_dst}")
+
     parquet_files = sorted(staging.rglob("*.parquet"))
     if not parquet_files:
         print("ERROR: 未找到 parquet 文件")

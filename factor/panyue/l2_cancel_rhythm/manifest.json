@@ -1,0 +1,26 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "l2_cancel_rhythm",
+  "factor_code": "L2CR_M3_RATIO_N5",
+  "factor_name": "撤单节奏·三倍数秒占比·5日",
+  "path": "factor/panyue/l2_cancel_rhythm",
+  "spec_path": "factor/panyue/l2_cancel_rhythm/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "self_built",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "self_built",
+  "source_report": "无 (基于自有 level2 数据的实证观察)"
+}

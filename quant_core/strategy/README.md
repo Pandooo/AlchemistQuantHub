@@ -123,7 +123,9 @@ plan = HoldingPlan.from_memberships(
     plan_id="example",
 )
 
-runner = HoldingPlanBacktestRunner()
+# engine="rqalpha" (默认, 逐单撮合) 或 "lightbacktest" (quant_core.lightbacktest 向量化轻量引擎,
+# 同一套 state_versions/ 检查点与续算约定; 只执行目标持仓事件流, 不执行 handle_bar 策略)
+runner = HoldingPlanBacktestRunner(engine="rqalpha")
 first = runner.run(
     holding_plan=plan,
     result_dir="/path/to/result",

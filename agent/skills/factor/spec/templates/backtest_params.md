@@ -50,6 +50,9 @@
 | `suspended_field` | `ricequant_cn_eq_stock_quote_1d_suspended` | 同左 | 非默认时必填 | [默认] | 停牌 mask | 数据缺口写 SPEC.5 |
 | `listed_date_field` | `ricequant_cn_cs_basicinfo_listed_date` | 同左 | 非默认时必填 | [默认] | 上市天数 | 数据缺口写 SPEC.5 |
 | `autocorr_lags` | `(1, 5, 20)` | `(1, 5, 20)` | 非默认时必填 | [默认] | 自相关诊断 | 单位为 score 行频 |
+| `engine` | `rqalpha` / `lightbacktest` | `rqalpha` | 非默认时必填 | [假设] | 执行引擎 | `lightbacktest` = `quant_core.lightbacktest` 向量化轻量引擎 (秒级, 复权连续, 约束可选); `rqalpha` = 逐单撮合 |
+| `constraints` | `optimistic` / `realistic` / `strict` / JSON | `optimistic` | 非默认时必填 | [假设] | 交易约束 (两引擎共用) | `realistic` = 派生涨跌停 + 零量停牌 + 5% 成交量 + 2bps 滑点 |
+| `barra_fields` | `mkt_cn_eq_stock_barra_cne5_1d_{beta,...}` | `None` | 需风格归因时必填 | [假设] | Barra CNE5 归因 | 逗号分隔 matrix 名; 不写则 barra_* 产物为空表 |
 | `require_universe_preprocess` | `true` | `true` | 非默认时必填 | [默认] | universe 回测预处理门控 | true 时 universe 需显式声明 winsorize/standardize, 可为 no-op |
 
 ### 7.2.1 截面处理阶段声明 (防重复处理)

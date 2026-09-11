@@ -52,6 +52,9 @@ agent/skills/data/**/.session.json
 # 浏览器驱动型 skill 的运行态: 真实 Chrome profile (含登录 session cookie) + 截图
 agent/skills/data/**/.chrome_profile/
 agent/skills/data/**/screenshots/
+# sec skill 未完成 (只有取数脚本, 缺 SKILL.md, 违反 P9 每 skill 必须有 SKILL.md):
+# 本地保留继续打磨, 补齐后删掉本行再入库
+agent/skills/data/sec/
 
 # 事实源 .data/ — 全量 gitignored (2026-06-10 起 .md 文档退出 git, 治理随数据池走 oss_sync / aqh data pull)
 .data/
@@ -68,21 +71,11 @@ agent/skills/data/**/screenshots/
 *.tmp
 *.bak
 .cache/
-tests/*
-!tests/*.py
-!tests/matrix/
-!tests/matrix/*.py
-!tests/smoke/
-!tests/smoke/*.py
-!tests/quant_core/
-!tests/quant_core/runtime/
-!tests/quant_core/runtime/*.py
-!tests/handoff/
-!tests/handoff/*.py
-!tests/scheduler/
-!tests/scheduler/*.py
-!quant_core/factor/tests/
-!quant_core/factor/tests/*.py
+# 测试脚本不入 git (用户 2026-09-10 裁定): tests/ 只作为本地临时验证目录, 随用随写、
+# 用完即弃, 不随仓库分发也不做版本维护 (见 CLAUDE.md 测试脚本目录纪律)。
+# 模式无中间斜杠 → 匹配任意层级的 tests 目录, 模块子目录 (quant_core/factor/tests 等)
+# 一并覆盖, 与「禁止在模块子目录放测试」同向。
+tests/
 logs
 .qoder
 

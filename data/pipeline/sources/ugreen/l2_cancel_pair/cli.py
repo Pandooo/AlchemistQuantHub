@@ -1,0 +1,240 @@
+"""level2 撤单对管线 CLI。
+
+用法::
+
+    python -m data.pipeline.sources.ugreen.l2_cancel_pair.cli build 20220104
+    python -m data.pipeline.sources.ugreen.l2_cancel_pair.cli build 20220104 --dry-run
+    python -m data.pipeline.sources.ugreen.l2_cancel_pair.cli range 20220104 20221230
+    python -m data.pipeline.sources.ugreen.l2_cancel_pair.cli status
+    python -m data.pipeline.sources.ugreen.l2_cancel_pair.cli verify 20260302 --symbol 000001.SZ
+
+`build` / `range` 会先确认绿联 NAS 在线 (断链时明确失败, 而不是静默读到空目录)。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+import click
+
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+RAW_UGREEN = PROJECT_ROOT / ".data" / "raw" / "ugreen"
+RAW_LEVEL2 = PROJECT_ROOT / ".data" / "raw" / "ugreen_level2"
+
+
+def _ensure_nas() -> None:
+    sys.path.insert(0, str(PROJECT_ROOT / "agent" / "skills" / "data" / "ugreen" / "scripts"))
+    from ugreen_nas import ensure_connected
+
+    ok, msg = ensure_connected()
+    if not ok:
+        raise click.ClickException(f"绿联 NAS 不可用: {msg}")
+
+
+def archive_path(date: str) -> Path:
+    """定位某交易日的 level2 归档 (兼容两套月目录命名)。"""
+    y, m = date[:4], date[4:6]
+    for md in (m, y + m):
+        p = RAW_LEVEL2 / y / md / f"{date}.7z"
+        if p.exists():
+            return p
+    # 错名目录兜底 (如 2026/260202)
+    ydir = RAW_LEVEL2 / y
+    if ydir.is_dir():
+        for sub in ydir.iterdir():
+            p = sub / f"{date}.7z"
+            if p.exists():
+                return p
+    raise click.ClickException(f"未找到 {date} 的 level2 归档 (查过 {RAW_LEVEL2/y})")
+
+
+def trading_days(start: str, end: str) -> list[str]:
+    """归档里 [start, end] 之间实际存在的交易日。"""
+    days: list[str] = []
+    for y in range(int(start[:4]), int(end[:4]) + 1):
+        ydir = RAW_LEVEL2 / str(y)
+        if not ydir.is_dir():
+            continue
+        for sub in sorted(ydir.iterdir()):
+            if not sub.is_dir():
+                continue
+            for f in sorted(sub.glob("*.7z")):
+                d = f.stem
+                if len(d) == 8 and d.isdigit() and start <= d <= end:
+                    days.append(d)
+    return sorted(set(days))
+
+
+@click.group()
+def cli() -> None:
+    """level2 逐笔撤单对加工管线"""
+
+
+@cli.command()
+@click.argument("date")
+@click.option("--workers", default=6, show_default=True, help="解析 worker 进程数")
+@click.option("--local-dir", default=None, help="归档本地暂存目录")
+@click.option("--universe", default="a_share_etf", show_default=True,
+              type=click.Choice(["a_share", "a_share_etf", "all"]))
+@click.option("--dry-run", is_flag=True, help="只算不落盘")
+@click.option("--force", is_flag=True, help="已存在也重算")
+def build(date: str, workers: int, local_dir: str | None, universe: str,
+          dry_run: bool, force: bool) -> None:
+    """加工单个交易日。"""
+    from data.pipeline.sources.ugreen.l2_cancel_pair.daily import build_day
+    from data.pipeline.sources.ugreen.l2_cancel_pair.writer import DATASET_PAIR
+
+    _ensure_nas()
+    out = RAW_UGREEN / DATASET_PAIR / f"{date}.parquet"
+    if out.exists() and not force and not dry_run:
+        click.echo(f"{date} 已存在, 跳过 (--force 可重算)")
+        return
+    ldir = Path(local_dir) if local_dir else (PROJECT_ROOT / ".data" / "tmp" / "l2_archive")
+    qc = build_day(date, archive_path(date), RAW_UGREEN, workers=workers,
+                   universe=universe, dry_run=dry_run, local_dir=ldir)
+    click.echo(json.dumps(qc, ensure_ascii=False, indent=2))
+
+
+@cli.command(name="range")
+@click.argument("start")
+@click.argument("end")
+@click.option("--workers", default=6, show_default=True)
+@click.option("--universe", default="a_share_etf", show_default=True,
+              type=click.Choice(["a_share", "a_share_etf", "all"]))
+@click.option("--force", is_flag=True)
+@click.option("--local-dir", default=None, help="归档本地暂存目录 (默认 .data/tmp/l2_archive)")
+@click.option("--max-consecutive-failures", default=3, show_default=True,
+              help="连续失败达到此数即中止 (掉线时继续跑没有意义)")
+def range_cmd(start: str, end: str, workers: int, universe: str, force: bool,
+              local_dir: str | None, max_consecutive_failures: int) -> None:
+    """按交易日区间批量加工。
+
+    读 NAS 只发生在「把归档顺序拷到本地」这一步 —— 同一时刻只有一条拷贝流,
+    下一天的拷贝与当天的本地计算重叠 (预取)。解析并行全部发生在本地。
+
+    长跑保护: 每天开跑前复检 NAS 在线; 单日失败进汇总而不是只打一行 stderr;
+    连续失败达阈值即中止 (掉线后继续跑只会静默刷完剩余几百天); 结束时有失败则非零退出。
+    """
+    from data.pipeline.sources.ugreen.l2_cancel_pair.daily import Prefetcher, build_day
+    from data.pipeline.sources.ugreen.l2_cancel_pair.writer import DATASET_PAIR, sweep_tmp
+
+    _ensure_nas()
+    swept = sweep_tmp(RAW_UGREEN)
+    if swept:
+        click.echo(f"清理上次残留的 .tmp: {swept} 个")
+
+    ldir = Path(local_dir) if local_dir else (PROJECT_ROOT / ".data" / "tmp" / "l2_archive")
+    days = trading_days(start, end)
+    todo = [d for d in days
+            if force or not (RAW_UGREEN / DATASET_PAIR / f"{d}.parquet").exists()]
+    click.echo(f"区间内交易日 {len(days)}, 待加工 {len(todo)}, 本地暂存 {ldir}")
+    if not todo:
+        return
+
+    run_log = PROJECT_ROOT / "logs" / "runs" / f"l2_cancel_pair_{start}_{end}.jsonl"
+    run_log.parent.mkdir(parents=True, exist_ok=True)
+
+    pf = Prefetcher(ldir)
+    ok, failed, consecutive = [], [], 0
+    t0 = time.time()
+    for i, d in enumerate(todo, 1):
+        try:
+            _ensure_nas()          # 在线时 0.09s; 掉线时立刻暴露, 不再静默跳过
+            src = archive_path(d)
+            local = pf.take(d)
+            if i < len(todo):      # 预取下一天, 与本日计算重叠
+                try:
+                    pf.start(todo[i], archive_path(todo[i]))
+                except Exception:  # noqa: BLE001
+                    pass
+            qc = build_day(d, src, RAW_UGREEN, workers=workers, universe=universe,
+                           local_dir=ldir, local_archive=local)
+            ok.append(d)
+            consecutive = 0
+            warn = ""
+            if qc.get("data_quality_warning"):
+                tags = ",".join(qc["data_quality_warning"])
+                warn = f"  ⚠ {tags}"
+                if "order_stream_gap" in tags:
+                    warn += f" 缺口{qc['cancel_unmatched_ratio']:.2%}"
+                if qc.get("error_symbols"):
+                    warn += f" 错误标的{qc['error_symbols']}"
+            eta = (time.time() - t0) / i * (len(todo) - i)
+            click.echo(f"[{i}/{len(todo)}] {d} 撤单对={qc['cancel_pairs']:,} "
+                       f"标的={qc['symbols']} 拷贝={qc['fetch_s']}s 总={qc['elapsed_s']}s"
+                       f"  ETA {eta/3600:.1f}h{warn}")
+            _append_jsonl(run_log, {"date": d, "status": "ok",
+                                    "cancel_pairs": qc["cancel_pairs"],
+                                    "symbols": qc["symbols"],
+                                    "elapsed_s": qc["elapsed_s"],
+                                    "fetch_s": qc["fetch_s"],
+                                    "warning": qc.get("data_quality_warning")})
+        except Exception as exc:                              # noqa: BLE001
+            failed.append((d, f"{type(exc).__name__}: {exc}"))
+            consecutive += 1
+            click.echo(f"[{i}/{len(todo)}] {d} 失败: {type(exc).__name__}: {exc}", err=True)
+            _append_jsonl(run_log, {"date": d, "status": "failed",
+                                    "error": f"{type(exc).__name__}: {exc}"})
+            if consecutive >= max_consecutive_failures:
+                click.echo(f"\n连续 {consecutive} 天失败, 中止 (剩余 {len(todo)-i} 天未跑)。"
+                           f"\n多半是 NAS 掉线或磁盘写满 —— 修好后重跑同一条命令即可续。", err=True)
+                break
+
+    click.echo(f"\n=== 汇总 === 成功 {len(ok)} / 失败 {len(failed)} / "
+               f"未跑 {len(todo)-len(ok)-len(failed)}  用时 {(time.time()-t0)/3600:.1f}h")
+    if failed:
+        click.echo("失败日期:", err=True)
+        for d, e in failed[:20]:
+            click.echo(f"  {d}  {e}", err=True)
+        click.echo(f"完整记录: {run_log}", err=True)
+        sys.exit(1)
+    click.echo(f"运行记录: {run_log}")
+
+
+def _append_jsonl(path: Path, row: dict) -> None:
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+@cli.command()
+@click.argument("date")
+@click.option("--n", default=40, show_default=True, help="分层抽样标的数")
+@click.option("--universe", default="a_share_etf", show_default=True,
+              type=click.Choice(["a_share", "a_share_etf", "all"]))
+def verify(date: str, n: int, universe: str) -> None:
+    """用十档行情快照校验重建盘口的最优价 (分层抽样)。"""
+    from data.pipeline.sources.ugreen.l2_cancel_pair.verify import (
+        sample_symbols, summarize, verify_symbols)
+
+    _ensure_nas()
+    arc = archive_path(date)
+    syms = sample_symbols(arc, n, universe)
+    click.echo(f"抽样 {len(syms)} 只, 开始校验 …")
+    rows = verify_symbols(arc, date, syms)
+    click.echo(json.dumps(summarize(rows), ensure_ascii=False, indent=2))
+
+
+@cli.command()
+def status() -> None:
+    """已加工日数与水位。"""
+    from data.pipeline.sources.ugreen.l2_cancel_pair.writer import DATASET_DAILY, DATASET_PAIR
+
+    for ds in (DATASET_PAIR, DATASET_DAILY):
+        d = RAW_UGREEN / ds
+        if not d.is_dir():
+            click.echo(f"{ds}: 未建立")
+            continue
+        fs = sorted(f.stem for f in d.glob("*.parquet"))
+        size = sum(f.stat().st_size for f in d.glob("*.parquet"))
+        click.echo(f"{ds}: {len(fs)} 日  {size/1e9:.2f} GB"
+                   + (f"  {fs[0]} ~ {fs[-1]}" if fs else ""))
+
+
+if __name__ == "__main__":
+    cli()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MKT 库通用一键导出脚本（自包含，单文件部署，参考 gild_export.py 架构）。
 
-将此文件复制到 MKT Oracle 库 (10.70.13.71:1521/rsdb) 可达的环境中执行。
+将此文件复制到 MKT Oracle 库可达的环境中执行 (连接信息见 mkt_export_config.json)。
 Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运 → 本地
 `agent/skills/data/mkt/scripts/mkt_import.py` 归档。
 
@@ -47,12 +47,15 @@ import argparse
 import hashlib
 import json
 import re
+import os
 import shutil
 import sys
 import tarfile
+import threading
 import time
 import traceback
 from datetime import datetime
+import pathlib
 from pathlib import Path
 
 import pandas as pd
@@ -63,12 +66,103 @@ import pandas as pd
 ORACLE_CLIENT_DIR = None  # 如需指定 Instant Client: "/path/to/oracle/client"
 
 # MKT 数据库连接 (Oracle 11.x)
-CONN_STR = (
-    "oracle+oracledb://mkt:mkt_gskluuju1113@"
-    "(DESCRIPTION="
-    "(ADDRESS=(PROTOCOL=TCP)(HOST = 10.70.13.71)(PORT = 1521))"
-    "(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME=rsdb)))"
-)
+# 凭据一律外置 —— 2026-09-09 之前这里硬编码着账号密码 + 主机 + 服务名,
+# 而本文件在 git 里。用法与 gild_export.py 一致。
+CONFIG_FILE_NAME = "mkt_export_config.json"   # 与本脚本同目录 / CWD, 模板见 .example
+CONFIG_PATH_ENV = "MKT_EXPORT_CONFIG"         # 显式指定配置文件路径
+DEFAULT_ORACLE_PORT = 1521
+
+_CONN_HINT = f"""MKT Oracle 连接凭据未配置。任选一种 (优先级从高到低):
+
+  1) 命令行直接给完整连接串:
+       python3 mkt_export.py --conn-str 'oracle+oracledb://<user>:<pwd>@(DESCRIPTION=...)' ...
+
+  2) 配置文件 (默认在本脚本同目录或当前目录找 {CONFIG_FILE_NAME}, 或 --config <path>):
+       {{
+         "user": "<用户名>",
+         "password": "<密码>",
+         "host": "<主机 IP>",
+         "port": {DEFAULT_ORACLE_PORT},
+         "service_name": "<服务名>"
+       }}
+     模板见 {CONFIG_FILE_NAME.replace(".json", ".example.json")};
+     该文件已被 AQH .gitignore 排除, 复制到远端后请自行创建 (chmod 600)。
+
+  3) 环境变量:
+       export MKT_ORACLE_USER=<用户名>
+       export MKT_ORACLE_PASSWORD=<密码>
+       export MKT_ORACLE_HOST=<主机 IP>
+       export MKT_ORACLE_SERVICE_NAME=<服务名>
+       export MKT_ORACLE_PORT={DEFAULT_ORACLE_PORT}          # 可选
+       # 或整串: export MKT_ORACLE_CONN_STR='oracle+oracledb://...'
+
+--list / --dry-run 不连库, 无需凭据。"""
+
+
+def _read_json_config(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"聚源导出配置文件不存在: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"配置文件顶层必须是 JSON object: {path}")
+    return data
+
+
+def _discover_config_path(explicit: str | None) -> Path | None:
+    """定位配置文件: --config > 环境变量 > 脚本同目录 > 当前目录。"""
+    if explicit:
+        return Path(explicit).expanduser()
+    if os.environ.get(CONFIG_PATH_ENV):
+        return Path(os.environ[CONFIG_PATH_ENV]).expanduser()
+    for candidate in (Path(__file__).resolve().parent / CONFIG_FILE_NAME,
+                      Path.cwd() / CONFIG_FILE_NAME):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None) -> str:
+    """解析 Oracle 连接串。优先级: --conn-str > 配置文件 > 环境变量。"""
+    if conn_str:
+        return conn_str
+
+    cfg: dict = {}
+    path = _discover_config_path(config_path)
+    if path is not None:
+        cfg = _read_json_config(path)
+        print(f"[配置] 读取 {path}")
+
+    env_map = {
+        "conn_str": "MKT_ORACLE_CONN_STR",
+        "user": "MKT_ORACLE_USER",
+        "password": "MKT_ORACLE_PASSWORD",
+        "host": "MKT_ORACLE_HOST",
+        "port": "MKT_ORACLE_PORT",
+        "service_name": "MKT_ORACLE_SERVICE_NAME",
+    }
+    for key, env_name in env_map.items():
+        if not cfg.get(key) and os.environ.get(env_name):
+            cfg[key] = os.environ[env_name]
+
+    if cfg.get("conn_str"):
+        return str(cfg["conn_str"])
+
+    missing = [k for k in ("user", "password", "host", "service_name")
+               if not str(cfg.get(k) or "").strip()]
+    if missing:
+        print(f"\n[凭据] 缺少字段: {', '.join(missing)}\n", file=sys.stderr)
+        print(_CONN_HINT, file=sys.stderr)
+        sys.exit(1)
+
+    port = int(cfg.get("port") or DEFAULT_ORACLE_PORT)
+    # quote_plus: 用户名/密码含 @ : / 等字符时不会破坏 URL 结构
+    return (
+        f"oracle+oracledb://{quote_plus(str(cfg['user']))}:{quote_plus(str(cfg['password']))}@"
+        "(DESCRIPTION="
+        f"(ADDRESS=(PROTOCOL=TCP)(HOST={cfg['host']})(PORT={port}))"
+        f"(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME={cfg['service_name']})))"
+    )
+
 
 
 YEAR_END = datetime.now().year + 1
@@ -93,6 +187,11 @@ RENAME_COLS = {
 }
 
 
+
+# ★ 按年/按季的日期条件一律用**半开区间**, 不用 SUBSTR(col,1,4)=:year (2026-09-10):
+#   对列套函数会让索引失效, 每个分片都退化成一次全表扫描, DBA 会告警。
+#   这些日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字典序即时间序, 字符串比较照样 sargable。
+#   参数用 'YYYYMMDD' 字符串: y0='20240101' y1='20250101' / q0='20240101' q1='20240401'。
 # =============================================================================
 # SQL 定义 (支持按年/按季度范围)
 # =============================================================================
@@ -122,7 +221,7 @@ SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME,
        INDNAME, IND, PRICE, CAPITALIZATION, YLD, ESTU,
        ISOCURR, INTRA_MONTH_ADDITION, V_ZQDM
 FROM MKT.T_BARRA_CNE5S_LOCALID_RSK
-WHERE SUBSTR(V_DATE, 1, 4) = :year
+WHERE V_DATE >= :y0 AND V_DATE < :y1
 ORDER BY V_DATE, V_ZQDM, ESTU"""
 
 
@@ -137,7 +236,7 @@ SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME,
        INDNAME, IND, PRICE, CAPITALIZATION, YLD, ESTU,
        ISOCURR, INTRA_MONTH_ADDITION, V_ZQDM
 FROM MKT.T_BARRA_CNE5S_LOCALID_RSK
-WHERE SUBSTR(V_DATE, 1, 6) IN (:m1, :m2, :m3)
+WHERE V_DATE >= :q0 AND V_DATE < :q1
 ORDER BY V_DATE, V_ZQDM, ESTU"""
 
 
@@ -146,7 +245,7 @@ def _sql_dret():
     return """
 SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME, RETURN, V_ZQDM
 FROM MKT.T_BARRA_CNE5_LOCALID_DRET
-WHERE SUBSTR(V_DATE, 1, 4) = :year
+WHERE V_DATE >= :y0 AND V_DATE < :y1
 ORDER BY V_DATE, V_ZQDM"""
 
 
@@ -155,7 +254,7 @@ def _sql_dret_quarter():
     return """
 SELECT V_DATE, BARRID, SED_CUS, LOCID, NAME, RETURN, V_ZQDM
 FROM MKT.T_BARRA_CNE5_LOCALID_DRET
-WHERE SUBSTR(V_DATE, 1, 6) IN (:m1, :m2, :m3)
+WHERE V_DATE >= :q0 AND V_DATE < :q1
 ORDER BY V_DATE, V_ZQDM"""
 
 
@@ -182,7 +281,7 @@ def _sql_edbdata():
     return """
 SELECT TRADE_CODE, DT AS TRADE_DATE, N_CLOSE
 FROM MKT.EDBDATA
-WHERE SUBSTR(DT, 1, 4) = :year
+WHERE DT >= :y0 AND DT < :y1
 ORDER BY TRADE_CODE, DT"""
 
 
@@ -191,7 +290,7 @@ def _sql_edbdata_quarter():
     return """
 SELECT TRADE_CODE, DT AS TRADE_DATE, N_CLOSE
 FROM MKT.EDBDATA
-WHERE SUBSTR(DT, 1, 6) IN (:m1, :m2, :m3)
+WHERE DT >= :q0 AND DT < :q1
 ORDER BY TRADE_CODE, DT"""
 
 
@@ -296,14 +395,17 @@ def _post_process(df: pd.DataFrame, dataset_key: str) -> pd.DataFrame:
 
 
 def _make_params(dataset: dict, year: int) -> dict:
+    """按年分片的绑定参数 —— SQL 已改成 sargable 半开区间 `col >= :y0 AND col < :y1`
+    (原 `SUBSTR(V_DATE,1,4) = :year` 对列套函数, 索引失效, 每片扫全表)。
+    V_DATE 是定长零填充 VARCHAR 'YYYYMMDD', 字符串比较即时间序。"""
     scheme = dataset.get("params", "year_substr")
     if scheme == "year_range":
         return {"year_start": f"{year}0101", "year_end": f"{year}1231"}
-    return {"year": str(year)}
+    return {"y0": f"{year}0101", "y1": f"{year + 1}0101"}
 
 
 def _sql_to_incremental(sql: str, lookback_days: int) -> tuple[str, str] | None:
-    """将 SUBSTR(V_DATE, 1, 4) = :year 替换为
+    """将 V_DATE >= :y0 AND V_DATE < :y1 替换为
     REPLACE(V_DATE, '-', '') >= TO_CHAR(SYSDATE - N, 'YYYYMMDD').
 
     REPLACE 兼容 V_DATE 'YYYY-MM-DD' / 'YYYYMMDD' 两种存储格式.
@@ -401,7 +503,11 @@ def _export_one_year_quarterly(engine, key, dataset, out_path: Path) -> int:
     all_dfs = []
     for q in [1, 2, 3, 4]:
         months = QUARTER_MONTHS[q]
-        params_q = {f"m{i+1}": f"{year}{m}" for i, m in enumerate(months)}
+        # 季度条件也从 `SUBSTR(V_DATE,1,6) IN (:m1,:m2,:m3)` 改成半开区间, 同样为了走索引。
+        # 第 4 季度的上界跨年 → 次年 0101。
+        q_start = f"{year}{months[0]}01"
+        q_end = f"{year + 1}0101" if q == 4 else f"{year}{QUARTER_MONTHS[q + 1][0]}01"
+        params_q = {"q0": q_start, "q1": q_end}
         try:
             df_q = pd.read_sql(sql_q, engine, params=params_q)
         except Exception as e:
@@ -537,6 +643,338 @@ def _probe_min_year(engine, sql_template):
     return int(m2.group(1)) if m2 else getattr(v, "year", None)
 
 
+def _extract_tables(sql: str) -> list[str]:
+    """从 SQL 提取涉及的真实表名 (排除子查询别名)。"""
+    out = []
+    for m in re.finditer(r"(?mi)\b(?:FROM|JOIN)\s+([A-Za-z_][\w$]*)", sql):
+        t = m.group(1)
+        if t.upper() in {"SELECT", "DUAL", "TABLE"} or len(t) <= 3:
+            continue
+        if t.islower() and "_" not in t:      # 形如 cf / ksp 的别名
+            continue
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def _err_digest(err) -> dict:
+    """把异常压成"必定含 ORA 码"的摘要。
+
+    2026-09-08 教训: 原来只存 `str(err)[:3000]`, 而 SQLAlchemy 异常串里 `[SQL: ...]`
+    会把整条几千字符的 SQL 塞进中段, 3000 字一刀切后 **ORA 码经常被挤掉**, 导致
+    notes_bs / notes_is 各失败 31 次却一个错误码都拿不回来。改为三层保底:
+      1. ora   — 正则单独抠出所有 ORA-xxxxx 码及其后 200 字说明 (最关键, 绝不丢)
+      2. head  — 异常串前 1500 字 (通常已含首个 ORA 行)
+      3. tail  — 异常串后 800 字 (Oracle 有时把位置信息放在末尾)
+    另存 orig (原始 DBAPI 异常) 与 statement 的 position 提示。
+    """
+    raw = str(err)
+    d = {
+        "ora": [m.group(0)[:260] for m in
+                re.finditer(r"ORA-\d{5}[^\n]{0,200}", raw)][:10],
+        "head": raw[:1500],
+        "tail": raw[-800:] if len(raw) > 2300 else "",
+        "len": len(raw),
+    }
+    orig = getattr(err, "orig", None)
+    if orig is not None:
+        d["orig"] = f"{type(orig).__name__}: {orig}"[:1200]
+    return d
+
+
+def capture_failure(engine, name, sql, err, staging):
+    """记录失败 + **自动抓取涉及表的真实列结构**, 随包搬回本机。
+
+    2026-09-08 用户反馈: 远端失败只打印在屏幕上, 无法带回; 且多数失败是"表不存在"或
+    "列不存在"。故失败时直接查 Oracle 数据字典视图 ALL_TAB_COLUMNS / ALL_TABLES ——
+    任何账号都能查自己有权限的对象, 拿到的就是权威结构, 本机据此改 SQL, 不必再人工抄。
+    """
+    info = {
+        "dataset": name,
+        "error_type": type(err).__name__,
+        "error": _err_digest(err),
+        "sql": sql[:5000],
+        "tables": {},
+    }
+    for tbl in _extract_tables(sql):
+        rec = {}
+        try:
+            with engine.connect() as conn:
+                n = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_TABLES WHERE table_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                nv = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_VIEWS WHERE view_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                rec["exists"] = bool(n or nv)
+                rec["kind"] = "table" if n else ("view" if nv else "缺失")
+                if rec["exists"]:
+                    rows = conn.execute(text(
+                        "SELECT column_name, data_type, data_length, data_precision, "
+                        "data_scale, nullable FROM ALL_TAB_COLUMNS "
+                        "WHERE table_name = UPPER(:t) ORDER BY column_id"), {"t": tbl}).fetchall()
+                    rec["columns"] = [
+                        {"name": r[0], "type": r[1], "length": r[2],
+                         "precision": r[3], "scale": r[4], "nullable": r[5]} for r in rows]
+                    rec["n_columns"] = len(rows)
+        except Exception as e2:  # noqa: BLE001
+            rec["probe_error"] = f"{type(e2).__name__}: {e2}"[:300]
+        info["tables"][tbl] = rec
+
+    _FAILURES.append(info)
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.json").write_text(
+        json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    miss = [t for t, r in info["tables"].items() if not r.get("exists")]
+    print(f"  [已捕获失败结构 → _failures/{name}.json"
+          + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
+
+
+def _tune_fetch(engine, arraysize: int) -> None:
+    """把每次网络往返取回的行数从默认 100 调到 arraysize。
+
+    **这是导出速度的最大杠杆, 不是微调。** python-oracledb 默认 `arraysize=100`,
+    意味着每 100 行就是一次客户端↔Oracle 的网络往返。按库快照:
+      LC_IndexComponentsWeight 2.59 亿行 → 259 万次往返
+      即使单次往返只要 1ms, 光延迟就 43 分钟, 数据本身还没算。
+    调到 5 万后往返降到 5188 次, 同一张表的延迟从 43 分钟压到 5 秒量级。
+
+    prefetchrows 设成 arraysize+1: 让 Oracle 在返回第一批时就预取下一批,
+    省掉每批之间的一次空等。
+    """
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _set_arraysize(conn, cursor, statement, params, context, executemany):  # noqa: ANN001
+        try:
+            cursor.arraysize = arraysize
+            cursor.prefetchrows = arraysize + 1
+        except Exception:  # noqa: BLE001
+            pass          # 非 Oracle 驱动或不支持时静默跳过, 不该因为调优而中断导出
+
+
+def write_failure_log(staging):
+    if not _FAILURES:
+        return
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    lines = [f"# 导出失败汇总 ({len(_FAILURES)} 个)", ""]
+    for f in _FAILURES:
+        lines.append(f"## {f['dataset']}")
+        e = f["error"]
+        if isinstance(e, dict):
+            for code in e.get("ora") or ["(未解析出 ORA 码)"]:
+                lines.append(f"- **{code}**")
+            lines.append(f"- 异常: {f['error_type']} (原文 {e.get('len', 0)} 字)")
+        else:
+            lines.append(f"- 错误: {f['error_type']}: {str(e)[:300]}")
+        for t, r in f["tables"].items():
+            lines.append(f"- {'✓' if r.get('exists') else '❌'} 表 `{t}` "
+                         f"{r.get('kind', '?')}, {r.get('n_columns', '?')} 列")
+        lines.append("")
+    (d / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
+
+
+
+
+_FAILURES: list[dict] = []
+_LOCK = threading.Lock()
+#: Ctrl+C 后置位。分年循环在每年开头检查它主动退出 —— 光靠 KeyboardInterrupt
+#: 不够: 它只送到主线程, 而取数阻塞在 pandas.read_sql 的 C 层。
+_STOP = threading.Event()
+
+
+def _log(msg: str) -> None:
+    with _LOCK:
+        print(msg, flush=True)
+
+
+def _install_sigint():
+    """第一次 Ctrl+C 优雅停, 第二次强杀。"""
+    import signal
+
+    def handler(sig, frame):  # noqa: ANN001, ARG001
+        if _STOP.is_set():
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出", flush=True)
+            os._exit(130)
+        _STOP.set()
+        print("\n[中断] 收到 Ctrl+C —— 当前年份写完就停, 已完成的分片保留 "
+              "(原子写入: .tmp 校验通过才 rename, 不会留半成品)。再按一次立即强退。",
+              flush=True)
+
+    try:
+        signal.signal(signal.SIGINT, handler)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+
+def _db_column_types(engine, table: str) -> dict[str, str]:
+    """问数据库要每列的真实类型 —— 不从数据猜。返回 {列名大写: 'date'|'num'|'str'}。
+
+    2026-09-09 故障: 首个 chunk 里全是 NULL 的列, pyarrow 推成 null 类型, 旧代码
+    一律当数值提升为 float64; 后续 chunk 该列出现真实日期时 cast 直接失败
+    (Unsupported cast from timestamp[us] to double), C_EX_Stock / C_EX_TargetPrice
+    整张表导不出来。
+
+    `SELECT * FROM t WHERE 1=0` 只取元数据不取行, 成本可以忽略。
+    拿不到时返回空 dict, 调用方退回旧的推断逻辑 (不因为取不到类型就中断导出)。
+    """
+    try:
+        with engine.connect() as conn:
+            res = conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
+            desc = res.cursor.description
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for col in desc or []:
+        name, tcode = col[0], col[1]
+        t = str(tcode).upper()
+        if "DATE" in t or "TIMESTAMP" in t:
+            out[name.upper()] = "date"
+        elif "NUMBER" in t or "FLOAT" in t or "BINARY_DOUBLE" in t or "BINARY_FLOAT" in t:
+            out[name.upper()] = "num"
+        else:
+            out[name.upper()] = "str"
+    return out
+
+
+def _coerce_by_db_types(df, dbtypes: dict):
+    """按数据库类型把全 NULL 的列转成正确 dtype, 这样 arrow schema 一次定对。
+
+    只动"整列都是空"的列 —— 有值的列 pandas 已经推对了, 强转反而可能损坏
+    (如把带前导零的代码列转成数值)。
+    """
+    if not dbtypes:
+        return df
+    for c in df.columns:
+        kind = dbtypes.get(str(c).upper())
+        if not kind or not df[c].isna().all():
+            continue
+        if kind == "date":
+            df[c] = pd.to_datetime(df[c], errors="coerce")
+        elif kind == "num":
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        else:
+            df[c] = df[c].astype("string")
+    return df
+
+
+def _save_scan_split(engine, key, dataset, staging, chunksize):
+    """**一次全表扫描**, 边读边按 V_DATE 的年份把行分流到各自的 parquet。
+
+    替代"每年一次查询": mkt 的分年条件是 `SUBSTR(V_DATE,1,4) = :year`, 对列套了函数
+    → 索引失效 → **每个年份分片都是一次全表扫描**。edbdata 自 1952 年起有 70+ 个分片,
+    等于把整张表扫 70 遍。一次扫描分流后只扫 1 遍。
+
+    覆盖度质量门不受影响: `_verify_year_coverage` 读的是落地后的 parquet,
+    与数据怎么查出来无关, 各年份文件写完后照样逐年过门。
+
+    返回 {年份: (相对路径, 行数)}。
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = dataset.get("source_table") or dataset.get("table")
+    ycol = dataset.get("date_col") or "trade_date"   # 规范化后的名字, 见 _post_process
+    sql = f"SELECT * FROM {table}"
+    tmp_suffix = ".__writing__"
+    writers: dict[str, object] = {}
+    paths: dict[str, pathlib.Path] = {}
+    schema = None
+    counts: dict[str, int] = {}
+    dbtypes = _db_column_types(engine, table)
+
+    def _year_of(v):
+        """取年份。_post_process 已把 V_DATE 转成 datetime 并改名 trade_date,
+        所以这里既要认 Timestamp 也要认没转成功时残留的 'YYYYMMDD' 字符串。"""
+        if v is None or (isinstance(v, float) and pd.isna(v)) or pd.isna(v):
+            return f"_null_{ycol.lower()}"
+        if hasattr(v, "year"):
+            return str(v.year)
+        s = str(v)
+        return s[:4] if len(s) >= 4 and s[:4].isdigit() else f"_null_{ycol.lower()}"
+
+    try:
+        for chunk in pd.read_sql(sql, engine, chunksize=chunksize):
+            if _STOP.is_set():
+                raise KeyboardInterrupt("用户中断")
+            # 必须走 _post_process: 它做剔除内部字段 / 列名小写 / v_date→trade_date 重命名。
+            # 不走的话 scan 落地的列名是原始的 V_DATE, 与已有 28 个年份文件 (trade_date)
+            # 对不上, 覆盖度校验会直接报"找不到 trade_date", 下游读取也全断。
+            chunk = _coerce_by_db_types(_post_process(chunk, key), dbtypes)
+            col = next((c for c in chunk.columns if c.upper() == ycol.upper()), None)
+            if col is None:
+                raise KeyError(f"{table} 无日期列 {ycol}; 实际列 {list(chunk.columns)[:10]}")
+            keys = chunk[col].map(_year_of)
+            for k, sub in chunk.groupby(keys, sort=False):
+                tb = pa.Table.from_pandas(sub, preserve_index=False)
+                if schema is None:
+                    schema = pa.schema(
+                        [pa.field(f.name, pa.float64(), nullable=True)
+                         if pa.types.is_null(f.type) else f for f in tb.schema],
+                        metadata=tb.schema.metadata)
+                tb = tb.cast(schema)
+                if k not in writers:
+                    rel = dataset["path"].format(year=k) + ".parquet"
+                    out = staging / rel
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    paths[k] = out
+                    writers[k] = pq.ParquetWriter(
+                        str(out) + tmp_suffix, schema, compression="zstd")
+                    counts[k] = 0
+                writers[k].write_table(tb)
+                counts[k] += len(sub)
+    finally:
+        for w in writers.values():
+            w.close()
+
+    # 全部写完才改名 —— 中断留下的是 .__writing__, 不会被当成完成品
+    out: dict[str, tuple] = {}
+    for k, n in counts.items():
+        tmp = pathlib.Path(str(paths[k]) + tmp_suffix)
+        tmp.replace(paths[k])
+        out[k] = (str(paths[k].relative_to(staging)), n)
+    return out
+
+
+def export_scan(engine, key, dataset, staging, dry_run=False):
+    """scan 模式导一个数据集, 写完逐年过覆盖度门。返回 (results, failed_coverage)。"""
+    if dry_run:
+        print(f"  [DRY-RUN] 一次全表扫描: SELECT * FROM "
+              f"{dataset.get('source_table') or dataset.get('table')}")
+        return [(dataset["path"].format(year="YYYY") + ".parquet", 0)], []
+
+    cs = dataset.get("chunksize") or 200000
+    min_days = dataset.get("min_days_per_year", 200)
+    min_span = dataset.get("min_month_span", 10)
+    t0 = time.time()
+    got = _save_scan_split(engine, key, dataset, staging, cs)
+    n = sum(v[1] for v in got.values())
+    print(f"  [一次扫描] {n:,} 行 → {len(got)} 个年份片 ({time.time()-t0:.0f}s)")
+
+    results, failed = [], []
+    for k, (rel, rows) in sorted(got.items()):
+        results.append((rel, rows))
+        if not k.isdigit():
+            continue                       # NULL 日期片不参与年度覆盖度校验
+        ok, msg = _verify_year_coverage(staging / rel, int(k), min_days, min_span)
+        if not ok:
+            failed.append((int(k), msg))
+            print(f"    ✗ {k} 覆盖度未过: {msg}")
+    return results, failed
+
+
+
+def export_scan_shim(engine, key, dataset, staging, year_end, dry_run=False,
+                     quarterly=True, force_years=None, skip_existing=False):
+    """把 export_scan 套成 export_by_year 的签名 —— scan 不需要 year_end/quarterly/
+    force_years (一次扫全表, 年份由数据决定), 但主循环按老签名调用。"""
+    return export_scan(engine, key, dataset, staging, dry_run=dry_run)
+
+
 def export_by_year(engine, key, dataset, staging, year_end,
                    dry_run=False, quarterly=True, force_years=None, skip_existing=False):
     """按年导出 (默认按季度分块).
@@ -667,7 +1105,7 @@ def export_by_year(engine, key, dataset, staging, year_end,
 def create_manifest(staging, file_results, targets, incremental=False, lookback_days=None):
     manifest = {
         "export_time": datetime.now().isoformat(),
-        "source": "MKT Oracle (10.70.13.71:1521/rsdb)",
+        "source": "MKT Oracle",
         "incremental": incremental,
         "lookback_days": lookback_days if incremental else None,
         "incr_meta": dict(_INCR_META) if incremental else {},
@@ -741,10 +1179,18 @@ def package_and_split(staging, output, max_bytes):
 def main():
     parser = argparse.ArgumentParser(description="MKT 库通用一键导出")
     parser.add_argument("--list", action="store_true", help="列出可用数据集")
+    parser.add_argument("--arraysize", type=int, default=50000,
+                        help="每次网络往返取回行数 (oracledb 原生默认才 100)")
+    parser.add_argument("--conn-str", help="连接串 (最高优先级)")
+    parser.add_argument("--config", help=f"凭据配置文件 (默认找 {CONFIG_FILE_NAME})")
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集（用 --list 查看）")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
     parser.add_argument("--year-end", type=int, default=YEAR_END)
+    parser.add_argument("--scan", action="store_true",
+                        help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 (2026-09-10)。仅在 probe_index.py 确认该表日期列无索引 (按年分片同样是全表扫描, 且要扫 N 次) 时才值得开。。默认一次全表扫描内部按年分流 —— "
+                             "SUBSTR(V_DATE,1,4)=:year 对列套函数索引失效, edbdata 70+ 个分片"
+                             "就是把整张表扫 70 遍")
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL 不连库")
     parser.add_argument("--quarterly", action="store_true", default=True,
                         help="按季度分块查询 (默认启用, 降低单次失败影响)")
@@ -806,7 +1252,9 @@ def main():
             oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
         else:
             oracledb.init_oracle_client()
-        engine = create_engine(CONN_STR, pool_size=1)
+        engine = create_engine(resolve_conn_str(args.conn_str, args.config),
+                               pool_size=1)
+        _tune_fetch(engine, args.arraysize)
         with engine.connect() as conn:
             conn.execute(text("SELECT 1 FROM DUAL"))
         print("[Oracle] 已连接 MKT")
@@ -817,7 +1265,11 @@ def main():
     all_results = []
     all_failed_coverage = []
     failed = []
+    _install_sigint()
     for key in targets:
+        if _STOP.is_set():
+            print("[中断] 跳过剩余数据集")
+            break
         ds = DATASETS[key]
         print(f"\n{'─'*50}")
         print(f"[{key}] {ds['desc']}")
@@ -831,7 +1283,8 @@ def main():
                     engine, key, ds, STAGING_DIR, args.incremental, args.dry_run
                 )
             elif ds["type"] == "by_year":
-                results, failed_coverage = export_by_year(
+                results, failed_coverage = (
+                    export_scan_shim if args.scan else export_by_year)(
                     engine, key, ds, STAGING_DIR,
                     args.year_end, args.dry_run,
                     quarterly=args.quarterly,

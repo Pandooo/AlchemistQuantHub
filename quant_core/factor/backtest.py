@@ -230,6 +230,26 @@ class FactorScoreBacktestParams:
     write_processed_score: bool = _param(
         True, "是否落盘 processed_score.parquet；批量 no-png 分析可关闭以避免重复保存大面板。"
     )
+    engine: str = _param(
+        "rqalpha",
+        "执行引擎: rqalpha (RQAlpha 逐单撮合, 默认) | lightbacktest (quant_core.lightbacktest 向量化轻量引擎, "
+        "同一份行情面板同时驱动全部分组/多空腿/基准, 秒级)。评分侧 (预处理/分组/信号日程) 两者完全共用。",
+    )
+    constraints: str | dict[str, Any] | None = _param(
+        None,
+        "回测交易约束 (两个引擎共用): None/optimistic (涨跌停/停牌/成交量全关, 历史默认) | realistic "
+        "(派生涨跌停 + 零量停牌 + 单日 5% 成交量 + 2bps 滑点) | dict (BacktestConstraints.to_dict 形态)。",
+    )
+    market_fields: dict[str, str] | None = _param(
+        None,
+        "lightbacktest 行情字段覆盖 {close/adj_factor/open/volume/prev_close/limit_up/limit_down/suspended: matrix 名}; "
+        "None 用米筐日线默认 (quant_core.lightbacktest.panels.DEFAULT_MARKET_FIELDS)。",
+    )
+    lightbacktest_options: dict[str, Any] | None = _param(
+        None,
+        "lightbacktest 执行细节覆盖 (LightBacktestConfig 字段子集: corporate_actions/delist_liquidate/lot_rule/"
+        "cash_shortfall_policy/price_type 等); 仅 engine=lightbacktest 时生效。",
+    )
 
     def normalized_rebalance_periods(self) -> tuple[int, ...]:
         mode = str(self.rebalance_mode)
@@ -261,6 +281,15 @@ class FactorScoreBacktestParams:
     def validate(self) -> None:
         if self.rebalance_mode not in ("month_end", "week_end", "fixed_interval"):
             raise ValueError("rebalance_mode must be 'month_end', 'week_end', or 'fixed_interval'")
+        if self.normalized_engine() not in ("rqalpha", "lightbacktest"):
+            raise ValueError("engine must be 'rqalpha' or 'lightbacktest'")
+        self.normalized_constraints()
+        if self.lightbacktest_options:
+            from quant_core.lightbacktest.engine import LightBacktestConfig
+
+            unknown = set(self.lightbacktest_options) - set(LightBacktestConfig.__dataclass_fields__)
+            if unknown:
+                raise ValueError(f"lightbacktest_options 含未知字段: {sorted(unknown)}")
         self.normalized_rebalance_periods()
         self.normalized_long_methods()
         self.normalized_label_windows()
@@ -321,7 +350,24 @@ class FactorScoreBacktestParams:
             "output_items": list(normalize_score_backtest_output_items(self.output_items)),
             "require_universe_preprocess": bool(self.require_universe_preprocess),
             "write_processed_score": bool(self.write_processed_score),
+            "engine": self.normalized_engine(),
+            "constraints": self.normalized_constraints(),
+            "market_fields": dict(self.market_fields) if self.market_fields else None,
+            "lightbacktest_options": dict(self.lightbacktest_options) if self.lightbacktest_options else None,
         }
+
+    def normalized_engine(self) -> str:
+        return str(self.engine or "rqalpha").strip().lower()
+
+    def normalized_constraints(self) -> dict[str, Any] | None:
+        """约束声明 → 可序列化 dict; None 与 'optimistic' (全关) 都折叠为 None (历史默认),
+        使 params.json 表述与显式等权基准 single-flight 去重对语义相同的声明一致。"""
+        from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
+
+        resolved = BacktestConstraints.resolve(self.constraints)
+        if resolved is None or resolved.is_all_off():
+            return None
+        return resolved.to_dict()
 
 
 @dataclass
@@ -770,23 +816,56 @@ def run_score_backtest(
     if needs_price:
         if close is None:
             raise ValueError("selected score backtest outputs require close data")
-        from quant_core.factor.rqalpha_group_backtest import run_factor_group_backtests
+        from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
 
-        combined = run_factor_group_backtests(
-            processed_score,
-            params=params,
-            tradeable=tradeable_for_eval,
-            target_universe=target_universe,
-            benchmark_close=benchmark_close,
-            trade_dates=schedule_trade_dates,
-            matrix_root=matrix_root,
-            matrix_preload=matrix_preload,
-            max_workers=max_workers,
-            executor=executor,
-            equal_weight_cache=equal_weight_cache,
-            use_running_total_optimization=use_running_total_optimization,
-        )
+        resolved_constraints = BacktestConstraints.resolve(params.constraints)
+        if resolved_constraints is not None and resolved_constraints.is_all_off():
+            resolved_constraints = None  # 与历史默认同语义, 保持 RQAlpha 单飞 key / params.json 一致
+        if params.normalized_engine() == "lightbacktest":
+            from quant_core.lightbacktest.engine import LightBacktestConfig
+            from quant_core.lightbacktest.factor_groups import (
+                DEFAULT_INITIAL_CASH,
+                run_factor_group_backtests_light,
+            )
+
+            light_cfg = LightBacktestConfig.from_constraints(
+                resolved_constraints,
+                initial_cash=DEFAULT_INITIAL_CASH,
+                **dict(params.lightbacktest_options or {}),
+            )
+            combined = run_factor_group_backtests_light(
+                processed_score,
+                params=params,
+                tradeable=tradeable_for_eval,
+                target_universe=target_universe,
+                benchmark_close=benchmark_close,
+                trade_dates=schedule_trade_dates,
+                constraints=resolved_constraints,
+                engine_config=light_cfg,
+                market_fields=params.market_fields,
+                data_loader=data_loader,
+                matrix_root=matrix_root,
+            )
+        else:
+            from quant_core.factor.rqalpha_group_backtest import run_factor_group_backtests
+
+            combined = run_factor_group_backtests(
+                processed_score,
+                params=params,
+                tradeable=tradeable_for_eval,
+                target_universe=target_universe,
+                benchmark_close=benchmark_close,
+                trade_dates=schedule_trade_dates,
+                matrix_root=matrix_root,
+                matrix_preload=matrix_preload,
+                max_workers=max_workers,
+                executor=executor,
+                equal_weight_cache=equal_weight_cache,
+                use_running_total_optimization=use_running_total_optimization,
+                constraints=resolved_constraints,
+            )
         warnings.extend(combined["warnings"])
+        warnings.append(f"execution engine: {combined.get('engine', params.normalized_engine())}")
         ic_series = _compute_ic_frame(
             processed_score,
             close,

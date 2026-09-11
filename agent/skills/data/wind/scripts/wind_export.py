@@ -36,12 +36,16 @@ import argparse
 import hashlib
 import json
 import re
+import os
 import shutil
 import sys
 import tarfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import traceback
 from datetime import datetime
+import pathlib
 from pathlib import Path
 
 import pandas as pd
@@ -53,10 +57,102 @@ import pandas as pd
 ORACLE_CLIENT_DIR = None  # 如需指定: "/path/to/oracle/client"
 
 # Wind 数据库连接 (Oracle 11.x)
-CONN_STR = ("oracle+oracledb://wind:wind@"
-            "(DESCRIPTION ="
-            "(ADDRESS = (PROTOCOL = TCP)(HOST = 10.70.36.17)(PORT = 1521))"
-            "(CONNECT_DATA =(SERVER = DEDICATED)(SERVICE_NAME = windadg)))")
+# 凭据一律外置 —— 2026-09-09 之前这里硬编码着账号密码, 而本文件在 git 里。
+# ⚠ git 历史里仍有旧的明文凭据, 需单独轮换, 改这个文件删不掉历史。
+CONFIG_FILE_NAME = "wind_export_config.json"   # 与本脚本同目录 / CWD, 模板见 .example
+CONFIG_PATH_ENV = "WIND_EXPORT_CONFIG"         # 显式指定配置文件路径
+DEFAULT_ORACLE_PORT = 1521
+
+_CONN_HINT = f"""Wind Oracle 连接凭据未配置。任选一种 (优先级从高到低):
+
+  1) 命令行直接给完整连接串:
+       python3 wind_export.py --conn-str 'oracle+oracledb://<user>:<pwd>@(DESCRIPTION=...)' ...
+
+  2) 配置文件 (默认在本脚本同目录或当前目录找 {CONFIG_FILE_NAME}, 或 --config <path>):
+       {{
+         "user": "<用户名>",
+         "password": "<密码>",
+         "host": "<主机 IP>",
+         "port": {DEFAULT_ORACLE_PORT},
+         "service_name": "<服务名>"
+       }}
+     模板见 {CONFIG_FILE_NAME.replace(".json", ".example.json")};
+     该文件已被 AQH .gitignore 排除, 复制到远端后请自行创建 (chmod 600)。
+
+  3) 环境变量:
+       export WIND_ORACLE_USER=<用户名>
+       export WIND_ORACLE_PASSWORD=<密码>
+       export WIND_ORACLE_HOST=<主机 IP>
+       export WIND_ORACLE_SERVICE_NAME=<服务名>
+       export WIND_ORACLE_PORT={DEFAULT_ORACLE_PORT}          # 可选
+       # 或整串: export WIND_ORACLE_CONN_STR='oracle+oracledb://...'
+
+--list / --dry-run 不连库, 无需凭据。"""
+
+
+def _read_json_config(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"聚源导出配置文件不存在: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"配置文件顶层必须是 JSON object: {path}")
+    return data
+
+
+def _discover_config_path(explicit: str | None) -> Path | None:
+    """定位配置文件: --config > 环境变量 > 脚本同目录 > 当前目录。"""
+    if explicit:
+        return Path(explicit).expanduser()
+    if os.environ.get(CONFIG_PATH_ENV):
+        return Path(os.environ[CONFIG_PATH_ENV]).expanduser()
+    for candidate in (Path(__file__).resolve().parent / CONFIG_FILE_NAME,
+                      Path.cwd() / CONFIG_FILE_NAME):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None) -> str:
+    """解析 Oracle 连接串。优先级: --conn-str > 配置文件 > 环境变量。"""
+    if conn_str:
+        return conn_str
+
+    cfg: dict = {}
+    path = _discover_config_path(config_path)
+    if path is not None:
+        cfg = _read_json_config(path)
+        print(f"[配置] 读取 {path}")
+
+    env_map = {
+        "conn_str": "WIND_ORACLE_CONN_STR",
+        "user": "WIND_ORACLE_USER",
+        "password": "WIND_ORACLE_PASSWORD",
+        "host": "WIND_ORACLE_HOST",
+        "port": "WIND_ORACLE_PORT",
+        "service_name": "WIND_ORACLE_SERVICE_NAME",
+    }
+    for key, env_name in env_map.items():
+        if not cfg.get(key) and os.environ.get(env_name):
+            cfg[key] = os.environ[env_name]
+
+    if cfg.get("conn_str"):
+        return str(cfg["conn_str"])
+
+    missing = [k for k in ("user", "password", "host", "service_name")
+               if not str(cfg.get(k) or "").strip()]
+    if missing:
+        print(f"\n[凭据] 缺少字段: {', '.join(missing)}\n", file=sys.stderr)
+        print(_CONN_HINT, file=sys.stderr)
+        sys.exit(1)
+
+    port = int(cfg.get("port") or DEFAULT_ORACLE_PORT)
+    # quote_plus: 用户名/密码含 @ : / 等字符时不会破坏 URL 结构
+    return (
+        f"oracle+oracledb://{quote_plus(str(cfg['user']))}:{quote_plus(str(cfg['password']))}@"
+        "(DESCRIPTION="
+        f"(ADDRESS=(PROTOCOL=TCP)(HOST={cfg['host']})(PORT={port}))"
+        f"(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME={cfg['service_name']})))"
+    )
 
 
 # 年份范围 (时序数据按年导出)
@@ -89,6 +185,11 @@ def _convert_dates(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+
+# ★ 按年/按季的日期条件一律用**半开区间**, 不用 SUBSTR(col,1,4)=:year (2026-09-10):
+#   对列套函数会让索引失效, 每个分片都退化成一次全表扫描, DBA 会告警。
+#   这些日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字典序即时间序, 字符串比较照样 sargable。
+#   参数用 'YYYYMMDD' 字符串: y0='20240101' y1='20250101' / q0='20240101' q1='20240401'。
 # =============================================================================
 # SQL 定义
 # =============================================================================
@@ -120,28 +221,28 @@ ORDER BY S_INFO_WINDCODE, TRADE_DT"""
 def _sql_bs():
     return """
 SELECT * FROM AShareBalanceSheet
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
 
 
 def _sql_is():
     return """
 SELECT * FROM AShareIncome
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
 
 
 def _sql_cf():
     return """
 SELECT * FROM AShareCashFlow
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
 
 
 def _sql_fin_indicator():
     return """
 SELECT * FROM AShareFinancialIndicator
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
 
 
@@ -163,7 +264,7 @@ def _sql_fin_derivative():
     """
     return """
 SELECT * FROM AShareFinancialderivative
-WHERE SUBSTR(ENDDATE, 1, 4) = :year
+WHERE ENDDATE >= :y0 AND ENDDATE < :y1
 ORDER BY S_INFO_COMPCODE, ENDDATE, STATEMENT_TYPE, REPORT_TYPE"""
 
 
@@ -195,7 +296,7 @@ ORDER BY S_INFO_WINDCODE, ENTRY_DT"""
 def _sql_consensus():
     return """
 SELECT * FROM AShareConsensusData
-WHERE SUBSTR(EST_DT, 1, 4) = :year
+WHERE EST_DT >= :y0 AND EST_DT < :y1
 ORDER BY S_INFO_WINDCODE, EST_DT, EST_REPORT_DT"""
 
 
@@ -208,21 +309,21 @@ def _sql_consensus_rolling():
     """
     return """
 SELECT * FROM AShareConsensusRollingData
-WHERE SUBSTR(EST_DT, 1, 4) = :year
+WHERE EST_DT >= :y0 AND EST_DT < :y1
 ORDER BY S_INFO_WINDCODE, EST_DT, ROLLING_TYPE"""
 
 
 def _sql_profit_express():
     return """
 SELECT * FROM AShareProfitExpress
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
 
 
 def _sql_profit_notice():
     return """
 SELECT * FROM AShareProfitNotice
-WHERE SUBSTR(S_PROFITNOTICE_PERIOD, 1, 4) = :year
+WHERE S_PROFITNOTICE_PERIOD >= :y0 AND S_PROFITNOTICE_PERIOD < :y1
 ORDER BY S_INFO_WINDCODE, S_PROFITNOTICE_DATE, S_PROFITNOTICE_PERIOD"""
 
 
@@ -330,7 +431,7 @@ def _sql_hk_bs():
     """
     return """
 SELECT * FROM HKGSDBalanceSheet
-WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
 ORDER BY S_INFO_COMPCODE, REPORT_PERIOD, REPORT_TYPE, STATEMENT_TYPE"""
 
 
@@ -342,7 +443,7 @@ def _sql_hk_is():
     """
     return """
 SELECT * FROM HKGSDIncome
-WHERE SUBSTR(END_DT, 1, 4) = :year
+WHERE END_DT >= :y0 AND END_DT < :y1
 ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
 
 
@@ -354,7 +455,7 @@ def _sql_hk_cf():
     """
     return """
 SELECT * FROM HKGSDCashFlow
-WHERE SUBSTR(END_DT, 1, 4) = :year
+WHERE END_DT >= :y0 AND END_DT < :y1
 ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
 
 
@@ -374,14 +475,14 @@ ORDER BY F_INFO_WINDCODE, PRICE_DATE"""
 def _sql_fund_stock_portfolio():
     return """
 SELECT * FROM ChinaMutualFundStockPortfolio
-WHERE SUBSTR(F_PRT_ENDDATE, 1, 4) = :year
+WHERE F_PRT_ENDDATE >= :y0 AND F_PRT_ENDDATE < :y1
 ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE, S_INFO_STOCKWINDCODE"""
 
 
 def _sql_fund_asset_portfolio():
     return """
 SELECT * FROM ChinaMutualFundAssetPortfolio
-WHERE SUBSTR(F_PRT_ENDDATE, 1, 4) = :year
+WHERE F_PRT_ENDDATE >= :y0 AND F_PRT_ENDDATE < :y1
 ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE"""
 
 
@@ -1001,16 +1102,22 @@ def _post_process(df: pd.DataFrame, preserve_cols: set[str] | None = None) -> pd
 
 
 def _make_params(dataset: dict, year: int) -> dict:
-    """根据数据集的参数方案生成 SQL 参数。"""
+    """按年分片的绑定参数。
+
+    2026-09-10: SQL 从 `SUBSTR(col,1,4) = :year` 改成 sargable 的半开区间
+    `col >= :y0 AND col < :y1` (对列套函数会让索引失效, 每片都退化成全表扫描),
+    参数必须跟着改, 否则绑定变量对不上直接报错。
+    日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字符串比较即时间序。
+    """
     scheme = dataset.get("params", "year_substr")
     if scheme == "year_range":
+        # 这一支本来就是范围条件 (>= :year_start AND <= :year_end), 保持原样
         return {"year_start": f"{year}0101", "year_end": f"{year}1231"}
-    else:
-        return {"year": str(year)}
+    return {"y0": f"{year}0101", "y1": f"{year + 1}0101"}
 
 
 def _sql_to_incremental_by_pub_date(sql: str, pub_col: str, lookback_days: int) -> tuple[str, str] | None:
-    """将 year_substr SQL (WHERE SUBSTR(date_col, 1, 4) = :year ...) 替换为
+    """将 year_substr SQL (WHERE date_col >= :y0 AND date_col < :y1 ...) 替换为
     披露日过滤 (WHERE pub_col >= TO_CHAR(SYSDATE - N, 'YYYYMMDD'))。
 
     财报增量必须按公告日(ANN_DT/S_PROFITNOTICE_DATE)而非报告期, 否则错过跨年披露。
@@ -1089,6 +1196,381 @@ def export_snapshot(engine, name, dataset, staging, dry_run=False):
     size_mb = out_path.stat().st_size / 1024 / 1024
     print(f"  -> {rel_path} ({size_mb:.1f} MB)")
     return [(rel_path, rows)]
+
+
+def _extract_tables(sql: str) -> list[str]:
+    """从 SQL 提取涉及的真实表名 (排除子查询别名)。"""
+    out = []
+    for m in re.finditer(r"(?mi)\b(?:FROM|JOIN)\s+([A-Za-z_][\w$]*)", sql):
+        t = m.group(1)
+        if t.upper() in {"SELECT", "DUAL", "TABLE"} or len(t) <= 3:
+            continue
+        if t.islower() and "_" not in t:      # 形如 cf / ksp 的别名
+            continue
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def _err_digest(err) -> dict:
+    """把异常压成"必定含 ORA 码"的摘要。
+
+    2026-09-08 教训: 原来只存 `str(err)[:3000]`, 而 SQLAlchemy 异常串里 `[SQL: ...]`
+    会把整条几千字符的 SQL 塞进中段, 3000 字一刀切后 **ORA 码经常被挤掉**, 导致
+    notes_bs / notes_is 各失败 31 次却一个错误码都拿不回来。改为三层保底:
+      1. ora   — 正则单独抠出所有 ORA-xxxxx 码及其后 200 字说明 (最关键, 绝不丢)
+      2. head  — 异常串前 1500 字 (通常已含首个 ORA 行)
+      3. tail  — 异常串后 800 字 (Oracle 有时把位置信息放在末尾)
+    另存 orig (原始 DBAPI 异常) 与 statement 的 position 提示。
+    """
+    raw = str(err)
+    d = {
+        "ora": [m.group(0)[:260] for m in
+                re.finditer(r"ORA-\d{5}[^\n]{0,200}", raw)][:10],
+        "head": raw[:1500],
+        "tail": raw[-800:] if len(raw) > 2300 else "",
+        "len": len(raw),
+    }
+    orig = getattr(err, "orig", None)
+    if orig is not None:
+        d["orig"] = f"{type(orig).__name__}: {orig}"[:1200]
+    return d
+
+
+def capture_failure(engine, name, sql, err, staging):
+    """记录失败 + **自动抓取涉及表的真实列结构**, 随包搬回本机。
+
+    2026-09-08 用户反馈: 远端失败只打印在屏幕上, 无法带回; 且多数失败是"表不存在"或
+    "列不存在"。故失败时直接查 Oracle 数据字典视图 ALL_TAB_COLUMNS / ALL_TABLES ——
+    任何账号都能查自己有权限的对象, 拿到的就是权威结构, 本机据此改 SQL, 不必再人工抄。
+    """
+    info = {
+        "dataset": name,
+        "error_type": type(err).__name__,
+        "error": _err_digest(err),
+        "sql": sql[:5000],
+        "tables": {},
+    }
+    for tbl in _extract_tables(sql):
+        rec = {}
+        try:
+            with engine.connect() as conn:
+                n = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_TABLES WHERE table_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                nv = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_VIEWS WHERE view_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                rec["exists"] = bool(n or nv)
+                rec["kind"] = "table" if n else ("view" if nv else "缺失")
+                if rec["exists"]:
+                    rows = conn.execute(text(
+                        "SELECT column_name, data_type, data_length, data_precision, "
+                        "data_scale, nullable FROM ALL_TAB_COLUMNS "
+                        "WHERE table_name = UPPER(:t) ORDER BY column_id"), {"t": tbl}).fetchall()
+                    rec["columns"] = [
+                        {"name": r[0], "type": r[1], "length": r[2],
+                         "precision": r[3], "scale": r[4], "nullable": r[5]} for r in rows]
+                    rec["n_columns"] = len(rows)
+        except Exception as e2:  # noqa: BLE001
+            rec["probe_error"] = f"{type(e2).__name__}: {e2}"[:300]
+        info["tables"][tbl] = rec
+
+    _FAILURES.append(info)
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.json").write_text(
+        json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    miss = [t for t, r in info["tables"].items() if not r.get("exists")]
+    print(f"  [已捕获失败结构 → _failures/{name}.json"
+          + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
+
+
+def _tune_fetch(engine, arraysize: int) -> None:
+    """把每次网络往返取回的行数从默认 100 调到 arraysize。
+
+    **这是导出速度的最大杠杆, 不是微调。** python-oracledb 默认 `arraysize=100`,
+    意味着每 100 行就是一次客户端↔Oracle 的网络往返。按库快照:
+      LC_IndexComponentsWeight 2.59 亿行 → 259 万次往返
+      即使单次往返只要 1ms, 光延迟就 43 分钟, 数据本身还没算。
+    调到 5 万后往返降到 5188 次, 同一张表的延迟从 43 分钟压到 5 秒量级。
+
+    prefetchrows 设成 arraysize+1: 让 Oracle 在返回第一批时就预取下一批,
+    省掉每批之间的一次空等。
+    """
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _set_arraysize(conn, cursor, statement, params, context, executemany):  # noqa: ANN001
+        try:
+            cursor.arraysize = arraysize
+            cursor.prefetchrows = arraysize + 1
+        except Exception:  # noqa: BLE001
+            pass          # 非 Oracle 驱动或不支持时静默跳过, 不该因为调优而中断导出
+
+
+def write_failure_log(staging):
+    if not _FAILURES:
+        return
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    lines = [f"# 导出失败汇总 ({len(_FAILURES)} 个)", ""]
+    for f in _FAILURES:
+        lines.append(f"## {f['dataset']}")
+        e = f["error"]
+        if isinstance(e, dict):
+            for code in e.get("ora") or ["(未解析出 ORA 码)"]:
+                lines.append(f"- **{code}**")
+            lines.append(f"- 异常: {f['error_type']} (原文 {e.get('len', 0)} 字)")
+        else:
+            lines.append(f"- 错误: {f['error_type']}: {str(e)[:300]}")
+        for t, r in f["tables"].items():
+            lines.append(f"- {'✓' if r.get('exists') else '❌'} 表 `{t}` "
+                         f"{r.get('kind', '?')}, {r.get('n_columns', '?')} 列")
+        lines.append("")
+    (d / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
+
+
+
+_FAILURES: list[dict] = []
+#: scan 模式完成标记 —— --resume 判断"这个数据集导完了没"的唯一依据。
+#: 不能用"目录里有 parquet"代替: 那可能是导到一半的残留, 认它就会静默跳过缺失年份。
+SCAN_DONE = "_scan_done.json"
+_LOCK = threading.Lock()
+#: Ctrl+C 后置位。worker 在任务与 chunk 边界主动退出 —— 光靠 KeyboardInterrupt 不够:
+#: 它只送到主线程, worker 阻塞在 pandas.read_sql 的 C 层。
+_STOP = threading.Event()
+
+
+def _log(msg: str) -> None:
+    with _LOCK:
+        print(msg, flush=True)
+
+
+def _install_sigint():
+    """第一次 Ctrl+C 优雅停, 第二次强杀。"""
+    import signal
+
+    def handler(sig, frame):  # noqa: ANN001, ARG001
+        if _STOP.is_set():
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出", flush=True)
+            os._exit(130)
+        _STOP.set()
+        print("\n[中断] 收到 Ctrl+C —— 正在跑的分片会在下一个 chunk 边界停下, "
+              "已完成的保留。再按一次立即强退。", flush=True)
+
+    try:
+        signal.signal(signal.SIGINT, handler)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+#: 各 by_year 数据集的日期列 —— 一次扫描分流时按它取年份。
+#: ★ wind 的日期是**字符串** (TRADE_DT/REPORT_PERIOD 都是 VARCHAR8 '20240101'),
+#:   取年份直接切前 4 位, 不要走 pd.to_datetime (格式杂且慢)。
+DATE_COL = {
+    "eod_prices": "TRADE_DT",
+    "bs": "REPORT_PERIOD",
+    "is": "REPORT_PERIOD",
+    "cf": "REPORT_PERIOD",
+    "fin_indicator": "REPORT_PERIOD",
+    "eod_derivative": "TRADE_DT",
+    "fin_derivative": "ENDDATE",
+    "consensus": "EST_DT",
+    "consensus_rolling": "EST_DT",
+    "profit_express": "REPORT_PERIOD",
+    "profit_notice": "S_PROFITNOTICE_PERIOD",
+    "index_eod": "TRADE_DT",
+    "index_valuation": "TRADE_DT",
+    "index_wind_industries_eod": "TRADE_DT",
+    "hk_bs": "REPORT_PERIOD",
+    "hk_is": "END_DT",
+    "hk_cf": "END_DT",
+    "fund_nav": "PRICE_DATE",
+    "fund_stock_portfolio": "F_PRT_ENDDATE",
+    "fund_asset_portfolio": "F_PRT_ENDDATE",
+    "stock_moneyflow_1d": "TRADE_DT",
+    "margintrade": "TRADE_DT",
+    "opt_iv_1d": "TRADE_DT",
+    "index_eod_wanda": "TRADE_DT",
+    "opt_valuation_1d": "TRADE_DT"
+}
+
+
+
+def _db_column_types(engine, table: str) -> dict[str, str]:
+    """问数据库要每列的真实类型 —— 不从数据猜。返回 {列名大写: 'date'|'num'|'str'}。
+
+    2026-09-09 故障: 首个 chunk 里全是 NULL 的列, pyarrow 推成 null 类型, 旧代码
+    一律当数值提升为 float64; 后续 chunk 该列出现真实日期时 cast 直接失败
+    (Unsupported cast from timestamp[us] to double), C_EX_Stock / C_EX_TargetPrice
+    整张表导不出来。
+
+    `SELECT * FROM t WHERE 1=0` 只取元数据不取行, 成本可以忽略。
+    拿不到时返回空 dict, 调用方退回旧的推断逻辑 (不因为取不到类型就中断导出)。
+    """
+    try:
+        with engine.connect() as conn:
+            res = conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
+            desc = res.cursor.description
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for col in desc or []:
+        name, tcode = col[0], col[1]
+        t = str(tcode).upper()
+        if "DATE" in t or "TIMESTAMP" in t:
+            out[name.upper()] = "date"
+        elif "NUMBER" in t or "FLOAT" in t or "BINARY_DOUBLE" in t or "BINARY_FLOAT" in t:
+            out[name.upper()] = "num"
+        else:
+            out[name.upper()] = "str"
+    return out
+
+
+def _coerce_by_db_types(df, dbtypes: dict):
+    """按数据库类型把全 NULL 的列转成正确 dtype, 这样 arrow schema 一次定对。
+
+    只动"整列都是空"的列 —— 有值的列 pandas 已经推对了, 强转反而可能损坏
+    (如把带前导零的代码列转成数值)。
+    """
+    if not dbtypes:
+        return df
+    for c in df.columns:
+        kind = dbtypes.get(str(c).upper())
+        if not kind or not df[c].isna().all():
+            continue
+        if kind == "date":
+            df[c] = pd.to_datetime(df[c], errors="coerce")
+        elif kind == "num":
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        else:
+            df[c] = df[c].astype("string")
+    return df
+
+
+# =============================================================================
+# 按表选分片策略 (2026-09-11, 依据 probe_index --src wind --timing 实测)
+# =============================================================================
+# 默认按年分片 (sargable 半开区间), 因为 DBA 对全表扫描告警。但**前提是日期列走得上
+# 索引** —— 走不上的话, 按年分片等于把同一次全表扫描做 N 遍, 对库的压力反而是 N 倍。
+#
+# 下面这些表实测/推断日期列用不上索引 (它们多半只有 SYS_C00xxx 这个 OBJECT_ID 主键,
+# 业务列一个索引都没有), 故单独走"一次全表扫描 + 内部按年分流":
+#   AShareConsensusRollingData  3727 万行  est_dt 不在任何索引里, 实测 ratio=0.78
+#                                          (空年份和有数据年份一样慢 = 没走索引)
+#   HKGSDIncome / AShareIncome / AShareCashFlow   只有 OBJECT_ID 主键, 按静态推断
+#
+# 改这张表要有依据: 跑 probe_index --src wind --timing 看 verdict, 别凭感觉加减。
+SCAN_ONLY_TABLES = {
+    "AShareConsensusRollingData",
+    "HKGSDIncome",
+    "AShareIncome",
+    "AShareCashFlow",
+}
+
+
+def _use_scan(dataset: dict, force_scan: bool) -> bool:
+    """这张表该用一次扫描还是按年分片。--scan 是全局强制开关, 优先级最高。"""
+    if force_scan:
+        return True
+    table = (dataset.get("table") or "").strip()
+    if not table and dataset.get("sql_fn"):
+        import re as _re
+        m = _re.search(r"(?i)\bFROM\s+([A-Za-z_]\w*)", dataset["sql_fn"]())
+        table = m.group(1) if m else ""
+    return table in SCAN_ONLY_TABLES
+
+
+def _save_scan_split(engine, key, dataset, staging, chunksize):
+    """**一次全表扫描**, 边读边按年份分流写各自的 parquet。
+
+    替代"每年一次查询"。wind 有两种旧写法, 都有问题:
+      · `REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1` —— 对列套函数, **索引直接失效**, 14 个数据集中招
+      · `TRADE_DT >= :y0 AND <= :y1` —— 虽然 sargable, 但取一整年往往仍走全表扫描
+    gild 侧按库快照算过总账: 分年 592.8 亿行 vs 一次扫描 19.6 亿行, **30.2 倍**。
+
+    日期列为 NULL/空的行单独落 `_null_<列>.parquet` —— 旧写法下它们在任何年份分片
+    里都取不到, 是静默丢数据。
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    ycol = DATE_COL.get(key)
+    if not ycol:
+        raise KeyError(f"{key} 未登记日期列, 无法分流 (见 DATE_COL)")
+    table = _base_table_of(dataset)
+    out_dir = staging / dataset["path"].split("/{year}")[0].replace("/all", "")
+    if out_dir.exists():
+        stale = [f for f in out_dir.rglob("*") if f.is_file()]
+        if stale:
+            _log(f"  [清理] {key} 有 {len(stale)} 个未完成的旧分片, 重导前清空")
+            for f in stale:
+                f.unlink()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    dbtypes = _db_column_types(engine, table)
+    writers, schema, counts = {}, None, {}
+    TMP = ".__writing__"
+    try:
+        for chunk in pd.read_sql(f"SELECT * FROM {table}", engine, chunksize=chunksize):
+            if _STOP.is_set():
+                raise KeyboardInterrupt("用户中断")
+            chunk = _coerce_by_db_types(chunk, dbtypes)
+            col = next((c for c in chunk.columns if c.upper() == ycol.upper()), None)
+            if col is None:
+                raise KeyError(f"{table} 无日期列 {ycol}; 实际列 {list(chunk.columns)[:10]}")
+            # 字符串日期取前 4 位; 非字符串 (少数表是 DATE) 回退到 to_datetime
+            ser = chunk[col]
+            if pd.api.types.is_string_dtype(ser) or ser.dtype == object:
+                yr = ser.astype("string").str.slice(0, 4)
+            else:
+                yr = pd.to_datetime(ser, errors="coerce").dt.year.astype("string")
+            keys = yr.where(yr.str.fullmatch(r"\d{4}", na=False),
+                            other=f"_null_{ycol.lower()}")
+            for kk, sub in chunk.groupby(keys, sort=False, dropna=False):
+                tb = pa.Table.from_pandas(sub, preserve_index=False)
+                if schema is None:
+                    schema = pa.schema([pa.field(f.name, pa.float64(), nullable=True)
+                                        if pa.types.is_null(f.type) else f
+                                        for f in tb.schema], metadata=tb.schema.metadata)
+                tb = tb.cast(schema)
+                if kk not in writers:
+                    fp = out_dir / f"{kk}.parquet"
+                    writers[kk] = pq.ParquetWriter(str(fp) + TMP, schema, compression="zstd")
+                    counts[kk] = 0
+                writers[kk].write_table(tb)
+                counts[kk] += len(sub)
+    finally:
+        for w in writers.values():
+            w.close()
+
+    out = {}
+    for kk, n in counts.items():
+        fp = out_dir / f"{kk}.parquet"
+        pathlib.Path(str(fp) + TMP).replace(fp)
+        out[str(fp.relative_to(staging))] = n
+    (out_dir / SCAN_DONE).write_text(json.dumps({
+        "dataset": key, "table": table, "date_col": ycol, "mode": "scan",
+        "rows": sum(out.values()), "files": len(out),
+        "finished_at": datetime.now().isoformat(timespec="seconds"),
+    }, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
+def _base_table_of(dataset) -> str:
+    """从数据集 SQL 里取主表名 —— 一次扫描要的是 `SELECT * FROM <主表>`。
+
+    不要求 FROM 在行首: wind 的 SQL 多写成 `SELECT * FROM AShareCashFlow` 一行,
+    按行首匹配会全军覆没。取**第一个** FROM 即主表 (JOIN 的对手表在其后)。
+    """
+    import re as _re
+    sql = dataset["sql_fn"]()
+    mm = _re.search(r"(?is)\bFROM\s+([A-Za-z_][\w.]*)", sql)
+    if not mm:
+        raise ValueError(f"无法从 SQL 解析主表: {sql[:120]}")
+    return mm.group(1)
 
 
 def _save_parquet_chunked(engine, sql, params, out_path, chunksize, preserve_cols=None):
@@ -1405,6 +1887,19 @@ def main():
     parser.add_argument("--list", action="store_true", help="列出可用数据集")
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
     parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
+    parser.add_argument("--no-package", action="store_true",
+                        help="只导出不打包 (产物留在 staging, 便于检查)")
+    parser.add_argument("--workers", type=int, default=2,
+                        help="并发连接数 (默认 2)。Wind 是共享库, 调高前确认不挤占他人")
+    parser.add_argument("--arraysize", type=int, default=50000,
+                        help="每次网络往返取回行数 (oracledb 原生默认才 100)")
+    parser.add_argument("--resume", action="store_true", help="跳过已完成的数据集")
+    parser.add_argument("--scan", action="store_true",
+                        help="强制**所有**表都用一次全表扫描。平时不用 —— 日期列走得上索引的表"
+                             "按年分片对库更友好 (DBA 对全表扫描告警)。SCAN_ONLY_TABLES 里的"
+                             "几张表本来就会自动走扫描, 不需要这个开关。")
+    parser.add_argument("--conn-str", help="连接串 (最高优先级)")
+    parser.add_argument("--config", help=f"凭据配置文件 (默认找 {CONFIG_FILE_NAME})")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
     parser.add_argument("--year-end", type=int, default=YEAR_END)
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL")
@@ -1447,10 +1942,13 @@ def main():
     print(f"  分片: {args.max_mb} MB")
     print("=" * 60)
 
-    if STAGING_DIR.exists():
+    # --resume 时必须保留 staging, 否则完成标记连同已导数据一起被删,
+    # "续跑"变成"从头再来"且毫无提示。
+    if STAGING_DIR.exists() and not args.resume:
         shutil.rmtree(STAGING_DIR)
-    STAGING_DIR.mkdir(parents=True)
+    STAGING_DIR.mkdir(parents=True, exist_ok=True)
 
+    _install_sigint()
     if not args.dry_run:
         import oracledb
         from sqlalchemy import create_engine, text
@@ -1458,38 +1956,106 @@ def main():
             oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
         else:
             oracledb.init_oracle_client()
-        engine = create_engine(CONN_STR, pool_size=1)
+        # 每个 worker 一条连接; max_overflow=0 防止意外超发
+        engine = create_engine(resolve_conn_str(args.conn_str, args.config),
+                               pool_size=args.workers, max_overflow=0)
+        _tune_fetch(engine, args.arraysize)
         with engine.connect() as conn:
             conn.execute(text("SELECT 1 FROM DUAL"))
-        print(f"[Oracle] 已连接")
+        print(f"[Oracle] 已连接 (并发 {args.workers} / arraysize {args.arraysize:,})")
     else:
         engine = None
         print("[DRY-RUN 模式]")
 
     all_results = []
     failed = []
-    for key in targets:
+
+    def _one(key):
+        """跑一个数据集。全量 by_year 走一次扫描分流, 其余沿用原路径。"""
+        if _STOP.is_set():
+            return None
         ds = DATASETS[key]
-        print(f"\n{'─'*50}")
-        print(f"[{key}] {ds['desc']}")
+        t0 = time.time()
         try:
             if is_incr and ds["type"] == "by_year":
-                results = export_incremental(engine, key, ds, STAGING_DIR,
-                                             args.incremental, args.dry_run)
-            elif ds["type"] == "snapshot":
-                # snapshot 增量退化为全表覆盖 (Wind snapshot 表多为基础信息/分红/股本变动等
-                # 低频数据, 全量重拉成本可控. P2 任务后续会加 since_col 支持)
-                results = export_snapshot(engine, key, ds, STAGING_DIR, args.dry_run)
-            elif ds["type"] == "by_year":
-                results = export_by_year(engine, key, ds, STAGING_DIR,
-                                         args.year_end, args.dry_run)
-            else:
-                continue
-            all_results.extend(results)
-        except Exception as e:
-            print(f"  ERROR: {e}")
-            traceback.print_exc()
+                return export_incremental(engine, key, ds, STAGING_DIR,
+                                          args.incremental, args.dry_run)
+            if ds["type"] == "snapshot":
+                # snapshot 增量退化为全表覆盖 (Wind snapshot 多为基础信息/分红/股本
+                # 变动等低频数据, 全量重拉成本可控)
+                r = export_snapshot(engine, key, ds, STAGING_DIR, args.dry_run)
+                if not args.dry_run:
+                    d = STAGING_DIR / ds["path"].split("/{year}")[0].replace("/all", "")
+                    d.mkdir(parents=True, exist_ok=True)
+                    (d / SCAN_DONE).write_text(
+                        json.dumps({"dataset": key, "mode": "snapshot"},
+                                   ensure_ascii=False), encoding="utf-8")
+                return r
+            if ds["type"] == "by_year":
+                if args.dry_run or not _use_scan(ds, args.scan):
+                    return export_by_year(engine, key, ds, STAGING_DIR,
+                                          args.year_end, args.dry_run)
+                got = _save_scan_split(engine, key, ds, STAGING_DIR,
+                                       ds.get("chunksize") or 200000)
+                _log(f"  ✓ {key} [一次扫描] {sum(got.values()):,} 行 → "
+                     f"{len(got)} 片 ({time.time()-t0:.0f}s)")
+                return list(got.items())
+            return []
+        except KeyboardInterrupt:
+            return None          # 中断不算失败: 没有完成标记, 下次自然重导
+        except Exception as e:  # noqa: BLE001
+            with _LOCK:
+                capture_failure(engine, key, ds["sql_fn"]() if ds.get("sql_fn") else "",
+                                e, STAGING_DIR)
+            _log(f"  ✗ {key} 失败: {type(e).__name__}: {str(e)[:120]}")
             failed.append(key)
+            return None
+
+    todo = [k for k in targets
+            if not (args.resume and (
+                STAGING_DIR / DATASETS[k]["path"].split("/{year}")[0].replace("/all", "")
+                / SCAN_DONE).exists())]
+    if len(targets) - len(todo):
+        print(f"[续跑] 跳过已完成的 {len(targets) - len(todo)} 个数据集")
+    print(f"[导出] {len(todo)} 个数据集")
+
+    if args.dry_run or args.workers <= 1:
+        for k in todo:
+            r = _one(k)
+            if r:
+                all_results.extend(r)
+    else:
+        # 不用 `with ThreadPoolExecutor`: 那样退出时 shutdown(wait=True) 会等完
+        # 所有排队任务, 表现就是"Ctrl+C 按了没反应"。
+        ex = ThreadPoolExecutor(max_workers=args.workers)
+        interrupted, done = False, 0
+        try:
+            futs = {ex.submit(_one, k): k for k in todo}
+            for f in as_completed(futs):
+                done += 1
+                try:
+                    r = f.result()
+                    if r:
+                        all_results.extend(r)
+                except KeyboardInterrupt:
+                    pass
+                except Exception as e:  # noqa: BLE001
+                    _log(f"  ✗ {futs[f]} worker 异常: {type(e).__name__}: {e}")
+                if done % 5 == 0 or done == len(todo):
+                    _log(f"  ── {done}/{len(todo)} 个数据集")
+                if _STOP.is_set():
+                    interrupted = True
+                    break
+        except KeyboardInterrupt:
+            interrupted = True
+            _STOP.set()
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)
+        write_failure_log(STAGING_DIR)
+        if interrupted:
+            print(f"\n[已中断] staging 保留在 {STAGING_DIR}, 下次加 --resume 接着跑。"
+                  f"\n          **不打包** —— 半成品 tar.gz 装到本地会被当成完整包。")
+            return 130
 
     if args.dry_run:
         print("\n[DRY-RUN] 完成。")
@@ -1511,6 +2077,10 @@ def main():
     for ds_name, info in manifest["datasets"].items():
         print(f"  {ds_name}: {info['files']} 文件, {info['rows']:,} 行, {info['size']/1024/1024:.1f} MB")
 
+    if args.no_package:
+        print(f"\n[--no-package] 只导出不打包, 产物留在 {STAGING_DIR}")
+        return 0
+
     parts = package_and_split(STAGING_DIR, OUTPUT_DIR, max_bytes)
 
     print(f"\n{'='*60}")
@@ -1524,7 +2094,12 @@ def main():
         print(f"\nWARNING: 失败: {failed}")
     print(f"\n请将上述文件逐个邮件发送。")
 
-    shutil.rmtree(STAGING_DIR)
+    # 有失败就保留 staging —— 删了的话下次 --resume 连成功的那些也要重导。
+    # 全成功时才清理 (打包已完成, staging 是冗余副本)。
+    if failed:
+        print(f"[保留] {STAGING_DIR} 未清理, 失败的 {len(failed)} 个可用 --resume 续跑")
+    else:
+        shutil.rmtree(STAGING_DIR)
 
 
 if __name__ == "__main__":

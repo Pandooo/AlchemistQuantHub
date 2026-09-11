@@ -198,6 +198,8 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         "--workers", "1",
         "--no-round-metadata",
     ]
+    if args.max_workers is not None:
+        cmd.extend(["--max-workers", str(args.max_workers)])
     if args.user:
         cmd.extend(["--user", args.user])
     if args.factor_name:
@@ -241,6 +243,9 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         ("listed_date_field", "--listed-date-field"),
         ("autocorr_lags", "--autocorr-lags"),
         ("require_universe_preprocess", "--require-universe-preprocess"),
+        ("barra_fields", "--barra-fields"),
+        ("engine", "--engine"),
+        ("constraints", "--constraints"),
     ):
         _append_optional_arg(cmd, args, name, flag)
     if getattr(args, "disable_adj_factor", False):
@@ -896,6 +901,7 @@ def _run_one_backtest(
     runtime_params,
     branch_mode: str,
     target_universe_path: Path | None = None,
+    max_workers: int | None = None,
 ) -> list[dict[str, Any]]:
     code = factor_dir.name
     _info(f"backtest {code}")
@@ -940,6 +946,7 @@ def _run_one_backtest(
             branch_params,
             target_universe=target_universe,
             write_legacy=False,
+            max_workers=max_workers,
         )
         runtime_payload = runtime_params.to_dict()
         runtime_payload["factor_code"] = code
@@ -1122,6 +1129,9 @@ def main() -> int:
     parser.add_argument("--user", default="")
     parser.add_argument("--factor-name", default="")
     parser.add_argument("--workers", type=int, default=1, help="Parallel backtest subprocesses")
+    parser.add_argument(
+        "--max-workers", type=int, default=None,
+        help="分组 RQAlpha 并行进程数上限 (透传 run_score_backtest.max_workers)。\n不传=ProcessPoolExecutor 默认取全部 CPU 核, 在小内存机器上会 OOM: \n实测每个分组 worker 约 0.7-1.3 GB, 14 核默认并行在 24 GB 机器上撑爆。")
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose backtest outputs already exist")
     parser.add_argument(
         "--backtest-branches",
@@ -1193,6 +1203,7 @@ def main() -> int:
                 target_universe_path=(
                     Path(args.target_universe_file) if args.target_universe_file else None
                 ),
+                max_workers=args.max_workers,
             ))
 
     if args.no_round_metadata:

@@ -4,7 +4,7 @@
 
 ### auto-data 是什么
 
-数据模块的统一入口 plugin, 路由用户意图到 **9 源 skill + 4 数据 skill + 5 Gangtise SaaS skill**, 编排 forward / align / backward 三步飞轮; 并把 raw 更新后 matrix → factor → strategy 的全局增量编排 (原 `data-pipeline-update` skill) 内联为本 command 的血缘更新流程 (见 §1.3)。
+数据模块的统一入口 plugin, 路由用户意图到 **11 源 skill + 4 数据 skill + 5 Gangtise SaaS skill**, 编排 forward / align / backward 三步飞轮; 并把 raw 更新后 matrix → factor → strategy 的全局增量编排 (原 `data-pipeline-update` skill) 内联为本 command 的血缘更新流程 (见 §1.3)。
 
 **plugin 只编排, 不实现** — 业务逻辑在 skill / plugin scripts / quant_core 内, 本 command 只做路由与判断:
 
@@ -13,7 +13,7 @@
    ↓
 plugin (auto-data) 路由                          ← 本 command
    ↓
-skill (matrix / factor-standard / align / dq / 9 源) + plugin scripts (血缘引擎, 见 §5)
+skill (matrix / factor-standard / align / dq / 11 源) + plugin scripts (血缘引擎, 见 §5)
    ↓
 quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry / factor / state_index)
    ↓
@@ -33,7 +33,7 @@ quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry
 
 | 阶段 | 含义 | 本模块落点 |
 |---|---|---|
-| forward | 拉 raw / 转 matrix / 更新 cache | 9 源 skill + matrix + §1.3 血缘更新流程 + factor-standard |
+| forward | 拉 raw / 转 matrix / 更新 cache | 11 源 skill + matrix + §1.3 血缘更新流程 + factor-standard |
 | align | 对照契约 / 一致性 / 质量校验 | align (三方对齐) + dq (质量) + factor-standard status/state |
 | backward | 修复 / 索引重建 / 状态投影 / 经验沉淀 | matrix 重生 + factor-standard repair + StateIndex rebuild |
 
@@ -135,7 +135,7 @@ raw 更新后的 **matrix → factor → strategy 全局更新编排层**。只�
 
 **边界 (禁止项)**:
 
-- 不管理 raw 周期任务 (频率/quota/日历/抓取仍归 9 源 skill)。
+- 不管理 raw 周期任务 (频率/quota/日历/抓取仍归 11 源 skill)。
 - 不直接写 `.data/matrix`; matrix 节点执行只能经 `/auto-data:matrix` / `MatrixBuildExecutor`。
 - 不手写 `.data/factor/result` / `.data/strategy/result` 路径; factor 走 `factor-standard`, strategy 走现有 runner/standard 入口。
 - 不自行降窗口、改区间、跳过字段 (遇缺失/越界按 P13 数据妥协流程问用户, 见 §7)。
@@ -292,6 +292,8 @@ cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
 | `/auto-data:mysteel` | 钢联商品 (现货/基差/利润/库存) | `.data/raw/mysteel/` |
 | `/auto-data:gogoal` | 朝阳永续 (高财经一致预测) | `.data/raw/gogoal/` |
 | `/auto-data:mkt` | 内部 MKT Oracle 库 (Barra/一致预期等) | `.data/raw/mkt/` |
+| `/auto-data:ugreen` | 绿联 NAS 内网私有数据池 (level2 归档 + 其衍生因子 parquet); SMB 挂载 + symlink 接入, 含内网可达性诊断与自动复链 | `.data/raw/ugreen/` (derived, 正式 raw 源) + `.data/raw/ugreen_level2/` (7z 归档, 不转 matrix) |
+| `/auto-data:tinysoft` | 天软 TinySoft — pyTSL 历史取数 (2014 起 L2 逐笔/快照/最优价50) + NATS 盘中推送; L2 撤单指标已封装 (撤单率分子分母直接给) | `.data/raw/tinysoft/` |
 
 ### 4.2 核心数据 skill (forward + align + backward 链路)
 
