@@ -1450,6 +1450,39 @@ def _coerce_by_db_types(df, dbtypes: dict):
     return df
 
 
+# =============================================================================
+# 按表选分片策略 (2026-09-11, 依据 probe_index --src wind --timing 实测)
+# =============================================================================
+# 默认按年分片 (sargable 半开区间), 因为 DBA 对全表扫描告警。但**前提是日期列走得上
+# 索引** —— 走不上的话, 按年分片等于把同一次全表扫描做 N 遍, 对库的压力反而是 N 倍。
+#
+# 下面这些表实测/推断日期列用不上索引 (它们多半只有 SYS_C00xxx 这个 OBJECT_ID 主键,
+# 业务列一个索引都没有), 故单独走"一次全表扫描 + 内部按年分流":
+#   AShareConsensusRollingData  3727 万行  est_dt 不在任何索引里, 实测 ratio=0.78
+#                                          (空年份和有数据年份一样慢 = 没走索引)
+#   HKGSDIncome / AShareIncome / AShareCashFlow   只有 OBJECT_ID 主键, 按静态推断
+#
+# 改这张表要有依据: 跑 probe_index --src wind --timing 看 verdict, 别凭感觉加减。
+SCAN_ONLY_TABLES = {
+    "AShareConsensusRollingData",
+    "HKGSDIncome",
+    "AShareIncome",
+    "AShareCashFlow",
+}
+
+
+def _use_scan(dataset: dict, force_scan: bool) -> bool:
+    """这张表该用一次扫描还是按年分片。--scan 是全局强制开关, 优先级最高。"""
+    if force_scan:
+        return True
+    table = (dataset.get("table") or "").strip()
+    if not table and dataset.get("sql_fn"):
+        import re as _re
+        m = _re.search(r"(?i)\bFROM\s+([A-Za-z_]\w*)", dataset["sql_fn"]())
+        table = m.group(1) if m else ""
+    return table in SCAN_ONLY_TABLES
+
+
 def _save_scan_split(engine, key, dataset, staging, chunksize):
     """**一次全表扫描**, 边读边按年份分流写各自的 parquet。
 
@@ -1862,9 +1895,9 @@ def main():
                         help="每次网络往返取回行数 (oracledb 原生默认才 100)")
     parser.add_argument("--resume", action="store_true", help="跳过已完成的数据集")
     parser.add_argument("--scan", action="store_true",
-                        help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 "
-                             "(2026-09-10)。仅在 probe_index.py 确认该表日期列无索引时才值得开: "
-                             "那种情况按年分片同样扫全表, 而且要扫 N 次。")
+                        help="强制**所有**表都用一次全表扫描。平时不用 —— 日期列走得上索引的表"
+                             "按年分片对库更友好 (DBA 对全表扫描告警)。SCAN_ONLY_TABLES 里的"
+                             "几张表本来就会自动走扫描, 不需要这个开关。")
     parser.add_argument("--conn-str", help="连接串 (最高优先级)")
     parser.add_argument("--config", help=f"凭据配置文件 (默认找 {CONFIG_FILE_NAME})")
     parser.add_argument("--max-mb", type=int, default=MAX_MB)
@@ -1959,7 +1992,7 @@ def main():
                                    ensure_ascii=False), encoding="utf-8")
                 return r
             if ds["type"] == "by_year":
-                if not args.scan or args.dry_run:
+                if args.dry_run or not _use_scan(ds, args.scan):
                     return export_by_year(engine, key, ds, STAGING_DIR,
                                           args.year_end, args.dry_run)
                 got = _save_scan_split(engine, key, ds, STAGING_DIR,
