@@ -1,6 +1,6 @@
 # BACKTEST_REPORT — r6
 
-- 生成时间: 2026-09-10T00:50:31
+- 生成时间: 2026-09-11T00:12:42
 - 因子数量: 1
 - rebalance_period: 21
 
@@ -8,7 +8,7 @@
 
 | factor_code | branch | status | long_group | short_group | IC | ICIR | long_ann | rel_ann | max_dd | suspect |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---|
-| ABCM_R6_TMT | single | done | G20 | G1 | +0.1240 | +3.9857 | +0.2606 | +0.1660 | -0.3911 | False |
+| ABCM_R6_TREE_SHORT_TMT | single | done | G20 | G1 | +0.0867 | +3.7757 | +0.2825 | +0.1293 | -0.4304 | False |
 
 ## §2 下一步
 

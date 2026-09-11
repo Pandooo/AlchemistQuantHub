@@ -26,17 +26,39 @@ from quant_core.matrix import MatrixAdapter  # noqa: E402
 
 TMT_MATRIX = "gild_cn_eq_stock_universe_1d_sw_tmt_member"
 ROUNDS = ROOT / "factor/panyue/abcm_research/rounds"
-# 轴锚定在 r6 分数上; r5/V3 的分数列是它的子集或同集, reindex 后一致
-ANCHOR_SCORE = ROUNDS / "r6/factors/ABCM_R6_GROWTH_TILT/score.parquet"
+# ★ 轴 = 所有待回测候选的**并集**, 不是某一个的轴。
+#   run_backtest._load_explicit_target_universe 要求池文件能完整覆盖 score 的日期与
+#   股票, 少一天就直接报 "无法覆盖score"。HQB_NEW 到 2026-09-04、比 r6 的 08-17 还长
+#   14 天, 只锚 r6 就会让 HQB 回测失败。
+ANCHOR_SCORES = [
+    ROUNDS / "r6/factors/ABCM_R6_GROWTH_TILT/score.parquet",
+    ROUNDS / "r5/factors/HY_V3_BASELINE/score.parquet",
+    ROUNDS / "r6/factors/HQB_NEW/score.parquet",
+]
 OUT = ROUNDS / "r6/universe/sw_tmt_member.parquet"
 
 
 def main() -> int:
-    if not ANCHOR_SCORE.exists():
-        print(f"[FAIL] 锚定分数缺失: {ANCHOR_SCORE}")
+    frames = []
+    for f in ANCHOR_SCORES:
+        if not f.exists():
+            print(f"[warn] 锚定分数缺失, 跳过: {f}")
+            continue
+        d = pd.read_parquet(f)
+        d.index = pd.to_datetime(d.index)
+        frames.append(d)
+        print(f"  锚 {f.parent.name}: {d.shape[0]} 日 × {d.shape[1]} 股, "
+              f"{d.index[0].date()} → {d.index[-1].date()}")
+    if not frames:
+        print("[FAIL] 无任何锚定分数")
         return 1
-    score = pd.read_parquet(ANCHOR_SCORE)
-    score.index = pd.to_datetime(score.index)
+    idx = frames[0].index
+    cols = frames[0].columns
+    for d in frames[1:]:
+        idx = idx.union(d.index)
+        cols = cols.union(d.columns)
+    score = pd.DataFrame(index=idx.sort_values(), columns=cols.sort_values(), dtype="float32")
+    print(f"并集轴: {score.shape[0]} 日 × {score.shape[1]} 股")
 
     try:
         m = MatrixAdapter().get_matrix(TMT_MATRIX)
@@ -64,17 +86,13 @@ def main() -> int:
     uni.to_parquet(OUT)
 
     n = uni.sum(axis=1)
-    have_score = score.notna()
-    both = (uni.astype(bool) & have_score).sum(axis=1)
     print(f"[OK] {OUT}")
-    print(f"     {uni.shape[0]} 日 × {uni.shape[1]} 股")
+    print(f"     {uni.shape[0]} 日 × {uni.shape[1]} 股 (并集轴)")
     print(f"     池内股票数: 中位 {int(n.median())}, 最小 {int(n.min())}, 最大 {int(n.max())}")
-    print(f"     池内且有分数: 中位 {int(both.median())}, 最小 {int(both.min())}")
     print(f"     逐年池内中位数: "
           f"{n.groupby(n.index.year).median().astype(int).to_dict()}")
-    if int(both.min()) < 40:
-        print("[warn] 某些日子池内可打分股票不足 40 只 —— 20 组分层每组不到 2 只, "
-              "分组收益将以噪声为主")
+    if int(n.min()) < 40:
+        print("[warn] 某些日子池内股票不足 40 只 —— 20 组分层每组不到 2 只")
     return 0
 
 
