@@ -210,6 +210,8 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         cmd.extend(["--target-universe-file", args.target_universe_file])
     if args.skip_existing:
         cmd.append("--skip-existing")
+    if args.no_charts:
+        cmd.append("--no-charts")
     for name, flag in (
         ("start", "--start"),
         ("end", "--end"),
@@ -902,6 +904,7 @@ def _run_one_backtest(
     branch_mode: str,
     target_universe_path: Path | None = None,
     max_workers: int | None = None,
+    write_charts: bool = True,
 ) -> list[dict[str, Any]]:
     code = factor_dir.name
     _info(f"backtest {code}")
@@ -946,6 +949,7 @@ def _run_one_backtest(
             branch_params,
             target_universe=target_universe,
             write_legacy=False,
+            write_charts=write_charts,
             max_workers=max_workers,
         )
         runtime_payload = runtime_params.to_dict()
@@ -1133,6 +1137,8 @@ def main() -> int:
         "--max-workers", type=int, default=None,
         help="分组 RQAlpha 并行进程数上限 (透传 run_score_backtest.max_workers)。\n不传=ProcessPoolExecutor 默认取全部 CPU 核, 在小内存机器上会 OOM: \n实测每个分组 worker 约 0.7-1.3 GB, 14 核默认并行在 24 GB 机器上撑爆。")
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose backtest outputs already exist")
+    parser.add_argument("--no-charts", action="store_true",
+                        help="不渲染 charts/*.png (实测占单因子回测 57%% 耗时); 数据产物全部照常落盘, 回检用 validate_artifacts.py --no-charts")
     parser.add_argument(
         "--backtest-branches",
         default="single",
@@ -1204,6 +1210,7 @@ def main() -> int:
                     Path(args.target_universe_file) if args.target_universe_file else None
                 ),
                 max_workers=args.max_workers,
+                write_charts=not args.no_charts,
             ))
 
     if args.no_round_metadata:

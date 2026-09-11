@@ -95,7 +95,7 @@ def _required_parquets_for(output_dir: Path) -> tuple[str, ...]:
     return REQUIRED_PARQUETS
 
 
-def check_output_dir(output_dir: Path, rebalance_period: int, *, factor_code: str) -> tuple[list, list]:
+def check_output_dir(output_dir: Path, rebalance_period: int, *, factor_code: str, require_charts: bool = True) -> tuple[list, list]:
     fails: list[str] = []
     warns: list[str] = []
 
@@ -135,9 +135,11 @@ def check_output_dir(output_dir: Path, rebalance_period: int, *, factor_code: st
         if not f.exists():
             fails.append(f"[{factor_code}] 缺 {p}")
 
-    # 8-13. charts
+    # 8-13. charts (run_backtest --no-charts 时跳过: PNG 是可选交付, 数据产物已在 parquet 里)
     charts_dir = output_dir / "charts"
-    if not charts_dir.exists():
+    if not require_charts:
+        pass
+    elif not charts_dir.exists():
         fails.append(f"[{factor_code}] 缺 charts/ 目录")
     else:
         for p in REQUIRED_CHARTS:
@@ -205,7 +207,7 @@ def check_output_dir(output_dir: Path, rebalance_period: int, *, factor_code: st
     return fails, warns
 
 
-def check_factor_dir(factor_dir: Path, rebalance_period: int, *, branch_mode: str) -> tuple[list, list]:
+def check_factor_dir(factor_dir: Path, rebalance_period: int, *, branch_mode: str, require_charts: bool = True) -> tuple[list, list]:
     if branch_mode == "raw-neutralized":
         fails: list[str] = []
         warns: list[str] = []
@@ -214,14 +216,14 @@ def check_factor_dir(factor_dir: Path, rebalance_period: int, *, branch_mode: st
             if not output_dir.exists():
                 fails.append(f"[{factor_dir.name}/{branch}] 缺分支目录")
                 continue
-            sub_fails, sub_warns = check_output_dir(output_dir, rebalance_period, factor_code=f"{factor_dir.name}/{branch}")
+            sub_fails, sub_warns = check_output_dir(output_dir, rebalance_period, factor_code=f"{factor_dir.name}/{branch}", require_charts=require_charts)
             fails.extend(sub_fails)
             warns.extend(sub_warns)
         return fails, warns
-    return check_output_dir(factor_dir, rebalance_period, factor_code=factor_dir.name)
+    return check_output_dir(factor_dir, rebalance_period, factor_code=factor_dir.name, require_charts=require_charts)
 
 
-def check_round_dir(round_dir: Path, rebalance_period: int, *, branch_mode: str) -> tuple[list, list]:
+def check_round_dir(round_dir: Path, rebalance_period: int, *, branch_mode: str, require_charts: bool = True, only: str = "") -> tuple[list, list]:
     fails: list[str] = []
     warns: list[str] = []
 
@@ -256,13 +258,13 @@ def check_round_dir(round_dir: Path, rebalance_period: int, *, branch_mode: str)
         warns.append("缺 round/factors/_summary.csv (多 Factor 横向汇总)")
 
     # 每个 factor 子目录
-    factor_subdirs = sorted([p for p in factors_dir.iterdir() if p.is_dir()])
+    factor_subdirs = sorted([p for p in factors_dir.iterdir() if p.is_dir() and (not only or only in p.name)])
     if not factor_subdirs:
         fails.append("round/factors/ 下无任何 Factor 子目录")
         return fails, warns
 
     for fd in factor_subdirs:
-        sub_fails, sub_warns = check_factor_dir(fd, rebalance_period, branch_mode=branch_mode)
+        sub_fails, sub_warns = check_factor_dir(fd, rebalance_period, branch_mode=branch_mode, require_charts=require_charts)
         fails.extend(sub_fails)
         warns.extend(sub_warns)
 
@@ -278,11 +280,16 @@ def main() -> None:
                         help="WARN 也算失败")
     parser.add_argument("--backtest-branches", default="single", choices=["single", "raw-neutralized"],
                         help="raw-neutralized 时校验每个 factor 下 raw/ 与 neutralized_industry_size/ 两个分支")
+    parser.add_argument("--no-charts", action="store_true",
+                        help="跳过 charts/*.png 检查 (配合 run_backtest.py --no-charts; 数据产物仍全检)")
+    parser.add_argument("--only", default="",
+                        help="只校验 factor_code 含此子串的因子目录 (同一 round 内只跑了部分因子时用)")
     args = parser.parse_args()
 
     round_dir = Path(args.round_dir)
     print(f"=== validate_artifacts — {round_dir} (rebalance_period={args.rebalance_period}) ===")
-    fails, warns = check_round_dir(round_dir, args.rebalance_period, branch_mode=args.backtest_branches)
+    fails, warns = check_round_dir(round_dir, args.rebalance_period, branch_mode=args.backtest_branches,
+                                   require_charts=not args.no_charts, only=args.only)
 
     print(f"\n=== 校验结果 ===")
     if fails:
