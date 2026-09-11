@@ -22,11 +22,12 @@ from quant_core.lightbacktest.engine import (
 from quant_core.lightbacktest.panels import load_market_panels
 from quant_core.lightbacktest.schedule import (
     GroupRunPlan,
+    SymbolPolicy,
     assemble_group_backtest_outputs,
     build_group_run_plan,
 )
 from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
-from quant_core.data.rqalpha_bridge.cost import SINGLE_SIDE_COST
+from quant_core.data.rqalpha_bridge.constraints import SINGLE_SIDE_COST
 
 if TYPE_CHECKING:
     from quant_core.factor.backtest import FactorScoreBacktestParams
@@ -67,6 +68,7 @@ def run_factor_group_backtests_light(
     data_loader: Callable[[str], pd.DataFrame] | None = None,
     matrix_root: str | None = None,
     target_gross: float = 1.0,
+    symbol_policy: SymbolPolicy | None = None,
 ) -> dict[str, Any]:
     """向量化因子分组回测。
 
@@ -91,6 +93,7 @@ def run_factor_group_backtests_light(
         target_universe=target_universe,
         benchmark_close=benchmark_close,
         trade_dates=trade_dates,
+        symbol_policy=symbol_policy,
     )
     warnings = list(plan.warnings)
     if plan.explicit_equal_weight:

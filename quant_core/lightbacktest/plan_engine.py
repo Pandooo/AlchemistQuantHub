@@ -32,7 +32,7 @@ from quant_core.lightbacktest.engine import (
 )
 from quant_core.lightbacktest.panels import load_market_panels
 from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
-from quant_core.data.rqalpha_bridge.cost import SINGLE_SIDE_COST
+from quant_core.data.rqalpha_bridge.constraints import SINGLE_SIDE_COST
 from quant_core.data.rqalpha_bridge.field_mapping import to_obid
 from quant_core.strategy.holding_plan import HoldingEvent, HoldingPlan, TargetType
 from quant_core.strategy.nav_frame import NavFrame
@@ -79,9 +79,14 @@ def _read_state(root: Path, key: str, load_date: date) -> dict[str, Any] | None:
         expected = checksum.read_text(encoding="ascii").strip()
         if hashlib.sha256(payload).hexdigest() != expected:
             raise ValueError(f"检查点校验失败: {selected}")
-    state = json.loads(payload.decode("utf-8"))
-    if state.get("engine") != "lightbacktest":
-        raise ValueError(f"检查点 {selected} 不是向量化引擎写出的状态, 拒绝混用引擎续算")
+    try:
+        state = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            f"检查点 {selected} 不是 lightbacktest 引擎写出的状态 (RQAlpha 原生 pickle?), 拒绝混用引擎续算"
+        ) from exc
+    if not isinstance(state, dict) or state.get("engine") != "lightbacktest":
+        raise ValueError(f"检查点 {selected} 不是 lightbacktest 引擎写出的状态, 拒绝混用引擎续算")
     return state
 
 
@@ -123,12 +128,41 @@ class LightBacktestPlanEngine:
         if hasattr(strategy, "_events") and hasattr(strategy, "_resume_state"):
             return tuple(strategy._events), dict(strategy._resume_state or {}), getattr(strategy, "_checkpoint_callback", None)
         plan = getattr(strategy, "holding_plan", None)
+        if callable(plan) and not isinstance(plan, HoldingPlan):
+            plan = plan()
         if isinstance(plan, HoldingPlan):
             return LightBacktestPlanEngine._extract_plan(plan)
         raise TypeError(
             "LightBacktestPlanEngine 只执行目标持仓事件流 (HoldingPlan / HoldingPlanBacktestRunner 包装); "
             "事件驱动 (handle_bar) 策略请用 RQAlphaPlusRunner"
         )
+
+    def contract(self) -> dict[str, Any]:
+        """引擎实例级语义配置 (进中继合约指纹: 换滑点/整手/复权/退市清算/行情字段必然全量重算)。"""
+        return {
+            "engine_config": dict(self.engine_config.__dict__) if self.engine_config is not None else None,
+            "market_fields": dict(self.market_fields),
+            "matrix_root": self.matrix_root,
+            "panel_buffer_days": self.panel_buffer_days,
+            "data_loader": None if self.data_loader is None else getattr(self.data_loader, "__qualname__", repr(self.data_loader)),
+        }
+
+    @staticmethod
+    def _merge_config(
+        constraints: BacktestConstraints,
+        explicit: LightBacktestConfig | Mapping[str, Any] | None,
+        **forced: Any,
+    ) -> LightBacktestConfig:
+        """约束开关以 `constraints` 为准, `explicit` 只贡献用户显式改过的执行细节 (与默认值不同的字段);
+        避免"SPEC 声明 realistic 但 engine_config 把涨跌停/停牌/成交量整体覆盖成关"的静默失效。"""
+        overrides: dict[str, Any] = {}
+        if isinstance(explicit, LightBacktestConfig):
+            defaults = LightBacktestConfig()
+            overrides = {k: v for k, v in explicit.__dict__.items() if v != getattr(defaults, k)}
+        elif explicit:
+            overrides = dict(explicit)
+        overrides.update(forced)
+        return LightBacktestConfig.from_constraints(constraints, **overrides)
 
     @staticmethod
     def _stock_fields_to_market_fields(stock_fields: Mapping[str, str] | None) -> dict[str, str]:
@@ -178,21 +212,22 @@ class LightBacktestPlanEngine:
             raise ValueError("end_date 早于 start_date")
         bc = constraints if isinstance(constraints, BacktestConstraints) else BacktestConstraints.from_dict(constraints)
         rate = SINGLE_SIDE_COST if single_side_cost is None else float(single_side_cost)
-        cfg = engine_config or self.engine_config or LightBacktestConfig.from_constraints(bc)
-        cfg = LightBacktestConfig(**{
-            **cfg.__dict__,
-            "initial_cash": float(initial_cash),
-            "single_side_cost": rate,
-            "retry_pending": True,
-            "record_positions": True,
-            "record_trades": True,
-        })
+        cfg = self._merge_config(
+            bc,
+            engine_config if engine_config is not None else self.engine_config,
+            initial_cash=float(initial_cash),
+            single_side_cost=rate,
+            retry_pending=True,
+            record_positions=True,
+            record_trades=True,
+        )
         cfg.validate()
 
         # ── 期初状态 (检查点 / 显式底仓) ──
         positions0: dict[str, float] = {to_obid(k): float(v) for k, v in (init_positions or {}).items()}
         cash0 = float(initial_cash)
         restored: dict[str, Any] | None = None
+        prev_total_value: float | None = None
         if checkpoint_path and checkpoint_load_date is not None:
             restored = _read_state(Path(checkpoint_path), "portfolio", _as_date(checkpoint_load_date))
             if restored is None:
@@ -201,6 +236,8 @@ class LightBacktestPlanEngine:
             cash0 = float(restored["cash"])
             if abs(float(restored.get("initial_cash", initial_cash)) - float(initial_cash)) > 1e-6:
                 raise ValueError("检查点的 initial_cash 与本次不一致, 净值基数无法衔接")
+            if restored.get("total_value") is not None:
+                prev_total_value = float(restored["total_value"])
 
         # ── 事件 → 单组合目标持仓事件流 ──
         kinds = {TargetType(e.target_type) for e in events}
@@ -209,10 +246,16 @@ class LightBacktestPlanEngine:
         kind = QUANTITY if kinds == {TargetType.QUANTITY} else WEIGHT
         last_event_date = resume_state.get("last_event_date")
         last_event_date = _as_date(last_event_date) if last_event_date else None
-        window_events = [
-            e for e in events
-            if start <= e.execution_date <= end and (last_event_date is None or e.execution_date > last_event_date)
-        ]
+        if last_event_date is None and restored is not None and restored.get("last_event_date"):
+            # 裸 HoldingPlan 走检查点续算 (无中继 resume_state): 已执行到哪个事件由检查点自己记着,
+            # 否则段起点之前的事件会被当作"未执行"在段首日重放一次 (多一次换仓和费用)
+            last_event_date = _as_date(restored["last_event_date"])
+        unapplied = [e for e in events if last_event_date is None or e.execution_date > last_event_date]
+        window_events = [e for e in unapplied if start <= e.execution_date <= end]
+        # 段起点之前已到期但尚未执行的事件: 与 RQAlpha 中继 _advance_event 一致, 首根 bar 应用最近一个
+        # (只回测长计划的最近一段时不至于空仓到下一个事件)
+        carry_over = [e for e in unapplied if e.execution_date < start]
+        carried: HoldingEvent | None = carry_over[-1] if carry_over else None
         # 事件日不是交易日时顺延到下一交易日 (RQAlpha 中继在 handle_bar 里"到期即执行"的语义)
         schedule_events: list[tuple[pd.Timestamp, dict[str, float]]] = []
         plan_symbols: set[str] = set(positions0)
@@ -239,6 +282,11 @@ class LightBacktestPlanEngine:
         seg_dates = dates[(dates >= pd.Timestamp(start)) & (dates <= pd.Timestamp(end))]
         if len(seg_dates) == 0:
             raise ValueError(f"{start}~{end} 内没有交易日")
+        missing_held = sorted(s for s in positions0 if s not in set(panels.symbols) and positions0[s] != 0)
+        if missing_held:
+            raise ValueError(f"期初持仓标的在行情面板中缺失, 续算会丢失其市值, 拒绝继续: {missing_held[:10]}")
+        if carried is not None:
+            schedule_events.append((seg_dates[0], {k: float(v) for k, v in carried.targets.items()}))
         for e in window_events:
             ts = pd.Timestamp(e.execution_date)
             pos = int(seg_dates.searchsorted(ts, side="left"))
@@ -279,8 +327,9 @@ class LightBacktestPlanEngine:
         )
 
         # ── 逐日检查点 (中继约定) + 策略侧状态回调 ──
-        event_by_date = {ts: (e_targets) for ts, e_targets in dedup.items()}
         event_meta: dict[pd.Timestamp, HoldingEvent] = {}
+        if carried is not None:
+            event_meta[seg_dates[0]] = carried
         for e in window_events:
             ts = pd.Timestamp(e.execution_date)
             pos = int(seg_dates.searchsorted(ts, side="left"))
@@ -313,6 +362,10 @@ class LightBacktestPlanEngine:
                     "cash": float(result.cash.iloc[t, 0]),
                     "positions": held,
                     "initial_cash": float(initial_cash),
+                    "total_value": float(result.total_value.iloc[t, 0]),
+                    "nav": float(result.nav.iloc[t, 0]),
+                    "last_event_date": current_last.isoformat() if current_last is not None else None,
+                    "event_id": current_event_id,
                     "pending": {"targets": current_targets, "unmet": pending_syms, "kind": current_type},
                 }
                 payload = json.dumps(state, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -343,6 +396,7 @@ class LightBacktestPlanEngine:
             ignored=sorted(set(rqalpha_kwargs)),
             constraints=bc,
             cfg=cfg,
+            prev_total_value=prev_total_value,
         )
 
     # ------------------------------------------------------------------
@@ -407,6 +461,7 @@ class LightBacktestPlanEngine:
         ignored: list[str],
         constraints: BacktestConstraints,
         cfg: LightBacktestConfig,
+        prev_total_value: float | None = None,
     ) -> BacktestResult:
         nav_series = result.nav.iloc[:, 0].astype(float).rename("nav")
         bench_nav = self._benchmark_nav(
@@ -416,6 +471,12 @@ class LightBacktestPlanEngine:
         )
         total_value = result.total_value.iloc[:, 0].astype(float)
         cash = result.cash.iloc[:, 0].astype(float)
+        # 续算段首行以检查点日的总值/净值为"前一日" (否则拼接后接缝日会出现假的零收益/巨额盈亏)
+        prev_tv = float(prev_total_value) if prev_total_value is not None else float(initial_cash)
+        prev_nav = prev_tv / float(initial_cash)
+        static_nav = nav_series.shift(1); static_nav.iloc[0] = prev_nav
+        daily_returns = nav_series.pct_change(); daily_returns.iloc[0] = nav_series.iloc[0] / prev_nav - 1.0
+        daily_pnl = total_value.diff(); daily_pnl.iloc[0] = total_value.iloc[0] - prev_tv
         portfolio = pd.DataFrame(
             {
                 "cash": cash,
@@ -423,9 +484,9 @@ class LightBacktestPlanEngine:
                 "market_value": total_value - cash,
                 "unit_net_value": nav_series,
                 "units": float(initial_cash),
-                "static_unit_net_value": nav_series.shift(1).fillna(nav_series.iloc[0]),
-                "daily_returns": nav_series.pct_change().fillna(0.0),
-                "daily_pnl": total_value.diff().fillna(total_value.iloc[0] - initial_cash),
+                "static_unit_net_value": static_nav,
+                "daily_returns": daily_returns,
+                "daily_pnl": daily_pnl,
                 "turnover": result.turnover.iloc[:, 0].astype(float),
                 "transaction_cost": result.cost.iloc[:, 0].astype(float),
                 "n_positions": result.n_positions.iloc[:, 0].astype(int),

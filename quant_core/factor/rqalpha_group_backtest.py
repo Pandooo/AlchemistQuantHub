@@ -26,8 +26,16 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from rqalpha.apis import order_target_percent, order_target_value, update_universe
 
+from quant_core.data.rqalpha_bridge.field_mapping import to_obid  # noqa: F401 - 旧调用方 (us_abcm) 会读/改本模块的 to_obid
+from quant_core.factor.backtest import (  # noqa: F401 - re-export for backward compatibility
+    _group_labels,
+    _mask_like,
+    _select_long_members,
+    _select_short_members,
+)
 from quant_core.lightbacktest.schedule import (  # noqa: F401 - re-export for backward compatibility
     EXPLICIT_EQUAL_WEIGHT_BENCHMARKS as _EXPLICIT_EQUAL_WEIGHT_BENCHMARKS,
+    SymbolPolicy,
     _all_universe_from_score,
     _build_equal_weight_schedule,
     _build_group_schedules,
@@ -431,8 +439,12 @@ def run_factor_group_backtests(
     equal_weight_cache: EqualWeightSingleFlight | None = None,
     use_running_total_optimization: bool = False,
     constraints: BacktestConstraints | dict[str, Any] | None = None,
+    symbol_policy: SymbolPolicy | None = None,
 ) -> dict[str, Any]:
     """多进程并行运行 rqalpha 分组回测。
+
+    ``symbol_policy`` 决定哪些列算证券、列名如何归一 (默认 A 股规则); 不传时读取**本模块**当前的
+    ``_is_valid_stock`` / ``to_obid``, 所以旧调用方对本模块做的 monkeypatch (美股链) 仍然生效。
 
     ``executor`` 如由调用方共享，必须是 ``spawn`` 上下文且
     ``max_tasks_per_child=1`` 的 :class:`ProcessPoolExecutor`。这是 RQAlpha
@@ -453,6 +465,8 @@ def run_factor_group_backtests(
     if executor is not None:
         _validate_shared_rqalpha_executor(executor)
 
+    if symbol_policy is None:
+        symbol_policy = SymbolPolicy(is_valid=globals()["_is_valid_stock"], normalize=globals()["to_obid"])
     plan = build_group_run_plan(
         processed_score,
         params=params,
@@ -460,6 +474,7 @@ def run_factor_group_backtests(
         target_universe=target_universe,
         benchmark_close=benchmark_close,
         trade_dates=trade_dates,
+        symbol_policy=symbol_policy,
     )
     warnings = list(plan.warnings)
     if plan.explicit_equal_weight:

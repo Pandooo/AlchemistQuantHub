@@ -493,8 +493,20 @@ class HoldingPlanBacktestRunner(BacktestRunner):
         (`quant_core.lightbacktest.LightBacktestPlanEngine`, 向量化轻量引擎, 同一套检查点/续算约定)。"""
         self.engine = resolve_plan_engine(engine)
 
-    @staticmethod
+    def _engine_identity(self) -> dict[str, Any] | None:
+        """非 RQAlpha 引擎把身份与语义配置写进合约指纹: 换引擎 / 换引擎实例配置必然 FULL_REPLAY,
+        且落到不同的 checkpoints/<fingerprint> 目录, 不会拿对方格式的检查点续算。
+        RQAlpha 引擎返回 None 以保持既有历史目录的指纹不变。"""
+        if isinstance(self.engine, RQAlphaPlusRunner):
+            return None
+        contract = self.engine.contract() if hasattr(self.engine, "contract") else {}
+        return {
+            "engine_kind": getattr(self.engine, "runner_name", type(self.engine).__qualname__),
+            "engine_contract": _jsonable(contract),
+        }
+
     def _contract_fingerprint(
+        self,
         *,
         initial_cash: float,
         data_contract_fingerprint: str,
@@ -517,6 +529,9 @@ class HoldingPlanBacktestRunner(BacktestRunner):
             "data_contract_fingerprint": data_contract_fingerprint,
             "engine": {key: value for key, value in engine_kwargs.items() if key not in non_semantic_keys},
         }
+        identity = self._engine_identity()
+        if identity is not None:
+            payload["engine_identity"] = identity
         return _fingerprint(payload)
 
     @staticmethod

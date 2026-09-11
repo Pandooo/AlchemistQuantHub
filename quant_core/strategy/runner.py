@@ -216,18 +216,23 @@ class StrategyRunner:
 
         # 4. 引擎执行 (rqalpha 事件驱动 / lightbacktest 目标持仓向量化)
         engine_name = str(engine or "rqalpha").strip().lower()
-        if engine_name == "lightbacktest":
-            from quant_core.lightbacktest.plan_engine import LightBacktestPlanEngine
+
+        def _carry_plan(inst: Any) -> Any:
             from quant_core.strategy.holding_plan import HoldingPlan
 
-            plan_attr = getattr(instance, "holding_plan", None)
-            plan = plan_attr() if callable(plan_attr) else plan_attr
+            plan_attr = getattr(inst, "holding_plan", None)
+            plan = plan_attr() if callable(plan_attr) and not isinstance(plan_attr, HoldingPlan) else plan_attr
             if not isinstance(plan, HoldingPlan):
                 raise TypeError(
-                    f"engine=lightbacktest 需要策略 {instance.strategy_code} 在 prepare() 后提供 holding_plan "
+                    f"engine=lightbacktest 需要策略 {inst.strategy_code} 在 prepare() 后提供 holding_plan "
                     "(HoldingPlan 目标持仓事件流); 事件驱动 handle_bar 策略请用 engine=rqalpha"
                 )
-            instance = _PlanCarrier(instance, plan)
+            return _PlanCarrier(inst, plan)
+
+        if engine_name == "lightbacktest":
+            from quant_core.lightbacktest.plan_engine import LightBacktestPlanEngine
+
+            instance = _carry_plan(instance)
             engine = LightBacktestPlanEngine()
         elif engine_name == "rqalpha":
             engine = RQAlphaPlusRunner()
@@ -267,6 +272,8 @@ class StrategyRunner:
                 run_kwargs["benchmark"] = None
                 instance = strategy()
                 instance.prepare(prepare_context)
+                if engine_name == "lightbacktest":
+                    instance = _carry_plan(instance)
                 backtest_result = engine.run(instance, **run_kwargs)
             else:
                 raise

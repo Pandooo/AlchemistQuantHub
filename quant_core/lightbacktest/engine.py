@@ -43,7 +43,7 @@ import numpy as np
 import pandas as pd
 
 from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints, infer_board_type
-from quant_core.data.rqalpha_bridge.cost import SINGLE_SIDE_COST
+from quant_core.data.rqalpha_bridge.constraints import SINGLE_SIDE_COST
 
 __all__ = [
     "MarketPanels",
@@ -97,7 +97,15 @@ class MarketPanels:
             arr = np.asarray(arr)
             if arr.shape != shape:
                 raise ValueError(f"MarketPanels.{name} 形状 {arr.shape} 与 (dates, symbols)={shape} 不符")
-            setattr(self, name, arr.astype(bool) if name == "suspended" else arr.astype("float64"))
+            if name == "suspended":
+                arr = arr.astype(bool)
+            else:
+                arr = arr.astype("float64")
+                if name in ("limit_up", "limit_down"):
+                    # 米筐把"无涨跌停" (新股前 5 日等) 编码为 0; 0/负值一律视为无限价, 否则
+                    # 买单会被 `执行价 ≥ 0` 恒真拒掉, 滑点夹限还会把买价夹成 0 → 数量 inf
+                    arr = np.where(arr > 0, arr, np.nan)
+            setattr(self, name, arr)
 
     @classmethod
     def from_frames(
@@ -415,7 +423,13 @@ def run_lightbacktest(
         degraded.append("corporate_actions: 缺复权因子面板, 送转/分红不折算")
     warnings.extend(degraded)
 
-    last_valid = _last_valid_positions(valid)
+    # 退市判定在**完整面板**上算 (不受 start/end 切片影响): 价格序列在面板末尾之前终止才算退市;
+    # 窗口末仍停牌 / 数据尾部滞后的标的不会因为"本段最后几天没价"被误清算
+    valid_full = np.isfinite(panels.close) & (panels.close > 0)
+    last_valid_full = _last_valid_positions(valid_full)
+    ends_before_panel_end = (last_valid_full >= 0) & (last_valid_full < (len(all_dates) - 1))
+    last_valid = np.where(ends_before_panel_end, last_valid_full - lo, np.iinfo(np.int64).max)
+    delisted_symbols: set[str] = set()
     min_qty, step = symbol_lot_rules(symbols, cfg.lot_rule, cfg.round_lot)
     rate = float(cfg.single_side_cost)
     slip = float(cfg.slippage_bps) / 10_000.0
@@ -434,11 +448,23 @@ def run_lightbacktest(
                 j = col_pos.get(symbol)
                 if j is not None:
                     q[p, j] = float(quantity)
+                elif float(quantity) != 0.0:
+                    warnings.append(
+                        f"{labels[p]}: 期初持仓 {symbol} ({quantity}) 不在行情面板中, 已丢弃 — 该市值不会计入净值"
+                    )
 
     # 窗口前最后有效价, 供窗口首日停牌/缺价的期初持仓估值
     if lo > 0:
         prior = pd.DataFrame(panels.close[:lo]).ffill().iloc[-1].to_numpy(dtype="float64")
         last_px = np.where(np.isfinite(prior) & (prior > 0), prior, np.nan)
+        # 续算段首日恰为除权日: 期初持仓要先按 adj[lo]/adj[lo-1] 折算 (主循环 t=0 不做这一步)
+        if adj is not None and q.any():
+            adj_full = pd.DataFrame(panels.adj_factor).ffill().to_numpy(dtype="float64")
+            prev_adj, cur_adj = adj_full[lo - 1], adj_full[lo]
+            ok = np.isfinite(prev_adj) & np.isfinite(cur_adj) & (prev_adj > 0) & (cur_adj > 0)
+            ratio0 = np.where(ok, cur_adj / prev_adj, 1.0)
+            if not np.all(ratio0 == 1.0):
+                q *= ratio0[None, :]
     else:
         last_px = np.full(N, np.nan)
 
@@ -477,7 +503,7 @@ def run_lightbacktest(
 
         # ── 退市清算: 价格序列已终止的持仓按最后有效价卖出 ──
         if cfg.delist_liquidate:
-            dead = (t > last_valid) & (last_valid >= 0)
+            dead = t > last_valid
             if dead.any():
                 dead_idx = np.flatnonzero(dead)
                 held = q[:, dead_idx] > 0
@@ -489,6 +515,7 @@ def run_lightbacktest(
                     cost_out[t] += fee.sum(axis=1)
                     turn_out[t] += proceeds.sum(axis=1)
                     stats["n_delist_liquidations"] += int(held.sum())
+                    delisted_symbols.update(str(symbols[j]) for j in dead_idx[held.any(axis=0)])
                     for p in np.flatnonzero(held.any(axis=1)):
                         record_trades(t, int(p), dead_idx, "SELL", sell_px, q[p, dead_idx], proceeds[p], fee[p])
                     q[:, dead_idx] = 0.0
@@ -528,10 +555,14 @@ def run_lightbacktest(
             buy_px = safe_px * (1.0 + slip)
             sell_px = safe_px * (1.0 - slip)
             if slip > 0:
-                if limit_up is not None:
+                # 滑点夹在涨跌停内; 只在对应侧检查打开时夹 (与桥接 buy_check=False → limit_up 置 NaN 一致)
+                if limit_up is not None and cfg.price_limit_buy_check:
                     buy_px = np.where(np.isfinite(limit_up[t]), np.minimum(buy_px, limit_up[t]), buy_px)
-                if limit_down is not None:
+                if limit_down is not None and cfg.price_limit_sell_check:
                     sell_px = np.where(np.isfinite(limit_down[t]), np.maximum(sell_px, limit_down[t]), sell_px)
+            # 价格非正的标的一律不可交易 (防 0 价 → 数量 inf)
+            buy_ok &= buy_px > 0
+            sell_ok &= sell_px > 0
             cap = None
             if cfg.volume_limit_pct is not None and volume is not None:
                 vol_t = volume[t]
@@ -671,14 +702,19 @@ def run_lightbacktest(
                     traded[idx] |= qty > 0
                     record_trades(t, p, idx, "BUY", buy_px[idx], qty, value, fee)
 
-                # ── 追单: 本应交易却一股未成的标的进入待追单集合 (HoldingPlan 中继语义) ──
+                # ── 追单 (HoldingPlan 中继语义, 与 _HoldingPlanStrategy.after_trading 的完成判定一致):
+                #    权重目标: 数量有变化即完成 (部分成交也算), 一股未成才追;
+                #    数量目标: 必须达到目标股数才完成, 被成交量/现金截断的部分次日继续 ──
                 if cfg.retry_pending:
-                    unmet = scope & intended & ~traded
+                    if kind == WEIGHT:
+                        unmet = scope & intended & ~traded
+                    else:
+                        unmet = scope & intended & (q[p] != vec)
                     pending[p] = (vec, unmet, kind) if unmet.any() else None
                 total_value[p] = cash[p] + float((q[p] * mark_safe).sum())
-            if cash.min() < -1e-6:
-                bad = int(np.argmin(cash))
-                raise RuntimeError(f"内部错误: 组合 {labels[bad]} 现金为负 {cash[bad]:.4f} @ {dates[t].date()}")
+            if not np.all(cash >= -1e-6):
+                bad = int(np.nanargmin(np.where(np.isfinite(cash), cash, -np.inf)))
+                raise RuntimeError(f"内部错误: 组合 {labels[bad]} 现金异常 {cash[bad]} @ {dates[t].date()}")
 
         total_value = cash + (q * mark_safe[None, :]).sum(axis=1)
         nav[t] = total_value / base_cash
@@ -729,6 +765,7 @@ def run_lightbacktest(
             "config": dict(cfg.__dict__),
             "degraded_constraints": degraded,
             "warnings": warnings,
+            "delisted_symbols": sorted(delisted_symbols),
             "pending_state": pending,
             "pending_history": pending_out,
         },

@@ -29,8 +29,8 @@ from rqalpha.mod.rqalpha_mod_sys_transaction_cost.deciders import (
     CNFutureTransactionCostDecider,
 )
 
-# 平台统一单边综合费率 (买卖对称). 回测铁律, 见 CLAUDE.md.
-SINGLE_SIDE_COST: float = 0.0015
+# 平台统一单边综合费率 (买卖对称). 回测铁律, 见 CLAUDE.md; 事实源在 constraints.py (不依赖 rqalpha)
+from quant_core.data.rqalpha_bridge.constraints import SINGLE_SIDE_COST  # noqa: E402
 
 # rqalpha config 中引用本 mod 的 lib 字符串
 FLAT_RATE_COST_MOD_LIB = "quant_core.data.rqalpha_bridge.cost"

@@ -402,6 +402,9 @@ class MatrixDataSource(AbstractDataSource):
                     limit_down.reindex(columns),
                     errors="coerce",
                 ).to_numpy(dtype=float)
+                # 米筐把"无涨跌停" (新股前 5 日等) 编码为 0: 0/负值视为无限价, 否则 `deal_price >= 0` 恒真拒买
+                up_values = np.where(up_values > 0, up_values, np.nan)
+                down_values = np.where(down_values > 0, down_values, np.nan)
             elif cfg.mode == "derived":
                 previous = self._load_bar_snapshot("CS", "prev_close", date_key)
                 previous_values = pd.to_numeric(
@@ -418,8 +421,8 @@ class MatrixDataSource(AbstractDataSource):
                     ],
                     dtype=float,
                 ).reshape((-1, 2))
-                up_values = previous_values * (1.0 + board_limits[:, 0])
-                down_values = previous_values * (1.0 - board_limits[:, 1])
+                up_values = np.round(previous_values * (1.0 + board_limits[:, 0]), 2)
+                down_values = np.round(previous_values * (1.0 - board_limits[:, 1]), 2)
             else:
                 raise ValueError(f"price_limit.mode 未知: {cfg.mode!r}")
             values["limit_up"] = up_values if cfg.buy_check else np.nan
@@ -515,13 +518,16 @@ class MatrixDataSource(AbstractDataSource):
                 down_df[order_book_id].reindex(idx).to_numpy(dtype=float)
                 if (down_df is not None and order_book_id in down_df.columns) else nan_arr()
             )
+            up = np.where(up > 0, up, np.nan)
+            down = np.where(down > 0, down, np.nan)
         elif cfg.mode == "derived":
             if prev_close is None:
                 return nan_arr(), nan_arr()
             board = infer_board_type(obid_to_secucode(order_book_id))
             up_pct, down_pct = cfg.board_pcts.get(board, (0.10, 0.10))
             pc = prev_close.reindex(idx).to_numpy(dtype=float)
-            up, down = pc * (1 + up_pct), pc * (1 - down_pct)
+            # 交易所涨跌停价四舍五入到分 (与 lightbacktest derive_price_limits 同规则)
+            up, down = np.round(pc * (1 + up_pct), 2), np.round(pc * (1 - down_pct), 2)
         else:
             raise ValueError(f"price_limit.mode 未知: {cfg.mode!r}")
 

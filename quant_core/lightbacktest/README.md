@@ -51,7 +51,7 @@
 | 下单顺序 | 先卖后买, 卖出回笼现金即时可用 | 同 | `current_bar` 撮合是即时的 |
 | 整手 | `_round_order_quantity`: 主板/创业板 100; 科创板 ≥200 后 1 股; 北交所 ≥100 后 1 股 | `lot_rule="cn_board"` 同规则; `fixed` / `none` 可选 | 买入 `floor(可用资金/(价×(1+费率)))`, 卖出向零取整, 清仓可含零股 |
 | 费率 | `FlatRateCostMod` 单边 0.0015 | `single_side_cost` 同值 | P13 |
-| 涨跌停 | `price_limit`: 买 `≥ limit_up` 拒, 卖 `≤ limit_down` 拒, 容差 1e-7 | 同 (`buy_check`/`sell_check` 可分侧关) | matrix 或 derived (`prev_close × 板别幅度`) |
+| 涨跌停 | `price_limit`: 买 `≥ limit_up` 拒, 卖 `≤ limit_down` 拒, 容差 1e-7 | 同 (`buy_check`/`sell_check` 可分侧关) | matrix 或 derived (`prev_close × 板别幅度`, 两路径都四舍五入到分); 米筐把新股前 5 日"无涨跌停"编码为 0, 两路径都视为无限价 (2026-09-11 修) |
 | 停牌 | `IsTradingValidator` 拒单; `inactive_limit` 零量撤单 | `suspension` / `inactive_limit` 同 | 持仓按最后有效价估值 |
 | 成交量 | `round(volume × pct)` 减当日已成交, 整手取整, 市价单余量作废 | 同 (每组合独立, 与 RQAlpha 每次运行独立一致) | |
 | 滑点 | `PriceRatioSlippage`: 买加卖减, 夹在涨跌停内; 现金不足**整单拒绝** | 同价, 但买入按滑点后价格**定量**, 不整单拒绝 | 有意差异, 更合理 |
@@ -60,7 +60,10 @@
 | 退市 | 乐观模式下持仓冻结在最后价 | `delist_liquidate=True`: 价格序列终止后按最后有效价清算 (可关) | |
 | 现金不足 (权重目标) | 顺序下单先到先得 | `cash_shortfall_policy="sequential"` 同; `prorata` 可选 | |
 | 数量目标 | `order_shares(差额)`, 现金不足整单拒 | `target_type="quantity"` 同 | HoldingPlan QUANTITY |
-| 追单 | `_HoldingPlanStrategy` 未完成标的次日重试 | `retry_pending=True` (计划引擎默认开; 因子分组默认关, 同 `FactorGroupPortfolio`) | |
+| 追单 | `_HoldingPlanStrategy` 未完成标的次日重试: 权重目标"数量有变化即完成", 数量目标"达到目标股数才完成" | `retry_pending=True` 同两种判定 (计划引擎默认开; 因子分组默认关, 同 `FactorGroupPortfolio`) | 数量目标被成交量截断的部分次日继续 |
+| 段起点前的事件 | `_advance_event` 首根 bar 应用最近一个 ≤ 当日的未执行事件 | 同: 段起点前最近一个未执行事件在段首日执行 | 只回测长计划的最近一段不会空仓 |
+| 引擎配置 vs 约束 | — | `LightBacktestPlanEngine(engine_config=...)` 只贡献显式改过的执行细节, 约束开关一律以 `constraints` 为准 | 不会出现"声明 realistic 却全关"的静默失效 |
+| 检查点 | `state_versions/{portfolio,broker}/<date>.bin` (pickle) | 同布局 (JSON); 合约指纹含引擎身份与实例配置, 换引擎/换配置必然 FULL_REPLAY, 读到对方格式直接报错 | 续算段首日恰为除权日时期初持仓先做复权折算 |
 | 目标总值 | `order_target_percent` 逐单重算 `total_value` (费用递减) | 用交易前总值一次算全部目标 | 二阶差异, 见精度数据 |
 
 ## 不做的事

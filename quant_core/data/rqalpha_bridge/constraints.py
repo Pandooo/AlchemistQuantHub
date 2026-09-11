@@ -25,7 +25,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
+
+# 平台统一单边综合费率 (买卖对称, 含印花税, 纯比例). 回测铁律 (CLAUDE.md P13); 事实源在此
+# (不依赖 rqalpha), `rqalpha_bridge.cost` 与 `quant_core.lightbacktest` 都从这里读。
+SINGLE_SIDE_COST: float = 0.0015
 
 
 # ---- 子配置 -----------------------------------------------------------
@@ -205,11 +209,16 @@ class BacktestConstraints:
             slippage_bps=slippage_bps,
         )
 
-    PRESETS: tuple[str, ...] = ("optimistic", "corporate_actions", "realistic", "strict")
+    # ClassVar: 不是 dataclass 字段, 不进 __init__/to_dict/__eq__
+    PRESETS: ClassVar[tuple[str, ...]] = ("optimistic", "corporate_actions", "realistic", "strict")
 
     # A 股默认分红 / 拆股事件流 (米筐, 已在 matrix 层), 供 corporate_actions 预设与 realistic 组合使用
-    CN_DIVIDEND_MATRIX = "ricequant_cn_eq_stock_dividend_event"
-    CN_SPLIT_MATRIX = "ricequant_cn_eq_stock_split_event"
+    CN_DIVIDEND_MATRIX: ClassVar[str] = "ricequant_cn_eq_stock_dividend_event"
+    CN_SPLIT_MATRIX: ClassVar[str] = "ricequant_cn_eq_stock_split_event"
+
+    def is_all_off(self) -> bool:
+        """等价于历史默认 (乐观全关)。"""
+        return self == BacktestConstraints()
 
     @classmethod
     def corporate_actions(cls, *, base: "BacktestConstraints | None" = None) -> "BacktestConstraints":

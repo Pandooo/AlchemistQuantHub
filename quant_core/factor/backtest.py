@@ -360,11 +360,14 @@ class FactorScoreBacktestParams:
         return str(self.engine or "rqalpha").strip().lower()
 
     def normalized_constraints(self) -> dict[str, Any] | None:
-        """约束声明 → 可序列化 dict (None = 历史默认全关)。"""
+        """约束声明 → 可序列化 dict; None 与 'optimistic' (全关) 都折叠为 None (历史默认),
+        使 params.json 表述与显式等权基准 single-flight 去重对语义相同的声明一致。"""
         from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
 
         resolved = BacktestConstraints.resolve(self.constraints)
-        return resolved.to_dict() if resolved is not None else None
+        if resolved is None or resolved.is_all_off():
+            return None
+        return resolved.to_dict()
 
 
 @dataclass
@@ -816,6 +819,8 @@ def run_score_backtest(
         from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
 
         resolved_constraints = BacktestConstraints.resolve(params.constraints)
+        if resolved_constraints is not None and resolved_constraints.is_all_off():
+            resolved_constraints = None  # 与历史默认同语义, 保持 RQAlpha 单飞 key / params.json 一致
         if params.normalized_engine() == "lightbacktest":
             from quant_core.lightbacktest.engine import LightBacktestConfig
             from quant_core.lightbacktest.factor_groups import (
