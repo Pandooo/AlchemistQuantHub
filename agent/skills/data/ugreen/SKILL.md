@@ -173,22 +173,44 @@ p = level2_archive_path("20220104")   # 两套命名 + 错名目录 (如 2026/26
 
 ## 数据搬运 (push / pull / verify)
 
-NAS 同时是**备份池**与**托管拉取的落点**, 两个方向都要走这三个命令, 不要散写 rsync。
+NAS 同时是**备份池**与**托管拉取的落点**, 两个方向都走这三个命令, 不要散写 rsync。
 
 ```bash
 S=agent/skills/data/ugreen/scripts/ugreen_nas.py
-.venv/bin/python3 $S push .data/raw/ricequant ricequant --bwlimit 50000   # 上行
-.venv/bin/python3 $S pull ricequant .data/raw/ricequant                   # 下行
+.venv/bin/python3 $S pull ricequant .data/raw/ricequant                   # 下行 (日常)
+.venv/bin/python3 $S push .data/raw/ricequant ricequant                   # 上行
 .venv/bin/python3 $S verify .data/raw/ricequant ricequant --sample 30     # 校验
 ```
 
+### ★ 通道选择: rsync daemon 优先, SMB 挂载点兜底
+
+`--via auto`(默认) 在配了 daemon 密码时走 **873**, 否则回退 SMB 挂载点。
+`--via daemon` / `--via smb` 可强制。
+
+**为什么 daemon 更好**: rsync 的 rolling checksum 增量算法需要**两端各有一个 rsync 进程**协商。
+SMB 挂载点模式下远端只是个文件系统、没有 rsync 进程, 这套机制完全失效 ——
+只能本地逐个 stat + 整文件比对, 变一点就全量重传。
+
+2026-09-11 同一批 32 文件增量的实测:
+
+| 通道 | 差异扫描 (5006 文件) | 块级复用 | 说明 |
+|---|---|---|---|
+| SMB 挂载点 | **25 秒** | 0 (机制上不可能) | 远端无 rsync 进程 |
+| **rsync daemon** | **6 秒** | **17.5 MB** | 快 4 倍; 实传 314 MB / 21 秒 |
+
+> 复用比例不高 (约 5%) 是因为米筐 parquet 按年分片且每日**整体重写**, 内容变化大,
+> rolling checksum 能省的有限 —— 但扫描提速是稳定收益, 且文件越多差距越大。
+
+配置在 `config/settings.yaml` 的 `data_sources.ugreen.rsync`
+(module `market` → NAS 的 `/volume2/market`)。密码经 `RSYNC_PASSWORD` 环境变量传给 rsync,
+**不落盘、不进 ps 命令行**; 也可用 `AQH__DATA_SOURCES__UGREEN__RSYNC__PASSWORD`。
+
 **⚠ macOS 自带 openrsync** (兼容 rsync 2.6.9), 不认 `--info=progress2` / `--human-readable` /
 `--no-perms`, `--dry-run` 只认短选项 `-n`。脚本已用实测通过的最小兼容集
-(`-rlt --partial --stats --exclude`), **改参数前先拿小目录验证**, 否则 rsync 直接吐用法错误。
+(`-rlt --partial --stats --exclude`), **改参数前先拿小目录验证**。
+好消息: openrsync **支持 daemon 协议** (NAS 侧为协议 32, 会协商到 29)。
 
-带宽实测 (2026-09-09): **写 84 MB/s, 读 40 MB/s** (写有客户端缓冲, 比读快一倍);
-小文件固定开销 **25 ms/个**。与 NAS 上其他任务并行时用 `--bwlimit` 留余量 ——
-千兆是全双工, 但 NAS 的机械盘磁头是共享的。
+带宽实测: SMB **写 84 / 读 40 MB/s**; 小文件固定开销 25 ms/个。
 
 米筐委托 NAS 托管的完整方案见
 [[../ricequant/references/nas_delegation|米筐委托 NAS 部署方案]]。

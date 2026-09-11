@@ -39,6 +39,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 
 try:
     import yaml
@@ -205,8 +206,14 @@ def _infer_meta(dataset_name: str, dataset_dir: Path) -> dict | None:
     pf = _latest_parquet(dataset_dir)
     if pf is None:
         return None
-    df = pd.read_parquet(pf)
-    cols = df.columns.tolist()
+
+    # 只读 parquet 元信息 + 日期单列, 不载入整表。
+    # 原实现是 pd.read_parquet(pf) 全量载入: 本池最大单文件 5.2 GB (cn_news_smartag),
+    # 解压后内存膨胀数倍 —— 在 7.2 GB 内存的 NAS 上直接被 OOM killer 杀掉 (退出码 137)。
+    # 本函数只需要列名/行数/末日期, 三者都能不读数据拿到。
+    pqf = pq.ParquetFile(pf)
+    cols = list(pqf.schema_arrow.names)
+    n_rows = pqf.metadata.num_rows
 
     date_col = None
     for cand in ["date", "trading_date", "datetime", "trade_date",
@@ -225,9 +232,11 @@ def _infer_meta(dataset_name: str, dataset_dir: Path) -> dict | None:
         dedup_keys.append(date_col)
 
     last_date = None
-    if date_col and date_col in df.columns:
+    if date_col:
         try:
-            last_date = pd.to_datetime(df[date_col]).max()
+            # 只读日期这一列: 即便 5 GB 的文件, 单列也只有几十 MB
+            series = pq.read_table(pf, columns=[date_col]).column(date_col).to_pandas()
+            last_date = pd.to_datetime(series).max()
         except Exception:
             pass
 
@@ -236,7 +245,7 @@ def _infer_meta(dataset_name: str, dataset_dir: Path) -> dict | None:
         "dedup_keys": dedup_keys,
         "columns": cols,
         "last_date": last_date,
-        "rows": len(df),
+        "rows": n_rows,
         "latest_file": pf.name,
     }
 

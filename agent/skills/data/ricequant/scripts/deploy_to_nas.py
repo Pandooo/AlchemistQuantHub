@@ -2,7 +2,7 @@
 """把米筐拉取能力部署到绿联 NAS — 让 NAS 无人值守跑每日增量。
 
 架构 (见 references/nas_delegation.md): NAS 负责拉, 本地负责读。
-  NAS 定时 update_all.py → /market/ricequant → 本机 `ugreen pull` 取回增量 → matrix
+  NAS 定时 update_all.py → /volume2/market/ricequant → 本机 `ugreen pull` 取回增量 → matrix
 
 设计要点:
   · 代码走 SMB 复制 (已挂载, 比 scp 快且不依赖 SSH 传输)
@@ -29,7 +29,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[5]
 NAS_HOST = "192.168.31.127"
 NAS_USER = "panyue10"
 NAS_MOUNT = Path("/Volumes/market")          # 本机看到的 SMB 挂载点
-NAS_WORKDIR = "/market/aqh_worker"           # NAS 上的路径 (NAS 自己的视角)
+NAS_WORKDIR = "/volume2/market/aqh_worker"    # NAS 自己的视角 (SMB 共享 market = /volume2/market)
 WORK_LOCAL = NAS_MOUNT / "aqh_worker"        # 同一目录, 本机视角
 
 # 要部署的代码 (相对项目根)。rq_quota 对 config.py 是软依赖 —— 缺了不报错但配额限额
@@ -38,7 +38,13 @@ FILES = [
     "agent/skills/data/ricequant/scripts/rq_fetcher.py",
     "agent/skills/data/ricequant/scripts/rq_quota.py",
     "agent/skills/data/ricequant/scripts/update_all.py",
-    "data/pipeline/base/config.py",
+    "agent/skills/data/ricequant/scripts/rq_parallel.py",
+    # pipeline_pit 类数据集 (cn_cs_forecast / cn_cs_performance) 走 RqPipeline,
+    # 缺了会报 ModuleNotFoundError: No module named 'data.pipeline.sources'
+    "data/pipeline/__init__.py",
+    "data/pipeline/base",           # 目录: config/storage/structurer 等基类
+    "data/pipeline/sources/__init__.py",
+    "data/pipeline/sources/ricequant",   # 目录: pipeline/fetcher/quota/config.yaml
 ]
 
 
@@ -85,7 +91,7 @@ echo "  pip3   : $(pip3 -V 2>&1 | cut -c1-50)"
 echo "  venv   : $(python3 -c 'import venv' 2>/dev/null && echo 可用 || echo '不可用(需 apt install python3-venv)')"
 echo "  docker : $(docker -v 2>&1 | cut -c1-50)"
 echo "  cron   : $(command -v crontab >/dev/null && echo 有 || echo 无)"
-echo "  数据池 : $(df -h /market 2>/dev/null | tail -1)"
+echo "  数据池 : $(df -h /volume2 2>/dev/null | tail -1)"
 """
     rc, out = ssh(probe, timeout=90)
     print(out)
@@ -123,8 +129,8 @@ def cmd_deploy(args: argparse.Namespace) -> int:
         f"{NAS_WORKDIR}/data/pipeline/base {NAS_WORKDIR}/config "
         f"{NAS_WORKDIR}/logs/ricequant {NAS_WORKDIR}/.data/raw", check=True)
 
-    print("[2/4] 建输出 symlink  .data/raw/ricequant → /market/ricequant")
-    ssh(f"ln -sfn /market/ricequant {NAS_WORKDIR}/.data/raw/ricequant", check=True)
+    print("[2/4] 建输出 symlink  .data/raw/ricequant → /volume2/market/ricequant")
+    ssh(f"ln -sfn /volume2/market/ricequant {NAS_WORKDIR}/.data/raw/ricequant", check=True)
 
     print("[3/4] 传代码 (走 SMB)")
     for rel in FILES:
@@ -134,8 +140,14 @@ def cmd_deploy(args: argparse.Namespace) -> int:
             return 1
         dst = WORK_LOCAL / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-        print(f"      ✓ {rel}")
+        if src.is_dir():
+            shutil.copytree(src, dst, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            n = sum(1 for _ in src.rglob("*.py"))
+            print(f"      ✓ {rel}/  ({n} 个 .py)")
+        else:
+            shutil.copy2(src, dst)
+            print(f"      ✓ {rel}")
 
     print("[4/4] 写精简配置 (只含米筐凭据)")
     (WORK_LOCAL / "config" / "settings.yaml").write_text(_minimal_settings(), encoding="utf-8")
@@ -153,7 +165,7 @@ def cmd_install(args: argparse.Namespace) -> int:
     print("在 NAS 上建 venv 并装依赖 (需 NAS 能访问 PyPI)…")
     cmd = (f"cd {NAS_WORKDIR} && python3 -m venv .venv 2>&1 | tail -2 && "
            f".venv/bin/pip install -q --upgrade pip 2>&1 | tail -2 && "
-           f".venv/bin/pip install -q pandas pyarrow rqdatac 2>&1 | tail -5 && "
+           f".venv/bin/pip install -q pandas pyarrow rqdatac click PyYAML 2>&1 | tail -5 && "
            f".venv/bin/python3 -c 'import pandas,pyarrow,rqdatac; print(\"依赖 OK\", pandas.__version__)'")
     rc, out = ssh(cmd, timeout=900)
     print(out)

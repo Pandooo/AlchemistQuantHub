@@ -1,127 +1,180 @@
-# 米筐数据委托绿联 NAS 维护 — 部署方案
+# 米筐数据委托绿联 NAS 维护 — 部署实录
 
 > 目标: 把「每日增量拉取」从本机搬到 NAS, 解决**本机关机/带走就漏更新**的痛点。
 > 相关: [[../SKILL|/auto-data:ricequant]] · [[../../ugreen/SKILL|/auto-data:ugreen]]
-> 状态: 2026-09-09 立项。历史数据迁移已执行; NAS 侧部署**待 NAS 开启 SSH**。
+> 状态: **2026-09-10 已部署并端到端验证通过**; 仅剩 linger 一步需 root (见 §7)。
 
 ## 1. 架构 — NAS 负责拉, 本地负责读
 
 ```
-米筐 API ──[NAS 定时拉取, 无人值守]──→ NAS: /market/ricequant/
-                                              │
-                                        [ugreen pull 增量]
-                                              ↓
-                          本地 .data/raw/ricequant/ (真实目录) ──→ matrix ──→ 因子
+米筐 API ──[NAS systemd timer, 交易日 22:30]──→ /volume2/market/ricequant/
+                                                      │
+                                                [ugreen pull 增量]
+                                                      ↓
+                                  本地 .data/raw/ricequant/ (真实目录) ──→ matrix
 ```
 
-**为什么本地不做 symlink 直挂** (与 level2 池的处理不同):
+**为什么本地不 symlink 直挂** (与 level2 池的处理不同): 米筐是**主力数据源** —— matrix 构建
+与日常研究天天读, 162 GB / 151 数据集。直挂会让每次构建过 SMB (读 40 MB/s), 且**断网即全面瘫痪**。
 
-米筐 raw 是**主力数据源** — matrix 构建与日常研究天天读它, 162 GB / 151 个数据集。
-symlink 直挂会导致: ① 每次构建过 SMB (实测读 40 MB/s), ② **断网即全面瘫痪**。
-level2 衍生数据是低频消费, 直挂可以接受; 米筐不行。
-
-## 2. NAS 上的目录布局
-
-拉取代码靠 `PROJECT_ROOT = Path(__file__).resolve().parents[5]` 从**脚本自身位置**推断项目根,
-所以只要在 NAS 上复刻同样的层级, **代码零改动**即可运行:
-
-```
-/market/aqh_worker/                              ← NAS 上的精简工作区 (= PROJECT_ROOT)
-├── agent/skills/data/ricequant/scripts/
-│   ├── rq_fetcher.py       ← 依赖 pandas / pyarrow / rqdatac
-│   ├── rq_quota.py         ← 纯标准库
-│   └── update_all.py       ← 批量增量编排入口
-├── data/pipeline/base/config.py                 ← ★ 必带, 见下方"坑"
-├── config/settings.yaml                         ← license keys (5 账号)
-├── .data/raw/ricequant  →  /market/ricequant    ← symlink, 让输出直接落池
-└── logs/ricequant/{.quota,.progress}/           ← 配额与断点记账
-```
-
-> **★ 坑: `data/pipeline/base/config.py` 必须带上。**
-> `rq_quota._load_quota_config()` 用 `try/except: pass` 读它 —— 缺了**不报错**, 但配额限额
-> 会静默退回代码里的默认值 (每账号 1 GiB), 主账号的 **20 GiB/天** 授权会被误降成 1 GiB,
-> 表现为"拉一会儿就说配额用完了"。
-
-## 3. 部署步骤 (等 NAS 开 SSH 后执行)
-
-```bash
-# ① 前置验证 (SSH 开通后第一件事)
-ssh <nas_user>@192.168.31.127 'ping -c2 8.8.8.8; curl -sI https://pypi.org | head -1; python3 -V; docker -v'
-
-# ② 建工作区骨架
-ssh ... 'mkdir -p /market/aqh_worker/{agent/skills/data/ricequant/scripts,data/pipeline/base,config,logs/ricequant,.data/raw}'
-ssh ... 'ln -sfn /market/ricequant /market/aqh_worker/.data/raw/ricequant'
-
-# ③ 传代码 (走已挂载的 SMB, 不需要 scp)
-cp agent/skills/data/ricequant/scripts/{rq_fetcher,rq_quota,update_all}.py \
-   /Volumes/market/aqh_worker/agent/skills/data/ricequant/scripts/
-cp data/pipeline/base/config.py /Volumes/market/aqh_worker/data/pipeline/base/
-cp config/settings.yaml         /Volumes/market/aqh_worker/config/     # 含 license keys
-
-# ④ Python 环境 (docker 更干净, 也可用 NAS 原生 python3 + venv)
-ssh ... 'python3 -m venv /market/aqh_worker/.venv && \
-         /market/aqh_worker/.venv/bin/pip install pandas pyarrow rqdatac'
-
-# ⑤ 冒烟: 先 dry-run, 不实拉
-ssh ... 'cd /market/aqh_worker && .venv/bin/python3 \
-         agent/skills/data/ricequant/scripts/update_all.py --dry-run'
-```
-
-## 4. 配额协调 (必须先定, 否则会烧穿额度)
-
-配额记在 `logs/ricequant/.quota`, **本机与 NAS 各记各的**。若两边都拉:
-同一份数据被拉两次 (双倍流量), 而两边各自以为只用了一半 → 实际早已超限。
-
-**决策: 本机停止拉米筐, 全部委托 NAS。** 本机只做 `ugreen pull` 取回增量。
-
-落实方式:
-- 本机若有 crontab 跑 `update_all.py`, 删掉或改为只跑 `ugreen pull`
-- `bin/factor_daily_maintenance.sh` 若含米筐拉取步骤, 同步调整
-
-## 5. 定时任务
-
-| 时点 | 位置 | 动作 |
-|---|---|---|
-| 每交易日 22:30 | NAS | `update_all.py --window 20` 增量拉取 |
-| 每交易日 23:10 | 本机 | `ugreen pull ricequant .data/raw/ricequant` 取回增量 |
-| 每周一次 | 本机 | `ugreen verify .data/raw/ricequant ricequant` 一致性抽检 |
-
-本机那一步依赖开机。若本机关着, 下次开机补跑即可 —— **NAS 侧的拉取不会漏**, 这正是委托的意义。
-
-## 6. 日常运维命令
-
-```bash
-S=agent/skills/data/ugreen/scripts/ugreen_nas.py
-
-# 取回 NAS 上的新数据 (本机日常)
-.venv/bin/python3 $S pull ricequant .data/raw/ricequant
-
-# 推本地数据上 NAS (首次迁移 / 补历史)
-.venv/bin/python3 $S push .data/raw/ricequant ricequant --bwlimit 50000
-
-# 一致性校验 (文件数 / 总字节 / 抽样 md5)
-.venv/bin/python3 $S verify .data/raw/ricequant ricequant --sample 30
-```
-
-`push`/`pull` 都用 rsync `--partial`, **中断可续传**, 重跑即可。
-
-> macOS 自带的是 **openrsync** (兼容 rsync 2.6.9), 不认 `--info=progress2` /
-> `--human-readable` / `--no-perms`, `--dry-run` 也只认短选项 `-n`。
-> 脚本里已用实测通过的最小兼容集, 改参数前先拿小目录验证。
-
-## 7. 实测基线 (2026-09-09)
+## 2. NAS 实况
 
 | 项 | 值 |
 |---|---|
-| 米筐 raw 规模 | 151 数据集 / 5008 文件 / **162 GiB** (rsync 报 173.9 GB) |
-| SMB 写速 | **84 MB/s** (读速仅 40 MB/s, 写有客户端缓冲) |
-| 小文件开销 | 25 ms/文件 → 5008 文件约 2 分钟固定成本 |
-| 全量迁移耗时 | 限速 50 MB/s 下约 1 小时 |
+| 系统 | Debian 12 (bookworm), 内核 6.18.15 x86_64 |
+| CPU / 内存 | AMD Ryzen Embedded R2514, 8 核 / **7.2 GB** |
+| SSH 用户 | `panyue10` (uid 1000, 组 admin/users/ughomeusers), **无免密 sudo**, **不在 docker 组** |
+| 数据池 | SMB 共享 `market` = NAS 上的 **`/volume2/market`** (13 T ext4, 7.7 T 可用) |
+| 家目录 | `/home/panyue10` (volume1, btrfs 2 T) |
+| 出网 | DNS ✓ / PyPI ✓ / 米筐服务器 ✓ (公网 ICMP 被禁, 不影响) |
 
-## 8. 待办
+> **★ 根文件系统是 overlay** (`/rom` + `/overlay/upper`) —— 固件升级可能重置系统层。
+> 所以工作区、venv、日志**全部落 `/volume2`**, 只有 systemd user unit 在 `/home` (btrfs, 也安全)。
 
-- [ ] **NAS 开启 SSH** ← 阻塞项, Web UI (`http://192.168.31.127:9999`) 里开
-- [ ] 验证 NAS 出网 (DNS / PyPI / 米筐服务器) 与硬件规格
-- [ ] 按 §3 部署并冒烟
-- [ ] 按 §4 停掉本机的米筐拉取
-- [ ] 配 §5 定时任务
+## 3. 工作区布局
+
+```
+/volume2/market/aqh_worker/                        ← PROJECT_ROOT (parents[5] 推断得到)
+├── agent/skills/data/ricequant/scripts/{rq_fetcher,rq_quota,update_all}.py
+├── data/pipeline/base/config.py                   ← ★ 必带, 见 §5 坑②
+├── config/settings.yaml                           ← 只含米筐段, 不含其他源凭据
+├── .data/raw/ricequant → /volume2/market/ricequant  ← symlink, 输出直落数据池
+├── logs/ricequant/{.quota,.progress,update_YYYYMM.log}
+├── ops/daily_update.sh                            ← cron/timer 的调用入口
+└── .venv/                                         ← Python 3.11.2
+```
+
+拉取代码用 `PROJECT_ROOT = Path(__file__).resolve().parents[5]` 从**脚本自身位置**推断项目根,
+所以复刻这个层级即可**零改动运行** —— 已实测确认推断结果正确。
+
+## 4. 一键部署
+
+```bash
+S=agent/skills/data/ricequant/scripts/deploy_to_nas.py
+.venv/bin/python3 $S check     # 探测环境 (只读)
+.venv/bin/python3 $S deploy    # 建骨架 + 传代码(走 SMB) + 写精简配置
+.venv/bin/python3 $S install   # 装依赖
+.venv/bin/python3 $S smoke     # dry-run 冒烟
+```
+
+前置: `ssh-copy-id -i ~/.ssh/id_ed25519.pub panyue10@192.168.31.127`
+
+## 5. 踩过的坑 (重装时直接照这里避)
+
+**坑① `python3 -m venv` 失败 —— ensurepip 缺失**
+Debian 把 ensurepip 拆在 `python3-venv` 包里, NAS 没装且无免密 sudo。
+**不是 noexec 问题**(三个目录实测都能执行)。解法(无需 root):
+
+```bash
+python3 -m venv --without-pip .venv
+curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
+.venv/bin/python3 /tmp/get-pip.py
+```
+
+**坑② `data/pipeline/base/config.py` 与 PyYAML 必须带**
+`rq_quota._load_quota_config()` 用 `try/except: pass` 读它 —— 缺文件**或缺 PyYAML** 都**不报错**,
+但配额限额静默退回默认 1 GiB, 把主账号 20 GiB 授权砍成 1/20, 表现为"拉一会儿就说配额用完"。
+验证方法: `update_all.py --quota` 应显示 acct0 限额 **20480 MB**。
+
+**坑③ 依赖版本必须与本机对齐**
+NAS 默认装到 pandas **3.0.5**, 本机是 **2.3.3** —— pandas 3.0 把字符串列默认改为
+PyArrow-backed dtype, 两边写出的 parquet schema 会漂移, **且不报错**。已 pin:
+
+```
+pandas==2.3.3  pyarrow==24.0.0  PyYAML==6.0.3  rqdatac==3.5.1  click  loguru
+```
+
+> `click` / `loguru` 是 `data/pipeline/` 那套的依赖 —— **只部署单个 `config.py` 时不需要**,
+> 一旦补全 `data/pipeline/base/` 目录, `config.py` 的 import 链会经 `logger.py` 拉进 loguru。
+> 缺了会让 `get_config()` 失败 → 又回到坑② 的静默降配额。补装后务必用 `--quota` 复验 20480 MB。
+
+> `rqdatac==3.5.1.1` (本机版本, 疑似米筐私有源) 在 PyPI 上不存在, 取最接近的 3.5.1。
+> 注意 pip 是原子的: 一个包版本不存在会导致**整条命令失败**, 其他包也装不上 —— 要分步装。
+
+**坑④ dry-run 被 OOM 杀掉 (退出码 137)**
+`update_all._infer_meta` 原本 `pd.read_parquet(pf)` **全量载入**最新 parquet 只为拿列名/行数/末日期。
+本池最大单文件 **5.2 GB** (`cn_news_smartag/news_info/2023.parquet`), 解压后膨胀数倍 →
+7.2 GB 内存的 NAS 直接被 OOM killer 杀。**已修**: 改为 `pq.ParquetFile` 读 metadata +
+只读日期单列。新旧结果实测完全一致, 本机全量 dry-run 从数分钟降到 **6.2 秒**, NAS 24 秒。
+(这个隐患本机也有, 只是 24 GB 内存侥幸没爆。)
+
+**坑⑤ pipeline_pit 类数据集需要整套 `data/pipeline/`**
+`cn_cs_forecast` / `cn_cs_performance` 走 `RqPipeline`, 只带 `config.py` 会报
+`ModuleNotFoundError: No module named 'data.pipeline.sources'`。需连带部署
+`data/pipeline/{__init__.py,base/,sources/__init__.py,sources/ricequant/}` (共 20 个 .py, 736K)。
+
+**坑⑥ `ConditionPathIsDirectory` 属于 `[Unit]` 不是 `[Service]`**
+写错 section 不报错, 只在 journal 里留一行 `Unknown key ... ignoring`, 条件**静默失效**。
+校验: `systemctl --user show <unit> -p ConditionPathIsDirectory` 应有值。
+
+**坑⑦ 用 heredoc 写 unit 文件会带上可执行/world-writable 位**
+`systemd-analyze verify` 会警告 `marked executable` / `marked world-writable`。写完补一句:
+`chmod 644 ~/.config/systemd/user/aqh-ricequant-update.*`
+
+> 另注: `systemctl show -p ConditionPathIsDirectory` 在 systemd 252 上**返回空**是正常的
+> (条件统一收在 `Conditions=[unprintable]`)。判断条件是否放行看 **`-p ConditionResult`**,
+> 且该值反映**上次执行时**的状态 —— 改完 unit 要真正触发一次才会刷新, 别被陈旧值误导。
+
+**坑⑧ 普通用户不能用 crontab**
+`/var/spool/cron/` 与 `/etc/cron.*` 均不可写 (`mkstemp: Permission denied`),
+`rc.local` / `init.d` 也不可写。改用 **systemd user timer** (见 §6)。
+
+## 6. 定时任务 (systemd user timer)
+
+unit 落 `/home/panyue10/.config/systemd/user/`:
+
+| 文件 | 作用 |
+|---|---|
+| `aqh-ricequant-update.service` | oneshot, 调 `/volume2/market/aqh_worker/ops/daily_update.sh`; 带 `ConditionPathIsDirectory=/volume2/market/ricequant` 防数据池未挂载时空跑 |
+| `aqh-ricequant-update.timer` | `OnCalendar=Mon-Fri 22:30`, `Persistent=true` (关机错过开机补跑), `RandomizedDelaySec=300` |
+
+```bash
+ssh panyue10@192.168.31.127 'systemctl --user list-timers aqh-ricequant-update.timer'
+ssh panyue10@192.168.31.127 'journalctl --user -u aqh-ricequant-update -n 50'
+tail -f /Volumes/market/aqh_worker/logs/ricequant/update_$(date +%Y%m).log   # 本机看日志
+```
+
+## 7. ⚠ 唯一未完成项: 开启 linger
+
+`Linger=no` 时, **SSH 断开后 user session 结束, timer 随之停止**。必须开:
+
+```bash
+sudo loginctl enable-linger panyue10          # 在 NAS 上执行, 需要密码
+```
+
+验证: `loginctl show-user panyue10 | grep Linger` 应为 `Linger=yes`。
+
+## 8. 配额协调 (已决策)
+
+配额记在各自的 `logs/ricequant/.quota`, **本机与 NAS 互不可见**。两边都拉 = 同一份数据拉两次
+(双倍流量), 而两边各自以为只用了一半 → 实际早已超限。
+
+**决策: 本机停止拉米筐, 全部委托 NAS**, 本机只做 `ugreen pull` 取回。
+落实: 检查本机 crontab 与 `bin/factor_daily_maintenance.sh` 是否含米筐拉取步骤。
+
+## 9. 日常运维
+
+```bash
+S=agent/skills/data/ugreen/scripts/ugreen_nas.py
+.venv/bin/python3 $S pull ricequant .data/raw/ricequant      # 取回 NAS 拉到的新数据
+.venv/bin/python3 $S verify .data/raw/ricequant ricequant --sample 30
+```
+
+默认走 **rsync daemon (873)**, 比 SMB 挂载点快 4 倍 (差异扫描 6s vs 25s) —— 详见
+[[../../ugreen/SKILL|ugreen skill]] 的「通道选择」。2026-09-11 首次 pull 实测:
+32 文件增量、传 314 MB、**21 秒**, 校验 0 差异。
+
+建议本机每交易日 23:10 跑一次 pull (依赖本机开机; **NAS 侧的拉取不会漏**, 这正是委托的意义)。
+
+## 10. 实测基线 (2026-09-10)
+
+| 项 | 值 |
+|---|---|
+| 米筐 raw 规模 | 151 数据集 / 5006 文件 / **162.0 GiB** |
+| 全量迁移 | 173.99 GB 传输, 限速 50 MB/s 下约 1 小时, 校验 0 差异 |
+| SMB 写 / 读 | **84 / 40 MB/s** (写有客户端缓冲); 小文件开销 25 ms/个 |
+| dry-run 耗时 | 本机 6.2 s / NAS 24 s (修复 OOM 后) |
+| 首次全量更新 | **成功 42 个数据集, 配额仅耗 90 MB (0.4%)** |
+| 可增量数据集 | **40 个** (price 5 / pipeline_pit 2 / generic_by_symbols 30 / generic_market_wide 5) |
+| 端到端实拉 | `cn_cb_quote_1d` 319 标的 4388 行 0.6 MB, 末日 2026-08-17 → **2026-09-09** |
+| 配额 | 5 账号共 24576 MB/天 (acct0 20480 + 其余各 1024) |

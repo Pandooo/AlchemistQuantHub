@@ -123,6 +123,17 @@ data_sources:
     web_port: 9999                   # 绿联云 Web UI
     sftp_port: 22                    # 需在 NAS 后台开启 SSH 服务才可用
     mount_root: "~/mnt"              # 脚本自挂时的父目录; Finder 挂的 /Volumes/<share> 会被优先复用
+    # rsync daemon (NAS 已开 873) —— 大批量同步优先走这条, 不走 SMB 挂载点
+    # 原因: daemon 模式两端各有一个 rsync 进程, 增量协商真正生效;
+    #       SMB 挂载点模式只有本地一端, 会退化成"带 stat 的 cp"
+    # 密码只写本文件或环境变量 AQH__DATA_SOURCES__UGREEN__RSYNC__PASSWORD,
+    # 经 RSYNC_PASSWORD env 传给 rsync (不落盘、不进 ps 命令行)
+    rsync:
+      enabled: true
+      port: 873
+      module: "market"             # rsync daemon 模块 → NAS 的 /volume2/market
+      username: "panyue10"
+      password: ""                 # ← 你自己填
     links:                           # 池内分层 → .data 落点 (symlink)
       derived:                       # level2 衍生因子 parquet — 正式 raw 源, 可转 matrix
         pool_subpath: "derived"

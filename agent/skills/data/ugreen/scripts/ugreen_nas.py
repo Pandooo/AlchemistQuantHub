@@ -556,6 +556,45 @@ def cmd_ls(cfg: dict[str, Any], args: argparse.Namespace) -> int:
     return 0
 
 
+def _rsync_daemon(cfg: dict[str, Any]) -> dict[str, Any] | None:
+    """rsync daemon 配置; 未启用或缺密码时返回 None (调用方回退 SMB 挂载点)。"""
+    r = cfg.get("rsync") or {}
+    if not r.get("enabled") or not r.get("module"):
+        return None
+    pwd = r.get("password") or os.environ.get("AQH__DATA_SOURCES__UGREEN__RSYNC__PASSWORD", "")
+    if not pwd:
+        return None
+    host = resolve_mdns(cfg.get("mdns_host", "")) or cfg["host"]
+    return {
+        "url_base": f"rsync://{r.get('username','')}@{host}:{int(r.get('port') or 873)}/{r['module']}",
+        "password": str(pwd),
+    }
+
+
+def _run_rsync(cmd: list[str], password: str | None) -> int:
+    """跑 rsync; 密码经 RSYNC_PASSWORD 环境变量传 —— 不落盘, 也不出现在 ps 命令行。"""
+    env = dict(os.environ)
+    if password:
+        env["RSYNC_PASSWORD"] = password
+    return subprocess.run(cmd, env=env).returncode
+
+
+def _base_rsync_flags(args: argparse.Namespace) -> list[str]:
+    # macOS 自带 openrsync (兼容 rsync 2.6.9): 不认 --info=progress2 / --human-readable /
+    # --no-perms 等新选项。下面是实测通过的最小兼容集, 改动前先用小目录验证。
+    cmd = ["rsync", "-rlt", "--partial", "--stats",
+           "--exclude", ".DS_Store", "--exclude", "._*", "--exclude", ".Spotlight-V100"]
+    if getattr(args, "delete", False):
+        cmd.append("--delete")
+    if getattr(args, "bwlimit", None):
+        cmd += ["--bwlimit", str(args.bwlimit)]
+    if getattr(args, "dry_run", False):
+        cmd.append("-n")          # openrsync 只认短选项
+    if getattr(args, "progress", False):
+        cmd.append("--progress")
+    return cmd
+
+
 def _pool_root(cfg: dict[str, Any]) -> str | None:
     mnt = find_share_mount(cfg["host"], cfg["share"])
     if not mnt:
@@ -567,76 +606,68 @@ def _pool_root(cfg: dict[str, Any]) -> str | None:
 def cmd_push(cfg: dict[str, Any], args: argparse.Namespace) -> int:
     """把本地目录推到 NAS 池 (镜像结构, 断点续传)。
 
-    用 rsync 而非 cp: 支持中断续传 (--partial) 与限速 (--bwlimit)。
-    注意对 SMB 目标必须关掉属主/权限同步 —— SMB 的权限模型与本地不同, -a 会大量报错。
+    通道优先级: rsync daemon (873) > SMB 挂载点。
+    daemon 模式两端各有一个 rsync 进程, 增量协商真正生效; SMB 挂载点只有本地一端,
+    会退化成"带 stat 的 cp" —— 数据量大或文件多时差距明显。
     """
-    pool = _pool_root(cfg)
-    if not pool:
-        print("NAS 未挂载 — 先跑 connect")
-        return 1
-
     src = Path(args.source).resolve()
     if not src.is_dir():
         print(f"源目录不存在: {src}")
         return 1
-    dst = Path(pool) / args.dest
 
-    # macOS 自带 openrsync (兼容 rsync 2.6.9): 不认 --info=progress2 / --human-readable /
-    # --no-perms 等新选项。下面是实测通过的最小兼容集, 改动前先用小目录验证。
-    cmd = [
-        "rsync", "-rlt",                        # 递归 / 软链 / 时间戳
-        "--partial",                            # 中断可续传
-        "--stats",
-        "--exclude", ".DS_Store", "--exclude", "._*", "--exclude", ".Spotlight-V100",
-    ]
-    if args.delete:
-        cmd.append("--delete")
-    if args.bwlimit:
-        cmd += ["--bwlimit", str(args.bwlimit)]
-    if args.dry_run:
-        cmd.append("-n")                        # openrsync 只认短选项
-    if args.progress:
-        cmd.append("--progress")
-    cmd += [f"{src}/", str(dst)]
+    cmd = _base_rsync_flags(args)
+    via = args.via
+    daemon = _rsync_daemon(cfg) if via in ("auto", "daemon") else None
+    if via == "daemon" and not daemon:
+        print("rsync daemon 未配置或缺密码 — 填 config/settings.yaml 的 data_sources.ugreen.rsync.password")
+        return 1
 
-    dst.mkdir(parents=True, exist_ok=True)
-    print(f"push: {src}  →  {dst}")
-    print(f"      {' '.join(cmd[:1])} ... ({'DRY-RUN' if args.dry_run else '实传'}"
-          + (f", 限速 {args.bwlimit} KB/s" if args.bwlimit else "") + ")")
-    p = subprocess.run(cmd)
-    return p.returncode
+    if daemon:
+        dst = f"{daemon['url_base']}/{args.dest.strip('/')}/"
+        print(f"push [rsync daemon]: {src}  →  {dst}" + ("  (DRY-RUN)" if args.dry_run else ""))
+        return _run_rsync(cmd + [f"{src}/", dst], daemon["password"])
+
+    pool = _pool_root(cfg)
+    if not pool:
+        print("NAS 未挂载且 rsync daemon 不可用 — 先跑 connect, 或配 rsync.password")
+        return 1
+    dst_path = Path(pool) / args.dest
+    dst_path.mkdir(parents=True, exist_ok=True)
+    print(f"push [SMB 挂载点]: {src}  →  {dst_path}" + ("  (DRY-RUN)" if args.dry_run else ""))
+    return _run_rsync(cmd + [f"{src}/", str(dst_path)], None)
 
 
 def cmd_pull(cfg: dict[str, Any], args: argparse.Namespace) -> int:
     """从 NAS 池拉回本地 (push 的反向) —— NAS 定时拉取新数据后, 本地取回增量。
 
     默认**不删本地多出的文件** (无 --delete), 因为本地可能有 NAS 还没有的历史。
+    通道优先级同 push: rsync daemon > SMB 挂载点。
     """
-    pool = _pool_root(cfg)
-    if not pool:
-        print("NAS 未挂载 — 先跑 connect")
-        return 1
-    src = Path(pool) / args.source
-    if not src.is_dir():
-        print(f"NAS 上不存在: {src}")
-        return 1
     dst = Path(args.dest).resolve()
     dst.mkdir(parents=True, exist_ok=True)
 
-    cmd = ["rsync", "-rlt", "--partial", "--stats",
-           "--exclude", ".DS_Store", "--exclude", "._*", "--exclude", ".Spotlight-V100"]
-    if args.delete:
-        cmd.append("--delete")
-    if args.bwlimit:
-        cmd += ["--bwlimit", str(args.bwlimit)]
-    if args.dry_run:
-        cmd.append("-n")
-    if args.progress:
-        cmd.append("--progress")
-    cmd += [f"{src}/", str(dst)]
+    cmd = _base_rsync_flags(args)
+    via = args.via
+    daemon = _rsync_daemon(cfg) if via in ("auto", "daemon") else None
+    if via == "daemon" and not daemon:
+        print("rsync daemon 未配置或缺密码 — 填 config/settings.yaml 的 data_sources.ugreen.rsync.password")
+        return 1
 
-    print(f"pull: {src}  →  {dst}" + ("  (DRY-RUN)" if args.dry_run else ""))
-    return subprocess.run(cmd).returncode
+    if daemon:
+        src = f"{daemon['url_base']}/{args.source.strip('/')}/"
+        print(f"pull [rsync daemon]: {src}  →  {dst}" + ("  (DRY-RUN)" if args.dry_run else ""))
+        return _run_rsync(cmd + [src, str(dst)], daemon["password"])
+
+    pool = _pool_root(cfg)
+    if not pool:
+        print("NAS 未挂载且 rsync daemon 不可用 — 先跑 connect, 或配 rsync.password")
+        return 1
+    src_path = Path(pool) / args.source
+    if not src_path.is_dir():
+        print(f"NAS 上不存在: {src_path}")
+        return 1
+    print(f"pull [SMB 挂载点]: {src_path}  →  {dst}" + ("  (DRY-RUN)" if args.dry_run else ""))
+    return _run_rsync(cmd + [f"{src_path}/", str(dst)], None)
 
 
 def cmd_verify(cfg: dict[str, Any], args: argparse.Namespace) -> int:
@@ -952,6 +983,8 @@ def main() -> int:
     ps.add_argument("--progress", action="store_true", help="逐文件进度 (文件多时会刷屏)")
     ps.add_argument("--delete", action="store_true", help="删除 NAS 上源已不存在的文件 (镜像语义)")
     ps.add_argument("--bwlimit", type=int, help="限速 KB/s, 与其他任务共享带宽时用")
+    ps.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto",
+                    help="通道: auto=有 daemon 配置就用(默认) / daemon=强制 873 / smb=强制挂载点")
     ps.set_defaults(func=cmd_push)
 
     pl = sub.add_parser("pull", help="从 NAS 池拉回本地 (push 的反向)")
@@ -961,6 +994,8 @@ def main() -> int:
     pl.add_argument("--progress", action="store_true")
     pl.add_argument("--delete", action="store_true", help="删除本地多出的文件 (慎用: 本地可能有 NAS 没有的历史)")
     pl.add_argument("--bwlimit", type=int, help="限速 KB/s")
+    pl.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto",
+                    help="通道: auto=有 daemon 配置就用(默认) / daemon=强制 873 / smb=强制挂载点")
     pl.set_defaults(func=cmd_pull)
 
     vf = sub.add_parser("verify", help="校验本地与 NAS 一致性 (文件数/字节/抽样 md5)")
