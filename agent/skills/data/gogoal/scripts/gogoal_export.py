@@ -427,6 +427,38 @@ def _build_incremental_sql(table: str, date_col: str, days: int) -> str:
 # =============================================================================
 # DATASETS 注册
 # =============================================================================
+# =============================================================================
+# 本实例没有的表 (2026-09-11, 证据: probe_index --src gogoal 实测)
+# =============================================================================
+# 这 18 张全是 _cicc (中金) / _gics 两套行业分类的衍生表, 在 ALL_TABLES 查不到
+# 统计信息、也没有任何索引 —— 整组未部署或未授权, 不是零散缺失。本地一条数据都没有,
+# 说明从来没导出成功过, 每轮全量都在白跑并留下一串失败。
+#
+# 不删 DATASETS 定义 —— 日后开通权限, 去掉这里的登记即可恢复; 删了反而丢失
+# 「我们要过这个数据、它的表名和口径长什么样」的记录。
+# 默认全量导出时自动跳过; --only 显式点名时仍然尝试, 用来复查权限是否已开通。
+UNAVAILABLE_TABLES = {
+    "sentiment_adjust_speed_cicc": "der_adjust_speed_cicc",
+    "sentiment_adjust_speed_gics": "der_adjust_speed_gics",
+    "sentiment_con_dev_cicc": "der_con_dev_cicc",
+    "sentiment_con_dev_gics": "der_con_dev_gics",
+    "sentiment_con_dev_roll_cicc": "der_con_dev_roll_cicc",
+    "sentiment_con_dev_roll_gics": "der_con_dev_roll_gics",
+    "sentiment_conf_cicc": "der_conf_cicc",
+    "sentiment_conf_gics": "der_conf_gics",
+    "sentiment_const_adjust_cicc": "der_const_adjust_cicc",
+    "sentiment_const_adjust_gics": "der_const_adjust_gics",
+    "sentiment_diver_cicc": "der_diver_cicc",
+    "sentiment_diver_gics": "der_diver_gics",
+    "sentiment_focus_cicc": "der_focus_cicc",
+    "sentiment_focus_gics": "der_focus_gics",
+    "sentiment_organ_focus_cicc": "der_organ_focus_cicc",
+    "sentiment_organ_focus_gics": "der_organ_focus_gics",
+    "sentiment_rating_strength_cicc": "der_rating_strength_cicc",
+    "sentiment_rating_strength_gics": "der_rating_strength_gics",
+}
+
+
 DATASETS: dict[str, dict] = {
     # ─── 一致预期 (核心) ─────────────────────────────────────────────
     "consensus": {
@@ -1342,6 +1374,16 @@ def main():
 
     # 确定要导出的数据集
     keys = args.only if args.only else list(DATASETS.keys())
+    # 本实例无此表的数据集: 全量跑时跳过 (省一轮白跑), --only 点名时仍尝试 (复查权限是否已开通)
+    if not args.only:
+        _skip = [k for k in keys if k in UNAVAILABLE_TABLES]
+        if _skip:
+            keys = [k for k in keys if k not in UNAVAILABLE_TABLES]
+            print(f"[跳过 {len(_skip)} 个: 本实例无此表 "
+                  f"(非朝阳永续没有, 是本实例未部署/未授权)]")
+            for _k in _skip:
+                print(f"    {_k:34s} ← {UNAVAILABLE_TABLES[_k]}")
+            print("    要复查权限是否已开通, 用 --only 显式点名即可强制尝试")
     invalid = [k for k in keys if k not in DATASETS]
     if invalid:
         print(f"错误: 未知数据集 {invalid}")

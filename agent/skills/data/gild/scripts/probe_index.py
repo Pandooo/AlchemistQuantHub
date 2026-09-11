@@ -251,10 +251,15 @@ def timing(cur, table: str, date_col: str, is_char: bool, num_rows, year: int = 
         return out
     ratio = t_empty / max(t_year, 1e-6)
     out["empty_to_year_ratio"] = round(ratio, 3)
-    if ratio < 0.2:
+    # 阈值按 gogoal 29 张大表的实测分布校准 (2026-09-11):
+    #   走索引的实测落在 0.0~0.22, 中位数 0.172, **没有一张超过 0.25**;
+    #   全表扫描的特征是 ratio ≈ 1.0 (取哪年都要扫一遍, 耗时当然一样)。
+    # 0.2~0.3 之间是同一类行为的抖动 (回表多少、缓存命中), 不该单独归一档报警 ——
+    # 第一版把 0.2 当分界, 把 3 张 ratio≈0.21 的表误报成"可能有问题", 徒增噪音。
+    if ratio < 0.35:
         out["verdict"] = "✓ 空年份快得多 → 用上索引了, 按年分片不会扫全表"
-    elif ratio < 0.6:
-        out["verdict"] = "? 空年份略快 — 可能是索引扫描但回表多, 建议实跑一年看看"
+    elif ratio < 0.7:
+        out["verdict"] = "? 介于两者之间 — 索引可能只覆盖部分条件, 建议实跑一年看耗时"
     else:
         out["verdict"] = "★ 空年份一样慢 → 没用上索引, 按年分片会扫 N 遍全表"
     return out
