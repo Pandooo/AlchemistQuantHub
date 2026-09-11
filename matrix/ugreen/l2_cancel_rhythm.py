@@ -1,4 +1,4 @@
-"""l2_cancel_rhythm 因子的 32 个输入 matrix (owner: factor/panyue/l2_cancel_rhythm)。
+"""l2_cancel_rhythm 因子的 34 个输入 matrix (owner: factor/panyue/l2_cancel_rhythm)。
 
 上游 raw: ``.data/raw/ugreen/cn_eq_stock_l2_unknow_cancel_intsec/`` —— 每标的每日
 「下单到撤单间隔恰好等于 N 秒」的撤单笔数 (N=1..30) + 当日委托/撤单总数。
@@ -8,6 +8,7 @@
 
 - ``ugreen_cn_eq_stock_l2cancel_1d_intsec01`` … ``intsec10``  间隔恰好 N 秒的撤单笔数
 - ``ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy`` … ``intsec10_sell``  同上按方向拆分 (buy=+1 买单撤单, sell=-1 卖单撤单; 2026-09-11 补, 20 个)
+- ``ugreen_cn_eq_stock_l2cancel_1d_le10s_buy`` / ``le10s_sell``  间隔 ≤ 10 秒的买/卖单撤单笔数 (减去整数秒即非整数秒撤单; 2026-09-11 补)
 - ``ugreen_cn_eq_stock_l2cancel_1d_order_count``              当日委托总笔数 (占比分母)
 - ``ugreen_cn_eq_stock_l2cancel_1d_cancel_count``             当日撤单总笔数 (诊断用)
 
@@ -375,3 +376,23 @@ class L2CancelIntsec10Sell(_L2CancelIntsecBase):
     transform_desc = "取 raw 列 sec_10_sell (间隔恰好 10 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
                                      fields=("date", "symbol", "sec_10_sell")),)
+
+
+class L2CancelLe10sBuy(_L2CancelIntsecBase):
+    """间隔 ≤ 10 秒的买单撤单笔数 (含非整数秒; 与 intsecXX_buy 相减得 "10 秒内非整数秒买单撤单")。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_le10s_buy"
+    raw_column = "cancels_le10s_buy"
+    transform_desc = "取 raw 列 cancels_le10s_buy (间隔 ≤ 10 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "cancels_le10s_buy")),)
+
+
+class L2CancelLe10sSell(_L2CancelIntsecBase):
+    """间隔 ≤ 10 秒的卖单撤单笔数 (含非整数秒; 与 intsecXX_sell 相减得 "10 秒内非整数秒卖单撤单")。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_le10s_sell"
+    raw_column = "cancels_le10s_sell"
+    transform_desc = "取 raw 列 cancels_le10s_sell (间隔 ≤ 10 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "cancels_le10s_sell")),)
