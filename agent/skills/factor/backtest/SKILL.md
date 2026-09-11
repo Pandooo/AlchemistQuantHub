@@ -101,6 +101,9 @@ skip-allowed: false
 - 同一类 winsorize / neutralize / standardize 不得在 factor post_process 与 backtest preprocess 中无说明重复执行; 处理域不同才允许重复, 并需写入 SPEC.7.2.1
 - 模型类因子必须在 SPEC.7.4 声明 `training_mode`、`runtime_env`、`artifact_inputs`; `training_mode=inference_only` 且缺 artifact 时直接失败
 - 缺 matrix 时停止, 路由 `auto-data:ricequant` 或 `auto-data:gild` + `matrix`; 不在 backtest skill 内绕过 matrix 写数据
+- **执行引擎** `engine`: `rqalpha` (默认, 逐单撮合, 单因子约 12 min / 8 进程) | `lightbacktest` (`quant_core.lightbacktest` 向量化轻量引擎, 单因子约 0.2 s, 撮合语义已与 RQAlpha 对照模式对齐; 复权连续默认开, 除权日不记跳空亏损)。SPEC.7.2 表 `engine` 行声明, CLI `--engine` 临时覆盖 (并行子进程自动透传); 两引擎的评分侧 (预处理/分组/日程/产物列) 完全共用
+- **交易约束** `constraints`: `optimistic` (全关, 历史默认) | `corporate_actions` (乐观 + 米筐分红/拆股事件流, RQAlpha 路径专用; 不接则 RQAlpha 把除权跳空记成亏损, 沪深300 等权 15 个月少算 3.6%) | `realistic` (派生涨跌停 + 零量停牌 + 5% 成交量 + 2 bps 滑点 + 分红/拆股) | JSON dict。SPEC.7.2 `constraints` 行声明, CLI `--constraints` 覆盖; 两引擎共用同一份 `BacktestConstraints`
+- 用 lightbacktest 跑并行 (`--workers N`) 时 `--max-workers 1` 即可 (引擎内部不再起 RQAlpha 子进程池)
 
 CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许在脚本里悄悄补默认。
 

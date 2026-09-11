@@ -21,7 +21,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `functional.py` | 装饰器因子形态 (`@factor_def` 纯函数 → `type()` 动态生成 BaseFactor 子类, 双形态之 function, 单一执行路径) | `factor_def` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
 | `runner.py` | **score 标准计算器** (逐日 score + universe 标准化, Runner 子类) | `FactorRunner` / `FactorScoreResult` / `FactorResult` |
-| `backtest.py` | **score 后分析入口** (统一 score 文件 → 标准回测产物; forward returns / IC / 分组 / 覆盖率 / staggered) | `run_score_backtest` / `FactorScoreBacktestParams` / `compute_forward_returns` / `build_staggered_backtest` / `rank_ic_series` / `coverage_frame` |
+| `backtest.py` | **score 后分析入口** (统一 score 文件 → 标准回测产物; forward returns / IC / 分组 / 覆盖率 / staggered); 分组 NAV 执行层按 `FactorScoreBacktestParams.engine` 路由: `rqalpha` (默认, `rqalpha_group_backtest`) / `lightbacktest` (`quant_core.lightbacktest`, 秒级); `constraints` (optimistic/corporate_actions/realistic/dict) 两引擎共用 | `run_score_backtest` / `FactorScoreBacktestParams` / `compute_forward_returns` / `build_staggered_backtest` / `rank_ic_series` / `coverage_frame` |
 | `charts.py` | **标准 score 回测图表入口** (标准 DataFrame 产物 → `charts/*.png`) | `render_score_backtest_charts` |
 | `leakage_audit.py` | **前视/时序审计** (score + forward_returns 产物检查) | `audit_factor_artifacts` / `audit_factor_timing` |
 | `factor_class_registry.py` | **因子类发现/加载注册表** (扫盘 factor.py → BaseFactor class) | `FactorClassRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |

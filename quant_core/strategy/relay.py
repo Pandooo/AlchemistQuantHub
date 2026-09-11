@@ -32,6 +32,27 @@ def _as_date(value: date | datetime | str | pd.Timestamp) -> date:
     return pd.Timestamp(value).date()
 
 
+PLAN_ENGINES: tuple[str, ...] = ("rqalpha", "lightbacktest")
+
+
+def resolve_plan_engine(engine: Any) -> Any:
+    """把 ``"rqalpha"`` / ``"lightbacktest"`` / 引擎实例 / None 统一解析为可 ``run(strategy, **kw)`` 的引擎对象。"""
+    if engine is None:
+        return RQAlphaPlusRunner()
+    if isinstance(engine, str):
+        key = engine.strip().lower()
+        if key in ("", "rqalpha"):
+            return RQAlphaPlusRunner()
+        if key == "lightbacktest":
+            from quant_core.lightbacktest.plan_engine import LightBacktestPlanEngine
+
+            return LightBacktestPlanEngine()
+        raise ValueError(f"未知回测引擎 {engine!r}; 可选 {PLAN_ENGINES}")
+    if not hasattr(engine, "run"):
+        raise TypeError(f"engine 必须提供 run(strategy, **kwargs) 接口, 收到 {type(engine)}")
+    return engine
+
+
 def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
@@ -467,8 +488,10 @@ class HoldingPlanBacktestRunner(BacktestRunner):
 
     runner_name = "holding_plan_relay"
 
-    def __init__(self, engine: RQAlphaPlusRunner | None = None) -> None:
-        self.engine = engine or RQAlphaPlusRunner()
+    def __init__(self, engine: RQAlphaPlusRunner | Any | str | None = None) -> None:
+        """``engine``: 引擎实例, 或字符串 ``"rqalpha"`` (默认) / ``"lightbacktest"``
+        (`quant_core.lightbacktest.LightBacktestPlanEngine`, 向量化轻量引擎, 同一套检查点/续算约定)。"""
+        self.engine = resolve_plan_engine(engine)
 
     @staticmethod
     def _contract_fingerprint(

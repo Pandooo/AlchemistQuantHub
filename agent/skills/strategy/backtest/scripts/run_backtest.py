@@ -461,11 +461,14 @@ def run_single_strategy(
     strat_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     resolved_window = dict(run_window or {})
+    engine = resolved_window.pop("engine", None)
     if resolved_window:
         strategy_cls._resolved_backtest_window = dict(resolved_window)
     start_date = resolved_window.get("start_date") or getattr(strategy_cls, "backtest_start_date", "") or ""
     end_date = resolved_window.get("end_date") or getattr(strategy_cls, "backtest_end_date", "") or ""
     run_kwargs = {}
+    if engine and str(engine).lower() != "rqalpha":
+        run_kwargs["engine"] = str(engine).lower()
     if start_date:
         run_kwargs["start_date"] = start_date
     if end_date:
@@ -669,6 +672,8 @@ def main() -> int:
     parser.add_argument("--round", dest="round_name", help="复用指定 r{N}, 默认用最新")
     parser.add_argument("--only", help="fnmatch 过滤 strategy_code (如 'FMT_H3_*')")
     parser.add_argument("--jobs", type=int, default=1, help="跨 Strategy 进程并行数 (默认 1 串行)")
+    parser.add_argument("--engine", choices=["rqalpha", "lightbacktest"], default="rqalpha",
+                        help="执行引擎: rqalpha (事件驱动逐单撮合, 默认) | lightbacktest (目标持仓向量化; 策略需提供 holding_plan)")
     parser.add_argument(
         "--skip-existing",
         action="store_true",
@@ -743,7 +748,7 @@ def main() -> int:
             c.strategy_code,
             str(round_dir),
             str(spec_path),
-            run_windows.get(c.strategy_code),
+            {**(run_windows.get(c.strategy_code) or {}), "engine": args.engine},
         )
         for c in strategy_classes
     ]

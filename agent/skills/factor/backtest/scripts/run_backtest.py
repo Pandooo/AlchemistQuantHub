@@ -198,6 +198,8 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         "--workers", "1",
         "--no-round-metadata",
     ]
+    if args.max_workers is not None:
+        cmd.extend(["--max-workers", str(args.max_workers)])
     if args.user:
         cmd.extend(["--user", args.user])
     if args.factor_name:
@@ -241,6 +243,9 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         ("listed_date_field", "--listed-date-field"),
         ("autocorr_lags", "--autocorr-lags"),
         ("require_universe_preprocess", "--require-universe-preprocess"),
+        ("barra_fields", "--barra-fields"),
+        ("engine", "--engine"),
+        ("constraints", "--constraints"),
     ):
         _append_optional_arg(cmd, args, name, flag)
     if getattr(args, "disable_adj_factor", False):

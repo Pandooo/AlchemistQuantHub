@@ -28,6 +28,15 @@ from quant_core.strategy.rqalpha_runner import BacktestResult, RQAlphaPlusRunner
 from quant_core.strategy.strategy_base import StrategyBase
 
 
+class _PlanCarrier:
+    """把策略实例的目标持仓事件流交给 LightBacktestPlanEngine (保留 strategy_code 供结果包装)。"""
+
+    def __init__(self, instance: Any, plan: Any) -> None:
+        self.strategy_code = getattr(instance, "strategy_code", type(instance).__name__)
+        self.holding_plan = plan
+        self.source = instance
+
+
 @dataclass
 class StrategyResult:
     """策略回测产物 — 包装 BacktestResult + 扩展指标."""
@@ -98,9 +107,14 @@ class StrategyRunner:
         index_fields: dict | None = None,
         extra_config: dict | None = None,
         extra_mods: dict | None = None,
+        engine: str = "rqalpha",
         **extra: Any,
     ) -> StrategyResult:
         """跑一次策略回测.
+
+        engine : "rqalpha" (默认, 事件驱动逐单撮合) | "lightbacktest" (quant_core.lightbacktest 向量化轻量引擎)。
+            lightbacktest 只执行**目标持仓**: 策略实例 prepare() 后必须提供 ``holding_plan`` 属性或
+            ``holding_plan()`` 方法 (返回 quant_core.strategy.HoldingPlan); 纯 handle_bar 策略会明确报错。
 
         Parameters
         ----------
@@ -200,8 +214,25 @@ class StrategyRunner:
                 )
                 benchmark = None
 
-        # 4. RQAlphaPlusRunner 执行
-        engine = RQAlphaPlusRunner()
+        # 4. 引擎执行 (rqalpha 事件驱动 / lightbacktest 目标持仓向量化)
+        engine_name = str(engine or "rqalpha").strip().lower()
+        if engine_name == "lightbacktest":
+            from quant_core.lightbacktest.plan_engine import LightBacktestPlanEngine
+            from quant_core.strategy.holding_plan import HoldingPlan
+
+            plan_attr = getattr(instance, "holding_plan", None)
+            plan = plan_attr() if callable(plan_attr) else plan_attr
+            if not isinstance(plan, HoldingPlan):
+                raise TypeError(
+                    f"engine=lightbacktest 需要策略 {instance.strategy_code} 在 prepare() 后提供 holding_plan "
+                    "(HoldingPlan 目标持仓事件流); 事件驱动 handle_bar 策略请用 engine=rqalpha"
+                )
+            instance = _PlanCarrier(instance, plan)
+            engine = LightBacktestPlanEngine()
+        elif engine_name == "rqalpha":
+            engine = RQAlphaPlusRunner()
+        else:
+            raise ValueError(f"未知回测引擎 {engine!r}; 可选 rqalpha / lightbacktest")
         run_kwargs = dict(
             start_date=start_date,
             end_date=end_date,

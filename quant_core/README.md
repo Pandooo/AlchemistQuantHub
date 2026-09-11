@@ -77,6 +77,12 @@ quant_core/
 │   ├── nav_frame.py              净值序列 + 派生指标
 │   ├── examples/                 buy_and_hold.py / golden_cross.py
 │   └── (deprecated: weight_frame.py / signal_to_weight.py / _vectorized_engine.py — M3 删除)
+├── lightbacktest/                ★ 轻量向量化回测引擎 (RQAlpha 之外的第二条执行路径; 消费侧 engine="rqalpha"|"lightbacktest" 参数路由)
+│   ├── engine.py                 run_lightbacktest: (组合 × 标的) 向量化撮合记账 — 整手/费率/涨跌停/停牌/成交量/复权连续/退市清算/追单
+│   ├── panels.py                 load_market_panels: MatrixAdapter/data_loader → MarketPanels (按约束按需加载, 进程内缓存)
+│   ├── schedule.py               因子分组回测共享层 (调仓日程/成员计划/产物组装, rqalpha_group_backtest 同用)
+│   ├── factor_groups.py          run_factor_group_backtests_light (run_score_backtest engine=lightbacktest 落点, 与 RQAlpha 同契约)
+│   └── plan_engine.py            LightBacktestPlanEngine: HoldingPlan → BacktestResult, 可作 HoldingPlanBacktestRunner(engine=...) 引擎
 ├── scorer/                       ★ 广义化: 资产打分器
 │   ├── ic_scorer.py / ir_scorer.py / grouping_scorer.py    (统计)
 │   ├── linear_scorer.py          (横截面线性回归)
@@ -190,6 +196,14 @@ from quant_core.data.rqalpha_bridge import (
     MatrixDataSource, MatrixDataMod, default_field_mapping,
 )
 
+# 轻量向量化回测 (RQAlpha 之外的第二条执行路径; 约束仍用 rqalpha_bridge.BacktestConstraints 声明)
+from quant_core.lightbacktest import (
+    MarketPanels, PortfolioSchedule, LightBacktestConfig, LightBacktestResult, run_lightbacktest,
+    load_market_panels, run_factor_group_backtests_light, LightBacktestPlanEngine,
+    build_group_run_plan, assemble_group_backtest_outputs,
+    month_end_schedule, week_end_schedule, fixed_interval_schedule,
+)
+
 from quant_core.scorer import ic_score, ir_score, grouping_test
 from quant_core.scorer import LinearScorer, NNScorer, TreeScorer, CombineScorer
 
@@ -220,6 +234,7 @@ from quant_core.runtime import (
 | data/align | 五方一致性审计 | 不强制阻塞流程 (生成警告) |
 | data/views | 形态查询 helper | 不做新形态定义 (在 form_handlers/) |
 | strategy | 引擎 + StrategyBase + 业务无关 HoldingPlan 精确中继 | 不写具体策略 / 因子 / 域 / 选股逻辑 (在 strategy/) |
+| lightbacktest | 轻量向量化执行引擎 (目标持仓 → 逐日账户; 整手/费率/涨跌停/停牌/成交量/复权连续/退市/追单) + 因子分组回测共享层 + HoldingPlan 计划引擎; 消费侧 `engine=` 参数路由, 默认仍 rqalpha | 不做盘中/限价单/做空撮合, 不执行事件驱动 handle_bar 策略, 不解释信号 (不做预处理/分组/IC) |
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry + 模型 manifest PIT 审计 | 不做业务调度 / 不启动进程 (gateway / skill 的事) |
