@@ -69,7 +69,14 @@ def _read_csv(raw: bytes, need: dict[int, str]) -> dict[str, pa.Array]:
     nl = raw.find(b"\n")
     if nl < 0:
         return {}
-    ncol = raw.count(b",", 0, nl) + 1
+    # 列数从**第一行数据**取, 不从表头取: 行尾逗号在归档里有三种形态 ——
+    # 2017–2022 表头与数据行都带 (多一空列)、2024 起都不带、**2020 表头带而数据行不带**。
+    # 按表头数会在 2020 上报 "Expected 11 columns, got 10", 全天 2183 个标的全部解析失败。
+    nl2 = raw.find(b"\n", nl + 1)
+    first_row = raw[nl + 1: nl2 if nl2 > 0 else len(raw)].rstrip(b"\r")
+    if not first_row:
+        return {}
+    ncol = first_row.count(b",") + 1
     if ncol <= max(need):
         raise BadFile(f"列数 {ncol} 不足, 需要下标 {max(need)}")
     names = [f"c{i}" for i in range(ncol)]
@@ -85,10 +92,50 @@ def _read_csv(raw: bytes, need: dict[int, str]) -> dict[str, pa.Array]:
     return {need[i]: tbl.column(f"c{i}") for i in need}
 
 
-def _as_int(arr: pa.Array) -> np.ndarray:
-    """字符串列转 int64; 空串转 0 (只出现在行尾补位列)。"""
-    return pac.cast(pac.if_else(pac.equal(arr, ""), "0", arr),
-                    pa.int64(), safe=False).to_numpy(zero_copy_only=False)
+def _as_int(arr: pa.Array, stats: dict | None = None, name: str = "") -> np.ndarray:
+    """字符串列转 int64, 对归档里出现过的三种畸形写法做**精确**回退。
+
+    这些写法都是真实遇到的, 且**每一种直接按 int64 解析都会抛错而不是静默出错值**
+    (pyarrow 的 cast 在此是安全的), 所以问题不是读错数, 而是整个标的被丢掉:
+
+    | 写法 | 含义 | 实例 |
+    |---|---|---|
+    | ``104700.00`` | 带两位小数 | 2025-03-07 全天 6201 个标的 |
+    | ``1.02e+006`` | 科学计数法 | 2025-07-31 的 49 个标的 |
+    | ``18446744073709541616`` | 负数被按**无符号** 64 位序列化 (= 2^64 − 9990) | 4 天各 6–8 个标的 |
+
+    回退顺序刻意为「先 uint64 后 float64」: 无符号回绕值必须走 uint64 再按补码
+    重解释才能精确还原 (−9990); 走 float64 会因 53 位尾数丢精度还原成 −10000。
+    每次回退都计数进 ``stats``, 不静默。
+    """
+    a = pac.if_else(pac.equal(arr, ""), "0", arr)
+    try:
+        return pac.cast(a, pa.int64(), safe=False).to_numpy(zero_copy_only=False)
+    except Exception:                                          # noqa: BLE001
+        pass
+    if stats is not None:
+        stats["coerced_columns"] = stats.get("coerced_columns", 0) + 1
+        stats.setdefault("coerced_fields", []).append(name)
+    try:    # 无符号回绕: 按补码重解释, 精确还原负值
+        u = pac.cast(a, pa.uint64(), safe=False).to_numpy(zero_copy_only=False)
+        return u.astype(np.uint64).view(np.int64)
+    except Exception:                                          # noqa: BLE001
+        pass
+    try:    # 带小数 / 科学计数法
+        f = pac.cast(a, pa.float64(), safe=False).to_numpy(zero_copy_only=False)
+        return np.rint(np.nan_to_num(f, nan=0.0)).astype(np.int64)
+    except Exception:                                          # noqa: BLE001
+        pass
+    # 逐行兜底: 只把解析不了的单元格归零, 不牵连整列
+    if stats is not None:
+        stats["coerced_rowwise"] = stats.get("coerced_rowwise", 0) + 1
+    out = np.zeros(len(a), np.int64)
+    for i, v in enumerate(a.to_pylist()):
+        try:
+            out[i] = int(float(v))
+        except Exception:                                      # noqa: BLE001
+            out[i] = 0
+    return out
 
 
 def _as_chr(arr: pa.Array) -> np.ndarray:
@@ -140,7 +187,8 @@ def _empty(symbol: str, exchange: str, stats: dict) -> SymbolEvents:
 def build_sz(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     """深市: 委托来自逐笔委托, 撤单与成交来自逐笔成交, 按统一自增序号定序。"""
     stats: dict = {"orders": 0, "trades": 0, "cancels": 0, "trade_code_unknown": 0,
-                   "cancel_ref_both": 0, "cancel_ref_none": 0,
+                   "cancel_ref_both": 0, "cancel_ref_none": 0, "status_rows": 0,
+                   "seq_fallback_time": 0,
                    "seq_time_inversions": 0, "seq_collisions": 0}
     o = _read_csv(order_raw, {3: "t", 5: "oid", 6: "otype", 7: "code", 8: "px", 9: "qty"})
     t = _read_csv(trade_raw, {3: "t", 4: "seq", 5: "tcode", 8: "px", 9: "qty",
@@ -148,22 +196,35 @@ def build_sz(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     if not o:
         return _empty(symbol, "SZ", stats)
 
-    o_t = hhmmssmmm_to_ms(_as_int(o["t"]))
-    o_id = _as_int(o["oid"])
+    o_t = hhmmssmmm_to_ms(_as_int(o["t"], stats, "order.time"))
+    o_id = _as_int(o["oid"], stats, "order.id")
     o_ty = _as_chr(o["otype"])
-    o_px = _as_int(o["px"])
-    o_qy = _as_int(o["qty"])
+    o_px = _as_int(o["px"], stats, "order.price")
+    o_qy = _as_int(o["qty"], stats, "order.qty")
     o_side = np.where(_as_chr(o["code"]) == "B", BUY, SELL).astype(np.int8)
+    # 深市自 2025 年起每个标的多发一行产品状态行 (自然日=0 / 委托号=0 / 委托类型=空格
+    # / 价格=数量=0, 时间 09:26)。它排在 seq=0 因而落到事件流最前, 时间却晚于真实的
+    # 09:15 委托 —— 这正是全年 174 天里每天约 3260 次 (≈ 深市标的数) 定序逆序的来源。
+    # 它不影响产出 (价格 0 不入簿、委托号 0 从不被引用), 但会虚增委托笔数 (撤单率分母)。
+    #
+    # 判据用「委托数量 > 0」而**不是**委托类型白名单: 真实委托的数量不可能为 0, 而
+    # 委托类型的编码会随导出格式漂移 —— 2025-03-07 的归档用深交所原生编码 (2=限价),
+    # 按 {0,1,U} 白名单过滤会把全天 1.26 亿条真实委托当成状态行删光, 撤单率算出 101.9%。
+    o_keep = o_qy > 0
+    stats["status_rows"] = int((~o_keep).sum())
+    if stats["status_rows"]:
+        o_t, o_id, o_ty = o_t[o_keep], o_id[o_keep], o_ty[o_keep]
+        o_px, o_qy, o_side = o_px[o_keep], o_qy[o_keep], o_side[o_keep]
     stats["orders"] = int(o_id.size)
 
     if t:
-        t_t = hhmmssmmm_to_ms(_as_int(t["t"]))
-        t_seq = _as_int(t["seq"])
+        t_t = hhmmssmmm_to_ms(_as_int(t["t"], stats, "trade.time"))
+        t_seq = _as_int(t["seq"], stats, "trade.seq")
         t_code = _as_chr(t["tcode"])
-        t_px = _as_int(t["px"])
-        t_qy = _as_int(t["qty"])
-        sell_id = _as_int(t["sell_id"])
-        buy_id = _as_int(t["buy_id"])
+        t_px = _as_int(t["px"], stats, "trade.price")
+        t_qy = _as_int(t["qty"], stats, "trade.qty")
+        sell_id = _as_int(t["sell_id"], stats, "trade.sell_id")
+        buy_id = _as_int(t["buy_id"], stats, "trade.buy_id")
     else:
         t_t = t_seq = t_px = t_qy = sell_id = buy_id = np.empty(0, np.int64)
         t_code = np.empty(0, "U1")
@@ -174,7 +235,11 @@ def build_sz(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     # cancel_unmatched 同时归零使告警失效, 跑完 299 天才可能发现深市撤单全丢。
     is_c = t_code == "C"
     is_f = t_code == "0"
-    unknown = ~(is_c | is_f)
+    # 2025 年起逐笔成交每标的多一行终止行 (成交代码=空格, 价=量=0): 是已知形态, 单独计数,
+    # 不算「未知成交代码」—— 否则 2025 起天天告警, 真正的格式漂移反而被淹没
+    is_term = (t_code == " ") & (t_qy == 0)
+    unknown = ~(is_c | is_f | is_term)
+    stats["status_rows"] = stats.get("status_rows", 0) + int(is_term.sum())
     stats["trade_code_unknown"] = int(unknown.sum())
     stats["trades"] = int(is_f.sum())
     stats["cancels"] = int(is_c.sum())
@@ -206,7 +271,16 @@ def build_sz(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     # 定序键 = 交易所自增序列 (委托用交易所委托号, 成交/撤单用成交编号)
     seq = np.concatenate([o_id, t_seq[is_f], t_seq[is_c]])
 
-    ix = np.lexsort((kind, seq))
+    # 深市定序靠「委托号与成交编号同属一条交易所自增序列」。2025-03-07 的归档换了
+    # 另一套导出格式, 成交编号整列为空 —— 此时全部成交/撤单的 seq 都是 0, 会被排到
+    # 所有委托之前, 事件流彻底错乱且**不会报错**。故先验一下该列是否可用, 不可用就
+    # 退回沪市那套 (时间 → 新增/成交/撤单 → 表内序), 并记进 qc。
+    if n_trd + n_cnl > 0 and int((t_seq > 0).sum()) == 0:
+        stats["seq_fallback_time"] = 1
+        within = np.concatenate([np.arange(n_add), np.arange(n_trd), np.arange(n_cnl)])
+        ix = np.lexsort((within, kind, time_ms))
+    else:
+        ix = np.lexsort((kind, seq))
     ev = SymbolEvents(symbol, "SZ", kind[ix], time_ms[ix], oid[ix], side[ix],
                       price[ix], qty[ix], otype[ix], ref_buy[ix], ref_sell[ix], stats)
     # 定序自检: 序号同源假设成立时, 按序号排完时间必须单调不减
@@ -224,11 +298,11 @@ def build_sh(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     if not o:
         return _empty(symbol, "SH", stats)
 
-    o_t = hhmmssmmm_to_ms(_as_int(o["t"]))
-    o_id = _as_int(o["oid"])
+    o_t = hhmmssmmm_to_ms(_as_int(o["t"], stats, "order.time"))
+    o_id = _as_int(o["oid"], stats, "order.id")
     o_ty = _as_chr(o["otype"])
-    o_px = _as_int(o["px"])
-    o_qy = _as_int(o["qty"])
+    o_px = _as_int(o["px"], stats, "order.price")
+    o_qy = _as_int(o["qty"], stats, "order.qty")
     o_side = np.where(_as_chr(o["code"]) == "B", BUY, SELL).astype(np.int8)
 
     is_add = o_ty == OTYPE_ADD_SH
@@ -238,9 +312,9 @@ def build_sh(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     stats["status_rows"] = int((~(is_add | is_del)).sum())
 
     if t:
-        t_t = hhmmssmmm_to_ms(_as_int(t["t"]))
-        t_px = _as_int(t["px"])
-        t_qy = _as_int(t["qty"])
+        t_t = hhmmssmmm_to_ms(_as_int(t["t"], stats, "trade.time"))
+        t_px = _as_int(t["px"], stats, "trade.price")
+        t_qy = _as_int(t["qty"], stats, "trade.qty")
         # BS标志 = 主动方; 被动方是它的反向, 只有被动方在簿内
         t_passive = np.where(_as_chr(t["bs"]) == "B", SELL, BUY).astype(np.int8)
     else:

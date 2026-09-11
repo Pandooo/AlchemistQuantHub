@@ -38,8 +38,10 @@ CONT_START, CONT_END = 34_200_000, 53_400_000     # 09:30:00 ~ 14:50:00
 # 行情.csv 列下标: 时间 / 申卖价1 / 申买价1
 Q_TIME, Q_ASK1, Q_BID1 = 3, 17, 37
 
-# 探针时移扫描范围 (毫秒): 快照时间戳普遍领先内容 1–1.5 秒
-SHIFTS = (-2500, -2000, -1500, -1000, -500, 0, 500)
+# 探针时移扫描范围 (毫秒)。**必须双向且留够余量** —— 快照与逐笔流的相对时序会随年份反向:
+# 2022 年最优时移中位 −1500 ms (快照领先), 2026 年变成 +500 ms 以上 (快照滞后)。
+# 若扫描范围把最优点卡在边界上, 报出来的命中率就是被低估的。
+SHIFTS = (-3000, -2500, -2000, -1500, -1000, -500, 0, 500, 1000, 1500, 2000, 2500, 3000)
 
 
 def sample_symbols(archive: Path, n: int, universe: str) -> list[str]:
@@ -147,7 +149,9 @@ def summarize(rows: list[dict]) -> dict:
             "bid_exact_min": round(min(r["bid_exact"] for r in sub), 4),
             "bid_exact_weighted_noshift": round(float(np.average(
                 [r["bid_exact_noshift"] for r in sub], weights=w)), 4),
-            "median_best_shift_ms": int(np.median([r["best_shift_ms"] for r in sub])),
+                "median_best_shift_ms": int(np.median([r["best_shift_ms"] for r in sub])),
+            "at_shift_boundary": int(sum(1 for r in sub
+                                         if abs(r["best_shift_ms"]) == max(abs(x) for x in SHIFTS))),
         }
     worst = sorted(rows, key=lambda r: min(r["bid_exact"], r["ask_exact"]))[:5]
     out["worst"] = [{k: (round(v, 4) if isinstance(v, float) else v)

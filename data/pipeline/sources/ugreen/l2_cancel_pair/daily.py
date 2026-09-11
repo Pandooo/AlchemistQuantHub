@@ -82,6 +82,9 @@ BATCH_BYTES = 500_000_000
 # 但「活着却卡住」只能靠超时兜。
 BATCH_TIMEOUT = 1800
 
+# 流式模式每攒多少个标的写一个 parquet row group
+STREAM_FLUSH = 200
+
 
 class _MemIO(Py7zIO):
     """把解压出的文件内容收进内存。"""
@@ -140,6 +143,108 @@ class _BatchFactory(WriterFactory):
         return io
 
 
+class _StreamIO(_MemIO):
+    """流式模式的收集器: 按累计字节数判「写完」并回调。"""
+
+    __slots__ = ("_expect", "_on_done", "_fired")
+
+    def __init__(self, expect: int, on_done) -> None:
+        super().__init__()
+        self._expect = expect
+        self._on_done = on_done
+        self._fired = False
+
+    def write(self, data) -> int:
+        n = super().write(data)
+        if self._n >= self._expect and not self._fired:
+            self._fired = True
+            self._on_done()
+        return n
+
+    def close(self) -> None:
+        if not self._fired:
+            self._fired = True
+            self._on_done()
+
+
+class _StreamFactory(WriterFactory):
+    """流式模式 (固实 / 少块归档): 整包顺序解压, 每收齐一个标的的两个文件就派发。
+
+    只在 folder 数 ≤ STREAM_MAX_FOLDERS 时使用 —— py7zr 的线程数 = folder 数,
+    少块归档解压近乎有序、在途标的天然有界; 多块归档必须走分批定向解压
+    (见模块 docstring 里 3122 线程的教训)。收齐判据是「每个文件都**写完**」。
+    """
+
+    def __init__(self, layout, keep, on_symbol) -> None:
+        self.layout = layout
+        self.keep = keep
+        self.on_symbol = on_symbol
+        self.lock = threading.Lock()
+        self.pending: dict[str, dict[str, _StreamIO]] = {}
+        self.done: dict[str, set[str]] = {}
+        self.max_pending = 0
+        self.truncated_files = 0
+
+    def _fire(self, symbol: str, base: str) -> None:
+        ready = None
+        with self.lock:
+            slot = self.pending.get(symbol)
+            if slot is None:
+                return
+            self.done.setdefault(symbol, set()).add(base)
+            if self.done[symbol] >= set(self.layout.get(symbol, {})):
+                ready = self.pending.pop(symbol)
+                self.done.pop(symbol, None)
+        if ready is not None:
+            exp = self.layout.get(symbol, {})
+            bad = sum(1 for b, io in ready.items() if io.size() != exp.get(b, io.size()))
+            if bad:
+                with self.lock:
+                    self.truncated_files += bad
+            o, t = ready.get(ORDER_FILE), ready.get(TRADE_FILE)
+            self.on_symbol(symbol, o.value() if o else b"", t.value() if t else b"")
+
+    def create(self, filename: str, mode: str = "wb"):
+        parts = filename.split("/")
+        if len(parts) != 3:
+            return NullIO()
+        symbol, base = parts[1], parts[2]
+        if base not in (ORDER_FILE, TRADE_FILE) or not self.keep(symbol):
+            return NullIO()
+        # 归档里只有逐笔成交、没有逐笔委托的标的 (2021-07-23 前的全部沪市) 不进口径:
+        # 它们不是解析失败, 是数据源本来就没发布委托流, 计入 errors 会误触产出下限守卫
+        if ORDER_FILE not in self.layout.get(symbol, {}):
+            return NullIO()
+        expect = self.layout.get(symbol, {}).get(base, 0)
+        io = _StreamIO(expect, lambda: self._fire(symbol, base))
+        with self.lock:
+            self.pending.setdefault(symbol, {})[base] = io
+            self.max_pending = max(self.max_pending, len(self.pending))
+        if expect == 0:
+            io.close()
+        return io
+
+    def finish(self) -> None:
+        with self.lock:
+            left, self.pending, self.done = self.pending, {}, {}
+        for symbol, slot in left.items():
+            if ORDER_FILE in slot:
+                o, t = slot.get(ORDER_FILE), slot.get(TRADE_FILE)
+                self.on_symbol(symbol, o.value(), t.value() if t else b"")
+
+
+def archive_folders(archive: Path) -> int:
+    """归档的压缩块 (folder) 数 —— 决定走流式还是分批。"""
+    with py7zr.SevenZipFile(archive, "r") as z:
+        return len({e.compressed for e in z.list() if e.compressed})
+
+
+# folder 数不超过此值走流式, 超过走分批。实测: 13 块的 2022-01-04 分批 116s vs 流式 152s
+# (8 个 worker 并行抵消了重复解压); 但 2 块的 2020 归档若分批, 每批都要从块头重解
+# 7 GB, 50 批就是几百 GB 解压量 —— 所以 2020 (2 块) / 2021 (8 块) 必须流式。
+STREAM_MAX_FOLDERS = 10
+
+
 def archive_layout(archive: Path) -> dict[str, dict[str, int]]:
     """读归档清单: 每个标的有哪些逐笔文件、各多大 (未压缩字节)。
 
@@ -160,7 +265,7 @@ def archive_layout(archive: Path) -> dict[str, dict[str, int]]:
 def make_batches(layout: dict[str, dict[str, int]], keep, target_bytes: int
                  ) -> list[list[str]]:
     """按解压体量把标的切成批, 每批内标的保持代码序 (便于产出按标的成块)。"""
-    syms = sorted(s for s in layout if keep(s))
+    syms = sorted(s for s in layout if keep(s) and ORDER_FILE in layout[s])
     batches: list[list[str]] = []
     cur: list[str] = []
     cur_bytes = 0
@@ -176,8 +281,36 @@ def make_batches(layout: dict[str, dict[str, int]], keep, target_bytes: int
     return batches
 
 
+def _process_symbol(raw_name: str, date: str, order_raw: bytes, trade_raw: bytes):
+    """一个标的: 事件归一 + 盘口重建, 返回 (symbol, cols, daily_row, tot, err, prefix_key)。
+
+    批处理与流式两条路径共用, 保证两种归档形态产出逐笔一致。
+    """
+    symbol = normalize_symbol(raw_name)
+    try:
+        ev = E.build(symbol, order_raw, trade_raw, exchange=exchange_of(raw_name))
+        if len(ev) == 0:
+            return symbol, None, None, None, {"empty": 1}, None
+        cp = B.replay(ev)
+        cp.daily["exchange"] = ev.exchange
+    except Exception as exc:                              # noqa: BLE001
+        return symbol, None, None, None, {"error": f"{type(exc).__name__}: {exc}"}, None
+    ex = cp.daily.get("exchange", symbol[-2:])
+    key = f"{symbol[:3]}.{ex}:{classify(symbol)}"
+    tot = {k: cp.daily.get(k, 0) for k in _TOT_KEYS}
+    return symbol, _pair_arrays(date, symbol, ex, cp), _daily_row(date, symbol, ex, cp), tot, None, key
+
+
+def _pack(cols: dict[str, list]) -> dict:
+    packed = {k: (np.concatenate(v) if v else np.empty(0, _COL_DTYPE[k]))
+              for k, v in cols.items() if k in _COL_DTYPE}
+    # 用 chain 而不是 sum(..., []) —— 后者对 N 个列表是 O(N^2) 拷贝
+    packed["_str"] = {k: list(chain.from_iterable(cols[k])) for k in _STR_COLS}
+    return packed
+
+
 def _work_batch(args):
-    """worker: 对**本地**归档定向解压一批标的, 逐个重建盘口并配对撤单。
+    """worker (分批模式): 对**本地**归档定向解压一批标的, 逐个处理。
 
     返回紧凑结果 (列数组 + 日频行 + 统计), 不把原始 CSV 送回主进程。
     """
@@ -193,47 +326,45 @@ def _work_batch(args):
     errors: dict[str, dict] = {}
     prefix_hits: dict[str, int] = {}
     tot = {k: 0 for k in _TOT_KEYS}
-
     for raw_name in symbols:
         slot = factory.got.get(raw_name)
         if not slot or ORDER_FILE not in slot:
             errors[raw_name] = {"missing": "order_file"}
             continue
-        symbol = normalize_symbol(raw_name)
-        try:
-            ev = E.build(symbol, slot[ORDER_FILE].value(),
-                         slot[TRADE_FILE].value() if TRADE_FILE in slot else b"",
-                         exchange=exchange_of(raw_name))
-            if len(ev) == 0:
-                errors[symbol] = {"empty": 1}
-                continue
-            cp = B.replay(ev)
-            cp.daily["exchange"] = ev.exchange
-        except Exception as exc:                              # noqa: BLE001
-            errors[symbol] = {"error": f"{type(exc).__name__}: {exc}"}
+        symbol, pc_, drow, ptot, err, key = _process_symbol(
+            raw_name, date, slot[ORDER_FILE].value(),
+            slot[TRADE_FILE].value() if TRADE_FILE in slot else b"")
+        if err:
+            errors[symbol] = err
             continue
-
-        ex = cp.daily.get("exchange", symbol[-2:])
-        key = f"{symbol[:3]}.{ex}:{classify(symbol)}"
         prefix_hits[key] = prefix_hits.get(key, 0) + 1
-        for k, v in _pair_arrays(date, symbol, ex, cp).items():
+        for k, v in pc_.items():
             cols[k].append(v)
-        daily_rows.append(_daily_row(date, symbol, ex, cp))
+        daily_rows.append(drow)
         for k in tot:
-            tot[k] += cp.daily.get(k, 0)
-        tot["_by_ex"] = tot.get("_by_ex", 0)
+            tot[k] += ptot.get(k, 0)
+    return _pack(cols), daily_rows, tot, errors, prefix_hits
 
-    packed = {k: (np.concatenate(v) if v else np.empty(0, _COL_DTYPE[k]))
-              for k, v in cols.items() if k in _COL_DTYPE}
-    # 用 chain 而不是 sum(..., []) —— 后者对 N 个列表是 O(N^2) 拷贝
-    packed["_str"] = {k: list(chain.from_iterable(cols[k])) for k in _STR_COLS}
-    return packed, daily_rows, tot, errors, prefix_hits
+
+def _work_symbol(args):
+    """worker (流式模式): 一个标的的字节已由主进程解压好, 这里只做解析。"""
+    raw_name, date, order_raw, trade_raw = args
+    symbol, pc_, drow, ptot, err, key = _process_symbol(raw_name, date, order_raw, trade_raw)
+    if err:
+        return symbol, None, None, None, err, None
+    return symbol, pc_, drow, ptot, None, key
 
 
 _TOT_KEYS = ("orders", "cancels", "trades", "matched", "cancel_unmatched",
              "level_underflow", "seq_time_inversions", "same_ms_cross_table",
              "auction_uncross_trades", "stale_levels_evicted", "order_qty",
-             "cancel_qty", "trade_qty")
+             "cancel_qty", "trade_qty", "status_rows", "trade_code_unknown",
+             "cancel_ref_both", "cancel_ref_none", "seq_fallback_time",
+             "coerced_columns", "coerced_rowwise")
+
+
+class DayRejected(RuntimeError):
+    """当日产出未过合理性下限 —— 判失败而不是落一个空/残缺文件。"""
 
 _STR_COLS = ("date", "symbol", "exchange", "order_type")
 _COL_DTYPE = {
@@ -330,8 +461,12 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
     fetch_s = time.time() - t_fetch
 
     layout = archive_layout(la)
-    batches = make_batches(layout, keep, BATCH_BYTES)
-    n_kept = sum(len(b) for b in batches)
+    n_folders = archive_folders(la)
+    stream = n_folders <= STREAM_MAX_FOLDERS
+    batches = [] if stream else make_batches(layout, keep, BATCH_BYTES)
+    n_kept = (sum(1 for sym in layout if keep(sym) and ORDER_FILE in layout[sym])
+              if stream else sum(len(b) for b in batches))
+    n_no_order_file = sum(1 for sym in layout if keep(sym) and ORDER_FILE not in layout[sym])
 
     pair_path = None
     writer = None
@@ -341,33 +476,82 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
     tot = {k: 0 for k in _TOT_KEYS}
     per_ex = {"SZ": {k: 0 for k in _TOT_KEYS}, "SH": {k: 0 for k in _TOT_KEYS}}
     n_rows = 0
+    max_pending = 0
+    truncated = 0
     ctx = mp.get_context("spawn")
+
+    def _absorb(packed, drows, btot, berr, bhits):
+        nonlocal writer, pair_path, n_rows
+        tbl = _batch_table(packed)
+        if not dry_run and tbl.num_rows:
+            if writer is None:
+                pair_path, writer = W.open_pair_writer(raw_ugreen, date)
+            writer.write_table(tbl)
+        n_rows += tbl.num_rows
+        daily_rows.extend(drows)
+        errors.update(berr)
+        for k, v in bhits.items():
+            prefix_hits[k] = prefix_hits.get(k, 0) + v
+        for k in tot:
+            tot[k] += btot.get(k, 0)
 
     try:
         with cf.ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as ex_pool:
-            # 滑动窗口提交: 已完成但还没被消费的结果最多积压 workers*2 批,
-            # 内存因此有界 (每批紧凑结果约 100-150 MB)。
-            window = max(workers * 2, 4)
-            futs: list = []
-            nxt = 0
-            for i in range(len(batches)):
-                while nxt < len(batches) and len(futs) - i < window:
-                    futs.append(ex_pool.submit(_work_batch, (str(la), date, batches[nxt])))
-                    nxt += 1
-                packed, drows, btot, berr, bhits = futs[i].result(timeout=BATCH_TIMEOUT)
-                tbl = _batch_table(packed)
-                if not dry_run and tbl.num_rows:
-                    if writer is None:
-                        pair_path, writer = W.open_pair_writer(raw_ugreen, date)
-                    writer.write_table(tbl)
-                n_rows += tbl.num_rows
-                daily_rows.extend(drows)
-                errors.update(berr)
-                for k, v in bhits.items():
-                    prefix_hits[k] = prefix_hits.get(k, 0) + v
-                for k in tot:
-                    tot[k] += btot.get(k, 0)
-                del packed, tbl
+            if not stream:
+                # 分批模式: 滑动窗口提交, 已完成未消费的结果最多积压 workers*2 批
+                window = max(workers * 2, 4)
+                futs: list = []
+                nxt = 0
+                for i in range(len(batches)):
+                    while nxt < len(batches) and len(futs) - i < window:
+                        futs.append(ex_pool.submit(_work_batch, (str(la), date, batches[nxt])))
+                        nxt += 1
+                    _absorb(*futs[i].result(timeout=BATCH_TIMEOUT))
+                    futs[i] = None
+            else:
+                # 流式模式: 主进程顺序解压本地归档, 每收齐一个标的派发一个 worker;
+                # 结果按派发序消费, 每攒 STREAM_FLUSH 个标的写一个 row group
+                sem = threading.Semaphore(workers * 2)
+                futs_q: list = []
+                qlock = threading.Lock()
+
+                def dispatch(symbol, order_raw, trade_raw):
+                    sem.acquire()
+                    f = ex_pool.submit(_work_symbol, (symbol, date, order_raw, trade_raw))
+                    f.add_done_callback(lambda _f: sem.release())
+                    with qlock:
+                        futs_q.append(f)
+
+                factory = _StreamFactory(layout, keep, dispatch)
+                with py7zr.SevenZipFile(la, "r") as z:
+                    z.extract(factory=factory)
+                factory.finish()
+                max_pending, truncated = factory.max_pending, factory.truncated_files
+
+                cols: dict[str, list] = {k: [] for k in W.PAIR_SCHEMA.names}
+                buf_rows: list[dict] = []
+                buf_tot = {k: 0 for k in _TOT_KEYS}
+                buf_hits: dict[str, int] = {}
+                buf_err: dict = {}
+                n_buf = 0
+                for f in futs_q:
+                    symbol, pc_, drow, ptot, err, key = f.result(timeout=BATCH_TIMEOUT)
+                    if err:
+                        buf_err[symbol] = err
+                        continue
+                    buf_hits[key] = buf_hits.get(key, 0) + 1
+                    for k, v in pc_.items():
+                        cols[k].append(v)
+                    buf_rows.append(drow)
+                    for k in buf_tot:
+                        buf_tot[k] += ptot.get(k, 0)
+                    n_buf += 1
+                    if n_buf >= STREAM_FLUSH:
+                        _absorb(_pack(cols), buf_rows, buf_tot, buf_err, buf_hits)
+                        cols = {k: [] for k in W.PAIR_SCHEMA.names}
+                        buf_rows, buf_tot, buf_hits, buf_err, n_buf = [], {k: 0 for k in _TOT_KEYS}, {}, {}, 0
+                if n_buf or buf_err:
+                    _absorb(_pack(cols), buf_rows, buf_tot, buf_err, buf_hits)
     finally:
         if writer is not None:
             writer.close()
@@ -383,6 +567,17 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
         per_ex[e]["cancel_unmatched"] += row["cancel_unmatched"]
         per_ex[e]["level_underflow"] += row["level_underflow"]
 
+    # ── 产出合理性下限 ──────────────────────────────────────────────
+    # 没有这道门时, 「归档换了导出格式导致全天解析失败」会以 status=ok 收场:
+    # 实测 2025-03-07 的委托价格变成 '104700.00' 带小数, 6201 个标的全部解析失败,
+    # 产出 0 行, 而跑批日志、qc、退出码全部显示正常, 只有事后比对日期集合才发现缺日。
+    n_err = len(errors)
+    err_ratio = n_err / n_kept if n_kept else 1.0
+    if n_kept and (n_rows == 0 or err_ratio > 0.05):
+        raise DayRejected(
+            f"{date} 产出未过下限: 撤单对 {n_rows}, 解析失败标的 {n_err}/{n_kept} "
+            f"({err_ratio:.1%}); 样本错误 {list(errors.items())[:2]}")
+
     daily_table = pa.Table.from_pylist(daily_rows, schema=W.DAILY_SCHEMA)
     unmatched = tot["cancel_unmatched"]
     denom = tot["cancels"] + unmatched
@@ -395,14 +590,21 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
         "symbols": len(daily_rows),
         "symbols_in_archive": len(layout),
         "symbols_in_universe": n_kept,
+        "symbols_without_order_file": n_no_order_file,   # 2021-07-23 前的沪市标的落在这里
+        "mode": "stream" if stream else "batch",
+        "folders": n_folders,
         "batches": len(batches),
+        "max_pending_symbols": max_pending,
+        "truncated_files": truncated,
         "cancel_pairs": n_rows,
         # 撤单配不到原委托 = 归档的逐笔委托流丢了记录 (源缺陷, 非加工问题)。
         # 实测 2022-01-06 下午丢了 13 段委托号, 全市场 4597 个标的同时受影响
         # (深市委托号是全交易所统一自增的, 丢一段即命中所有标的)。
         # 不剔除数据, 只在这里显式标出, 让下游能按天筛。
         "cancel_unmatched_ratio": round(ratio, 6),
-        "data_quality_warning": "order_stream_gap" if ratio > 0.001 else None,
+        "error_symbols": len(errors),
+        "error_ratio": round(len(errors) / n_kept, 6) if n_kept else None,
+        "data_quality_warning": _warnings(ratio, tot, errors, n_kept),
         "sz": per_ex.get("SZ", {}), "sh": per_ex.get("SH", {}), "total": tot,
         "universe_prefix_hits": dict(sorted(prefix_hits.items())),
         "errors": errors,
@@ -417,6 +619,22 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
     if not keep_local and la.parent == local_dir:
         la.unlink(missing_ok=True)
     return qc
+
+
+def _warnings(ratio: float, tot: dict, errors: dict, n_kept: int) -> list[str] | None:
+    """把各类需要下游知情的异常收成一个清单 (原来只有单值, 会互相盖掉)。"""
+    w: list[str] = []
+    if ratio > 0.001:
+        w.append("order_stream_gap")            # 归档丢失成段委托记录 (源缺陷)
+    if tot.get("seq_fallback_time"):
+        w.append("seq_fallback_time")           # 深市成交编号不可用, 已退回按时间定序
+    if tot.get("coerced_columns") or tot.get("coerced_rowwise"):
+        w.append("coerced_numeric")             # 数值列有畸形写法, 已按回退规则解析
+    if tot.get("trade_code_unknown"):
+        w.append("trade_code_unknown")          # 成交代码出现表外取值
+    if n_kept and len(errors) / n_kept > 0.001:
+        w.append("symbol_parse_errors")
+    return w or None
 
 
 class Prefetcher:

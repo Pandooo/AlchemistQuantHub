@@ -159,7 +159,12 @@ def range_cmd(start: str, end: str, workers: int, universe: str, force: bool,
             consecutive = 0
             warn = ""
             if qc.get("data_quality_warning"):
-                warn = f"  ⚠ 委托流缺口 {qc['cancel_unmatched_ratio']:.2%}"
+                tags = ",".join(qc["data_quality_warning"])
+                warn = f"  ⚠ {tags}"
+                if "order_stream_gap" in tags:
+                    warn += f" 缺口{qc['cancel_unmatched_ratio']:.2%}"
+                if qc.get("error_symbols"):
+                    warn += f" 错误标的{qc['error_symbols']}"
             eta = (time.time() - t0) / i * (len(todo) - i)
             click.echo(f"[{i}/{len(todo)}] {d} 撤单对={qc['cancel_pairs']:,} "
                        f"标的={qc['symbols']} 拷贝={qc['fetch_s']}s 总={qc['elapsed_s']}s"
