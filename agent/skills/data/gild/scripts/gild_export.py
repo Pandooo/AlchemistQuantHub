@@ -65,6 +65,11 @@ for _s in (sys.stdout, sys.stderr):
 # =============================================================================
 # 配置
 # =============================================================================
+
+# ★ thin vs thick (2026-09-11 wind 实测): python-oracledb 默认 thin 模式 (纯 Python,
+# 不需要客户端), 但它**不支持较老的 Oracle 服务端**, 会报 DPY-3010。
+# 这里的 init 只在客户端目录存在时才执行 —— 在没有该目录的机器 (如 Windows) 上
+# 会静默留在 thin 模式, 遇到老服务端就连不上。故连接处再做一次失败回退。
 ORACLE_CLIENT_DIR = os.environ.get(
     "ORACLE_CLIENT_DIR", "/Volumes/panyue_ssd/oracle/instantclient_23_3")
 if _HAS_ORACLE and os.path.isdir(ORACLE_CLIENT_DIR):
@@ -1105,8 +1110,19 @@ def main():
         engine = create_engine(resolve_conn_str(args.conn_str, args.config),
                                pool_size=args.workers, max_overflow=0)
         _tune_fetch(engine, args.arraysize)
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1 FROM DUAL"))
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1 FROM DUAL"))
+        except Exception as _e:
+            if "DPY-3010" not in str(_e):
+                raise
+            # 老服务端: thin 模式不支持, 切 thick 重建 engine
+            print("[连接] 服务端版本较老, thin 模式不支持 → 切 thick 模式", flush=True)
+            oracledb.init_oracle_client()
+            engine = create_engine(resolve_conn_str(args.conn_str, args.config),
+                                   pool_size=getattr(args, "workers", 1), max_overflow=0)
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1 FROM DUAL"))
         print(f"[Oracle] 已连接 (并发 {args.workers} / arraysize {args.arraysize:,})")
 
     if args.bench is not None:

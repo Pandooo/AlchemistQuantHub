@@ -265,6 +265,39 @@ def timing(cur, table: str, date_col: str, is_char: bool, num_rows, year: int = 
     return out
 
 
+def _connect(params: dict, client_dir: str | None = None):
+    """连库 —— thin 模式不支持的老服务端自动回退 thick 模式。
+
+    python-oracledb 默认走 thin 模式 (纯 Python, 不需要 Oracle 客户端), 但它
+    **不支持较老的 Oracle 服务端**, 会报 DPY-3010。wind 库就是这种情况
+    (2026-09-11 实测), 而 gogoal 库版本新, thin 模式能连 —— 所以这个坑只在
+    部分源上出现, 容易漏。
+
+    thick 模式需要 Oracle Instant Client: 各源的 export 脚本本来就在用
+    (wind_export.py 直接 init_oracle_client()), 所以能跑 export 的环境
+    一定也能跑 thick。
+    """
+    try:
+        return oracledb.connect(**params)
+    except Exception as e:  # noqa: BLE001
+        if "DPY-3010" not in str(e):
+            raise
+        print("[连接] 服务端版本较老, thin 模式不支持 → 切 thick 模式 "
+              "(Oracle Instant Client)", flush=True)
+        try:
+            if client_dir:
+                oracledb.init_oracle_client(lib_dir=client_dir)
+            else:
+                oracledb.init_oracle_client()
+        except Exception as e2:  # noqa: BLE001
+            sys.exit(
+                f"\n切 thick 模式失败: {type(e2).__name__}: {str(e2)[:200]}\n"
+                "thick 模式需要 Oracle Instant Client。既然同环境的 "
+                "<src>_export.py 能连上, 说明客户端是装了的 —— 用 "
+                "--oracle-client-dir 指到那个目录, 或设环境变量 ORACLE_CLIENT_DIR。")
+        return oracledb.connect(**params)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, choices=["gild", "gogoal", "wind", "mkt"])
@@ -281,6 +314,9 @@ def main() -> int:
                     help="日期列是 VARCHAR 'YYYYMMDD' (wind/mkt 用)")
     ap.add_argument("--conn-str", help="oracledb 原生整串, 如 user/pwd@host:1521/service")
     ap.add_argument("--config", help="凭据配置文件路径 (默认找 <src>_export_config.json)")
+    ap.add_argument("--oracle-client-dir",
+                    help="Oracle Instant Client 目录 (老服务端要 thick 模式时用; "
+                         "留空则让 oracledb 自己找)")
     ap.add_argument("--out")
     args = ap.parse_args()
 
@@ -290,7 +326,8 @@ def main() -> int:
     if not tabs:
         sys.exit(f"{args.src} 没有表清单 —— 本脚本的 TABLES 需要与对应 export 同步生成")
 
-    conn = oracledb.connect(**resolve_conn(args.conn_str, args.src, args.config))
+    conn = _connect(resolve_conn(args.conn_str, args.src, args.config),
+                    args.oracle_client_dir or os.environ.get("ORACLE_CLIENT_DIR"))
     cur = conn.cursor()
     out = {}
     print(f"探测 {len(tabs)} 张表 ({args.src})\n")

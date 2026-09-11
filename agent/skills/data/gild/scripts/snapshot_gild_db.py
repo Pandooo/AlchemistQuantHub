@@ -243,7 +243,16 @@ def main() -> int:
     print(f"目标 {len(targets)} 张表, 待抓 {len(todo)} 张 "
           f"({'quick' if args.quick else '含校验和'})")
 
-    conn = oracledb.connect(**resolve_conn(args.conn_str, args.config))
+    params = resolve_conn(args.conn_str, args.config)
+    try:
+        conn = oracledb.connect(**params)
+    except Exception as _e:
+        if "DPY-3010" not in str(_e):
+            raise
+        # 老服务端: thin 模式不支持 (wind 库实测), 切 thick 重连
+        print("[连接] 服务端版本较老, thin 模式不支持 → 切 thick 模式", flush=True)
+        oracledb.init_oracle_client()
+        conn = oracledb.connect(**params)
     cur = conn.cursor()
     t0 = time.time()
     for i, tbl in enumerate(todo, 1):
