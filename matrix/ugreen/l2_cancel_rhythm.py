@@ -1,4 +1,4 @@
-"""l2_cancel_rhythm 因子的 12 个输入 matrix (owner: factor/panyue/l2_cancel_rhythm)。
+"""l2_cancel_rhythm 因子的 32 个输入 matrix (owner: factor/panyue/l2_cancel_rhythm)。
 
 上游 raw: ``.data/raw/ugreen/cn_eq_stock_l2_unknow_cancel_intsec/`` —— 每标的每日
 「下单到撤单间隔恰好等于 N 秒」的撤单笔数 (N=1..30) + 当日委托/撤单总数。
@@ -7,6 +7,7 @@
 产出 (MultiIndex(ann_date, biz_date) × symbol, ann == biz == 交易日, int64 → float64):
 
 - ``ugreen_cn_eq_stock_l2cancel_1d_intsec01`` … ``intsec10``  间隔恰好 N 秒的撤单笔数
+- ``ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy`` … ``intsec10_sell``  同上按方向拆分 (buy=+1 买单撤单, sell=-1 卖单撤单; 2026-09-11 补, 20 个)
 - ``ugreen_cn_eq_stock_l2cancel_1d_order_count``              当日委托总笔数 (占比分母)
 - ``ugreen_cn_eq_stock_l2cancel_1d_cancel_count``             当日撤单总笔数 (诊断用)
 
@@ -174,3 +175,203 @@ class L2CancelCancelCount(_L2CancelIntsecBase):
     transform_desc = "取 raw 列 cancels_total (当日全部撤单笔数) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
                                      fields=("date", "symbol", "cancels_total")),)
+
+
+class L2CancelIntsec01Buy(_L2CancelIntsecBase):
+    """间隔恰好 1 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy"
+    raw_column = "sec_01_buy"
+    transform_desc = "取 raw 列 sec_01_buy (间隔恰好 1 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_01_buy")),)
+
+
+class L2CancelIntsec01Sell(_L2CancelIntsecBase):
+    """间隔恰好 1 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell"
+    raw_column = "sec_01_sell"
+    transform_desc = "取 raw 列 sec_01_sell (间隔恰好 1 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_01_sell")),)
+
+
+class L2CancelIntsec02Buy(_L2CancelIntsecBase):
+    """间隔恰好 2 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy"
+    raw_column = "sec_02_buy"
+    transform_desc = "取 raw 列 sec_02_buy (间隔恰好 2 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_02_buy")),)
+
+
+class L2CancelIntsec02Sell(_L2CancelIntsecBase):
+    """间隔恰好 2 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell"
+    raw_column = "sec_02_sell"
+    transform_desc = "取 raw 列 sec_02_sell (间隔恰好 2 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_02_sell")),)
+
+
+class L2CancelIntsec03Buy(_L2CancelIntsecBase):
+    """间隔恰好 3 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy"
+    raw_column = "sec_03_buy"
+    transform_desc = "取 raw 列 sec_03_buy (间隔恰好 3 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_03_buy")),)
+
+
+class L2CancelIntsec03Sell(_L2CancelIntsecBase):
+    """间隔恰好 3 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell"
+    raw_column = "sec_03_sell"
+    transform_desc = "取 raw 列 sec_03_sell (间隔恰好 3 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_03_sell")),)
+
+
+class L2CancelIntsec04Buy(_L2CancelIntsecBase):
+    """间隔恰好 4 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy"
+    raw_column = "sec_04_buy"
+    transform_desc = "取 raw 列 sec_04_buy (间隔恰好 4 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_04_buy")),)
+
+
+class L2CancelIntsec04Sell(_L2CancelIntsecBase):
+    """间隔恰好 4 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell"
+    raw_column = "sec_04_sell"
+    transform_desc = "取 raw 列 sec_04_sell (间隔恰好 4 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_04_sell")),)
+
+
+class L2CancelIntsec05Buy(_L2CancelIntsecBase):
+    """间隔恰好 5 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy"
+    raw_column = "sec_05_buy"
+    transform_desc = "取 raw 列 sec_05_buy (间隔恰好 5 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_05_buy")),)
+
+
+class L2CancelIntsec05Sell(_L2CancelIntsecBase):
+    """间隔恰好 5 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell"
+    raw_column = "sec_05_sell"
+    transform_desc = "取 raw 列 sec_05_sell (间隔恰好 5 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_05_sell")),)
+
+
+class L2CancelIntsec06Buy(_L2CancelIntsecBase):
+    """间隔恰好 6 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy"
+    raw_column = "sec_06_buy"
+    transform_desc = "取 raw 列 sec_06_buy (间隔恰好 6 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_06_buy")),)
+
+
+class L2CancelIntsec06Sell(_L2CancelIntsecBase):
+    """间隔恰好 6 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell"
+    raw_column = "sec_06_sell"
+    transform_desc = "取 raw 列 sec_06_sell (间隔恰好 6 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_06_sell")),)
+
+
+class L2CancelIntsec07Buy(_L2CancelIntsecBase):
+    """间隔恰好 7 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy"
+    raw_column = "sec_07_buy"
+    transform_desc = "取 raw 列 sec_07_buy (间隔恰好 7 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_07_buy")),)
+
+
+class L2CancelIntsec07Sell(_L2CancelIntsecBase):
+    """间隔恰好 7 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell"
+    raw_column = "sec_07_sell"
+    transform_desc = "取 raw 列 sec_07_sell (间隔恰好 7 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_07_sell")),)
+
+
+class L2CancelIntsec08Buy(_L2CancelIntsecBase):
+    """间隔恰好 8 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy"
+    raw_column = "sec_08_buy"
+    transform_desc = "取 raw 列 sec_08_buy (间隔恰好 8 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_08_buy")),)
+
+
+class L2CancelIntsec08Sell(_L2CancelIntsecBase):
+    """间隔恰好 8 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell"
+    raw_column = "sec_08_sell"
+    transform_desc = "取 raw 列 sec_08_sell (间隔恰好 8 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_08_sell")),)
+
+
+class L2CancelIntsec09Buy(_L2CancelIntsecBase):
+    """间隔恰好 9 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy"
+    raw_column = "sec_09_buy"
+    transform_desc = "取 raw 列 sec_09_buy (间隔恰好 9 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_09_buy")),)
+
+
+class L2CancelIntsec09Sell(_L2CancelIntsecBase):
+    """间隔恰好 9 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell"
+    raw_column = "sec_09_sell"
+    transform_desc = "取 raw 列 sec_09_sell (间隔恰好 9 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_09_sell")),)
+
+
+class L2CancelIntsec10Buy(_L2CancelIntsecBase):
+    """间隔恰好 10 秒的买单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy"
+    raw_column = "sec_10_buy"
+    transform_desc = "取 raw 列 sec_10_buy (间隔恰好 10 秒的买单撤单笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_10_buy")),)
+
+
+class L2CancelIntsec10Sell(_L2CancelIntsecBase):
+    """间隔恰好 10 秒的卖单撤单笔数 (方向拆分, 2026-09-11 补)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell"
+    raw_column = "sec_10_sell"
+    transform_desc = "取 raw 列 sec_10_sell (间隔恰好 10 秒的卖单撤单笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "sec_10_sell")),)

@@ -83,6 +83,8 @@
 | `denominator` | 占比口径的分母 | 笔 | 当日委托总数 `orders` | 见 §4.4 消融 D1 | [假设] 用户裁定 |
 | `standardize_group` | 截面标准化的分组键 | — | 笔数路=全市场; 占比路=**交易所** | 见 §4.4 消融 D2 | [假设] agent 依实证, 用户知情 |
 | `min_orders` | 参与占比计算的最小委托数 | 笔 | `100` | 分母过小则占比数值不稳 | [假设] |
+| `dir_kind` | 方向拆分构造集合 | — | `{NET, IMB, BUY, SELL}` | NET=买撤−卖撤; IMB=(买撤−卖撤)/(买撤+卖撤); BUY/SELL=单侧笔数 | [假设] 用户裁定 (2026-09-11, 三种构造全选) |
+| `min_dir_cancels` | 参与失衡比计算的最小买+卖撤单数 | 笔 | `20` | 分母过小则失衡比数值不稳 | [假设] |
 
 ---
 
@@ -152,6 +154,21 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | 截面标准化 | 按日在横截面上做 | — | `code: axis=1` (按行=按日) |
 | 时序 shift | 因子值不做任何前移 | — | `code: 无 shift; 建仓延迟由 entry_lag=1 承担` |
 
+### 4.6 方向拆分定义 (2026-09-11 追加, 用户裁定)
+
+撤单配对明细记录了每笔撤单的方向 (`direction` +1 = 买单撤单, −1 = 卖单撤单); 整数秒计数表按方向拆成 `sec_XX_buy` / `sec_XX_sell`, 买 + 卖 = 原 `sec_XX` (逐值验证)。实证 (2025-01-02 全市场): 3 秒撤单里买单占 53.9%, 10 秒撤单买卖各半 —— 3 秒节拍偏买方。
+
+对每个聚合口径 A (§6.1 五路), 令 `B_t = Σ_{s∈A} sec_s_buy`, `S_t = Σ_{s∈A} sec_s_sell`:
+
+| 构造 | 原始量 | 平滑 | 标准化 | 方向 |
+|---|---|---|---|---|
+| `NET` 净方向 | `B_t − S_t` | 过去 N 日均值 (min_periods=N) | 全市场截面 z-score (post_processing) | 高分 = 买单撤单相对更多 |
+| `IMB` 买卖失衡 | `(B_t − S_t)/(B_t + S_t)`, `B_t + S_t < min_dir_cancels` → NaN | 同上 | 同上 | 同上 (已剥掉总量) |
+| `BUY` 买撤笔数 | `B_t` | 同上 | 同上 | 高分 = 买单撤单多 |
+| `SELL` 卖撤笔数 | `S_t` | 同上 | 同上 | 高分 = 卖单撤单多 (方向含义留待回测判读, 不预设取负) |
+
+四种构造均只用买/卖撤单笔数 (两市全量观测), 不用委托总数分母 (占比路在六域回测中弱于笔数路, 用户 2026-09-11 判定), 故不需要分交易所标准化。
+
 ---
 
 ## 5 数据合约
@@ -174,6 +191,12 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | `intsec10` | `ugreen_cn_eq_stock_l2cancel_1d_intsec10` | 10 | D | 同上 | 同上 | 已建 |
 | `order_count` | `ugreen_cn_eq_stock_l2cancel_1d_order_count` | 10 | D | 同上 | 同上 | 已建 ★分母 |
 | `cancel_count` | `ugreen_cn_eq_stock_l2cancel_1d_cancel_count` | 10 | D | 同上 | 同上 | 已建 备用/诊断 |
+
+**方向拆分字段** (2026-09-11 追加, 仅 `L2CRD_*` 消费):
+
+| field | matrix_name | window | 说明 |
+|---|---|---|---|
+| `intsec{s}_buy` / `intsec{s}_sell`, s=01..10 | `ugreen_cn_eq_stock_l2cancel_1d_intsec{s}_buy` / `_sell` | N (1/5/10) | 间隔恰好 s 秒的买单 / 卖单撤单笔数; 上游 `cn_eq_stock_l2_unknow_cancel_intsec` 的 `sec_{s}_buy` / `sec_{s}_sell` 列, 20 个 matrix, 建法与 `intsec{s}` 相同 |
 
 **backtest 层字段** (不进 `calc()`, 由 `FactorScoreBacktestParams` 直接消费):
 
@@ -265,6 +288,73 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | `L2CR_S5_RATIO_N1` | 撤单节奏·5秒占比·1日 | liquidity | D | S5 | 占委托总数比 | 1 日 | **分交易所**截面 | self_built |
 | `L2CR_S5_RATIO_N5` | 撤单节奏·5秒占比·5日 | liquidity | D | S5 | 占委托总数比 | 5 日 | **分交易所**截面 | self_built |
 | `L2CR_S5_RATIO_N10` | 撤单节奏·5秒占比·10日 | liquidity | D | S5 | 占委托总数比 | 10 日 | **分交易所**截面 | self_built |
+
+### 6.3 方向拆分因子网格 (5 口径 × 4 构造 × 3 平滑 = 60, 2026-09-11 追加)
+
+代码前缀 `L2CRD_`; 全部 origin=self_built, category=liquidity, frequency=D, 全市场截面 z-score (post_processing)。
+
+| 类名 | factor_code | factor_name | 口径 | 构造 | 平滑 |
+|---|---|---|---|---|---|
+| `L2CrdM3NetN1` | `L2CRD_M3_NET_N1` | 撤单节奏·3的倍数秒·净方向·1日 | M3 | 净方向 | 1 日 |
+| `L2CrdM3NetN5` | `L2CRD_M3_NET_N5` | 撤单节奏·3的倍数秒·净方向·5日 | M3 | 净方向 | 5 日 |
+| `L2CrdM3NetN10` | `L2CRD_M3_NET_N10` | 撤单节奏·3的倍数秒·净方向·10日 | M3 | 净方向 | 10 日 |
+| `L2CrdM3ImbN1` | `L2CRD_M3_IMB_N1` | 撤单节奏·3的倍数秒·买卖失衡·1日 | M3 | 买卖失衡 | 1 日 |
+| `L2CrdM3ImbN5` | `L2CRD_M3_IMB_N5` | 撤单节奏·3的倍数秒·买卖失衡·5日 | M3 | 买卖失衡 | 5 日 |
+| `L2CrdM3ImbN10` | `L2CRD_M3_IMB_N10` | 撤单节奏·3的倍数秒·买卖失衡·10日 | M3 | 买卖失衡 | 10 日 |
+| `L2CrdM3BuyN1` | `L2CRD_M3_BUY_N1` | 撤单节奏·3的倍数秒·买单撤单笔数·1日 | M3 | 买单撤单笔数 | 1 日 |
+| `L2CrdM3BuyN5` | `L2CRD_M3_BUY_N5` | 撤单节奏·3的倍数秒·买单撤单笔数·5日 | M3 | 买单撤单笔数 | 5 日 |
+| `L2CrdM3BuyN10` | `L2CRD_M3_BUY_N10` | 撤单节奏·3的倍数秒·买单撤单笔数·10日 | M3 | 买单撤单笔数 | 10 日 |
+| `L2CrdM3SellN1` | `L2CRD_M3_SELL_N1` | 撤单节奏·3的倍数秒·卖单撤单笔数·1日 | M3 | 卖单撤单笔数 | 1 日 |
+| `L2CrdM3SellN5` | `L2CRD_M3_SELL_N5` | 撤单节奏·3的倍数秒·卖单撤单笔数·5日 | M3 | 卖单撤单笔数 | 5 日 |
+| `L2CrdM3SellN10` | `L2CRD_M3_SELL_N10` | 撤单节奏·3的倍数秒·卖单撤单笔数·10日 | M3 | 卖单撤单笔数 | 10 日 |
+| `L2CrdNm3NetN1` | `L2CRD_NM3_NET_N1` | 撤单节奏·非3的倍数秒·净方向·1日 | NM3 | 净方向 | 1 日 |
+| `L2CrdNm3NetN5` | `L2CRD_NM3_NET_N5` | 撤单节奏·非3的倍数秒·净方向·5日 | NM3 | 净方向 | 5 日 |
+| `L2CrdNm3NetN10` | `L2CRD_NM3_NET_N10` | 撤单节奏·非3的倍数秒·净方向·10日 | NM3 | 净方向 | 10 日 |
+| `L2CrdNm3ImbN1` | `L2CRD_NM3_IMB_N1` | 撤单节奏·非3的倍数秒·买卖失衡·1日 | NM3 | 买卖失衡 | 1 日 |
+| `L2CrdNm3ImbN5` | `L2CRD_NM3_IMB_N5` | 撤单节奏·非3的倍数秒·买卖失衡·5日 | NM3 | 买卖失衡 | 5 日 |
+| `L2CrdNm3ImbN10` | `L2CRD_NM3_IMB_N10` | 撤单节奏·非3的倍数秒·买卖失衡·10日 | NM3 | 买卖失衡 | 10 日 |
+| `L2CrdNm3BuyN1` | `L2CRD_NM3_BUY_N1` | 撤单节奏·非3的倍数秒·买单撤单笔数·1日 | NM3 | 买单撤单笔数 | 1 日 |
+| `L2CrdNm3BuyN5` | `L2CRD_NM3_BUY_N5` | 撤单节奏·非3的倍数秒·买单撤单笔数·5日 | NM3 | 买单撤单笔数 | 5 日 |
+| `L2CrdNm3BuyN10` | `L2CRD_NM3_BUY_N10` | 撤单节奏·非3的倍数秒·买单撤单笔数·10日 | NM3 | 买单撤单笔数 | 10 日 |
+| `L2CrdNm3SellN1` | `L2CRD_NM3_SELL_N1` | 撤单节奏·非3的倍数秒·卖单撤单笔数·1日 | NM3 | 卖单撤单笔数 | 1 日 |
+| `L2CrdNm3SellN5` | `L2CRD_NM3_SELL_N5` | 撤单节奏·非3的倍数秒·卖单撤单笔数·5日 | NM3 | 卖单撤单笔数 | 5 日 |
+| `L2CrdNm3SellN10` | `L2CRD_NM3_SELL_N10` | 撤单节奏·非3的倍数秒·卖单撤单笔数·10日 | NM3 | 卖单撤单笔数 | 10 日 |
+| `L2CrdS1NetN1` | `L2CRD_S1_NET_N1` | 撤单节奏·1秒·净方向·1日 | S1 | 净方向 | 1 日 |
+| `L2CrdS1NetN5` | `L2CRD_S1_NET_N5` | 撤单节奏·1秒·净方向·5日 | S1 | 净方向 | 5 日 |
+| `L2CrdS1NetN10` | `L2CRD_S1_NET_N10` | 撤单节奏·1秒·净方向·10日 | S1 | 净方向 | 10 日 |
+| `L2CrdS1ImbN1` | `L2CRD_S1_IMB_N1` | 撤单节奏·1秒·买卖失衡·1日 | S1 | 买卖失衡 | 1 日 |
+| `L2CrdS1ImbN5` | `L2CRD_S1_IMB_N5` | 撤单节奏·1秒·买卖失衡·5日 | S1 | 买卖失衡 | 5 日 |
+| `L2CrdS1ImbN10` | `L2CRD_S1_IMB_N10` | 撤单节奏·1秒·买卖失衡·10日 | S1 | 买卖失衡 | 10 日 |
+| `L2CrdS1BuyN1` | `L2CRD_S1_BUY_N1` | 撤单节奏·1秒·买单撤单笔数·1日 | S1 | 买单撤单笔数 | 1 日 |
+| `L2CrdS1BuyN5` | `L2CRD_S1_BUY_N5` | 撤单节奏·1秒·买单撤单笔数·5日 | S1 | 买单撤单笔数 | 5 日 |
+| `L2CrdS1BuyN10` | `L2CRD_S1_BUY_N10` | 撤单节奏·1秒·买单撤单笔数·10日 | S1 | 买单撤单笔数 | 10 日 |
+| `L2CrdS1SellN1` | `L2CRD_S1_SELL_N1` | 撤单节奏·1秒·卖单撤单笔数·1日 | S1 | 卖单撤单笔数 | 1 日 |
+| `L2CrdS1SellN5` | `L2CRD_S1_SELL_N5` | 撤单节奏·1秒·卖单撤单笔数·5日 | S1 | 卖单撤单笔数 | 5 日 |
+| `L2CrdS1SellN10` | `L2CRD_S1_SELL_N10` | 撤单节奏·1秒·卖单撤单笔数·10日 | S1 | 卖单撤单笔数 | 10 日 |
+| `L2CrdS5NetN1` | `L2CRD_S5_NET_N1` | 撤单节奏·5秒·净方向·1日 | S5 | 净方向 | 1 日 |
+| `L2CrdS5NetN5` | `L2CRD_S5_NET_N5` | 撤单节奏·5秒·净方向·5日 | S5 | 净方向 | 5 日 |
+| `L2CrdS5NetN10` | `L2CRD_S5_NET_N10` | 撤单节奏·5秒·净方向·10日 | S5 | 净方向 | 10 日 |
+| `L2CrdS5ImbN1` | `L2CRD_S5_IMB_N1` | 撤单节奏·5秒·买卖失衡·1日 | S5 | 买卖失衡 | 1 日 |
+| `L2CrdS5ImbN5` | `L2CRD_S5_IMB_N5` | 撤单节奏·5秒·买卖失衡·5日 | S5 | 买卖失衡 | 5 日 |
+| `L2CrdS5ImbN10` | `L2CRD_S5_IMB_N10` | 撤单节奏·5秒·买卖失衡·10日 | S5 | 买卖失衡 | 10 日 |
+| `L2CrdS5BuyN1` | `L2CRD_S5_BUY_N1` | 撤单节奏·5秒·买单撤单笔数·1日 | S5 | 买单撤单笔数 | 1 日 |
+| `L2CrdS5BuyN5` | `L2CRD_S5_BUY_N5` | 撤单节奏·5秒·买单撤单笔数·5日 | S5 | 买单撤单笔数 | 5 日 |
+| `L2CrdS5BuyN10` | `L2CRD_S5_BUY_N10` | 撤单节奏·5秒·买单撤单笔数·10日 | S5 | 买单撤单笔数 | 10 日 |
+| `L2CrdS5SellN1` | `L2CRD_S5_SELL_N1` | 撤单节奏·5秒·卖单撤单笔数·1日 | S5 | 卖单撤单笔数 | 1 日 |
+| `L2CrdS5SellN5` | `L2CRD_S5_SELL_N5` | 撤单节奏·5秒·卖单撤单笔数·5日 | S5 | 卖单撤单笔数 | 5 日 |
+| `L2CrdS5SellN10` | `L2CRD_S5_SELL_N10` | 撤单节奏·5秒·卖单撤单笔数·10日 | S5 | 卖单撤单笔数 | 10 日 |
+| `L2CrdS10NetN1` | `L2CRD_S10_NET_N1` | 撤单节奏·10秒·净方向·1日 | S10 | 净方向 | 1 日 |
+| `L2CrdS10NetN5` | `L2CRD_S10_NET_N5` | 撤单节奏·10秒·净方向·5日 | S10 | 净方向 | 5 日 |
+| `L2CrdS10NetN10` | `L2CRD_S10_NET_N10` | 撤单节奏·10秒·净方向·10日 | S10 | 净方向 | 10 日 |
+| `L2CrdS10ImbN1` | `L2CRD_S10_IMB_N1` | 撤单节奏·10秒·买卖失衡·1日 | S10 | 买卖失衡 | 1 日 |
+| `L2CrdS10ImbN5` | `L2CRD_S10_IMB_N5` | 撤单节奏·10秒·买卖失衡·5日 | S10 | 买卖失衡 | 5 日 |
+| `L2CrdS10ImbN10` | `L2CRD_S10_IMB_N10` | 撤单节奏·10秒·买卖失衡·10日 | S10 | 买卖失衡 | 10 日 |
+| `L2CrdS10BuyN1` | `L2CRD_S10_BUY_N1` | 撤单节奏·10秒·买单撤单笔数·1日 | S10 | 买单撤单笔数 | 1 日 |
+| `L2CrdS10BuyN5` | `L2CRD_S10_BUY_N5` | 撤单节奏·10秒·买单撤单笔数·5日 | S10 | 买单撤单笔数 | 5 日 |
+| `L2CrdS10BuyN10` | `L2CRD_S10_BUY_N10` | 撤单节奏·10秒·买单撤单笔数·10日 | S10 | 买单撤单笔数 | 10 日 |
+| `L2CrdS10SellN1` | `L2CRD_S10_SELL_N1` | 撤单节奏·10秒·卖单撤单笔数·1日 | S10 | 卖单撤单笔数 | 1 日 |
+| `L2CrdS10SellN5` | `L2CRD_S10_SELL_N5` | 撤单节奏·10秒·卖单撤单笔数·5日 | S10 | 卖单撤单笔数 | 5 日 |
+| `L2CrdS10SellN10` | `L2CRD_S10_SELL_N10` | 撤单节奏·10秒·卖单撤单笔数·10日 | S10 | 卖单撤单笔数 | 10 日 |
 
 ---
 
@@ -428,3 +518,4 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | 2026-09-10 | 0.1.0 初版: 30 因子网格 (§6), 周/月双口径 (§7.2) |
 | 2026-09-11 | SPEC.7 新增 `barra_fields` (十维 CNE5 风格) + §7.2.2 风格归因声明; 因子定义不变, factor.py version 保持 0.1.0 |
 | 2026-09-11 | SPEC.7 新增 `engine=lightbacktest` / `constraints=optimistic` + §7.2.3 引擎切换记录 (r1 RQAlpha 保留作参照, r2+ 用 lightbacktest); 因子定义不变 |
+| 2026-09-11 | 追加方向拆分: §3 `dir_kind`/`min_dir_cancels`, §4.6 定义, §5.1 20 个买/卖 matrix, §6.3 60 个 `L2CRD_*` 因子 (净方向/买卖失衡/买撤/卖撤 × 5 窗 × N); 原 30 因子与主因子不变, version 保持 0.1.0 |
