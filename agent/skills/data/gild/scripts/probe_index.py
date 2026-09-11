@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import time
 import sys
 from pathlib import Path
 from urllib.parse import unquote_plus
@@ -179,7 +180,10 @@ def probe(cur, table: str, date_col: str | None) -> dict:
         rec["verdict"] = "索引首列 — 范围条件走 INDEX RANGE SCAN"
     elif rec["date_col_in_any_index"]:
         rec["verdict"] = "日期列在复合索引非首位 — 范围条件多半用不上, 需实测执行计划"
-    elif (rec.get("num_rows") or 0) < 2_000_000:
+    elif rec.get("num_rows") is None:
+        # 统计信息缺失时不能当成 0 —— 那会把大表误判成"小表, 不必优化"
+        rec["verdict"] = "? 统计信息缺失 (ALL_TABLES.num_rows 为空) — 规模未知, 建议 --timing 实测"
+    elif rec["num_rows"] < 2_000_000:
         rec["verdict"] = "小表 — 全表扫描代价可接受, 不必分片"
     else:
         rec["verdict"] = "★ 大表且日期列无索引 — 按年分片会变成 N 次全表扫描, 比一次扫描更糟"
@@ -196,17 +200,78 @@ def explain(cur, table: str, date_col: str, is_char: bool) -> str:
         cur.execute("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY())")
         lines = [r[0] for r in cur.fetchall() if r[0]]
     except Exception as e:  # noqa: BLE001
-        return f"EXPLAIN 失败: {type(e).__name__}: {str(e)[:100]}"
+        msg = str(e)
+        if "ORA-03180" in msg or "PLAN_TABLE" in msg.upper() or "ORA-00942" in msg:
+            return ("EXPLAIN 不可用: 本库没有 PLAN_TABLE 或当前账号无权限 "
+                    "(ORA-03180)。改用 --timing 实测耗时判断")
+        return f"EXPLAIN 失败: {type(e).__name__}: {msg[:100]}"
     ops = [ln.strip() for ln in lines
            if "TABLE ACCESS" in ln or "INDEX" in ln or "PARTITION" in ln]
     return " | ".join(ops[:4]) or "(无关键算子)"
+
+
+def timing(cur, table: str, date_col: str, is_char: bool, num_rows, year: int = 2023) -> dict:
+    """实测走没走索引 —— 不依赖 PLAN_TABLE, 也不依赖任何吞吐阈值。
+
+    方法: 跑两次 COUNT, 一次取有数据的年份, 一次取**必定空**的远古年份 (1900)。
+
+      走索引   → 空年份在索引里直接定位到"没有", 几乎瞬间返回;
+      全表扫描 → 不管哪个年份都要把表扫一遍, 两次耗时接近。
+
+    所以「空年份耗时 / 有数据年份耗时」这个**比值**就是答案, 不需要知道
+    "全表扫描应该多快" —— 那个阈值根本定不准: COUNT(*) 不传数据, 全表扫描
+    吞吐能到千万行/秒, 跟取数时的几万行/秒差两个量级。
+
+    只跑 COUNT 不取数据: 一次扫描的代价, 不占带宽。
+    也不跑全表 COUNT 做对照 —— 那正是 DBA 不希望看到的全表扫描。
+    """
+    def _count(y: int) -> tuple[int, float]:
+        lo, hi = ((f"'{y}0101'", f"'{y + 1}0101'") if is_char
+                  else (f"DATE '{y}-01-01'", f"DATE '{y + 1}-01-01'"))
+        sql = f"SELECT COUNT(*) FROM {table} WHERE {date_col} >= {lo} AND {date_col} < {hi}"
+        t0 = time.time()
+        cur.execute(sql)
+        n = cur.fetchone()[0]
+        return n, time.time() - t0
+
+    try:
+        n_year, t_year = _count(year)
+        n_empty, t_empty = _count(1900)          # 必定空
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {str(e)[:100]}"}
+
+    out = {"year": year, "rows_in_year": n_year,
+           "seconds_year": round(t_year, 2), "seconds_empty_year": round(t_empty, 2),
+           "rows_in_empty_year": n_empty}
+    if n_empty:
+        out["verdict"] = f"? 1900 年居然有 {n_empty} 行, 换个对照年份再测"
+        return out
+    if t_year < 0.05 and t_empty < 0.05:
+        out["verdict"] = "? 两次都太快, 可能命中缓存 — 换张大表或换年份再测"
+        return out
+    ratio = t_empty / max(t_year, 1e-6)
+    out["empty_to_year_ratio"] = round(ratio, 3)
+    if ratio < 0.2:
+        out["verdict"] = "✓ 空年份快得多 → 用上索引了, 按年分片不会扫全表"
+    elif ratio < 0.6:
+        out["verdict"] = "? 空年份略快 — 可能是索引扫描但回表多, 建议实跑一年看看"
+    else:
+        out["verdict"] = "★ 空年份一样慢 → 没用上索引, 按年分片会扫 N 遍全表"
+    return out
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, choices=["gild", "gogoal", "wind", "mkt"])
     ap.add_argument("--tables", nargs="*", help="只探这几张表 (默认全部)")
-    ap.add_argument("--explain", action="store_true", help="额外跑执行计划 (更慢但最可信)")
+    ap.add_argument("--explain", action="store_true",
+                    help="跑 EXPLAIN PLAN 看真实算子 (需要 PLAN_TABLE, 有些库没有)")
+    ap.add_argument("--timing", action="store_true",
+                    help="实测取一年的耗时反推走没走索引 —— 不依赖 PLAN_TABLE, "
+                         "PLAN_TABLE 不可用时用这个")
+    ap.add_argument("--timing-year", type=int, default=2023)
+    ap.add_argument("--timing-min-rows", type=int, default=5_000_000,
+                    help="只对这么大以上的表做实测 (小表没必要)")
     ap.add_argument("--char-date", action="store_true",
                     help="日期列是 VARCHAR 'YYYYMMDD' (wind/mkt 用)")
     ap.add_argument("--conn-str", help="oracledb 原生整串, 如 user/pwd@host:1521/service")
@@ -228,12 +293,21 @@ def main() -> int:
         rec = probe(cur, t, dc)
         if args.explain and dc:
             rec["plan"] = explain(cur, t, dc, args.char_date)
+        if args.timing and dc and (rec.get("num_rows") or 0) >= args.timing_min_rows:
+            rec["timing"] = timing(cur, t, dc, args.char_date,
+                                   rec.get("num_rows"), args.timing_year)
         out[t] = rec
         nr = rec.get("num_rows")
         print(f"  [{i}/{len(tabs)}] {t:34s} "
               f"{(f'{nr:,}' if isinstance(nr, int) else '?'):>14s} 行  {rec['verdict']}")
         if rec.get("plan"):
             print(f"        计划: {rec['plan'][:120]}")
+        if rec.get("timing"):
+            tm = rec["timing"]
+            print(f"        实测: {tm.get('seconds_year')}s({tm.get('rows_in_year', 0):,} 行) vs "
+                  f"空年 {tm.get('seconds_empty_year')}s  "
+                  f"{tm.get('verdict', tm.get('error', ''))}"
+                  .replace("{year_s}", str(tm.get("seconds_year"))))
     cur.close()
     conn.close()
 
