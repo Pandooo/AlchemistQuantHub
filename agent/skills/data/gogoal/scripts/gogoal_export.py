@@ -1438,6 +1438,24 @@ def main():
 
     max_mb = args.max_mb
 
+    # ★ 必须放在所有 staging 操作之前: --split-only 只碰 package 目录,
+    #   绝不能走到下面那句 rmtree(STAGING_DIR) —— 曾因放在流程末尾,
+    #   一条 --split-only 把跑了几十小时的完整 staging 删了并重新导出。
+    if args.split_only:
+        tar = _find_existing_tar()
+        if tar is None:
+            print(f"[切分] {OUTPUT_DIR} 里没有完整的 tar.gz —— 无从切起。"
+                  f"\n       先正常跑一轮 (staging 在的话 --resume 会跳过已导完的数据集)")
+            return 1
+        size = tar.stat().st_size
+        print(f"[切分] 复用已有 {tar.name} ({size/1024/1024:.1f} MB), "
+              f"跳过导出与打包")
+        n = _split_file(tar, max_mb * 1024 * 1024, resume=True, low_disk=args.low_disk)
+        if n and not args.low_disk:
+            tar.unlink(missing_ok=True)
+        print(f"\n✅ 产出目录: {OUTPUT_DIR} ({n} 个分片)")
+        return 0
+
     if args.list:
         print(f"\n可导出数据集 ({len(DATASETS)} 个):\n")
         print(f"  {'Key':<25s} {'类型':<10s} {'表名':<30s} {'说明'}")
@@ -1605,21 +1623,6 @@ def main():
                   f"\n          **不打包** —— 半成品 tar.gz 装到本地会被当成完整包。")
             return 130
 
-    if args.split_only:
-        tar = _find_existing_tar()
-        if tar is None:
-            print(f"[切分] {OUTPUT_DIR} 里没有完整的 tar.gz —— 无从切起。"
-                  f"\n       先正常跑一轮 (staging 在的话 --resume 会跳过已导完的数据集)")
-            return 1
-        size = tar.stat().st_size
-        print(f"[切分] 复用已有 {tar.name} ({size/1024/1024:.1f} MB), "
-              f"跳过导出与打包")
-        n = _split_file(tar, max_mb * 1024 * 1024, resume=True, low_disk=args.low_disk)
-        if n and not args.low_disk:
-            tar.unlink(missing_ok=True)
-        print(f"\n✅ 产出目录: {OUTPUT_DIR} ({n} 个分片)")
-        return 0
-
     if not args.dry_run and not args.no_package:
         # 目标数 = 本次点名的全部数据集 (不是本轮待导的 —— resume 时那已剔掉完成的),
         # 这样"完成标记数 == 目标数"才真正代表全导完了
@@ -1631,4 +1634,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
