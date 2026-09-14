@@ -41,7 +41,7 @@ class GildCnEqIndexValuation1dFreeFloatMvMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_index_valuation",
+            ref=".data/raw/gild_legacy/cn_eq_index_valuation",
             ref_type="raw",
             fields=("secu_code", "trading_day", "free_float_mv"),
         ),

@@ -74,7 +74,7 @@ class HoldingStatQfiiMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_holding_stat",
+            ref=".data/raw/gild_legacy/cn_eq_stock_holding_stat",
             ref_type="raw",
             fields=_BASE_COLS + tuple(out.fields_spec["field"] for out in outputs),
         ),
@@ -151,7 +151,7 @@ class GildCnEqStockHoldingStatLegacyReportdateQfiiholdingsMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_holding_stat",
+            ref=".data/raw/gild_legacy/cn_eq_stock_holding_stat",
             ref_type="raw",
             fields=("secu_code", "exchange", "enddate", "qfiiholdings"),
         ),

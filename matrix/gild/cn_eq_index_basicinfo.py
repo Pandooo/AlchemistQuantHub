@@ -47,7 +47,7 @@ class IndexBasicinfoStaticCitic1FirstIndustryCodeMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_index_basicinfo",
+            ref=".data/raw/gild_legacy/cn_eq_index_basicinfo",
             ref_type="raw",
             fields=(
                 "secucode",
@@ -61,7 +61,7 @@ class IndexBasicinfoStaticCitic1FirstIndustryCodeMatrix(BaseMatrix):
             ),
         ),
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_industry",
+            ref=".data/raw/gild_legacy/cn_eq_stock_industry",
             ref_type="raw",
             fields=("standard", "ifperformed", "firstindustrycode", "firstindustryname"),
         ),

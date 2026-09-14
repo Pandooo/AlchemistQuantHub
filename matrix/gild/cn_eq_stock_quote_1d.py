@@ -40,7 +40,7 @@ class GildCnEqStockQuote1dClosePriceMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_quote_1d",
             ref_type="raw",
             fields=("secu_code", "trading_day", "close_price"),
         ),
@@ -76,7 +76,7 @@ class GildCnEqStockQuote1dHighPriceMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_quote_1d",
             ref_type="raw",
             fields=("secu_code", "trading_day", "high_price"),
         ),
@@ -112,7 +112,7 @@ class GildCnEqStockQuote1dLowPriceMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_quote_1d",
             ref_type="raw",
             fields=("secu_code", "trading_day", "low_price"),
         ),
@@ -148,7 +148,7 @@ class GildCnEqStockQuote1dPrevCloseMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_quote_1d",
             ref_type="raw",
             fields=("secu_code", "trading_day", "prev_close"),
         ),
@@ -184,7 +184,7 @@ class GildCnEqStockQuote1dTurnoverValueMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_quote_1d",
             ref_type="raw",
             fields=("secu_code", "trading_day", "turnover_value"),
         ),
@@ -220,7 +220,7 @@ class GildCnEqStockQuote1dTurnoverVolumeMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_quote_1d",
             ref_type="raw",
             fields=("secu_code", "trading_day", "turnover_volume"),
         ),

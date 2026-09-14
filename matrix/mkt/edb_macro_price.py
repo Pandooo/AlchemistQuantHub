@@ -23,7 +23,7 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 _EDB_DATA_DIR = ".data/raw/mkt/edb/edbdata"   # 全量 by_year (2026-07-07 起唯一数据路径)
 _EDB_INFO = ".data/raw/mkt/edb/edbinfo/snapshot.parquet"
-_GILD_DIR = ".data/raw/gild/cn_macro_price"
+_GILD_DIR = ".data/raw/gild_legacy/cn_macro_price"
 
 
 def _load_edb_series(project_root, code: str) -> pd.DataFrame:

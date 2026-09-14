@@ -59,10 +59,10 @@ from matrix.gild.us_eq_stock_chain import (
     trading_day_axis,
 )
 
-_QUOTE_RAW = ".data/raw/gild/us_eq_stock_quote_1d"
-_ADJ_RAW = ".data/raw/gild/us_eq_stock_adj_quote_1d"
-_BASIC_RAW = ".data/raw/gild/us_eq_stock_basicinfo"
-_REL_RAW = ".data/raw/gild/us_eq_stock_code_rel"
+_QUOTE_RAW = ".data/raw/gild_legacy/us_eq_stock_quote_1d"
+_ADJ_RAW = ".data/raw/gild_legacy/us_eq_stock_adj_quote_1d"
+_BASIC_RAW = ".data/raw/gild_legacy/us_eq_stock_basicinfo"
+_REL_RAW = ".data/raw/gild_legacy/us_eq_stock_code_rel"
 
 _QUOTE_FIELDS = ("innercode", "tradingday", "open", "high", "low", "close", "volume")
 _ADJ_FIELDS = ("innercode", "tradingday", "rehabilitype", "closeprice")
@@ -307,7 +307,7 @@ class GildUsEqStockQuoteMatrix(BaseMatrix):
     derivation = "source_normalized"
     owner_code = "matrix/gild/us_eq_stock_quote.py"
     rebuild_hint = (
-        "先确保 .data/raw/gild/us_eq_stock_{quote_1d,adj_quote_1d,basicinfo,code_rel} "
+        "先确保 .data/raw/gild_legacy/us_eq_stock_{quote_1d,adj_quote_1d,basicinfo,code_rel} "
         "就绪, 再 build 任一声明产出名; 六个产出同源, 必须一起重建"
     )
     scope = "美股主板普通股日行情 1990-2026; **取代 FMP 成为价格事实源**"

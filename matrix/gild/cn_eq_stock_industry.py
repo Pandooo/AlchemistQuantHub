@@ -33,7 +33,7 @@ from quant_core.matrix.event_state import (
 from quant_core.matrix.form_handlers.otv_handler import OTVHandler
 from quant_core.matrix.symbol_normalize import normalize_columns
 
-_RAW_DIR = ".data/raw/gild/cn_eq_stock_industry"
+_RAW_DIR = ".data/raw/gild_legacy/cn_eq_stock_industry"
 _RAW_FIELDS = (
     "secucode",
     "infopubldate",

@@ -43,7 +43,7 @@ def _express_output(matrix_name: str, field: str) -> MatrixOutput:
         fields_spec={"field": field},
         md_overrides={
             "matrix_source": f"gild.cn_eq_stock_express — {field}",
-            "raw_path": ".data/raw/gild/cn_eq_stock_express/",
+            "raw_path": ".data/raw/gild_legacy/cn_eq_stock_express/",
             "raw_fields": [*_BASE_COLS, field],
             "extract_snippet": (
                 "read all yearly partitions; convert secucode/secumarket to ticker suffix; "
@@ -80,7 +80,7 @@ class DisclosureFastExpressEventMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_express",
+            ref=".data/raw/gild_legacy/cn_eq_stock_express",
             ref_type="raw",
             fields=_BASE_COLS + tuple(out.fields_spec["field"] for out in outputs),
         ),

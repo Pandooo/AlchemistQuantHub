@@ -50,7 +50,7 @@ class GildCnEqStockForecastObject10EprofitfloorMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_forecast",
+            ref=".data/raw/gild_legacy/cn_eq_stock_forecast",
             ref_type="raw",
             fields=("secucode", "exchange", "infopubldate", "enddate", "forecastobject", "eprofitfloor"),
         ),

@@ -46,7 +46,7 @@ class GildCnEqStockDividinfoEventEventprocedureMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_dividinfo",
+            ref=".data/raw/gild_legacy/cn_eq_stock_dividinfo",
             ref_type="raw",
             fields=("secucode", "exchange", "latestinfopubldate", "enddate", "eventprocedure"),
         ),
@@ -92,7 +92,7 @@ class GildCnEqStockDividinfoEventExdividateDaysMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_dividinfo",
+            ref=".data/raw/gild_legacy/cn_eq_stock_dividinfo",
             ref_type="raw",
             fields=("secucode", "exchange", "latestinfopubldate", "enddate", "exdividate"),
         ),
@@ -134,7 +134,7 @@ class GildCnEqStockDividinfoEventIfdividendMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_dividinfo",
+            ref=".data/raw/gild_legacy/cn_eq_stock_dividinfo",
             ref_type="raw",
             fields=("secucode", "exchange", "latestinfopubldate", "enddate", "ifdividend"),
         ),
@@ -176,7 +176,7 @@ class GildCnEqStockDividinfoEventTotalcashdivicomrmbMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_dividinfo",
+            ref=".data/raw/gild_legacy/cn_eq_stock_dividinfo",
             ref_type="raw",
             fields=("secucode", "exchange", "latestinfopubldate", "enddate", "totalcashdivicomrmb"),
         ),

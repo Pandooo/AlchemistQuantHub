@@ -40,7 +40,7 @@ class GildCnEqStockFininfoBsPitSewithoutmiMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_fininfo/bs/pit",
+            ref=".data/raw/gild_legacy/cn_eq_stock_fininfo/bs/pit",
             ref_type="raw",
             fields=("secu_code", "infopubldate", "enddate", "sewithoutmi"),
         ),

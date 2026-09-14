@@ -148,7 +148,7 @@ class GildCancelAmountMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_buyback",
+            ref=".data/raw/gild_legacy/cn_eq_stock_buyback",
             ref_type="raw",
             fields=(
                 "secucode",
@@ -175,7 +175,7 @@ class GildCancelAmountMatrix(BaseMatrix):
     )
 
     def build(self, ctx):
-        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild/cn_eq_stock_buyback/all.parquet")
+        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild_legacy/cn_eq_stock_buyback/all.parquet")
         raw["wo"] = pd.to_datetime(raw["writeoffpubldate"])
         sel = raw[
             raw["wo"].notna()
@@ -274,7 +274,7 @@ class GildBuybackEventMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_buyback",
+            ref=".data/raw/gild_legacy/cn_eq_stock_buyback",
             ref_type="raw",
             fields=(*_EVENT_RENAME, "secucode", "exchange", "percentage"),
         ),
@@ -291,7 +291,7 @@ class GildBuybackEventMatrix(BaseMatrix):
     )
 
     def build(self, ctx):
-        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild/cn_eq_stock_buyback/all.parquet")
+        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild_legacy/cn_eq_stock_buyback/all.parquet")
         df = raw[raw["firstpubldate"].notna() & raw["secucode"].notna()].copy()
         code = df["secucode"].astype(str).str.zfill(6)
         df["symbol"] = normalize_symbol_series(code + "." + df["exchange"].astype(str), "stock")

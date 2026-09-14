@@ -40,14 +40,14 @@ class GildMacroCpiYoyMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_macro_price",
+            ref=".data/raw/gild_legacy/cn_macro_price",
             ref_type="raw",
             fields=("enddate", "infopubldate", "reportperiod", "cpi"),
         ),
     )
 
     def build(self, ctx):
-        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild/cn_macro_price/cpi.parquet")
+        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild_legacy/cn_macro_price/cpi.parquet")
         sel = raw[raw["reportperiod"] == 11][["enddate", "infopubldate", "cpi"]].dropna()
         sel = sel.drop_duplicates(subset=["enddate"], keep="last")
         frame = pd.DataFrame(

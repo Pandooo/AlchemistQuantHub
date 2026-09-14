@@ -45,7 +45,7 @@ class GildCnEqStockFininfoIsQInfopubldateDaysMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_fininfo/is/q",
+            ref=".data/raw/gild_legacy/cn_eq_stock_fininfo/is/q",
             ref_type="raw",
             fields=("secucode", "infopubldate", "enddate", "infopubldate_days"),
         ),
@@ -81,7 +81,7 @@ class GildCnEqStockFininfoIsQNpparentcompanyownersMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_fininfo/is/q",
+            ref=".data/raw/gild_legacy/cn_eq_stock_fininfo/is/q",
             ref_type="raw",
             fields=("secucode", "infopubldate", "enddate", "npparentcompanyowners"),
         ),

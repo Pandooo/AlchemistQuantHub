@@ -40,7 +40,7 @@ class GildCnEqStockValuation1dDividendratioMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_valuation_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_valuation_1d",
             ref_type="raw",
             fields=("secucode", "tradingday", "dividendratio"),
         ),
@@ -76,7 +76,7 @@ class GildCnEqStockValuation1dNegotiablemvMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_valuation_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_valuation_1d",
             ref_type="raw",
             fields=("secucode", "tradingday", "negotiablemv"),
         ),
@@ -112,7 +112,7 @@ class GildCnEqStockValuation1dPbMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_valuation_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_valuation_1d",
             ref_type="raw",
             fields=("secucode", "tradingday", "pb"),
         ),
@@ -148,7 +148,7 @@ class GildCnEqStockValuation1dPeMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_valuation_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_valuation_1d",
             ref_type="raw",
             fields=("secucode", "tradingday", "pe"),
         ),
@@ -184,7 +184,7 @@ class GildCnEqStockValuation1dTotalmvMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_valuation_1d",
+            ref=".data/raw/gild_legacy/cn_eq_stock_valuation_1d",
             ref_type="raw",
             fields=("secucode", "tradingday", "totalmv"),
         ),

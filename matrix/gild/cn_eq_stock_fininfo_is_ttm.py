@@ -40,7 +40,7 @@ class GildCnEqStockFininfoIsTtmNpparentcompanyownersMatrix(BaseMatrix):
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_fininfo/is/ttm",
+            ref=".data/raw/gild_legacy/cn_eq_stock_fininfo/is/ttm",
             ref_type="raw",
             fields=("secucode", "infopubldate", "enddate", "npparentcompanyowners"),
         ),

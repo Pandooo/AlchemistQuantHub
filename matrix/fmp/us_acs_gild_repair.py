@@ -79,7 +79,7 @@ _SPLIT_RAW = ".data/raw/fmp/global_split_event"
 _SPLIT_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_history"}
 _SPLIT_FIELDS = ("symbol", "date", "numerator", "denominator")
 
-_GILD_RAW = ".data/raw/gild/us_eq_stock_quote_1d"
+_GILD_RAW = ".data/raw/gild_legacy/us_eq_stock_quote_1d"
 _GILD_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_history"}
 _GILD_FIELDS = (
     "secucode", "secumarket", "secucategory", "tradingday",
@@ -340,7 +340,7 @@ class FmpUsAcsEodGildRepairedMatrix(BaseMatrix):
     owner_code = "matrix/fmp/us_acs_gild_repair.py"
     rebuild_hint = (
         "先重建 fmp_us_acs_eod_clean_1d_{open,high,low,close} 并确保 "
-        ".data/raw/gild/us_eq_stock_quote_1d 就绪; 六个产出同源, 必须一起重建"
+        ".data/raw/gild_legacy/us_eq_stock_quote_1d 就绪; 六个产出同源, 必须一起重建"
     )
     scope = "FMP 美股 EOP 证券轴; 池层四价的上游 (取代直接消费 clean 四价)"
     adjusted = (

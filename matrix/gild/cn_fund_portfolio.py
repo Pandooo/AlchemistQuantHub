@@ -100,7 +100,7 @@ class KeyFundPortfolioOotvLongMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_fund_portfolio",
+            ref=".data/raw/gild_legacy/cn_fund_portfolio",
             ref_type="raw",
             fields=_RAW_FIELDS,
         ),
@@ -135,7 +135,7 @@ class FundPortfolioDetailOotvLongMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_fund_portfolio_detail",
+            ref=".data/raw/gild_legacy/cn_fund_portfolio_detail",
             ref_type="raw",
             fields=_RAW_FIELDS,
         ),

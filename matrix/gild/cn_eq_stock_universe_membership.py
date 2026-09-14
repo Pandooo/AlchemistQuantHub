@@ -41,7 +41,7 @@ from quant_core.matrix.symbol_normalize import normalize_columns, parse_asset_ca
 _CAL_MATRIX = "ricequant_cn_eq_stock_quote_1d_close"
 
 _MEMBERS_DEP = MatrixDependency(
-    ref=".data/raw/gild/cn_eq_index_members",
+    ref=".data/raw/gild_legacy/cn_eq_index_members",
     ref_type="raw",
     fields=("indexcode", "stockcode", "indate", "outdate", "stockexchange"),
 )

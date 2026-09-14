@@ -15,7 +15,7 @@
   月末 as-of 是把「公告日 ≤ T」的 PIT 切片预先按美股月末采样, 不是研究特征 (无截面处理 / 无滚动统计
   之外的加工); TTM 是会计年化 (JKP 对季报的标准处理), 与 A 股供应商 TTM 表同位。
 
-## 口径要点 (详见 .data/raw/gild/us_eq_stock_fininfo/README.md)
+## 口径要点 (详见 .data/raw/gild_legacy/us_eq_stock_fininfo/README.md)
 
 - 只取 `currencyunit=1000` (美元); innercode → chain_id 经 gild_us_eq_stock_chain_lineage (一一映射),
   不在链谱系的 innercode (ADR / 非主板 / 外国发行人) 丢弃。
@@ -32,10 +32,10 @@ import pandas as pd
 
 from quant_core.matrix import BaseMatrix, MatrixDependency, MatrixOutput
 
-RAW_BS = ".data/raw/gild/us_eq_stock_fininfo/bs"
-RAW_IS = ".data/raw/gild/us_eq_stock_fininfo/is"
-RAW_CF = ".data/raw/gild/us_eq_stock_fininfo/cf"
-RAW_DERIVED = ".data/raw/gild/us_eq_stock_fininfo/derived"
+RAW_BS = ".data/raw/gild_legacy/us_eq_stock_fininfo/bs"
+RAW_IS = ".data/raw/gild_legacy/us_eq_stock_fininfo/is"
+RAW_CF = ".data/raw/gild_legacy/us_eq_stock_fininfo/cf"
+RAW_DERIVED = ".data/raw/gild_legacy/us_eq_stock_fininfo/derived"
 SQL_BS, SQL_IS, SQL_CF, SQL_DERIVED = (
     "gild/us_eq_stock_fininfo/bs", "gild/us_eq_stock_fininfo/is",
     "gild/us_eq_stock_fininfo/cf", "gild/us_eq_stock_fininfo/derived",

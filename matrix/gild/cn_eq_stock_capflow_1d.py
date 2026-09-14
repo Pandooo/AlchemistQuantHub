@@ -11,7 +11,7 @@ from __future__ import annotations
 from quant_core.matrix import BaseMatrix, MatrixDependency
 
 _RAW = "gild/cn_eq_stock_capflow_1d"
-_DEP_REF = ".data/raw/gild/cn_eq_stock_capflow_1d"
+_DEP_REF = ".data/raw/gild_legacy/cn_eq_stock_capflow_1d"
 
 _KL = ("不含大宗交易; 北交所 2021-11-15 前无数据; 档位阈值 5w/30w/100w 与华泰报告 4w/20w/100w 有差异",)
 
