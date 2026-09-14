@@ -31,8 +31,10 @@ for _s in (sys.stdout, sys.stderr):
 
 try:
     import oracledb
-except ImportError:
-    sys.exit("需要 oracledb: pip install oracledb")
+except ImportError:                      # noqa: BLE001
+    # 不在这里 sys.exit —— 那样连 `--help` 都要装驱动才能看,
+    # 而写命令行的机器 (mac) 和真正连库的机器 (Windows) 往往不是同一台。
+    oracledb = None
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "gogoal_db_snapshot.json"
@@ -214,6 +216,11 @@ def snap_table(cur, tbl, ycol, quick):
     return rec
 
 
+def _require_oracledb() -> None:
+    if oracledb is None:
+        sys.exit("需要 oracledb: pip install oracledb")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--conn-str", help="oracledb 原生连接串, 如 user/pwd@host:1521/service")
@@ -224,6 +231,7 @@ def main() -> int:
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--out", default=str(OUT))
     args = ap.parse_args()
+    _require_oracledb()
 
     if os.path.isdir(ORACLE_CLIENT_DIR):
         try:
