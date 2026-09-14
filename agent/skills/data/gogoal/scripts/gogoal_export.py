@@ -1259,7 +1259,8 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
 
 def _package(max_mb: int = MAX_MB, incremental: bool = False,
              lookback_days: int | None = None,
-             target_n: int = 0, keep_staging: bool = False):
+             target_n: int = 0, keep_staging: bool = False,
+             resume_split: bool = False, low_disk: bool = False):
     """将 staging 打包为 tar.gz，按 max_mb 分片。"""
     if not STAGING_DIR.exists():
         print("无 staging 目录，跳过打包。")
@@ -1313,8 +1314,9 @@ def _package(max_mb: int = MAX_MB, incremental: bool = False,
     max_bytes = max_mb * 1024 * 1024
     if tar_size > max_bytes:
         print(f"   文件超过 {max_mb}MB，自动分片...")
-        _split_file(tar_path, max_bytes)
-        tar_path.unlink()
+        if _split_file(tar_path, max_bytes, resume=_resume_split,
+                       low_disk=_low_disk) and not _low_disk:
+            tar_path.unlink(missing_ok=True)
     else:
         print(f"   无需分片 (< {max_mb}MB)")
 
@@ -1324,6 +1326,7 @@ def _package(max_mb: int = MAX_MB, incremental: bool = False,
     # --resume 重启后无从判断哪些导完了, 于是把 100 多个数据集全部重拉一遍。
     # 判据用"完成标记数 == 本轮目标数", 不是"没抛异常" —— 磁盘满那次也没抛到这里。
     _target_n = target_n
+    _resume_split, _low_disk = resume_split, low_disk
     _keep_staging = keep_staging or incremental
     _done_n = len(list(STAGING_DIR.glob(f"*/{SCAN_DONE}"))) if STAGING_DIR.exists() else 0
     if _keep_staging or _done_n < _target_n:
@@ -1334,20 +1337,72 @@ def _package(max_mb: int = MAX_MB, incremental: bool = False,
     print(f"\n✅ 产出目录: {OUTPUT_DIR}")
 
 
-def _split_file(path: Path, chunk_size: int):
-    """将大文件分片为 .part01.bin, .part02.bin, ..."""
+def _split_file(path: Path, chunk_size: int, *, resume: bool = False,
+                low_disk: bool = False) -> int:
+    """把 tar.gz 切成 .partNN.bin。返回分片数。
+
+    resume: 已存在且大小正确的分片跳过 —— 切到一半磁盘满时不必从头再来。
+    low_disk: **倒序切分**, 每写一片就把源文件尾部截掉。
+        正序切分过程中 tar.gz 与全部分片同时存在, 峰值要 2 倍空间;
+        倒序则峰值只多一片。代价是源文件被逐步销毁, 所以只在磁盘确实不够时开。
+        (2026-09-14: 用户就是切分时磁盘满导致整个进程终止的。)
+    """
     stem = path.stem
-    part_num = 0
-    with open(path, "rb") as f:
-        while True:
-            chunk = f.read(chunk_size)
-            if not chunk:
-                break
-            part_num += 1
-            part_path = path.parent / f"{stem}.part{part_num:02d}.bin"
-            with open(part_path, "wb") as pf:
-                pf.write(chunk)
-    print(f"   → {part_num} 个分片 (.part01.bin ~ .part{part_num:02d}.bin)")
+    total = path.stat().st_size
+    n_parts = (total + chunk_size - 1) // chunk_size
+
+    if low_disk:
+        print(f"   [省磁盘] 倒序切分, 每片写完即截断源文件 (峰值只多 1 片)")
+        for i in range(n_parts, 0, -1):
+            part_path = path.parent / f"{stem}.part{i:02d}.bin"
+            offset = (i - 1) * chunk_size
+            size = min(chunk_size, total - offset)
+            if resume and part_path.exists() and part_path.stat().st_size == size:
+                print(f"   [跳过] {part_path.name} 已存在 ({size/1024/1024:.1f} MB)")
+            else:
+                with open(path, "rb") as f:
+                    f.seek(offset)
+                    part_path.write_bytes(f.read(size))
+                print(f"   {part_path.name}: {size/1024/1024:.1f} MB")
+            with open(path, "r+b") as f:      # 截掉刚写出去的尾部, 立刻还空间
+                f.truncate(offset)
+        path.unlink(missing_ok=True)
+        print(f"   → {n_parts} 个分片, 源 tar.gz 已随切分释放")
+        return n_parts
+
+    for i in range(1, n_parts + 1):
+        part_path = path.parent / f"{stem}.part{i:02d}.bin"
+        offset = (i - 1) * chunk_size
+        size = min(chunk_size, total - offset)
+        if resume and part_path.exists() and part_path.stat().st_size == size:
+            print(f"   [跳过] {part_path.name} 已存在 ({size/1024/1024:.1f} MB)")
+            continue
+        with open(path, "rb") as f:
+            f.seek(offset)
+            part_path.write_bytes(f.read(size))
+        print(f"   {part_path.name}: {size/1024/1024:.1f} MB")
+    print(f"   → {n_parts} 个分片 (.part01.bin ~ .part{n_parts:02d}.bin)")
+    return n_parts
+
+
+def _find_existing_tar() -> Path | None:
+    """找 OUTPUT_DIR 里已打好且完整的 tar.gz —— --resume 据此跳过导出和打包。
+
+    完整性用 tarfile 实际读一遍目录判定: 打包中断留下的半截 tar.gz 会在这里报错,
+    不会被当成成品切分出去 (那种分片装到本地才发现坏, 代价大得多)。
+    """
+    if not OUTPUT_DIR.exists():
+        return None
+    cands = sorted(OUTPUT_DIR.glob("gogoal_export_*.tar.gz"),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    for c in cands:
+        try:
+            with tarfile.open(c, "r:gz") as tf:
+                tf.next()          # 能读出第一个成员就算结构完好
+            return c
+        except Exception as e:  # noqa: BLE001
+            print(f"   [忽略] {c.name} 不完整 ({type(e).__name__}), 不能当成品切分")
+    return None
 
 
 # =============================================================================
@@ -1361,6 +1416,12 @@ def main():
     parser.add_argument("--year-end", type=int, default=None, help="结束年份")
     parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int,
                         metavar="DAYS", help="增量模式 (默认最近10天)")
+    parser.add_argument("--split-only", action="store_true",
+                        help="跳过导出和打包, 直接切分 %s 里已有的 tar.gz。"
+                             "用于打包成功但切分中断 (如磁盘满) 的续跑。" % OUTPUT_DIR)
+    parser.add_argument("--low-disk", action="store_true",
+                        help="倒序切分, 每片写完就截断源 tar.gz —— 峰值只多一片而不是 2 倍。"
+                             "磁盘不够时用; 源文件会被逐步销毁, 所以切完才有完整分片。")
     parser.add_argument("--dry-run", action="store_true", help="仅打印SQL不执行")
     parser.add_argument("--scan", action="store_true",
                        help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 (2026-09-10)。仅在 probe_index.py 确认该表日期列无索引 (按年分片同样是全表扫描, 且要扫 N 次) 时才值得开。")
@@ -1544,13 +1605,29 @@ def main():
                   f"\n          **不打包** —— 半成品 tar.gz 装到本地会被当成完整包。")
             return 130
 
+    if args.split_only:
+        tar = _find_existing_tar()
+        if tar is None:
+            print(f"[切分] {OUTPUT_DIR} 里没有完整的 tar.gz —— 无从切起。"
+                  f"\n       先正常跑一轮 (staging 在的话 --resume 会跳过已导完的数据集)")
+            return 1
+        size = tar.stat().st_size
+        print(f"[切分] 复用已有 {tar.name} ({size/1024/1024:.1f} MB), "
+              f"跳过导出与打包")
+        n = _split_file(tar, max_mb * 1024 * 1024, resume=True, low_disk=args.low_disk)
+        if n and not args.low_disk:
+            tar.unlink(missing_ok=True)
+        print(f"\n✅ 产出目录: {OUTPUT_DIR} ({n} 个分片)")
+        return 0
+
     if not args.dry_run and not args.no_package:
         # 目标数 = 本次点名的全部数据集 (不是本轮待导的 —— resume 时那已剔掉完成的),
         # 这样"完成标记数 == 目标数"才真正代表全导完了
         _target = args.only if args.only else list(DATASETS.keys())
         _target = [k for k in _target if k not in UNAVAILABLE_TABLES]
         _package(max_mb=max_mb, incremental=bool(args.incremental),
-                 lookback_days=args.incremental, target_n=len(_target))
+                 lookback_days=args.incremental, target_n=len(_target),
+                 resume_split=args.resume, low_disk=args.low_disk)
 
 
 if __name__ == "__main__":
