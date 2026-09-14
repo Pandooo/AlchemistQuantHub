@@ -1257,7 +1257,9 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
 # 打包 & 分片
 # =============================================================================
 
-def _package(max_mb: int = MAX_MB, incremental: bool = False, lookback_days: int | None = None):
+def _package(max_mb: int = MAX_MB, incremental: bool = False,
+             lookback_days: int | None = None,
+             target_n: int = 0, keep_staging: bool = False):
     """将 staging 打包为 tar.gz，按 max_mb 分片。"""
     if not STAGING_DIR.exists():
         print("无 staging 目录，跳过打包。")
@@ -1316,8 +1318,19 @@ def _package(max_mb: int = MAX_MB, incremental: bool = False, lookback_days: int
     else:
         print(f"   无需分片 (< {max_mb}MB)")
 
-    # 清理 staging
-    shutil.rmtree(STAGING_DIR, ignore_errors=True)
+    # 清理 staging —— 只在**确实全部导完且打包分片成功**时才删。
+    # 2026-09-14 实测事故: 用户 staging 已全部导完、tar.gz 也打好了, 切分时磁盘满
+    # 导致进程终止; 但本行是无条件执行的, staging 连同完成标记一起被删,
+    # --resume 重启后无从判断哪些导完了, 于是把 100 多个数据集全部重拉一遍。
+    # 判据用"完成标记数 == 本轮目标数", 不是"没抛异常" —— 磁盘满那次也没抛到这里。
+    _target_n = target_n
+    _keep_staging = keep_staging or incremental
+    _done_n = len(list(STAGING_DIR.glob(f"*/{SCAN_DONE}"))) if STAGING_DIR.exists() else 0
+    if _keep_staging or _done_n < _target_n:
+        print(f"\n[保留] {STAGING_DIR} 未清理 "
+              f"(完成 {_done_n}/{_target_n}) —— 用 --resume 续跑, 已完成的会跳过")
+    else:
+        shutil.rmtree(STAGING_DIR, ignore_errors=True)
     print(f"\n✅ 产出目录: {OUTPUT_DIR}")
 
 
@@ -1423,6 +1436,16 @@ def main():
 
     # 增量模式保持逐个串行 (只取最近 N 天, 本来就快, 且要写 _INCR_META)
     if args.incremental or args.dry_run or not args.scan:
+        # ★ 这条是**默认**路径 (按年分片)。2026-09-14 之前它完全没有 resume 判断 ——
+        #   --resume 只在下面的 scan 分支生效, 于是默认跑法下续跑会把所有数据重拉一遍。
+        #   用户实测: staging 已导完并打包, 切分时磁盘满中断, --resume 重启后从头重拉。
+        if args.resume and not args.incremental and not args.dry_run:
+            _done = [k for k in keys if (STAGING_DIR / k / SCAN_DONE).exists()]
+            if _done:
+                keys = [k for k in keys if k not in set(_done)]
+                print(f"[续跑] 跳过已完成的 {len(_done)} 个数据集, 待导 {len(keys)} 个")
+            if not keys:
+                print("[续跑] 所有数据集都已导完 —— 直接进入打包分片")
         for key in keys:
             cfg = DATASETS[key]
             print(f"─── {key} ({cfg['desc']}) ───")
@@ -1441,6 +1464,16 @@ def main():
                                     incremental_days=args.incremental)
                 else:
                     _export_snapshot(engine, key, cfg, dry_run=args.dry_run)
+                # 完成标记 —— --resume 只认它。增量/dry-run 不写: 前者只取最近 N 天
+                # 不代表整表导完, 后者根本没落数据。
+                if not args.dry_run and not args.incremental:
+                    _d = STAGING_DIR / key
+                    _d.mkdir(parents=True, exist_ok=True)
+                    (_d / SCAN_DONE).write_text(json.dumps(
+                        {"dataset": key, "table": cfg.get("table"),
+                         "mode": "by_year" if cfg["type"] == "by_year" else "snapshot",
+                         "finished_at": datetime.now().isoformat(timespec="seconds")},
+                        ensure_ascii=False), encoding="utf-8")
             except Exception as e:  # noqa: BLE001
                 print(f"  ✗ 导出失败: {e}")
                 traceback.print_exc()
@@ -1512,7 +1545,12 @@ def main():
             return 130
 
     if not args.dry_run and not args.no_package:
-        _package(max_mb=max_mb, incremental=bool(args.incremental), lookback_days=args.incremental)
+        # 目标数 = 本次点名的全部数据集 (不是本轮待导的 —— resume 时那已剔掉完成的),
+        # 这样"完成标记数 == 目标数"才真正代表全导完了
+        _target = args.only if args.only else list(DATASETS.keys())
+        _target = [k for k in _target if k not in UNAVAILABLE_TABLES]
+        _package(max_mb=max_mb, incremental=bool(args.incremental),
+                 lookback_days=args.incremental, target_n=len(_target))
 
 
 if __name__ == "__main__":

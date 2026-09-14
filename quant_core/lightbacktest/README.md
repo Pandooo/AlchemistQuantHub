@@ -25,7 +25,7 @@
 |---|---|
 | `engine.py` | 核心 `run_lightbacktest(panels, schedules, config)`; `MarketPanels` (原始价格/复权因子/成交量/涨跌停/停牌面板) / `PortfolioSchedule` (目标权重或数量事件流) / `LightBacktestConfig` (执行参数, `from_constraints()` 由 `BacktestConstraints` 派生) / `LightBacktestResult` |
 | `panels.py` | `load_market_panels()`: MatrixAdapter / `data_loader` → `MarketPanels`, 按约束开关只加载需要的面板, 进程内小容量缓存 (同一 round 里几十个因子共用一份行情); `DEFAULT_MARKET_FIELDS` 米筐日线字段 |
-| `schedule.py` | 因子分组回测共享层: 月末/周末/固定间隔日程 (`month_end_schedule` …), 成员计划 (`build_group_run_plan` → N 组 / 多空腿 / 显式等权基准 / 交错偏移), 产物组装 (`assemble_group_backtest_outputs`, 输出列契约的唯一事实源; `rqalpha_group_backtest` 同样调用它) |
+| `schedule.py` | 因子分组回测共享层: 月末/周末/固定间隔日程 (`month_end_schedule` …), 成员计划 (`build_group_run_plan` → N 组 / 多空腿 / 显式等权基准 / 交错偏移), 产物组装 (`assemble_group_backtest_outputs`, 输出列契约的唯一事实源; `rqalpha_group_backtest` 同样调用它); **符号策略按地区** (`SYMBOL_POLICY_BY_REGION` / `symbol_policy_for_region`, 2026-09-11): `run_score_backtest` 按 close/adj matrix 名推断地区, us 用恒等策略 (gild chain_id 原样), cn/hk 沿用 A 股规则 —— 此前美股列全被 A 股后缀规则判无效, 成员计划为空, 分组净值恒 1.0 而 IC 正常 |
 | `factor_groups.py` | `run_factor_group_backtests_light()` — `run_score_backtest(engine="lightbacktest")` 的落点, 与 `rqalpha_group_backtest.run_factor_group_backtests` 同签名同返回 |
 | `plan_engine.py` | `LightBacktestPlanEngine.run(strategy_or_plan, **kwargs) -> BacktestResult` — 策略侧: 执行 `HoldingPlan`, 接口对齐 `RQAlphaPlusRunner.run` 子集, 可作为 `HoldingPlanBacktestRunner(engine=...)` 的引擎, 日终检查点按中继约定写 `state_versions/{portfolio,broker}/<date>.bin` |
 

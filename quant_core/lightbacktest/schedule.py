@@ -33,8 +33,11 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "EXPLICIT_EQUAL_WEIGHT_BENCHMARKS",
     "DEFAULT_SYMBOL_POLICY",
+    "IDENTITY_SYMBOL_POLICY",
+    "SYMBOL_POLICY_BY_REGION",
     "GroupRunPlan",
     "SymbolPolicy",
+    "symbol_policy_for_region",
     "assemble_group_backtest_outputs",
     "build_group_run_plan",
     "fixed_interval_schedule",
@@ -196,6 +199,22 @@ class SymbolPolicy:
 
 
 DEFAULT_SYMBOL_POLICY = SymbolPolicy()
+
+# 恒等策略: 列名即执行层代码, 不按 A 股后缀筛列 (gild 美股 chain_id `g7xxxxxx` 等非 A 股代码轴)。
+IDENTITY_SYMBOL_POLICY = SymbolPolicy(is_valid=lambda code: True, normalize=lambda symbol: str(symbol))
+
+# 2026-09-11: 按地区登记成员计划的符号策略 (地区推断与标准交易日历共用 execute._infer_trading_calendar_region)。
+# 未登记的地区 (cn / hk / 未知) 返回 None = 沿用各执行路径的既有默认 (A 股规则), 行为不变;
+# 此前 run_score_backtest 无法透传 symbol_policy, 美股 score 的全部列被 A 股规则判为无效证券 →
+# 成员计划为空 → 全部分组净值恒 1.0 而 IC 正常 (与 2026-06-12 r7 刷新事故同一症状)。
+SYMBOL_POLICY_BY_REGION: dict[str, SymbolPolicy] = {
+    "us": IDENTITY_SYMBOL_POLICY,
+}
+
+
+def symbol_policy_for_region(region: str | None) -> SymbolPolicy | None:
+    """地区 → 成员计划符号策略; None 表示沿用执行路径默认 (A 股规则)。"""
+    return SYMBOL_POLICY_BY_REGION.get(str(region or "").lower())
 
 
 def _eligible_row(

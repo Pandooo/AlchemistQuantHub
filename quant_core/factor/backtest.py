@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
-from quant_core.factor.execute import _load_standard_trading_calendar
+from quant_core.factor.execute import _infer_trading_calendar_region, _load_standard_trading_calendar
 from quant_core.scorer import grouping_test, ic_score
 
 DEFAULT_BENCHMARK_NAME = "偏股混合基金指数"
@@ -821,6 +821,16 @@ def run_score_backtest(
         resolved_constraints = BacktestConstraints.resolve(params.constraints)
         if resolved_constraints is not None and resolved_constraints.is_all_off():
             resolved_constraints = None  # 与历史默认同语义, 保持 RQAlpha 单飞 key / params.json 一致
+        # 成员计划的符号策略按地区取 (与标准交易日历同一地区推断): cn/hk 沿用各引擎默认 (None),
+        # us 等非 A 股代码轴用恒等策略, 否则列名全被 A 股规则判无效 → 空持仓 NAV 恒 1.0。
+        from quant_core.lightbacktest.schedule import symbol_policy_for_region
+
+        market_region = _infer_trading_calendar_region(
+            [name for name in (params.close_field, params.adj_factor_field) if name],
+        )
+        region_symbol_policy = symbol_policy_for_region(market_region)
+        if region_symbol_policy is not None:
+            warnings.append(f"symbol policy: region={market_region} identity (非 A 股代码轴)")
         if params.normalized_engine() == "lightbacktest":
             from quant_core.lightbacktest.engine import LightBacktestConfig
             from quant_core.lightbacktest.factor_groups import (
@@ -845,6 +855,7 @@ def run_score_backtest(
                 market_fields=params.market_fields,
                 data_loader=data_loader,
                 matrix_root=matrix_root,
+                symbol_policy=region_symbol_policy,
             )
         else:
             from quant_core.factor.rqalpha_group_backtest import run_factor_group_backtests
@@ -863,6 +874,7 @@ def run_score_backtest(
                 equal_weight_cache=equal_weight_cache,
                 use_running_total_optimization=use_running_total_optimization,
                 constraints=resolved_constraints,
+                symbol_policy=region_symbol_policy,
             )
         warnings.extend(combined["warnings"])
         warnings.append(f"execution engine: {combined.get('engine', params.normalized_engine())}")

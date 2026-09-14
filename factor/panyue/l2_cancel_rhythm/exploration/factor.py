@@ -1,5 +1,5 @@
 """
-Factor: L2CR_* (30 类) —— 撤单节奏因子网格
+Factor: L2CR_* (30 类) + L2CRD_* (60 类, 方向拆分) —— 撤单节奏因子网格
 SPEC: factor/panyue/l2_cancel_rhythm/SPEC.md (v0.1.0)
 
 Artifact commands: None by default (非模型类因子, 无 handle_artifacts)
@@ -783,3 +783,2044 @@ class L2CrS5RatioN10(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _calc(data, (5,), "RATIO", 10)
+
+
+# ---------------------------------------------------------------------------
+# 方向拆分因子 (L2CRD_*, 用户 2026-09-11 裁定网格):
+#   撤单维度 [(3,6,9)s / (5,10)s / (1,2,4,7,8)s / 10 秒内非整数秒 / 10 秒内全部整数秒]
+#   × 方向 [买单 / 卖单 / 净买单 / 买卖失衡] × 平滑 [5, 10, 20]; 只做笔数, 全市场截面 z-score
+# ---------------------------------------------------------------------------
+_MX_DIR = "ugreen_cn_eq_stock_l2cancel_1d_intsec{:02d}_{}"
+_MX_LE10 = "ugreen_cn_eq_stock_l2cancel_1d_le10s_{}"
+MIN_DIR_CANCELS = 20        # SPEC.3 min_dir_cancels: 买+卖撤单太少时失衡比不稳, 置 NaN
+
+
+def _dir_sum(data: dict, secs: tuple, side: str, nonint: bool = False) -> pd.DataFrame:
+    """按方向汇总某撤单维度的笔数; nonint=True 表示 10 秒内非整数秒 = le10s − Σ 整数秒。"""
+    out = None
+    for s in secs:
+        d = data[_MX_DIR.format(s, side)]
+        out = d.copy() if out is None else out.add(d, fill_value=np.nan)
+    if nonint:
+        le10 = data[_MX_LE10.format(side)].reindex(columns=out.columns)
+        out = le10 - out
+    return out
+
+
+def _calc_dir(data: dict, secs: tuple, kind: str, n: int, nonint: bool = False) -> pd.Series:
+    """方向拆分口径 (SPEC.4.6): 全市场截面 z-score 一律由 post_processing 完成, 这里只出原始量。"""
+    buy = _dir_sum(data, secs, "buy", nonint)
+    sell = _dir_sum(data, secs, "sell", nonint).reindex(columns=buy.columns)
+    if kind == "BUY":
+        return _window_mean(buy, n)
+    if kind == "SELL":
+        return _window_mean(sell, n)
+    if kind == "NET":
+        return _window_mean(buy - sell, n)
+    total = buy + sell
+    imb = (buy - sell) / total.where(total >= MIN_DIR_CANCELS)
+    return _window_mean(imb, n)
+
+
+class L2CrdM3BuyN5(BaseFactor):
+    """撤单节奏·3倍数秒·买单撤单笔数·5日 — sec_03+06+09 (机构 3 秒节拍); 买单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_BUY_N5"
+    factor_name = "撤单节奏·3倍数秒·买单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的买单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "BUY", 5)
+
+
+class L2CrdM3BuyN10(BaseFactor):
+    """撤单节奏·3倍数秒·买单撤单笔数·10日 — sec_03+06+09 (机构 3 秒节拍); 买单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_BUY_N10"
+    factor_name = "撤单节奏·3倍数秒·买单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的买单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "BUY", 10)
+
+
+class L2CrdM3BuyN20(BaseFactor):
+    """撤单节奏·3倍数秒·买单撤单笔数·20日 — sec_03+06+09 (机构 3 秒节拍); 买单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_BUY_N20"
+    factor_name = "撤单节奏·3倍数秒·买单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的买单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "BUY", 20)
+
+
+class L2CrdM3SellN5(BaseFactor):
+    """撤单节奏·3倍数秒·卖单撤单笔数·5日 — sec_03+06+09 (机构 3 秒节拍); 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_SELL_N5"
+    factor_name = "撤单节奏·3倍数秒·卖单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的卖单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "SELL", 5)
+
+
+class L2CrdM3SellN10(BaseFactor):
+    """撤单节奏·3倍数秒·卖单撤单笔数·10日 — sec_03+06+09 (机构 3 秒节拍); 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_SELL_N10"
+    factor_name = "撤单节奏·3倍数秒·卖单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的卖单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "SELL", 10)
+
+
+class L2CrdM3SellN20(BaseFactor):
+    """撤单节奏·3倍数秒·卖单撤单笔数·20日 — sec_03+06+09 (机构 3 秒节拍); 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_SELL_N20"
+    factor_name = "撤单节奏·3倍数秒·卖单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的卖单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "SELL", 20)
+
+
+class L2CrdM3NetN5(BaseFactor):
+    """撤单节奏·3倍数秒·净买单·5日 — sec_03+06+09 (机构 3 秒节拍); 买单撤单笔数 − 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_NET_N5"
+    factor_name = "撤单节奏·3倍数秒·净买单·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的净买单, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "NET", 5)
+
+
+class L2CrdM3NetN10(BaseFactor):
+    """撤单节奏·3倍数秒·净买单·10日 — sec_03+06+09 (机构 3 秒节拍); 买单撤单笔数 − 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_NET_N10"
+    factor_name = "撤单节奏·3倍数秒·净买单·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的净买单, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "NET", 10)
+
+
+class L2CrdM3NetN20(BaseFactor):
+    """撤单节奏·3倍数秒·净买单·20日 — sec_03+06+09 (机构 3 秒节拍); 买单撤单笔数 − 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_NET_N20"
+    factor_name = "撤单节奏·3倍数秒·净买单·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的净买单, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "NET", 20)
+
+
+class L2CrdM3ImbN5(BaseFactor):
+    """撤单节奏·3倍数秒·买卖失衡·5日 — sec_03+06+09 (机构 3 秒节拍); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_IMB_N5"
+    factor_name = "撤单节奏·3倍数秒·买卖失衡·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的买卖失衡, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "IMB", 5)
+
+
+class L2CrdM3ImbN10(BaseFactor):
+    """撤单节奏·3倍数秒·买卖失衡·10日 — sec_03+06+09 (机构 3 秒节拍); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_IMB_N10"
+    factor_name = "撤单节奏·3倍数秒·买卖失衡·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的买卖失衡, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "IMB", 10)
+
+
+class L2CrdM3ImbN20(BaseFactor):
+    """撤单节奏·3倍数秒·买卖失衡·20日 — sec_03+06+09 (机构 3 秒节拍); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_M3_IMB_N20"
+    factor_name = "撤单节奏·3倍数秒·买卖失衡·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "3倍数秒撤单的买卖失衡, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (3, 6, 9), "IMB", 20)
+
+
+class L2CrdS510BuyN5(BaseFactor):
+    """撤单节奏·5/10秒·买单撤单笔数·5日 — sec_05+10 (5 秒族); 买单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_BUY_N5"
+    factor_name = "撤单节奏·5/10秒·买单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的买单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "BUY", 5)
+
+
+class L2CrdS510BuyN10(BaseFactor):
+    """撤单节奏·5/10秒·买单撤单笔数·10日 — sec_05+10 (5 秒族); 买单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_BUY_N10"
+    factor_name = "撤单节奏·5/10秒·买单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的买单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "BUY", 10)
+
+
+class L2CrdS510BuyN20(BaseFactor):
+    """撤单节奏·5/10秒·买单撤单笔数·20日 — sec_05+10 (5 秒族); 买单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_BUY_N20"
+    factor_name = "撤单节奏·5/10秒·买单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的买单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "BUY", 20)
+
+
+class L2CrdS510SellN5(BaseFactor):
+    """撤单节奏·5/10秒·卖单撤单笔数·5日 — sec_05+10 (5 秒族); 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_SELL_N5"
+    factor_name = "撤单节奏·5/10秒·卖单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的卖单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "SELL", 5)
+
+
+class L2CrdS510SellN10(BaseFactor):
+    """撤单节奏·5/10秒·卖单撤单笔数·10日 — sec_05+10 (5 秒族); 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_SELL_N10"
+    factor_name = "撤单节奏·5/10秒·卖单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的卖单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "SELL", 10)
+
+
+class L2CrdS510SellN20(BaseFactor):
+    """撤单节奏·5/10秒·卖单撤单笔数·20日 — sec_05+10 (5 秒族); 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_SELL_N20"
+    factor_name = "撤单节奏·5/10秒·卖单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的卖单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "SELL", 20)
+
+
+class L2CrdS510NetN5(BaseFactor):
+    """撤单节奏·5/10秒·净买单·5日 — sec_05+10 (5 秒族); 买单撤单笔数 − 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_NET_N5"
+    factor_name = "撤单节奏·5/10秒·净买单·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的净买单, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "NET", 5)
+
+
+class L2CrdS510NetN10(BaseFactor):
+    """撤单节奏·5/10秒·净买单·10日 — sec_05+10 (5 秒族); 买单撤单笔数 − 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_NET_N10"
+    factor_name = "撤单节奏·5/10秒·净买单·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的净买单, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "NET", 10)
+
+
+class L2CrdS510NetN20(BaseFactor):
+    """撤单节奏·5/10秒·净买单·20日 — sec_05+10 (5 秒族); 买单撤单笔数 − 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_NET_N20"
+    factor_name = "撤单节奏·5/10秒·净买单·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的净买单, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "NET", 20)
+
+
+class L2CrdS510ImbN5(BaseFactor):
+    """撤单节奏·5/10秒·买卖失衡·5日 — sec_05+10 (5 秒族); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_IMB_N5"
+    factor_name = "撤单节奏·5/10秒·买卖失衡·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的买卖失衡, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "IMB", 5)
+
+
+class L2CrdS510ImbN10(BaseFactor):
+    """撤单节奏·5/10秒·买卖失衡·10日 — sec_05+10 (5 秒族); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_IMB_N10"
+    factor_name = "撤单节奏·5/10秒·买卖失衡·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的买卖失衡, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "IMB", 10)
+
+
+class L2CrdS510ImbN20(BaseFactor):
+    """撤单节奏·5/10秒·买卖失衡·20日 — sec_05+10 (5 秒族); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_S510_IMB_N20"
+    factor_name = "撤单节奏·5/10秒·买卖失衡·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "5/10秒撤单的买卖失衡, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (5, 10), "IMB", 20)
+
+
+class L2CrdNm3xBuyN5(BaseFactor):
+    """撤单节奏·非3非5秒·买单撤单笔数·5日 — sec_01+02+04+07+08 (对照组); 买单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_BUY_N5"
+    factor_name = "撤单节奏·非3非5秒·买单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的买单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "BUY", 5)
+
+
+class L2CrdNm3xBuyN10(BaseFactor):
+    """撤单节奏·非3非5秒·买单撤单笔数·10日 — sec_01+02+04+07+08 (对照组); 买单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_BUY_N10"
+    factor_name = "撤单节奏·非3非5秒·买单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的买单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "BUY", 10)
+
+
+class L2CrdNm3xBuyN20(BaseFactor):
+    """撤单节奏·非3非5秒·买单撤单笔数·20日 — sec_01+02+04+07+08 (对照组); 买单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_BUY_N20"
+    factor_name = "撤单节奏·非3非5秒·买单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的买单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "BUY", 20)
+
+
+class L2CrdNm3xSellN5(BaseFactor):
+    """撤单节奏·非3非5秒·卖单撤单笔数·5日 — sec_01+02+04+07+08 (对照组); 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_SELL_N5"
+    factor_name = "撤单节奏·非3非5秒·卖单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的卖单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "SELL", 5)
+
+
+class L2CrdNm3xSellN10(BaseFactor):
+    """撤单节奏·非3非5秒·卖单撤单笔数·10日 — sec_01+02+04+07+08 (对照组); 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_SELL_N10"
+    factor_name = "撤单节奏·非3非5秒·卖单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的卖单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "SELL", 10)
+
+
+class L2CrdNm3xSellN20(BaseFactor):
+    """撤单节奏·非3非5秒·卖单撤单笔数·20日 — sec_01+02+04+07+08 (对照组); 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_SELL_N20"
+    factor_name = "撤单节奏·非3非5秒·卖单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的卖单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "SELL", 20)
+
+
+class L2CrdNm3xNetN5(BaseFactor):
+    """撤单节奏·非3非5秒·净买单·5日 — sec_01+02+04+07+08 (对照组); 买单撤单笔数 − 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_NET_N5"
+    factor_name = "撤单节奏·非3非5秒·净买单·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的净买单, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "NET", 5)
+
+
+class L2CrdNm3xNetN10(BaseFactor):
+    """撤单节奏·非3非5秒·净买单·10日 — sec_01+02+04+07+08 (对照组); 买单撤单笔数 − 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_NET_N10"
+    factor_name = "撤单节奏·非3非5秒·净买单·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的净买单, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "NET", 10)
+
+
+class L2CrdNm3xNetN20(BaseFactor):
+    """撤单节奏·非3非5秒·净买单·20日 — sec_01+02+04+07+08 (对照组); 买单撤单笔数 − 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_NET_N20"
+    factor_name = "撤单节奏·非3非5秒·净买单·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的净买单, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "NET", 20)
+
+
+class L2CrdNm3xImbN5(BaseFactor):
+    """撤单节奏·非3非5秒·买卖失衡·5日 — sec_01+02+04+07+08 (对照组); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_IMB_N5"
+    factor_name = "撤单节奏·非3非5秒·买卖失衡·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的买卖失衡, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "IMB", 5)
+
+
+class L2CrdNm3xImbN10(BaseFactor):
+    """撤单节奏·非3非5秒·买卖失衡·10日 — sec_01+02+04+07+08 (对照组); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_IMB_N10"
+    factor_name = "撤单节奏·非3非5秒·买卖失衡·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的买卖失衡, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "IMB", 10)
+
+
+class L2CrdNm3xImbN20(BaseFactor):
+    """撤单节奏·非3非5秒·买卖失衡·20日 — sec_01+02+04+07+08 (对照组); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NM3X_IMB_N20"
+    factor_name = "撤单节奏·非3非5秒·买卖失衡·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "非3非5秒撤单的买卖失衡, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 4, 7, 8), "IMB", 20)
+
+
+class L2CrdAllintBuyN5(BaseFactor):
+    """撤单节奏·10秒内整数秒·买单撤单笔数·5日 — sec_01..10 全部整数秒; 买单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_BUY_N5"
+    factor_name = "撤单节奏·10秒内整数秒·买单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的买单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "BUY", 5)
+
+
+class L2CrdAllintBuyN10(BaseFactor):
+    """撤单节奏·10秒内整数秒·买单撤单笔数·10日 — sec_01..10 全部整数秒; 买单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_BUY_N10"
+    factor_name = "撤单节奏·10秒内整数秒·买单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的买单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "BUY", 10)
+
+
+class L2CrdAllintBuyN20(BaseFactor):
+    """撤单节奏·10秒内整数秒·买单撤单笔数·20日 — sec_01..10 全部整数秒; 买单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_BUY_N20"
+    factor_name = "撤单节奏·10秒内整数秒·买单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的买单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "BUY", 20)
+
+
+class L2CrdAllintSellN5(BaseFactor):
+    """撤单节奏·10秒内整数秒·卖单撤单笔数·5日 — sec_01..10 全部整数秒; 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_SELL_N5"
+    factor_name = "撤单节奏·10秒内整数秒·卖单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的卖单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "SELL", 5)
+
+
+class L2CrdAllintSellN10(BaseFactor):
+    """撤单节奏·10秒内整数秒·卖单撤单笔数·10日 — sec_01..10 全部整数秒; 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_SELL_N10"
+    factor_name = "撤单节奏·10秒内整数秒·卖单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的卖单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "SELL", 10)
+
+
+class L2CrdAllintSellN20(BaseFactor):
+    """撤单节奏·10秒内整数秒·卖单撤单笔数·20日 — sec_01..10 全部整数秒; 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_SELL_N20"
+    factor_name = "撤单节奏·10秒内整数秒·卖单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的卖单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "SELL", 20)
+
+
+class L2CrdAllintNetN5(BaseFactor):
+    """撤单节奏·10秒内整数秒·净买单·5日 — sec_01..10 全部整数秒; 买单撤单笔数 − 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_NET_N5"
+    factor_name = "撤单节奏·10秒内整数秒·净买单·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的净买单, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "NET", 5)
+
+
+class L2CrdAllintNetN10(BaseFactor):
+    """撤单节奏·10秒内整数秒·净买单·10日 — sec_01..10 全部整数秒; 买单撤单笔数 − 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_NET_N10"
+    factor_name = "撤单节奏·10秒内整数秒·净买单·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的净买单, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "NET", 10)
+
+
+class L2CrdAllintNetN20(BaseFactor):
+    """撤单节奏·10秒内整数秒·净买单·20日 — sec_01..10 全部整数秒; 买单撤单笔数 − 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_NET_N20"
+    factor_name = "撤单节奏·10秒内整数秒·净买单·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的净买单, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "NET", 20)
+
+
+class L2CrdAllintImbN5(BaseFactor):
+    """撤单节奏·10秒内整数秒·买卖失衡·5日 — sec_01..10 全部整数秒; (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_IMB_N5"
+    factor_name = "撤单节奏·10秒内整数秒·买卖失衡·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的买卖失衡, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "IMB", 5)
+
+
+class L2CrdAllintImbN10(BaseFactor):
+    """撤单节奏·10秒内整数秒·买卖失衡·10日 — sec_01..10 全部整数秒; (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_IMB_N10"
+    factor_name = "撤单节奏·10秒内整数秒·买卖失衡·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的买卖失衡, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "IMB", 10)
+
+
+class L2CrdAllintImbN20(BaseFactor):
+    """撤单节奏·10秒内整数秒·买卖失衡·20日 — sec_01..10 全部整数秒; (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_ALLINT_IMB_N20"
+    factor_name = "撤单节奏·10秒内整数秒·买卖失衡·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内整数秒撤单的买卖失衡, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "IMB", 20)
+
+
+class L2CrdNonintBuyN5(BaseFactor):
+    """撤单节奏·10秒内非整数秒·买单撤单笔数·5日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 买单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_BUY_N5"
+    factor_name = "撤单节奏·10秒内非整数秒·买单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的买单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "BUY", 5, nonint=True)
+
+
+class L2CrdNonintBuyN10(BaseFactor):
+    """撤单节奏·10秒内非整数秒·买单撤单笔数·10日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 买单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_BUY_N10"
+    factor_name = "撤单节奏·10秒内非整数秒·买单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的买单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "BUY", 10, nonint=True)
+
+
+class L2CrdNonintBuyN20(BaseFactor):
+    """撤单节奏·10秒内非整数秒·买单撤单笔数·20日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 买单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_BUY_N20"
+    factor_name = "撤单节奏·10秒内非整数秒·买单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的买单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "BUY", 20, nonint=True)
+
+
+class L2CrdNonintSellN5(BaseFactor):
+    """撤单节奏·10秒内非整数秒·卖单撤单笔数·5日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_SELL_N5"
+    factor_name = "撤单节奏·10秒内非整数秒·卖单撤单笔数·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的卖单撤单笔数, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "SELL", 5, nonint=True)
+
+
+class L2CrdNonintSellN10(BaseFactor):
+    """撤单节奏·10秒内非整数秒·卖单撤单笔数·10日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_SELL_N10"
+    factor_name = "撤单节奏·10秒内非整数秒·卖单撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的卖单撤单笔数, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "SELL", 10, nonint=True)
+
+
+class L2CrdNonintSellN20(BaseFactor):
+    """撤单节奏·10秒内非整数秒·卖单撤单笔数·20日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_SELL_N20"
+    factor_name = "撤单节奏·10秒内非整数秒·卖单撤单笔数·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的卖单撤单笔数, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "SELL", 20, nonint=True)
+
+
+class L2CrdNonintNetN5(BaseFactor):
+    """撤单节奏·10秒内非整数秒·净买单·5日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 买单撤单笔数 − 卖单撤单笔数; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_NET_N5"
+    factor_name = "撤单节奏·10秒内非整数秒·净买单·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的净买单, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "NET", 5, nonint=True)
+
+
+class L2CrdNonintNetN10(BaseFactor):
+    """撤单节奏·10秒内非整数秒·净买单·10日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 买单撤单笔数 − 卖单撤单笔数; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_NET_N10"
+    factor_name = "撤单节奏·10秒内非整数秒·净买单·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的净买单, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "NET", 10, nonint=True)
+
+
+class L2CrdNonintNetN20(BaseFactor):
+    """撤单节奏·10秒内非整数秒·净买单·20日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); 买单撤单笔数 − 卖单撤单笔数; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_NET_N20"
+    factor_name = "撤单节奏·10秒内非整数秒·净买单·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的净买单, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "NET", 20, nonint=True)
+
+
+class L2CrdNonintImbN5(BaseFactor):
+    """撤单节奏·10秒内非整数秒·买卖失衡·5日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 5 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_IMB_N5"
+    factor_name = "撤单节奏·10秒内非整数秒·买卖失衡·5日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的买卖失衡, 5 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=5),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=5),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "IMB", 5, nonint=True)
+
+
+class L2CrdNonintImbN10(BaseFactor):
+    """撤单节奏·10秒内非整数秒·买卖失衡·10日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 10 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_IMB_N10"
+    factor_name = "撤单节奏·10秒内非整数秒·买卖失衡·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的买卖失衡, 10 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=10),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=10),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "IMB", 10, nonint=True)
+
+
+class L2CrdNonintImbN20(BaseFactor):
+    """撤单节奏·10秒内非整数秒·买卖失衡·20日 — cancels_le10s − Σ sec_01..10 (10 秒内非整数秒撤单); (买撤 − 卖撤)/(买撤 + 卖撤), 分母 < MIN_DIR_CANCELS 置 NaN; 20 日均值后全市场截面 z-score。"""
+
+    factor_code = "L2CRD_NONINT_IMB_N20"
+    factor_name = "撤单节奏·10秒内非整数秒·买卖失衡·20日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "10秒内非整数秒撤单的买卖失衡, 20 日均值后全市场截面标准化"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec01_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec02_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec03_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec04_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec05_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec06_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec07_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec08_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec09_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_intsec10_sell", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_buy", window=20),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_le10s_sell", window=20),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _calc_dir(data, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "IMB", 20, nonint=True)

@@ -221,6 +221,22 @@ def verify(date: str, n: int, universe: str) -> None:
 
 
 @cli.command()
+@click.argument("start")
+@click.argument("end")
+@click.option("--out-root", default=None, help="输出根目录 (默认与 raw 同根, 即 NAS derived/)")
+def intsec(start: str, end: str, out_root: str | None) -> None:
+    """从撤单配对明细聚合整数秒计数表 (全部 + 买/卖方向拆分), 逐日覆盖写。"""
+    from data.pipeline.sources.ugreen.l2_cancel_pair.intsec import build_intsec_range
+
+    _ensure_nas()
+    days = trading_days(start, end)
+    click.echo(f"整数秒计数聚合: {start}~{end}, 候选 {len(days)} 天 (以撤单配对文件存在为准)")
+    rows = build_intsec_range(days, raw_root=RAW_UGREEN, out_root=Path(out_root) if out_root else None, log=click.echo)
+    done = [r for r in rows if r["order_count_missing"] == 0]
+    click.echo(f"完成 {len(rows)} 天; 分母缺失的天数 {len(rows) - len(done)}")
+
+
+@cli.command()
 def status() -> None:
     """已加工日数与水位。"""
     from data.pipeline.sources.ugreen.l2_cancel_pair.writer import DATASET_DAILY, DATASET_PAIR

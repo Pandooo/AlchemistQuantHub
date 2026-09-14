@@ -1,0 +1,54 @@
+{
+  "vintage": "2023-12",
+  "label_cutoff": "2023-12",
+  "serving_start": "2023-12",
+  "variant": "mkt",
+  "n_chars": 26,
+  "train_start": "2010-01",
+  "serving_end": "2025-11",
+  "seeds": {
+    "990201": {
+      "best_epoch": 1,
+      "val_mse": 0.998328479563332,
+      "epochs_run": 6,
+      "n_train_samples": 297393,
+      "n_val_samples": 220694
+    },
+    "990202": {
+      "best_epoch": 4,
+      "val_mse": 0.9983198818627262,
+      "epochs_run": 9,
+      "n_train_samples": 297393,
+      "n_val_samples": 220694
+    },
+    "990203": {
+      "best_epoch": 2,
+      "val_mse": 0.9985142648995187,
+      "epochs_run": 7,
+      "n_train_samples": 297393,
+      "n_val_samples": 220694
+    },
+    "990204": {
+      "best_epoch": 13,
+      "val_mse": 0.9980926976910054,
+      "epochs_run": 18,
+      "n_train_samples": 297393,
+      "n_val_samples": 220694
+    },
+    "990205": {
+      "best_epoch": 10,
+      "val_mse": 0.9982013614757594,
+      "epochs_run": 15,
+      "n_train_samples": 297393,
+      "n_val_samples": 220694
+    }
+  },
+  "n_seeds_expected": 5,
+  "complete": true,
+  "code_sha256": {
+    "factor_r1.py": "3e11e5ef79a50bad62ce1e2c2d17c393939fb64056d341a94a2776437c7e96ab",
+    "feature_r1.py": "55e39130509727d050cac2ec9b3d3a6b7691f3ccbafa24334f77c0c70d9312c1",
+    "train_r1.py": "b1693c84c599f30e94e31539bb8daa7c8e916547ca64c37b72f953162e66f358"
+  },
+  "written_at": "2026-09-12T11:43:56"
+}

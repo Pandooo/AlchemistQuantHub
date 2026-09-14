@@ -83,6 +83,10 @@
 | `denominator` | 占比口径的分母 | 笔 | 当日委托总数 `orders` | 见 §4.4 消融 D1 | [假设] 用户裁定 |
 | `standardize_group` | 截面标准化的分组键 | — | 笔数路=全市场; 占比路=**交易所** | 见 §4.4 消融 D2 | [假设] agent 依实证, 用户知情 |
 | `min_orders` | 参与占比计算的最小委托数 | 笔 | `100` | 分母过小则占比数值不稳 | [假设] |
+| `dir_dims` | 方向因子的撤单维度集合 | — | `M3={3,6,9}` / `S510={5,10}` / `NM3X={1,2,4,7,8}` / `ALLINT={1..10}` / `NONINT=10秒内非整数秒` | 用户 2026-09-11 第二版网格: 把 5/10 秒并为一族, 非 3 倍数组剔除 5/10 作纯对照, 增加“10 秒内全部整数秒”与“10 秒内非整数秒” | [假设] 用户裁定 |
+| `dir_kind` | 方向拆分构造集合 | — | `{BUY, SELL, NET, IMB}` | BUY/SELL=单侧笔数; NET=买撤−卖撤 (净买单); IMB=(买撤−卖撤)/(买撤+卖撤) | [假设] 用户裁定 (2026-09-11) |
+| `smooth_n_dir` | 方向因子的日均平滑窗口 | 交易日 | `[5, 10, 20]` | 用户第二版网格 (去掉 N=1, 加 N=20) | [假设] 用户裁定 |
+| `min_dir_cancels` | 参与失衡比计算的最小买+卖撤单数 | 笔 | `20` | 分母过小则失衡比数值不稳 | [假设] |
 
 ---
 
@@ -152,6 +156,31 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | 截面标准化 | 按日在横截面上做 | — | `code: axis=1` (按行=按日) |
 | 时序 shift | 因子值不做任何前移 | — | `code: 无 shift; 建仓延迟由 entry_lag=1 承担` |
 
+### 4.6 方向拆分定义 (2026-09-11 追加, 用户裁定; 第二版网格)
+
+撤单配对明细记录了每笔撤单的方向 (`direction` +1 = 买单撤单, −1 = 卖单撤单); 整数秒计数表按方向拆成 `sec_XX_buy` / `sec_XX_sell` 与 `cancels_le10s_buy` / `cancels_le10s_sell`, 买 + 卖 = 原列 (逐值验证)。实证: 3 秒撤单买单占 49.95% (全期) / 53.9% (2025-01-02), 10 秒撤单 50.7%; 10 秒内撤单里 **95.2% 是非整数秒**。
+
+**撤单维度** (5 个, 只做笔数, 不做委托总数占比 —— 用户判定占比路引入不稳定分母、分层较差):
+
+| 维度 | 定义 (按方向 side ∈ {buy, sell}) | 含义 |
+|---|---|---|
+| `M3` | `Σ_{s∈{3,6,9}} sec_s_side` | 3 秒节拍 (机构 L1 驱动算法) |
+| `S510` | `sec_05_side + sec_10_side` | 5 秒族 (5/10 秒在六域回测中普遍最强, 行为待解释) |
+| `NM3X` | `Σ_{s∈{1,2,4,7,8}} sec_s_side` | 非 3 非 5 的整数秒 (纯对照组) |
+| `ALLINT` | `Σ_{s=1..10} sec_s_side` | 10 秒内全部整数秒 |
+| `NONINT` | `cancels_le10s_side − Σ_{s=1..10} sec_s_side` | 10 秒内非整数秒 (占 10 秒内撤单 95%, 即“快速撤单活跃度”对照) |
+
+**方向构造** (对每个维度 D, 令 `B_t`, `S_t` 为其买 / 卖侧笔数):
+
+| 构造 | 原始量 | 平滑 | 标准化 | 方向 |
+|---|---|---|---|---|
+| `BUY` 买单撤单 | `B_t` | 过去 N 日均值 (min_periods=N), N ∈ {5,10,20} | 全市场截面 z-score (post_processing) | 高分 = 买单撤单多 |
+| `SELL` 卖单撤单 | `S_t` | 同上 | 同上 | 高分 = 卖单撤单多 (含义留待回测判读, 不预设取负) |
+| `NET` 净买单 | `B_t − S_t` | 同上 | 同上 | 高分 = 买单撤单相对更多 |
+| `IMB` 买卖失衡 | `(B_t − S_t)/(B_t + S_t)`, `B_t + S_t < min_dir_cancels` → NaN | 同上 | 同上 | 同上 (已剥掉总量) |
+
+买 / 卖撤单笔数两市均全量观测, 不需要分交易所标准化。第一版网格 (5 单窗 × 4 构造 × N=1/5/10, 未跑出结果) 于 2026-09-11 被本版取代。
+
 ---
 
 ## 5 数据合约
@@ -174,6 +203,13 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | `intsec10` | `ugreen_cn_eq_stock_l2cancel_1d_intsec10` | 10 | D | 同上 | 同上 | 已建 |
 | `order_count` | `ugreen_cn_eq_stock_l2cancel_1d_order_count` | 10 | D | 同上 | 同上 | 已建 ★分母 |
 | `cancel_count` | `ugreen_cn_eq_stock_l2cancel_1d_cancel_count` | 10 | D | 同上 | 同上 | 已建 备用/诊断 |
+
+**方向拆分字段** (2026-09-11 追加, 仅 `L2CRD_*` 消费):
+
+| field | matrix_name | window | 说明 |
+|---|---|---|---|
+| `le10s_buy` / `le10s_sell` | `ugreen_cn_eq_stock_l2cancel_1d_le10s_buy` / `_sell` | N (5/10/20) | 间隔 ≤ 10 秒的买 / 卖单撤单笔数 (`cancels_le10s_buy/sell`), 用于 NONINT = le10s − Σ 整数秒。**已建 (2026-09-11)**, 整数秒之和 ≤ le10s 恒成立 |
+| `intsec{s}_buy` / `intsec{s}_sell`, s=01..10 | `ugreen_cn_eq_stock_l2cancel_1d_intsec{s}_buy` / `_sell` | N (5/10/20) | 间隔恰好 s 秒的买单 / 卖单撤单笔数; 上游 `cn_eq_stock_l2_unknow_cancel_intsec` 的 `sec_{s}_buy` / `sec_{s}_sell` 列, 20 个 matrix, 建法与 `intsec{s}` 相同。**已建 (2026-09-11)**: 299 × 6671, 逐值验证 buy + sell == intsec{s} |
 
 **backtest 层字段** (不进 `calc()`, 由 `FactorScoreBacktestParams` 直接消费):
 
@@ -265,6 +301,73 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | `L2CR_S5_RATIO_N1` | 撤单节奏·5秒占比·1日 | liquidity | D | S5 | 占委托总数比 | 1 日 | **分交易所**截面 | self_built |
 | `L2CR_S5_RATIO_N5` | 撤单节奏·5秒占比·5日 | liquidity | D | S5 | 占委托总数比 | 5 日 | **分交易所**截面 | self_built |
 | `L2CR_S5_RATIO_N10` | 撤单节奏·5秒占比·10日 | liquidity | D | S5 | 占委托总数比 | 10 日 | **分交易所**截面 | self_built |
+
+### 6.3 方向拆分因子网格 (5 撤单维度 × 4 方向构造 × 3 平滑 = 60, 2026-09-11 第二版)
+
+代码前缀 `L2CRD_`; 全部 origin=self_built, category=liquidity, frequency=D, 只做笔数, 全市场截面 z-score (post_processing); 评价域与 §7 相同 (三池 × 周/月)。
+
+| 类名 | factor_code | factor_name | 撤单维度 | 方向构造 | 平滑 |
+|---|---|---|---|---|---|
+| `L2CrdM3BuyN5` | `L2CRD_M3_BUY_N5` | 撤单节奏·3倍数秒·买单撤单笔数·5日 | M3 | 买单撤单笔数 | 5 日 |
+| `L2CrdM3BuyN10` | `L2CRD_M3_BUY_N10` | 撤单节奏·3倍数秒·买单撤单笔数·10日 | M3 | 买单撤单笔数 | 10 日 |
+| `L2CrdM3BuyN20` | `L2CRD_M3_BUY_N20` | 撤单节奏·3倍数秒·买单撤单笔数·20日 | M3 | 买单撤单笔数 | 20 日 |
+| `L2CrdM3SellN5` | `L2CRD_M3_SELL_N5` | 撤单节奏·3倍数秒·卖单撤单笔数·5日 | M3 | 卖单撤单笔数 | 5 日 |
+| `L2CrdM3SellN10` | `L2CRD_M3_SELL_N10` | 撤单节奏·3倍数秒·卖单撤单笔数·10日 | M3 | 卖单撤单笔数 | 10 日 |
+| `L2CrdM3SellN20` | `L2CRD_M3_SELL_N20` | 撤单节奏·3倍数秒·卖单撤单笔数·20日 | M3 | 卖单撤单笔数 | 20 日 |
+| `L2CrdM3NetN5` | `L2CRD_M3_NET_N5` | 撤单节奏·3倍数秒·净买单·5日 | M3 | 净买单 | 5 日 |
+| `L2CrdM3NetN10` | `L2CRD_M3_NET_N10` | 撤单节奏·3倍数秒·净买单·10日 | M3 | 净买单 | 10 日 |
+| `L2CrdM3NetN20` | `L2CRD_M3_NET_N20` | 撤单节奏·3倍数秒·净买单·20日 | M3 | 净买单 | 20 日 |
+| `L2CrdM3ImbN5` | `L2CRD_M3_IMB_N5` | 撤单节奏·3倍数秒·买卖失衡·5日 | M3 | 买卖失衡 | 5 日 |
+| `L2CrdM3ImbN10` | `L2CRD_M3_IMB_N10` | 撤单节奏·3倍数秒·买卖失衡·10日 | M3 | 买卖失衡 | 10 日 |
+| `L2CrdM3ImbN20` | `L2CRD_M3_IMB_N20` | 撤单节奏·3倍数秒·买卖失衡·20日 | M3 | 买卖失衡 | 20 日 |
+| `L2CrdS510BuyN5` | `L2CRD_S510_BUY_N5` | 撤单节奏·5/10秒·买单撤单笔数·5日 | S510 | 买单撤单笔数 | 5 日 |
+| `L2CrdS510BuyN10` | `L2CRD_S510_BUY_N10` | 撤单节奏·5/10秒·买单撤单笔数·10日 | S510 | 买单撤单笔数 | 10 日 |
+| `L2CrdS510BuyN20` | `L2CRD_S510_BUY_N20` | 撤单节奏·5/10秒·买单撤单笔数·20日 | S510 | 买单撤单笔数 | 20 日 |
+| `L2CrdS510SellN5` | `L2CRD_S510_SELL_N5` | 撤单节奏·5/10秒·卖单撤单笔数·5日 | S510 | 卖单撤单笔数 | 5 日 |
+| `L2CrdS510SellN10` | `L2CRD_S510_SELL_N10` | 撤单节奏·5/10秒·卖单撤单笔数·10日 | S510 | 卖单撤单笔数 | 10 日 |
+| `L2CrdS510SellN20` | `L2CRD_S510_SELL_N20` | 撤单节奏·5/10秒·卖单撤单笔数·20日 | S510 | 卖单撤单笔数 | 20 日 |
+| `L2CrdS510NetN5` | `L2CRD_S510_NET_N5` | 撤单节奏·5/10秒·净买单·5日 | S510 | 净买单 | 5 日 |
+| `L2CrdS510NetN10` | `L2CRD_S510_NET_N10` | 撤单节奏·5/10秒·净买单·10日 | S510 | 净买单 | 10 日 |
+| `L2CrdS510NetN20` | `L2CRD_S510_NET_N20` | 撤单节奏·5/10秒·净买单·20日 | S510 | 净买单 | 20 日 |
+| `L2CrdS510ImbN5` | `L2CRD_S510_IMB_N5` | 撤单节奏·5/10秒·买卖失衡·5日 | S510 | 买卖失衡 | 5 日 |
+| `L2CrdS510ImbN10` | `L2CRD_S510_IMB_N10` | 撤单节奏·5/10秒·买卖失衡·10日 | S510 | 买卖失衡 | 10 日 |
+| `L2CrdS510ImbN20` | `L2CRD_S510_IMB_N20` | 撤单节奏·5/10秒·买卖失衡·20日 | S510 | 买卖失衡 | 20 日 |
+| `L2CrdNm3xBuyN5` | `L2CRD_NM3X_BUY_N5` | 撤单节奏·非3非5秒·买单撤单笔数·5日 | NM3X | 买单撤单笔数 | 5 日 |
+| `L2CrdNm3xBuyN10` | `L2CRD_NM3X_BUY_N10` | 撤单节奏·非3非5秒·买单撤单笔数·10日 | NM3X | 买单撤单笔数 | 10 日 |
+| `L2CrdNm3xBuyN20` | `L2CRD_NM3X_BUY_N20` | 撤单节奏·非3非5秒·买单撤单笔数·20日 | NM3X | 买单撤单笔数 | 20 日 |
+| `L2CrdNm3xSellN5` | `L2CRD_NM3X_SELL_N5` | 撤单节奏·非3非5秒·卖单撤单笔数·5日 | NM3X | 卖单撤单笔数 | 5 日 |
+| `L2CrdNm3xSellN10` | `L2CRD_NM3X_SELL_N10` | 撤单节奏·非3非5秒·卖单撤单笔数·10日 | NM3X | 卖单撤单笔数 | 10 日 |
+| `L2CrdNm3xSellN20` | `L2CRD_NM3X_SELL_N20` | 撤单节奏·非3非5秒·卖单撤单笔数·20日 | NM3X | 卖单撤单笔数 | 20 日 |
+| `L2CrdNm3xNetN5` | `L2CRD_NM3X_NET_N5` | 撤单节奏·非3非5秒·净买单·5日 | NM3X | 净买单 | 5 日 |
+| `L2CrdNm3xNetN10` | `L2CRD_NM3X_NET_N10` | 撤单节奏·非3非5秒·净买单·10日 | NM3X | 净买单 | 10 日 |
+| `L2CrdNm3xNetN20` | `L2CRD_NM3X_NET_N20` | 撤单节奏·非3非5秒·净买单·20日 | NM3X | 净买单 | 20 日 |
+| `L2CrdNm3xImbN5` | `L2CRD_NM3X_IMB_N5` | 撤单节奏·非3非5秒·买卖失衡·5日 | NM3X | 买卖失衡 | 5 日 |
+| `L2CrdNm3xImbN10` | `L2CRD_NM3X_IMB_N10` | 撤单节奏·非3非5秒·买卖失衡·10日 | NM3X | 买卖失衡 | 10 日 |
+| `L2CrdNm3xImbN20` | `L2CRD_NM3X_IMB_N20` | 撤单节奏·非3非5秒·买卖失衡·20日 | NM3X | 买卖失衡 | 20 日 |
+| `L2CrdAllintBuyN5` | `L2CRD_ALLINT_BUY_N5` | 撤单节奏·10秒内整数秒·买单撤单笔数·5日 | ALLINT | 买单撤单笔数 | 5 日 |
+| `L2CrdAllintBuyN10` | `L2CRD_ALLINT_BUY_N10` | 撤单节奏·10秒内整数秒·买单撤单笔数·10日 | ALLINT | 买单撤单笔数 | 10 日 |
+| `L2CrdAllintBuyN20` | `L2CRD_ALLINT_BUY_N20` | 撤单节奏·10秒内整数秒·买单撤单笔数·20日 | ALLINT | 买单撤单笔数 | 20 日 |
+| `L2CrdAllintSellN5` | `L2CRD_ALLINT_SELL_N5` | 撤单节奏·10秒内整数秒·卖单撤单笔数·5日 | ALLINT | 卖单撤单笔数 | 5 日 |
+| `L2CrdAllintSellN10` | `L2CRD_ALLINT_SELL_N10` | 撤单节奏·10秒内整数秒·卖单撤单笔数·10日 | ALLINT | 卖单撤单笔数 | 10 日 |
+| `L2CrdAllintSellN20` | `L2CRD_ALLINT_SELL_N20` | 撤单节奏·10秒内整数秒·卖单撤单笔数·20日 | ALLINT | 卖单撤单笔数 | 20 日 |
+| `L2CrdAllintNetN5` | `L2CRD_ALLINT_NET_N5` | 撤单节奏·10秒内整数秒·净买单·5日 | ALLINT | 净买单 | 5 日 |
+| `L2CrdAllintNetN10` | `L2CRD_ALLINT_NET_N10` | 撤单节奏·10秒内整数秒·净买单·10日 | ALLINT | 净买单 | 10 日 |
+| `L2CrdAllintNetN20` | `L2CRD_ALLINT_NET_N20` | 撤单节奏·10秒内整数秒·净买单·20日 | ALLINT | 净买单 | 20 日 |
+| `L2CrdAllintImbN5` | `L2CRD_ALLINT_IMB_N5` | 撤单节奏·10秒内整数秒·买卖失衡·5日 | ALLINT | 买卖失衡 | 5 日 |
+| `L2CrdAllintImbN10` | `L2CRD_ALLINT_IMB_N10` | 撤单节奏·10秒内整数秒·买卖失衡·10日 | ALLINT | 买卖失衡 | 10 日 |
+| `L2CrdAllintImbN20` | `L2CRD_ALLINT_IMB_N20` | 撤单节奏·10秒内整数秒·买卖失衡·20日 | ALLINT | 买卖失衡 | 20 日 |
+| `L2CrdNonintBuyN5` | `L2CRD_NONINT_BUY_N5` | 撤单节奏·10秒内非整数秒·买单撤单笔数·5日 | NONINT | 买单撤单笔数 | 5 日 |
+| `L2CrdNonintBuyN10` | `L2CRD_NONINT_BUY_N10` | 撤单节奏·10秒内非整数秒·买单撤单笔数·10日 | NONINT | 买单撤单笔数 | 10 日 |
+| `L2CrdNonintBuyN20` | `L2CRD_NONINT_BUY_N20` | 撤单节奏·10秒内非整数秒·买单撤单笔数·20日 | NONINT | 买单撤单笔数 | 20 日 |
+| `L2CrdNonintSellN5` | `L2CRD_NONINT_SELL_N5` | 撤单节奏·10秒内非整数秒·卖单撤单笔数·5日 | NONINT | 卖单撤单笔数 | 5 日 |
+| `L2CrdNonintSellN10` | `L2CRD_NONINT_SELL_N10` | 撤单节奏·10秒内非整数秒·卖单撤单笔数·10日 | NONINT | 卖单撤单笔数 | 10 日 |
+| `L2CrdNonintSellN20` | `L2CRD_NONINT_SELL_N20` | 撤单节奏·10秒内非整数秒·卖单撤单笔数·20日 | NONINT | 卖单撤单笔数 | 20 日 |
+| `L2CrdNonintNetN5` | `L2CRD_NONINT_NET_N5` | 撤单节奏·10秒内非整数秒·净买单·5日 | NONINT | 净买单 | 5 日 |
+| `L2CrdNonintNetN10` | `L2CRD_NONINT_NET_N10` | 撤单节奏·10秒内非整数秒·净买单·10日 | NONINT | 净买单 | 10 日 |
+| `L2CrdNonintNetN20` | `L2CRD_NONINT_NET_N20` | 撤单节奏·10秒内非整数秒·净买单·20日 | NONINT | 净买单 | 20 日 |
+| `L2CrdNonintImbN5` | `L2CRD_NONINT_IMB_N5` | 撤单节奏·10秒内非整数秒·买卖失衡·5日 | NONINT | 买卖失衡 | 5 日 |
+| `L2CrdNonintImbN10` | `L2CRD_NONINT_IMB_N10` | 撤单节奏·10秒内非整数秒·买卖失衡·10日 | NONINT | 买卖失衡 | 10 日 |
+| `L2CrdNonintImbN20` | `L2CRD_NONINT_IMB_N20` | 撤单节奏·10秒内非整数秒·买卖失衡·20日 | NONINT | 买卖失衡 | 20 日 |
 
 ---
 
@@ -371,6 +474,8 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | **过优 · 单调性** | 10 组年化收益完全单调 (Spearman ρ = 1.0) | 同上 —— 真实微观因子极少完全单调 |
 | 失效 | 不设下限 (用户裁定) | — |
 
+**审计记录 (2026-09-11)**: 六域 (r2–r7) 共命中 21 处 —— 周度笔数因子多空年化 >40% 15 处 (沪深300 6 / 中证500 9)、中证1000 月度占比因子 IC >0.06 5 处、沪深300 月度 1 处。① `calc()` 静态扫描 (CP0) 无 shift(−k)/bfill; ③ 上游 `cancel_time_ms > order_time_ms` 数据层已验 0 反例; ② T+2 建仓对照: 中证1000/月度 (r8 vs r7) 5 个命中因子 IC 0.061–0.072 → 0.059–0.070 (保留 98%, 30 因子中位 0.98), IC 胜率 74–77% 不变, 多空年化降 3–5 pp → **无当日泄漏, 信号慢衰减, 高 IC 为域效应**; 沪深300/周度对照 (r9 vs r2): 6 个多空 >40% 的笔数因子 T+2 后多空 42–55% (T+1 45–61%), IC 0.005–0.017 基本不变 (30 因子保留率中位 1.04), 相对年化 +15.4% → +15.3% → **同样无当日泄漏**; 该组的高多空是沪深300 内大盘成长暴露 (§7.2.2 Barra 市值 t 12–16), 属风格收益, 不构成 alpha 证据。**结论: 21 处过优命中全部通过泄漏审计, 过优线不再阻塞后续流程, 但笔数路在 standard 入库前须给出中性化后的证据。**
+
 ### 8.2 中间验证锚点
 
 自研因子无原文锚点。以下为**数据层已验证的事实**, 作为实现正确性的交叉验证:
@@ -391,6 +496,20 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 **本因子同族风险**: 撤单笔数本质是**活跃度驱动**的, 极可能与市值/流动性高度相关。用户指定的三个回测域 (沪深300 / 中证500 / 中证1000) 正好构成大→中→小的域梯度, 自带这道检验。
 
 **判读规则**: 若「宽域 IC 显著 但 hs300 域内 IC ≈ 0 且多头超额为负」, 则判定为活跃度代理而非独立 alpha, 应转向占比路 (RATIO) 或考虑对市值中性化, 而**不是**接受宽域结果。
+
+---
+
+### 8.4 六域结果的用户判读 (2026-09-11, 驱动第二版网格)
+
+| # | 判读 | 对设计的影响 |
+|---|---|---|
+| 1 | 笔数因子更纯粹; 占比因子引入了不稳定的分母, 分层较差 | 方向网格只做笔数 |
+| 2 | 核心是区分 3 秒、5 秒、非 3 秒三类整数秒 | 撤单维度改为 M3 / S510 / NM3X (+ ALLINT / NONINT 两个对照) |
+| 3 | 3 秒因子背后是机构行为, 结果显示机构的短期定价能力实际很差 (笔数版六域 IC ≤ 0.011, 中小盘转负) | 3 秒维度保留, 但预期为弱/负向; 方向拆分看机构买/卖侧是否不对称 |
+| 4 | 5 秒因子 (5+10 秒) 普遍偏强, 其行为值得思考 | 单独成 S510 维度 |
+| 5 | 网格 = 池 [300,500,1000] × 撤单维度 5 × 方向 4 × 平滑 [5,10,20] × 调仓 [周末,月末] | §6.3 + §7.2 (评价域不变) |
+
+> agent 备注: 六域矩阵显示占比路在中证500/1000 的 RankIC (0.03–0.07) 高于笔数路且市值中性, 与判读 1 并不矛盾 —— 用户看重分层 (多头组) 的纯净与稳定, 占比路的分层确实差 (单调 ρ 低、G10 不突出)。此判读已记录, 供 align/standard 阶段复核。
 
 ---
 
@@ -428,3 +547,6 @@ $$\text{score}_{i,t} = \frac{\text{sm}_{i,t} - \mu_{g(i),t}}{\sigma_{g(i),t}}$$
 | 2026-09-10 | 0.1.0 初版: 30 因子网格 (§6), 周/月双口径 (§7.2) |
 | 2026-09-11 | SPEC.7 新增 `barra_fields` (十维 CNE5 风格) + §7.2.2 风格归因声明; 因子定义不变, factor.py version 保持 0.1.0 |
 | 2026-09-11 | SPEC.7 新增 `engine=lightbacktest` / `constraints=optimistic` + §7.2.3 引擎切换记录 (r1 RQAlpha 保留作参照, r2+ 用 lightbacktest); 因子定义不变 |
+| 2026-09-11 | 追加方向拆分: §3 `dir_kind`/`min_dir_cancels`, §4.6 定义, §5.1 20 个买/卖 matrix, §6.3 60 个 `L2CRD_*` 因子 (净方向/买卖失衡/买撤/卖撤 × 5 窗 × N); 原 30 因子与主因子不变, version 保持 0.1.0 |
+| 2026-09-11 | 20 个方向 matrix 建成并逐值验证; §8.1 追加过优命中 21 处的泄漏审计记录 (中证1000/月度 T+2 对照通过) |
+| 2026-09-11 | 方向网格第二版 (用户判读驱动): §3 dir_dims/smooth_n_dir, §4.6 重写 (M3/S510/NM3X/ALLINT/NONINT × BUY/SELL/NET/IMB × N=5/10/20), §5.1 +le10s 两 matrix, §6.3 60 因子重排, §8.4 用户判读; 第一版方向网格未跑出结果即废弃 |

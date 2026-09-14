@@ -273,8 +273,19 @@ RiceQuant 交易日历 matrix, 不再从依赖矩阵交集推断交易日:
 |---|---|
 | `cn` | `ricequant_cn_all_market_trading_calendar_1d_is_open` |
 | `hk` | `ricequant_hk_all_market_trading_calendar_1d_is_open` |
+| `us` (2026-09-11) | `gild_us_all_market_trading_calendar_1d_is_open` (gild 美股行情日轴投影, 1990 起; 类 `matrix/gild/us_trading_calendar.py`) |
 
-地区由依赖/价格 matrix 名中的 `cn` / `hk` 自动识别。非日频字段的 `ffill`、
+地区由依赖/价格 matrix 名中的 `_cn_` / `_hk_` / `_us_` 段或 `BaseFactor.market` 前缀
+(`CN_STOCK` / `US_STOCK` ...) 自动识别, 未识别回退 `cn`; 同一次运行混用多地区会报错。
+> ★ 2026-09-11 前 `us` 未登记, 美股因子被回退到 CN 日历: 每年丢约 16 个美股交易日
+> (春节周 / 清明 / 五一 / 端午 / 中秋 / 国庆周) 并插入约 8 个空行 (美股假日), 274 日窗口只含
+> 约 255 个真实交易日, 跨春节的日收益被并成多日收益, 月末信号日也按 CN 月末取。新增地区只需
+> 登记同构日历 matrix, 不改执行器逻辑。**同一地区推断也决定 `Universe.all_market` 的全市场成员 matrix**
+> (`ALL_MARKET_MEMBERSHIP_MATRIX_BY_REGION`: cn → 米筐 all_market_member, us → `gild_us_eq_stock_1d_is_active`);
+> 2026-09-11 前美股因子传 `all_market` 会被 A 股成员表 reindex 成全 False, score 被 `frame.where(membership)` 整体抹成 NaN。
+> `run_score_backtest` 的分组成员计划符号策略同样按地区取 (`quant_core.lightbacktest.schedule.SYMBOL_POLICY_BY_REGION`:
+> us → 恒等策略; cn/hk → 引擎默认 A 股规则不变); 此前美股 score 列被 A 股后缀规则全部判无效, 两个引擎都跑出"IC 正常但全部分组净值恒 1.0"。
+> 非日频字段的 `ffill`、
 `sparse_ffill`、`calendar_fill`、回测调仓与持有期窗口都沿该地区标准交易日历对齐。
 `month_end` / `week_end` 会先在完整交易日历上求官方月末 / ISO 周末，
 再与 score 日期精确相交；如 score 截止在月中或周中，不会回退到该期最后一个可见日。
