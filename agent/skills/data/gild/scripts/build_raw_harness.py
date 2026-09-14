@@ -208,6 +208,9 @@ def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]
            + "".join(f" · [[raw/gild/{p}/README|{p}]]" for p in peers))
 
     body = [title, "", nav, ""]
+    warn = ((prov or {}).get("table_warnings") or {}).get(table)
+    if warn:
+        body += ["> " + warn, ""]
     if dct and dct["desc"]:
         body += [dct["desc"], ""]
 
@@ -298,7 +301,7 @@ def main() -> int:
 
     if not a.dry_run:
         _write_index(root, infos, dct, tables, prov)
-        _write_field_index(root, infos, dct, tables)
+        _write_field_index(root, infos, dct, tables, prov)
         print(f"  ✓ README.md + FIELD_INDEX.md")
     return 0
 
@@ -332,9 +335,10 @@ def _write_index(root, infos, dct, tables, prov=None):
     for n in prov.get("notes") or []:
         L += [f"- {n}"]
     if prov.get("table_overrides"):
-        L += ["", "| 表 | 该表实际导出批次 |", "|---|---|"]
+        warns = prov.get("table_warnings") or {}
+        L += ["", "| 表 | 该表实际导出批次 | 能不能用 |", "|---|---|---|"]
         for t, v in sorted(prov["table_overrides"].items()):
-            L.append(f"| [[raw/gild/{t}/README\\|{t}]] | {v} |")
+            L.append(f"| [[raw/gild/{t}/README\\|{t}]] | {v} | {warns.get(t, '—')} |")
     L += ["",
          "## 表索引", ""]
     for dom in sorted(by_dom):
@@ -348,7 +352,7 @@ def _write_index(root, infos, dct, tables, prov=None):
     (root / "README.md").write_text("\n".join(L), encoding="utf-8")
 
 
-def _write_field_index(root, infos, dct, tables):
+def _write_field_index(root, infos, dct, tables, prov=None):
     L = ["# gild 字段索引", "",
          "> 导航: [[raw/gild/README|← 聚源]]", "",
          "**判断「聚源有没有 X 字段」必须 grep 本文件** —— 不允许只读单表 README 外推",
@@ -358,6 +362,9 @@ def _write_field_index(root, infos, dct, tables):
             continue
         i, d = infos[t], dct.get(t.upper())
         L += [f"## [[raw/gild/{t}/README|{t}]]" + (f" — {d['cn']}" if d else ""), ""]
+        w = ((prov or {}).get("table_warnings") or {}).get(t)
+        if w and w.startswith(("★", "⚠")):
+            L += ["> " + w, ""]
         if d:
             dmap = {c["name"].upper(): c["cn"] for c in d["cols"]}
             L.append(" · ".join(f"`{c}`({dmap.get(c.upper()) or '?'})" for c in i["cols"]))
