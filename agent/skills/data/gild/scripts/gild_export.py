@@ -414,12 +414,19 @@ def _rename(df: pd.DataFrame, table: str) -> pd.DataFrame:
     return df.rename(columns=ren) if ren else df
 
 
+#: 写 parquet 的临时后缀。先写 `<名>.__writing__` 再原子改名 ——
+#: 按年分片的 --resume 是靠"这一年的文件在不在"判断的, 写到一半被杀留下的半截文件
+#: 会被当成"已导完"直接跳过, 那一年就静默少了数据。_save_scan_split 早就这么做了,
+#: 按年分片这条路径一直没有。
+_WRITING = ".__writing__"
+
 def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
     """流式读取 + 流式写入 parquet，内存占用 ≈ 1 chunk。"""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(out_path.name + _WRITING)
     writer = None
     schema = None
     total_rows = 0
@@ -427,7 +434,13 @@ def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
         for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
             if _STOP.is_set():
                 raise KeyboardInterrupt("用户中断")
-            chunk = _rename(chunk, dataset["_table"])
+            # ★ 按年分片路径也要按库类型校正 —— 这段原先只做在 _save_scan_split 里,
+            #   而默认模式是按年分片: 某一年首个 chunk 该列全 NULL 就被推成 null 类型
+            #   提升为 float64, 后续 chunk 出现真实日期时 cast 报
+            #   "Unsupported cast from timestamp[us] to double"。
+            #   C_EX_Stock / C_EX_TargetPrice 2026-09-10 整表导不出来就是这个。
+            chunk = _coerce_by_db_types(_rename(chunk, dataset["_table"]),
+                                        _dbtypes_cached(engine, dataset["_table"]))
             table = pa.Table.from_pandas(chunk, preserve_index=False)
             if schema is None:
                 # 首个 chunk: 将 null 类型列提升为 float64，固定 schema
@@ -439,16 +452,23 @@ def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
                         fields.append(field)
                 schema = pa.schema(fields, metadata=table.schema.metadata)
                 table = table.cast(schema)
-                writer = pq.ParquetWriter(str(out_path), schema, compression="zstd")
+                writer = pq.ParquetWriter(str(tmp_path), schema, compression="zstd")
             else:
                 # 后续 chunk: cast 到固定 schema（处理 null↔double 漂移）
                 table = table.cast(schema)
             writer.write_table(table)
             total_rows += len(chunk)
             print(f".", end="", flush=True)
+    except BaseException:
+        if writer is not None:
+            writer.close()
+            writer = None
+        tmp_path.unlink(missing_ok=True)
+        raise
     finally:
         if writer is not None:
             writer.close()
+    tmp_path.replace(out_path)
     return total_rows
 
 
@@ -502,6 +522,26 @@ def _coerce_by_db_types(df, dbtypes: dict):
             df[c] = df[c].astype("string")
     return df
 
+
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
+
+
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
 
 def _save_scan_split(engine, table, ycol, staging, chunksize):
     """**一次全表扫描**, 边读边按年份把行分流到各自的 parquet —— 分年导出的替代。
@@ -917,7 +957,17 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
                 starts[futs[f]] = f.result()
         bad = [t for t, y in starts.items() if y is None]
         if bad:
-            print(f"  ✗ {len(bad)} 张表探测失败, 跳过: {bad[:6]}")
+            # 只 print 一行是不够的: 探测失败等于整张表不导, 而屏幕会被后面几千行
+            # 分片日志冲走, 最后 manifest 里少了表也没人知道。记进 _FAILURES,
+            # 让它出现在 _failures/SUMMARY.md 和收尾的失败汇总里。
+            print(f"  ✗ {len(bad)} 张表探测起点失败, 整表跳过: {bad}")
+            for t in bad:
+                capture_failure(
+                    engine, f"{t}[probe]",
+                    f"SELECT MIN({TABLES[t].get('year_col')}) FROM {T(t)}",
+                    RuntimeError("探测数据起点失败 (表不存在/无权限/日期列名不对), "
+                                 "不猜起点以免静默截断 —— 本表整张未导出"),
+                    staging)
 
     for table in targets:
         spec = TABLES[table]

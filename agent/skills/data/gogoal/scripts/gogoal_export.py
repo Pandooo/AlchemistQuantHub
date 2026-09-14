@@ -1087,6 +1087,26 @@ def _coerce_by_db_types(df, dbtypes: dict):
     return df
 
 
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
+
+
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
+
 def _save_scan_split(engine, key, cfg, staging, chunksize=200_000):
     """**一次全表扫描**, 边读边按年份分流写各自的 parquet。
 
@@ -1218,7 +1238,10 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
             print(f"  ✗ {year}: {e}")
             continue
 
-        df = _postprocess(df, cfg)
+        # ★ 按库类型校正全 NULL 列 (原先只做在 _save_scan_split 里, 而默认是按年分片):
+        #   某一年该列恰好全空, pyarrow 会写成 null 类型列, 与其它年份的真实类型不一致,
+        #   消费端按目录整读就炸。
+        df = _coerce_by_db_types(_postprocess(df, cfg), _dbtypes_cached(engine, table))
         if df.empty:
             continue
 
@@ -1247,7 +1270,7 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
         return
 
     df = pd.read_sql(text(sql), engine)
-    df = _postprocess(df, cfg)
+    df = _coerce_by_db_types(_postprocess(df, cfg), _dbtypes_cached(engine, table))
     out_path = staging / "all.parquet"
     df.to_parquet(out_path, compression="zstd", index=False)
     print(f"  ✓ all.parquet: {len(df)} rows ({_sizeof_fmt(out_path.stat().st_size)})")
@@ -1531,8 +1554,15 @@ def main():
             if cfg["type"] == "by_year" and not args.dry_run:
                 _ys = _probe_min_year(engine, cfg["table"], cfg["date_col"])
                 if _ys is None:
+                    # 记进 _FAILURES —— 只 print 的话, 屏幕被后续日志冲走后
+                    # manifest 里少了这个数据集不会有任何人发现
                     print("  ✗ 跳过: 无法从库中探测数据起点 (表不存在/无权限)。"
                           "不猜起点以免静默截断")
+                    capture_failure(
+                        engine, f"{key}[probe]",
+                        f"SELECT MIN({cfg['date_col']}) FROM {cfg['table']}",
+                        RuntimeError("探测数据起点失败 —— 本数据集整个未导出"),
+                        STAGING_DIR)
                     continue
                 ds_years = list(range(_ys, year_end + 1))
             else:

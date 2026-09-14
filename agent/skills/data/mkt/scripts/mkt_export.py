@@ -474,19 +474,33 @@ def _verify_year_coverage(parquet_path: Path, year: int, min_days: int, min_span
 
 
 def _save_parquet_chunked(engine, sql, params, out_path, chunksize, dataset_key):
-    """流式读取+流式写入 parquet, 内存占用 ≈ 1 chunk。"""
+    """流式读取+流式写入 parquet, 内存占用 ≈ 1 chunk。
+
+    ★ 按库类型校正全 NULL 列 (原先只做在 _save_scan_split 里, 而默认模式是按年分片):
+    某个 chunk 里该列恰好全空, pyarrow 会推成 null 类型, 与后续 chunk 的真实类型
+    不一致 —— writer 的 schema 是首个 chunk 定死的, 类型一漂 write_table 直接抛。
+    跨年也一样: 空年份写出 null 列, 消费端整目录读就炸。
+    """
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     writer = None
+    schema = None
     total_rows = 0
+    dbtypes = _dbtypes_cached(engine, _table_of_key(dataset_key))
     try:
         for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
-            chunk = _post_process(chunk, dataset_key)
+            chunk = _coerce_by_db_types(_post_process(chunk, dataset_key), dbtypes)
             table = pa.Table.from_pandas(chunk, preserve_index=False)
-            if writer is None:
-                writer = pq.ParquetWriter(str(out_path), table.schema, compression="zstd")
+            if schema is None:
+                fields = [pa.field(f.name, pa.float64(), nullable=True)
+                          if pa.types.is_null(f.type) else f for f in table.schema]
+                schema = pa.schema(fields, metadata=table.schema.metadata)
+                table = table.cast(schema)
+                writer = pq.ParquetWriter(str(out_path), schema, compression="zstd")
+            else:
+                table = table.cast(schema)
             writer.write_table(table)
             total_rows += len(chunk)
             print(".", end="", flush=True)
@@ -621,10 +635,14 @@ def _probe_min_year(engine, sql_template):
 
     ★ 本脚本没有 year_start 配置项 (2026-09-06 用户裁定): 人工设定的起点等于范围截断,
       会静默丢历史。MKT 日期列多为 VARCHAR 'YYYY-MM-DD'/'YYYYMMDD', 取 MIN 后截前 4 位。
-      探测失败返回 None, 调用方跳过该数据集并报错, 绝不回退到默认年份。
+      探测失败返回 None, 调用方**报错中止该数据集**, 绝不回退到默认年份。
+
+    ★ 绑定名不能写死: 2026-09-10 (fe4768d8) 把条件改成 sargable 半开区间后,
+      绑定名从 :year_start 变成了 :y0, 这里的正则没跟着改 —— edbdata / rsk / dret
+      三个按年数据集从此探测必然返回 None, 被静默跳过。
     """
     m = (re.search(r"SUBSTR\(\s*([\w.]+)\s*,\s*1\s*,\s*[46]\s*\)", sql_template, re.I)
-         or re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:year_start", sql_template, re.I))
+         or re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:\w+", sql_template, re.I))
     if not m:
         return None
     expr = m.group(1)
@@ -862,6 +880,31 @@ def _coerce_by_db_types(df, dbtypes: dict):
     return df
 
 
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
+
+
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
+
+
+def _table_of_key(key: str) -> str:
+    d = DATASETS.get(key) or {}
+    return (d.get("source_table") or d.get("table") or "").strip()
+
 def _save_scan_split(engine, key, dataset, staging, chunksize):
     """**一次全表扫描**, 边读边按 V_DATE 的年份把行分流到各自的 parquet。
 
@@ -1003,9 +1046,11 @@ def export_by_year(engine, key, dataset, staging, year_end,
     # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
     year_start = _probe_min_year(engine, sql_template)
     if year_start is None:
-        print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/SQL 解析不出日期列/无权限)。"
-              f"不猜起点以免静默截断")
-        return [], []
+        # 抛错而不是 return [], []: 空返回既不记失败也不影响退出码, 整个数据集
+        # 就这么无声消失了 (wind 2026-09-11 那轮 21 个数据集即此)。
+        raise RuntimeError(
+            "无法从库中探测数据起点 (SQL 里找不到 SUBSTR(列,1,4|6) 或 "
+            "`<列> >= :<绑定名>` 形态, 或表不存在/无权限)。不猜起点以免静默截断")
     print(f"  年份范围: [{year_start}-{year_end}] (起点由库实测) 季度分块={quarterly} force_years={sorted(force_years) or '无'}")
     empty_streak = 0
     for year in range(year_start, year_end + 1):

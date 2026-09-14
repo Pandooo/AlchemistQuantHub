@@ -1062,15 +1062,27 @@ def _expand_dataset_tokens(tokens: list[str] | None, *, default_all: bool = Fals
 # =============================================================================
 # 导出引擎
 # =============================================================================
+#: 写 parquet 的临时后缀。先写 `<名>.__writing__` 再原子改名 ——
+#: 按年分片的 --resume 是靠"这一年的文件在不在"判断的, 写到一半被杀留下的半截文件
+#: 会被当成"已导完"直接跳过, 那一年就静默少了数据。_save_scan_split 早就这么做了,
+#: 按年分片这条路径一直没有。
+_WRITING = ".__writing__"
+
 def _save_parquet(df: pd.DataFrame, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + _WRITING)
     try:
-        df.to_parquet(path, engine="pyarrow", compression="zstd", index=False)
-    except Exception:
         try:
-            df.to_parquet(path, engine="pyarrow", compression="gzip", index=False)
+            df.to_parquet(tmp, engine="pyarrow", compression="zstd", index=False)
         except Exception:
-            df.to_parquet(path, compression="snappy", index=False)
+            try:
+                df.to_parquet(tmp, engine="pyarrow", compression="gzip", index=False)
+            except Exception:
+                df.to_parquet(tmp, compression="snappy", index=False)
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _post_process(df: pd.DataFrame, preserve_cols: set[str] | None = None) -> pd.DataFrame:
@@ -1471,16 +1483,40 @@ SCAN_ONLY_TABLES = {
 }
 
 
+def _table_of(dataset: dict) -> str:
+    """数据集对应的 wind 原表名。配置里没写就从 SQL 的 FROM 子句里取。"""
+    table = (dataset.get("table") or "").strip()
+    if not table and dataset.get("sql_fn"):
+        m = re.search(r"(?i)\bFROM\s+([A-Za-z_]\w*)", dataset["sql_fn"]())
+        table = m.group(1) if m else ""
+    return table
+
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
+
+
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
+
+
 def _use_scan(dataset: dict, force_scan: bool) -> bool:
     """这张表该用一次扫描还是按年分片。--scan 是全局强制开关, 优先级最高。"""
     if force_scan:
         return True
-    table = (dataset.get("table") or "").strip()
-    if not table and dataset.get("sql_fn"):
-        import re as _re
-        m = _re.search(r"(?i)\bFROM\s+([A-Za-z_]\w*)", dataset["sql_fn"]())
-        table = m.group(1) if m else ""
-    return table in SCAN_ONLY_TABLES
+    return _table_of(dataset) in SCAN_ONLY_TABLES
 
 
 def _save_scan_split(engine, key, dataset, staging, chunksize):
@@ -1573,26 +1609,49 @@ def _base_table_of(dataset) -> str:
     return mm.group(1)
 
 
-def _save_parquet_chunked(engine, sql, params, out_path, chunksize, preserve_cols=None):
-    """流式读取 + 流式写入 parquet，内存占用 ≈ 1 chunk。"""
+def _save_parquet_chunked(engine, sql, params, out_path, chunksize, preserve_cols=None,
+                          src_table=None):
+    """流式读取 + 流式写入 parquet，内存占用 ≈ 1 chunk。
+
+    ★ 按库类型校正全 NULL 列 (原先只做在 _save_scan_split 里, 而默认模式是按年分片):
+    某个 chunk 里该列恰好全空, pyarrow 会推成 null 类型, 与后续 chunk 的真实类型
+    不一致 —— 这里 writer 的 schema 是首个 chunk 定死的, 类型一漂 write_table 直接抛。
+    跨年也一样: 空年份写出 null 列, 消费端整目录读就炸。
+    """
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(out_path.name + _WRITING)
     writer = None
+    schema = None
     total_rows = 0
+    dbtypes = _dbtypes_cached(engine, src_table) if src_table else {}
     try:
         for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
-            chunk = _post_process(chunk, preserve_cols)
+            chunk = _coerce_by_db_types(_post_process(chunk, preserve_cols), dbtypes)
             table = pa.Table.from_pandas(chunk, preserve_index=False)
-            if writer is None:
-                writer = pq.ParquetWriter(str(out_path), table.schema, compression="zstd")
+            if schema is None:
+                fields = [pa.field(f.name, pa.float64(), nullable=True)
+                          if pa.types.is_null(f.type) else f for f in table.schema]
+                schema = pa.schema(fields, metadata=table.schema.metadata)
+                table = table.cast(schema)
+                writer = pq.ParquetWriter(str(tmp_path), schema, compression="zstd")
+            else:
+                table = table.cast(schema)
             writer.write_table(table)
             total_rows += len(chunk)
             print(".", end="", flush=True)
+    except BaseException:
+        if writer is not None:
+            writer.close()
+            writer = None
+        tmp_path.unlink(missing_ok=True)
+        raise
     finally:
         if writer is not None:
             writer.close()
+    tmp_path.replace(out_path)
     return total_rows
 
 
@@ -1715,10 +1774,15 @@ def _probe_min_year(engine, sql_template):
     """查主表日期列的真实起点 —— 起点不靠猜, 去库里问。
 
     ★ 本脚本没有 year_start 配置项 (2026-09-06 用户裁定): 人工设定的起点等于范围截断,
-      会静默丢历史。SQL 形态为 `WHERE <col> >= :year_start`, 从中反解列名与主表。
-      探测失败返回 None, 调用方跳过该数据集并报错, 绝不回退到默认年份。
+      会静默丢历史。从 SQL 的 `<col> >= :<绑定名>` 反解列名与主表。
+      探测失败返回 None, 调用方**报错中止该数据集**, 绝不回退到默认年份。
+
+    ★ 绑定名不能写死: 2026-09-10 (fe4768d8) 把条件改成 sargable 半开区间后,
+      year_substr 那一支的绑定名从 :year_start 变成了 :y0, 而这里的正则没跟着改 ——
+      14 个数据集的探测从此必然返回 None, 连同 export_by_year 的静默 return [],
+      导致 2026-09-11 那轮 wind 导出整整 21 个数据集无声消失。
     """
-    m = re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:year_start", sql_template, re.I)
+    m = re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:\w+", sql_template, re.I)
     if not m:
         return None
     expr = m.group(1)
@@ -1741,7 +1805,7 @@ def _probe_min_year(engine, sql_template):
     return int(m2.group(1)) if m2 else getattr(v, "year", None)
 
 
-def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
+def export_by_year(engine, name, dataset, staging, year_end, dry_run=False, resume=False):
     sql_template = dataset["sql_fn"]()
     chunksize = dataset.get("chunksize")
     preserve_cols = dataset.get("preserve_cols")
@@ -1753,19 +1817,36 @@ def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
             print(f"  (流式模式, chunksize={chunksize})")
         return [(dataset["path"].format(year="YYYY") + ".parquet", 0)]
 
-    # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
+    # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值。
+    #   探测不出来必须**抛错**而不是 return [] —— 调用方 _one 只看返回值真假,
+    #   空列表既不记 _FAILURES 也不进 failed 列表, 整个数据集就这么无声消失了。
     year_start = _probe_min_year(engine, sql_template)
     if year_start is None:
-        print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/SQL 解析不出日期列/无权限)。"
-              f"不猜起点以免静默截断")
-        return []
+        raise RuntimeError(
+            "无法从库中探测数据起点 (SQL 里找不到 `<列> >= :<绑定名>` 形态, "
+            "或表不存在/无权限)。不猜起点以免静默截断")
     print(f"  年份范围: [{year_start}-{year_end}]  (起点由库实测)")
     empty_streak = 0
+    year_errors: list[str] = []
     for year in range(year_start, year_end + 1):
         rel_path = dataset["path"].format(year=year) + ".parquet"
         out_path = staging / rel_path
 
         params = _make_params(dataset, year)
+
+        # --resume: 这一年已经有成品就不重查。写入是原子的 (先 .__writing__ 再改名),
+        # 所以"文件在"等于"这一年导完了", 不会踩到半截文件。
+        if resume and out_path.exists():
+            try:
+                import pyarrow.parquet as _pq
+                n = _pq.ParquetFile(out_path).metadata.num_rows
+                print(f"  [{year}] 已有 {n:,} 行, 跳过")
+                results.append((rel_path, n))
+                empty_streak = 0
+                continue
+            except Exception:
+                print(f"  [{year}] 已有文件读不出 (疑似损坏), 重导")
+                out_path.unlink(missing_ok=True)
 
         print(f"  [{year}] ", end="", flush=True)
         t0 = time.time()
@@ -1774,10 +1855,12 @@ def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
             # 大表流式读写：内存占用 ≈ chunksize 行
             try:
                 rows = _save_parquet_chunked(
-                    engine, sql_template, params, out_path, chunksize, preserve_cols
+                    engine, sql_template, params, out_path, chunksize, preserve_cols,
+                    src_table=_table_of(dataset),
                 )
             except Exception as e:
                 print(f"失败: {e}")
+                year_errors.append(f"{year}: {type(e).__name__}: {str(e)[:120]}")
                 continue
             if rows == 0:
                 print("无数据")
@@ -1795,6 +1878,7 @@ def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
             df = pd.read_sql(sql_template, engine, params=params)
         except Exception as e:
             print(f"失败: {e}")
+            year_errors.append(f"{year}: {type(e).__name__}: {str(e)[:120]}")
             continue
 
         if len(df) == 0:
@@ -1805,12 +1889,24 @@ def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
             continue
         empty_streak = 0
 
-        df = _post_process(df, preserve_cols)
+        # ★ 与流式分支同理: 某一年该列全空会写出 null 类型列, 跨年整目录读就炸
+        df = _coerce_by_db_types(_post_process(df, preserve_cols),
+                                 _dbtypes_cached(engine, _table_of(dataset)))
         rows = len(df)
         _save_parquet(df, out_path)
         size_mb = out_path.stat().st_size / 1024 / 1024
         print(f"{rows:,} 行, {size_mb:.1f} MB ({time.time()-t0:.1f}s)")
         results.append((rel_path, rows))
+
+    # 一片都没产出 = 这个数据集事实上没导出来, 必须让调用方知道
+    if not results:
+        detail = ("; ".join(year_errors[:5]) + (" …" if len(year_errors) > 5 else "")
+                  if year_errors else
+                  f"[{year_start}-{year_end}] 每一年都查到 0 行 (条件/绑定变量可疑)")
+        raise RuntimeError(f"{year_end - year_start + 1} 个年份全部未产出: {detail}")
+    if year_errors:
+        print(f"  ⚠ {name}: {len(year_errors)} 个年份失败, 已产出 {len(results)} 片 —— "
+              f"{'; '.join(year_errors[:3])}")
     return results
 
 
@@ -1993,8 +2089,18 @@ def main():
                 return r
             if ds["type"] == "by_year":
                 if args.dry_run or not _use_scan(ds, args.scan):
-                    return export_by_year(engine, key, ds, STAGING_DIR,
-                                          args.year_end, args.dry_run)
+                    r = export_by_year(engine, key, ds, STAGING_DIR,
+                                       args.year_end, args.dry_run, resume=args.resume)
+                    # 按年分片这条路径原先不写完成标记, 于是 --resume 的数据集级
+                    # 跳过对它完全无效, 每次续跑都要把所有年份重查一遍。
+                    if not args.dry_run:
+                        d = STAGING_DIR / ds["path"].split("/{year}")[0].replace("/all", "")
+                        d.mkdir(parents=True, exist_ok=True)
+                        (d / SCAN_DONE).write_text(
+                            json.dumps({"dataset": key, "mode": "by_year",
+                                        "files": len(r)}, ensure_ascii=False),
+                            encoding="utf-8")
+                    return r
                 got = _save_scan_split(engine, key, ds, STAGING_DIR,
                                        ds.get("chunksize") or 200000)
                 _log(f"  ✓ {key} [一次扫描] {sum(got.values()):,} 行 → "
