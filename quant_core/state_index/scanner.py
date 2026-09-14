@@ -1032,6 +1032,20 @@ def scan_raw() -> int:
                 except Exception:
                     logger.exception("scan raw %s failed", dataset_dir)
 
+        # 目录已不存在的 raw 实体要清掉 —— raw 源改结构/改名 (如 gild 从业务宽表
+        # 换成原表镜像) 后, 旧 dataset 目录整批消失。不清的话 query.list_entities()
+        # 会一直返回这些幽灵条目, 盘点数据可用性时当成"有", 实际路径早就没了。
+        pruned = 0
+        for ent in session.query(Entity).filter_by(entity_type="raw_dataset").all():
+            gone = ent.source_path and not (_PROJECT_ROOT / ent.source_path).exists()
+            # 之前扫进来的运维目录也一并退役, 否则改了跳过规则老条目仍留着
+            aux = ent.entity_code and ent.entity_code.rsplit("/", 1)[-1].startswith("_")
+            if gone or aux:
+                session.delete(ent)
+                pruned += 1
+        if pruned:
+            logger.info("raw_dataset 清理已消失的 %d 条", pruned)
+
         session.commit()
     except Exception:
         session.rollback()
