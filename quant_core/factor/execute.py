@@ -53,9 +53,23 @@ from quant_core.factor.base import (
 
 ALL_MARKET_LISTED_DATE_FIELD = "ricequant_cn_cs_basicinfo_listed_date"
 ALL_MARKET_MEMBERSHIP_FIELD = "ricequant_cn_eq_stock_universe_1d_all_market_member"
+# 2026-09-11: Universe.all_market 的"全市场成员" matrix 按地区登记 (地区推断与交易日历共用
+# _infer_trading_calendar_region)。此前只有 A 股成员表: 美股因子传 all_market 时会被 A 股成员表
+# reindex 成全 False, execute_factor 末尾 frame.where(membership) 把全部美股 score 抹成 NaN。
+ALL_MARKET_MEMBERSHIP_MATRIX_BY_REGION = {
+    "cn": ALL_MARKET_MEMBERSHIP_FIELD,
+    # 美股全市场成员 = chain 处于上市→退市缝合段内 (gild 身份层日度 0/1 掩码, 与价格轴同列)
+    "us": "gild_us_eq_stock_1d_is_active",
+}
+# 地区标准交易日历 matrix。地区由依赖 matrix 名的 `_<region>_` 段或 BaseFactor.market 前缀自动识别
+# (见 _infer_trading_calendar_region); 新增地区只需在此登记同构的 is_open 日历 matrix
+# (MultiIndex(ann=biz=交易日) × [region], 只列开市日)。
 TRADING_CALENDAR_MATRIX_BY_REGION = {
     "cn": "ricequant_cn_all_market_trading_calendar_1d_is_open",
     "hk": "ricequant_hk_all_market_trading_calendar_1d_is_open",
+    # 2026-09-11: 美股。此前 us 未登记 → 回退 CN 日历, 美股窗口每年丢 ~16 个交易日 (春节/国庆等 CN 休市)
+    # 并插入 ~8 个空行 (美股假日), 形成期/调仓日全部错位。日历由 gild 美股行情日轴投影 (matrix/gild/us_trading_calendar.py)。
+    "us": "gild_us_all_market_trading_calendar_1d_is_open",
 }
 
 
@@ -106,7 +120,8 @@ def _infer_trading_calendar_region(
     *,
     market: str | None = None,
 ) -> str:
-    """Infer cn/hk calendar region from matrix names, falling back to CN."""
+    """Infer the calendar region (any key of TRADING_CALENDAR_MATRIX_BY_REGION: cn/hk/us/...)
+    from matrix names and ``market``, falling back to CN."""
     regions: set[str] = set()
 
     def add_from_text(value: str | None) -> None:
@@ -130,7 +145,7 @@ def _infer_trading_calendar_region(
         raise ValueError(
             "检测到同一次 factor 运行混用了多个地区的 matrix 依赖 "
             f"({sorted(regions)}). 当前执行器要求单次运行使用单一标准交易日历; "
-            "请按 cn/hk 分开运行或显式拆分数据依赖。"
+            f"请按地区 ({'/'.join(sorted(TRADING_CALENDAR_MATRIX_BY_REGION))}) 分开运行或显式拆分数据依赖。"
         )
     return next(iter(regions)) if regions else "cn"
 
@@ -200,7 +215,7 @@ def _load_standard_trading_calendar(
     fallback_index: pd.Index | None = None,
     market: str | None = None,
 ) -> list[str]:
-    """Load the region standard trading calendar from hard-coded ricequant matrices."""
+    """Load the region standard trading calendar matrix (TRADING_CALENDAR_MATRIX_BY_REGION)."""
     region = _infer_trading_calendar_region(field_names, market=market)
     matrix_name = _trading_calendar_matrix_for_region(region)
     load_error: Exception | None = None
@@ -225,8 +240,8 @@ def _load_standard_trading_calendar(
 
     detail = f": {type(load_error).__name__}: {load_error}" if load_error else ""
     raise FileNotFoundError(
-        f"无法加载标准交易日历 matrix {matrix_name!r}{detail}. "
-        "请先构建 ricequant trading_calendar matrix。"
+        f"无法加载 {region!r} 地区标准交易日历 matrix {matrix_name!r}{detail}. "
+        f"请先构建: `python -m quant_core.matrix build {matrix_name}`。"
     )
 
 
@@ -650,6 +665,9 @@ def _execute_basefactor(
         full_data,
         exclude_fields=intraday_1min_fields,
     )
+    calendar_region = _infer_trading_calendar_region(
+        calendar_fields, market=getattr(factor_cls, "market", None),
+    )
     standard_calendar = _load_standard_trading_calendar(
         calendar_fields,
         loader=loader,
@@ -866,13 +884,13 @@ def _execute_basefactor(
     symbol_context = None
     if universe is not None:
         symbol_context = _build_universe_context(
-            factor_cls, universe, execution_dates, symbols, loader,
+            factor_cls, universe, execution_dates, symbols, loader, region=calendar_region,
         )
     universe_context = None
     if getattr(factor_cls, "inject_universe", False):
         if symbol_context is None:
             symbol_context = _build_universe_context(
-                factor_cls, universe, execution_dates, symbols, loader,
+                factor_cls, universe, execution_dates, symbols, loader, region=calendar_region,
             )
         universe_context = symbol_context
     rows: dict[str, pd.Series] = {}
@@ -1017,12 +1035,15 @@ def _build_universe_context(
     execution_dates: list[str],
     symbols: list[str],
     loader: Callable[[str], pd.DataFrame],
+    *,
+    region: str = "cn",
 ) -> pd.DataFrame:
     """Build an in-memory date × symbol membership panel for opt-in factors.
 
     The panel is a runtime context object, not a factor dependency. Standard
     index pools prefer per-universe membership matrices; interval views remain
-    as a fallback for custom or not-yet-built pools.
+    as a fallback for custom or not-yet-built pools. ``region`` (cn/hk/us, 与
+    标准交易日历同一推断) 决定 ``all_market`` 用哪张全市场成员 matrix。
     """
     if universe is None:
         raise ValueError(
@@ -1034,7 +1055,7 @@ def _build_universe_context(
     index = pd.Index(execution_dates, name="date")
     columns = pd.Index(symbols, name="symbol")
     if getattr(universe, "pool", None) == "all_market":
-        return _build_all_market_listed_context(loader, index, columns)
+        return _build_all_market_listed_context(loader, index, columns, region=region)
 
     try:
         members_by_date = universe.members_for_dates(execution_dates, strict=True)
@@ -1052,11 +1073,16 @@ def _build_all_market_listed_context(
     loader: Callable[[str], pd.DataFrame],
     index: pd.Index,
     columns: pd.Index,
+    *,
+    region: str = "cn",
 ) -> pd.DataFrame:
-    """用全 A membership matrix 或 listed_date 构造历史成分 mask."""
+    """用地区全市场 membership matrix (ALL_MARKET_MEMBERSHIP_MATRIX_BY_REGION) 或 A 股 listed_date 构造历史成分 mask."""
+    membership_field = ALL_MARKET_MEMBERSHIP_MATRIX_BY_REGION.get(str(region or "cn").lower(), ALL_MARKET_MEMBERSHIP_FIELD)
+    load_error: Exception | None = None
     try:
-        membership = loader(ALL_MARKET_MEMBERSHIP_FIELD).copy()
-    except Exception:  # noqa: BLE001
+        membership = loader(membership_field).copy()
+    except Exception as exc:  # noqa: BLE001
+        load_error = exc
         membership = None
     if membership is not None:
         if isinstance(membership.index, pd.MultiIndex) and membership.index.nlevels == 2:
@@ -1070,6 +1096,12 @@ def _build_all_market_listed_context(
             .astype(bool)
         )
 
+    if str(region or "cn").lower() != "cn":
+        # 非 A 股地区没有 listed_date 回退路径: 成员 matrix 缺失即显式报错, 不能静默退回 A 股成员表
+        raise ValueError(
+            f"Universe.all_market ({region}) 需要全市场成员 matrix {membership_field!r}: "
+            f"{type(load_error).__name__}: {load_error}. 请先构建该 matrix。"
+        )
     try:
         listed = loader(ALL_MARKET_LISTED_DATE_FIELD).copy()
     except Exception as exc:  # noqa: BLE001
