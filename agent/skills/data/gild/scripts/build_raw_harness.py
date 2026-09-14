@@ -35,12 +35,18 @@ ROOT = HERE.parents[4]
 DICT_DIR = HERE.parents[1] / "gild_db/references/_raw/dict/tables"
 
 #: 日期列优先级 —— 越靠前越可能是"可见日"(公告/交易), 靠后的是业务日(报告期)
-ANN_HINTS = ("INFOPUBLDATE", "PUBLDATE", "ANNDATE", "TRADINGDAY", "TRADEDATE",
+ANN_HINTS = ("INFOPUBLDATE", "INFOPUBDATE", "PUBLDATE", "PUBDATE", "ANNDATE",
+             "TRADINGDAY", "TRADINGDATE", "TRADEDATE",
              "ACTPUBLTIME", "DECLAREDATE", "LISTEDDATE", "INDATE")
-BIZ_HINTS = ("ENDDATE", "REPORTPERIOD", "REPORTDATE", "TRADINGDAY", "TRADEDATE",
-             "EFFECTIVEDATE", "STATDATE", "INDATE")
+BIZ_HINTS = ("ENDDATE", "REPORTPERIOD", "REPORTDATE",
+             "TRADINGDAY", "TRADINGDATE", "TRADEDATE",
+             "EFFECTIVEDATE", "STATDATE", "STATISPERIOD", "INDATE")
 SYMBOL_HINTS = ("SECUCODE", "INNERCODE", "COMPANYCODE", "SECUMARKET",
                 "CONTRACTCODE", "INDEXCODE", "STOCKCODE")
+
+#: 判"这列像不像日期/代码"用的宽松特征 —— 只用于给人工确认列候选, 不参与自动判定
+_DATEISH = ("DATE", "DAY", "TIME", "PERIOD", "MONTH", "YEAR")
+_CODEISH = ("CODE", "ID", "SYMBOL", "MARKET")
 
 #: 业务域划分 (按表名前缀) —— 只用于 README 分组, 不影响数据
 DOMAINS = [
@@ -50,6 +56,33 @@ DOMAINS = [
     ("C_EX", "一致预期"), ("C_ED", "宏观"), ("ED_", "宏观"), ("CT_", "常量/字典"),
     ("SecuMain", "证券主表"), ("DZ_", "大宗/其他"),
 ]
+
+
+def load_provenance(root: pathlib.Path) -> dict:
+    """读 <root>/_provenance.json —— 记"这批数据是哪次导出的、哪些表是补的"。
+
+    这类事实推不出来 (parquet 里没有), 又必须跟数据放在一起: 消费端看到
+    `Bond_Deriv/` 不会知道它比邻居旧一天。没有该文件就退化为空, 不报错。
+    """
+    f = root / "_provenance.json"
+    if not f.exists():
+        return {}
+    return json.loads(f.read_text(encoding="utf-8"))
+
+
+def export_time(root: pathlib.Path) -> str:
+    f = root / "manifest.json"
+    if not f.exists():
+        return ""
+    try:
+        with f.open(encoding="utf-8") as fh:
+            for _ in range(5):                    # export_time 在头几行, 不整读 (manifest 很大)
+                line = fh.readline()
+                if '"export_time"' in line:
+                    return line.split('"')[3][:19].replace("T", " ")
+    except Exception:                             # noqa: BLE001
+        pass
+    return ""
 
 
 def load_dict() -> dict:
@@ -115,7 +148,17 @@ def scan_table(d: pathlib.Path) -> dict:
             "null_slice": [f.name for f in files if f.name.startswith("_null_")]}
 
 
-def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]) -> str:
+def _freshness(table: str, prov: dict | None) -> str:
+    """这张表的数据是哪一轮导出的。补拉过的表跟邻居不同批, 必须逐表写清楚。"""
+    prov = prov or {}
+    ov = (prov.get("table_overrides") or {}).get(table)
+    if ov:
+        return f"**{ov}** ← 与本源其余表不同批, 见 README「来源与鲜度」"
+    return prov.get("_export_time") or "—"
+
+
+def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str],
+                 prov: dict | None = None) -> str:
     cols = info["cols"]
     ann = pick_role(cols, ANN_HINTS)
     biz = pick_role(cols, BIZ_HINTS) or ann
@@ -136,8 +179,25 @@ def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]
     else:
         miss = [n for n, v in (("ann_date", ann), ("biz_date", biz), ("symbol", sym)) if not v]
         head += ["  # ★ 待人工确认: 从列名推断不出 " + "/".join(miss),
-                 "  # 不留空猜测 —— 角色列错了, 消费端 PIT 切片会静默取错数据",
-                 f"  ann_date_col: {(ann or '').lower()}",
+                 "  # 不留空猜测 —— 角色列错了, 消费端 PIT 切片会静默取错数据"]
+        # 把候选列连中文名列出来: 人工确认时不必再去翻 parquet 和字典
+        dmap = {c["name"].upper(): c for c in (dct["cols"] if dct else [])}
+
+        def _cands(keys):
+            out = []
+            for c in cols:
+                if any(k in c.upper() for k in keys):
+                    m = dmap.get(c.upper())
+                    out.append(f"{c}({m['cn']})" if m and m.get("cn") else c)
+            return out
+
+        if "ann_date" in miss or "biz_date" in miss:
+            cd = _cands(_DATEISH)
+            head.append("  # 候选日期列: " + (", ".join(cd) if cd else "(本表没有任何像日期的列)"))
+        if "symbol" in miss:
+            cc = _cands(_CODEISH)
+            head.append("  # 候选代码列: " + (", ".join(cc) if cc else "(本表没有任何像代码的列)"))
+        head += [f"  ann_date_col: {(ann or '').lower()}",
                  f"  biz_date_col: {(biz or '').lower()}",
                  f"  symbol_col: {(sym or '').lower()}"]
     head.append("---")
@@ -157,7 +217,8 @@ def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]
              f"| 聚源表 | `{table}`" + (f" (table_id={dct['table_id']})" if dct and dct.get("table_id") else "") + " |",
              f"| 中文名 | {cn or '—'} |",
              f"| 更新频率 | {dct['update'] if dct and dct.get('update') else '—'} |",
-             "| 导出脚本 | `gild_export.py` (按原表整表导出, 无 JOIN 无裁剪) |", ""]
+             "| 导出脚本 | `gild_export.py` (按原表整表导出, 无 JOIN 无裁剪) |",
+             f"| 本批导出时间 | {_freshness(table, prov)} |", ""]
 
     body += ["## 2. 覆盖范围", "",
              "| 项 | 值 |", "|---|---|",
@@ -205,6 +266,8 @@ def main() -> int:
     if not root.is_dir():
         sys.exit(f"目录不存在: {root}")
     dct = load_dict()
+    prov = load_provenance(root)
+    prov["_export_time"] = export_time(root)
     tables = sorted(d.name for d in root.iterdir()
                     if d.is_dir() and not d.name.startswith((".", "_")))
     if a.limit:
@@ -224,7 +287,7 @@ def main() -> int:
             unresolved.append(t)
         if not a.dry_run:
             (root / t / "README.md").write_text(
-                table_readme(t, info, d, tables), encoding="utf-8")
+                table_readme(t, info, d, tables, prov), encoding="utf-8")
 
     print(f"  ✓ 生成 {len(infos)} 份表 README" + (" (dry-run 未写)" if a.dry_run else ""))
     print(f"  ★ matrix_schema 推断不全, 需人工确认: {len(unresolved)} 张")
@@ -234,13 +297,13 @@ def main() -> int:
         print(f"  ? 字典未收录: {no_dict}")
 
     if not a.dry_run:
-        _write_index(root, infos, dct, tables)
+        _write_index(root, infos, dct, tables, prov)
         _write_field_index(root, infos, dct, tables)
         print(f"  ✓ README.md + FIELD_INDEX.md")
     return 0
 
 
-def _write_index(root, infos, dct, tables):
+def _write_index(root, infos, dct, tables, prov=None):
     by_dom = defaultdict(list)
     for t in tables:
         if t in infos:
@@ -260,6 +323,19 @@ def _write_index(root, infos, dct, tables):
          "",
          "从宽表反解回原表试过按 ID 去重和全列去重, 都有损 —— 列不全就无法确定行身份。",
          "所以改为原样搬运, 消费端自行 JOIN。旧数据归档在 NAS `market/gild_legacy/`。", "",
+         "## 来源与鲜度", ""]
+    prov = prov or {}
+    L += ["| 项 | 值 |", "|---|---|",
+          f"| 本批导出时间 | {prov.get('_export_time') or '—'} |",
+          f"| 事实源 | {prov.get('pool') or '—'} |",
+          f"| 旧版归档 | {prov.get('legacy_archive') or '—'} |", ""]
+    for n in prov.get("notes") or []:
+        L += [f"- {n}"]
+    if prov.get("table_overrides"):
+        L += ["", "| 表 | 该表实际导出批次 |", "|---|---|"]
+        for t, v in sorted(prov["table_overrides"].items()):
+            L.append(f"| [[raw/gild/{t}/README\\|{t}]] | {v} |")
+    L += ["",
          "## 表索引", ""]
     for dom in sorted(by_dom):
         L += [f"### {dom}", "", "| 表 | 中文 | 行数 | 年份 |", "|---|---|---|---|"]
