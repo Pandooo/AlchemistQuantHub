@@ -1,0 +1,51 @@
+{
+  "vintage": "2015-12",
+  "label_cutoff": "2015-12",
+  "serving_start": "2015-12",
+  "serving_end": "2017-11",
+  "seeds": {
+    "990201": {
+      "best_epoch": 1,
+      "val_mse": 0.9995060197411398,
+      "epochs_run": 6,
+      "n_train_samples": 200308,
+      "n_val_samples": 129160
+    },
+    "990202": {
+      "best_epoch": 1,
+      "val_mse": 0.9994558968164486,
+      "epochs_run": 6,
+      "n_train_samples": 200308,
+      "n_val_samples": 129160
+    },
+    "990203": {
+      "best_epoch": 1,
+      "val_mse": 0.9995445764186619,
+      "epochs_run": 6,
+      "n_train_samples": 200308,
+      "n_val_samples": 129160
+    },
+    "990204": {
+      "best_epoch": 1,
+      "val_mse": 0.9994626656889952,
+      "epochs_run": 6,
+      "n_train_samples": 200308,
+      "n_val_samples": 129160
+    },
+    "990205": {
+      "best_epoch": 4,
+      "val_mse": 0.999472613909105,
+      "epochs_run": 9,
+      "n_train_samples": 200308,
+      "n_val_samples": 129160
+    }
+  },
+  "n_seeds_expected": 5,
+  "complete": true,
+  "code_sha256": {
+    "factor_r1.py": "8c7ea24d86322522408d62e72c5cf016456f961090ac7cccf25693d3ddad1a45",
+    "feature_r1.py": "87251e8fa0564eb953ec3cd83d6237fde676c8cbdae471dee9dfc58ffef6078b",
+    "train_r1.py": "4f4dbf753bee13dc7f7752755de41d841367f2e8e15469b31aaf857cd2d66e9e"
+  },
+  "written_at": "2026-09-12T02:50:31"
+}

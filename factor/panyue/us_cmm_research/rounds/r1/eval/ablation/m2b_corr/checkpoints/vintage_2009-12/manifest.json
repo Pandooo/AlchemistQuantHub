@@ -1,0 +1,51 @@
+{
+  "vintage": "2009-12",
+  "label_cutoff": "2009-12",
+  "serving_start": "2009-12",
+  "serving_end": "2011-11",
+  "seeds": {
+    "990201": {
+      "best_epoch": 14,
+      "val_mse": 0.9990608713393395,
+      "epochs_run": 19,
+      "n_train_samples": 106428,
+      "n_val_samples": 64704
+    },
+    "990202": {
+      "best_epoch": 17,
+      "val_mse": 0.9989463511843356,
+      "epochs_run": 22,
+      "n_train_samples": 106428,
+      "n_val_samples": 64704
+    },
+    "990203": {
+      "best_epoch": 10,
+      "val_mse": 0.9990799901039735,
+      "epochs_run": 15,
+      "n_train_samples": 106428,
+      "n_val_samples": 64704
+    },
+    "990204": {
+      "best_epoch": 22,
+      "val_mse": 0.9988317480191043,
+      "epochs_run": 27,
+      "n_train_samples": 106428,
+      "n_val_samples": 64704
+    },
+    "990205": {
+      "best_epoch": 24,
+      "val_mse": 0.99893101693143,
+      "epochs_run": 29,
+      "n_train_samples": 106428,
+      "n_val_samples": 64704
+    }
+  },
+  "n_seeds_expected": 5,
+  "complete": true,
+  "code_sha256": {
+    "factor_r1.py": "8c7ea24d86322522408d62e72c5cf016456f961090ac7cccf25693d3ddad1a45",
+    "feature_r1.py": "87251e8fa0564eb953ec3cd83d6237fde676c8cbdae471dee9dfc58ffef6078b",
+    "train_r1.py": "4f4dbf753bee13dc7f7752755de41d841367f2e8e15469b31aaf857cd2d66e9e"
+  },
+  "written_at": "2026-09-12T02:49:31"
+}

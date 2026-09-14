@@ -1345,7 +1345,14 @@ def main():
         "agent/skills/data/mkt/scripts/mkt_import.py 归档到 .data/raw/mkt/。"
     )
 
-    shutil.rmtree(STAGING_DIR)
+    # 只在全部成功时清 staging。2026-09-14 gogoal 事故: 数据全导完、tar.gz 也打好了,
+    # 切分时磁盘满导致终止, 而这行原本是无条件执行的 —— staging 连同已导数据一起没了,
+    # 续跑只能从头重拉。有失败就留着, 代价只是占点盘, 比重导一轮便宜得多。
+    if failed:
+        print(f"\n[保留] {STAGING_DIR} 未清理 ({len(failed)} 个失败), "
+              f"修好后重跑会复用已导出的部分")
+    else:
+        shutil.rmtree(STAGING_DIR, ignore_errors=True)
 
 
 if __name__ == "__main__":
