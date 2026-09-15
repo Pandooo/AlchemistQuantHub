@@ -107,8 +107,9 @@ def _install_sigint():
 
     def handler(sig, frame):  # noqa: ANN001, ARG001
         if _STOP.is_set():
-            print("\n[中断] 再次收到 Ctrl+C, 强制退出 (可能留下半成品分片, "
-                  "但没有完成标记, --resume 会自动重导那张表)", flush=True)
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出。分片是先写 .__writing__ 再原子改名的, "
+                  "所以不会留下半成品成品名; --resume 按分片续跑, 没写完的那片下次重来",
+                  flush=True)
             os._exit(130)
         _STOP.set()
         print("\n[中断] 收到 Ctrl+C —— 正在跑的分片会在下一个 chunk 边界停下, "
@@ -680,8 +681,9 @@ def _install_sigint():
 
     def handler(sig, frame):  # noqa: ANN001, ARG001
         if _STOP.is_set():
-            print("\n[中断] 再次收到 Ctrl+C, 强制退出 (可能留下半成品分片, "
-                  "但没有完成标记, --resume 会自动重导那张表)", flush=True)
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出。分片是先写 .__writing__ 再原子改名的, "
+                  "所以不会留下半成品成品名; --resume 按分片续跑, 没写完的那片下次重来",
+                  flush=True)
             os._exit(130)
         _STOP.set()
         print("\n[中断] 收到 Ctrl+C —— 正在跑的分片会在下一个 chunk 边界停下, "
@@ -949,6 +951,68 @@ def run_bench(engine, tables, arraysize_list, rows=200_000):
             event.remove(engine, "before_cursor_execute", _tmp)
 
 
+#: 起点探测结果的缓存文件 (落在 staging 里)。
+#: `SELECT MIN(日期列) FROM 表` 在没有索引的大表上就是一次全表扫描, 52 张表
+#: 每次 --resume 都重来一遍 —— 屏幕上停在"[探测] …"十几分钟不动, 看起来就像
+#: "从头开始跑了"。起点是表的历史左端, 续跑期间不会变, 缓存下来即可。
+PROBE_CACHE = "_probe.json"
+
+#: 配置的年份列在这个实例上不存在时, 按这个顺序找替代 (Wind 的常见写法)。
+#: 本地数据字典比实例新是常态 —— ChinaMutualFundShare 的 END_DT 字典里有
+#: (还是主键的一半), 实例却报 ORA-00904。
+YEAR_COL_FALLBACKS = (
+    "TRADE_DT", "TRADE_DATE", "PRICE_DATE", "EST_DT", "REPORT_PERIOD",
+    "F_PRT_ENDDATE", "ENDDATE", "END_DT", "ANN_DT", "ANN_DATE",
+    "S_PROFITNOTICE_PERIOD", "EX_DATE", "CHANGE_DATE", "OPDATE",
+)
+
+
+def _load_probe_cache(staging: Path) -> dict[str, int]:
+    f = staging / PROBE_CACHE
+    if not f.exists():
+        return {}
+    try:
+        raw = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:                        # noqa: BLE001
+        return {}
+    return {k: int(v) for k, v in raw.items() if isinstance(v, int) or str(v).isdigit()}
+
+
+def _save_probe_cache(staging: Path, starts: dict) -> None:
+    keep = {k: v for k, v in starts.items() if isinstance(v, int)}
+    if not keep:
+        return
+    staging.mkdir(parents=True, exist_ok=True)
+    f = staging / PROBE_CACHE
+    tmp = f.with_name(f.name + _WRITING)
+    tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)
+
+
+def _effective_year_col(engine, table: str, want: str | None) -> str | None:
+    """这个实例上真正能用的年份列。
+
+    只看元数据 (`SELECT * WHERE 1=0`, 已按表缓存), 不扫表。配置的列在就用配置的;
+    不在就按 YEAR_COL_FALLBACKS 挑一个存在的; 都没有就退化成整表一片 ——
+    整表一片也比"整张表不导"强, 但要吼一声, 因为大表整片就是一次全表扫描。
+    """
+    if not want:
+        return None
+    cols = _dbtypes_cached(engine, table)
+    if not cols:                             # 元数据拿不到就别乱改, 按配置走
+        return want
+    if want.upper() in cols:
+        return want
+    for alt in YEAR_COL_FALLBACKS:
+        if alt in cols:
+            _log(f"  ⚠ {table}: 配置的年份列 {want} 在本实例不存在, 改用 {alt} "
+                 f"(本地数据字典版本比实例新)")
+            return alt
+    _log(f"  ★ {table}: 配置的年份列 {want} 不存在, 也找不到任何可用日期列 "
+         f"({sorted(cols)[:6]}…) —— 退化成整表一片, 这是一次全表扫描")
+    return None
+
+
 def plan_tasks(engine, targets, staging, year_end, only_years=None,
                dry_run=False, resume=False, workers=1, scan_split=True):
     """把 131 张表摊平成**分片级**任务列表 [(表, 年份|None), ...]。
@@ -963,14 +1027,36 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
     need_probe = [] if scan_split and not only_years else [
         t for t in targets if TABLES[t].get("year_col") and not only_years]
 
+    # 年份列按实例校正 (只读元数据), 放在探测之前 —— 列都不存在就别费那次全表扫描
+    ycols: dict[str, str | None] = {}
+    if need_probe and not dry_run:
+        for t in need_probe:
+            eff = _effective_year_col(engine, t, TABLES[t].get("year_col"))
+            ycols[t] = eff
+            # ★ 写回 TABLES: run_task 建 SQL、_task_path 起 NULL 片文件名、
+            #   _save_scan_split 找分流列, 读的都是 TABLES。只改 plan 会让
+            #   SQL 用一列、文件名写另一列, 对不上。
+            TABLES[t]["year_col"] = eff
+        need_probe = [t for t in need_probe if ycols[t]]
+
     starts: dict[str, int | None] = {}
+    if not dry_run:
+        # --resume 复用上一轮的探测结果: 起点是表的历史左端, 续跑期间不会变,
+        # 而每次重探 52 次 MIN() 在无索引大表上就是 52 次全表扫描。
+        cached = _load_probe_cache(staging) if resume else {}
+        hit = [t for t in need_probe if t in cached]
+        if hit:
+            print(f"[探测] 复用上一轮结果 {len(hit)} 张 (--resume)")
+            starts.update({t: cached[t] for t in hit})
+            need_probe = [t for t in need_probe if t not in cached]
     if need_probe and not dry_run:
         print(f"[探测] {len(need_probe)} 张分年表的起点 (并发 {workers})...", flush=True)
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            futs = {ex.submit(_probe_min_year_of, engine, t, TABLES[t]["year_col"]): t
+            futs = {ex.submit(_probe_min_year_of, engine, t, ycols.get(t) or TABLES[t]["year_col"]): t
                     for t in need_probe}
             for f in as_completed(futs):
                 starts[futs[f]] = f.result()
+        _save_probe_cache(staging, starts)
         bad = [t for t, y in starts.items() if y is None]
         if bad:
             # 只 print 一行是不够的: 探测失败等于整张表不导, 而屏幕会被后面几千行
@@ -987,7 +1073,7 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
 
     for table in targets:
         spec = TABLES[table]
-        ycol = spec.get("year_col")
+        ycol = ycols.get(table, spec.get("year_col")) if not dry_run else spec.get("year_col")
         if not ycol:
             plan.append((table, None))
             continue
@@ -1292,7 +1378,8 @@ def main():
             done_tables = len(list(STAGING_DIR.glob(f"*/{SCAN_DONE}")))
             print(f"\n[已中断] 本轮完成 {len(all_results)} 个分片 / {done_tables} 张表导完。"
                   f"\n          staging 保留在 {STAGING_DIR}, 下次加 --resume 接着跑 —— "
-                  f"有完成标记的表会跳过, 没导完的整张重来。"
+                  f"**按分片**跳过已导好的, 只重跑没写完的那一片;"
+                  f"\n          起点探测结果也一并复用 ({PROBE_CACHE}), 不再重扫一遍全表。"
                   f"\n          **不打包** —— 半成品打出来的 tar.gz 装到本地会被当成完整包。")
             return 130
 

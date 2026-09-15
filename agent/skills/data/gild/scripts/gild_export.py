@@ -970,6 +970,35 @@ def run_bench(engine, tables, arraysize_list, rows=200_000):
             event.remove(engine, "before_cursor_execute", _tmp)
 
 
+#: 起点探测结果的缓存文件 (落在 staging 里)。
+#: `SELECT MIN(日期列) FROM 表` 在没有索引的大表上就是一次全表扫描, 74 张分年表
+#: 每次 --resume 都重来一遍 —— 屏幕停在"[探测] …"很久不动, 看起来就像从头跑。
+#: 起点是表的历史左端, 续跑期间不会变, 缓存即可。
+PROBE_CACHE = "_probe.json"
+
+
+def _load_probe_cache(staging: Path) -> dict[str, int]:
+    f = staging / PROBE_CACHE
+    if not f.exists():
+        return {}
+    try:
+        raw = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:                        # noqa: BLE001
+        return {}
+    return {k: int(v) for k, v in raw.items() if isinstance(v, int) or str(v).isdigit()}
+
+
+def _save_probe_cache(staging: Path, starts: dict) -> None:
+    keep = {k: v for k, v in starts.items() if isinstance(v, int)}
+    if not keep:
+        return
+    staging.mkdir(parents=True, exist_ok=True)
+    f = staging / PROBE_CACHE
+    tmp = f.with_name(f.name + _WRITING)
+    tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)
+
+
 def plan_tasks(engine, targets, staging, year_end, only_years=None,
                dry_run=False, resume=False, workers=1, scan_split=True):
     """把 131 张表摊平成**分片级**任务列表 [(表, 年份|None), ...]。
@@ -985,6 +1014,15 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
         t for t in targets if TABLES[t].get("year_col") and not only_years]
 
     starts: dict[str, int | None] = {}
+    if not dry_run:
+        # --resume 复用上一轮的探测结果 —— 起点是表的历史左端, 续跑期间不会变,
+        # 而每次重探在无索引大表上就是一次全表扫描 × 表数。
+        cached = _load_probe_cache(staging) if resume else {}
+        hit = [t for t in need_probe if t in cached]
+        if hit:
+            print(f"[探测] 复用上一轮结果 {len(hit)} 张 (--resume)")
+            starts.update({t: cached[t] for t in hit})
+            need_probe = [t for t in need_probe if t not in cached]
     if need_probe and not dry_run:
         print(f"[探测] {len(need_probe)} 张分年表的起点 (并发 {workers})...", flush=True)
         with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -992,6 +1030,7 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
                     for t in need_probe}
             for f in as_completed(futs):
                 starts[futs[f]] = f.result()
+        _save_probe_cache(staging, starts)
         bad = [t for t, y in starts.items() if y is None]
         if bad:
             # 只 print 一行是不够的: 探测失败等于整张表不导, 而屏幕会被后面几千行
