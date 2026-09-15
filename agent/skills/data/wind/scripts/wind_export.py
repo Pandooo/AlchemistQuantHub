@@ -382,12 +382,23 @@ def _rows_of(path: Path) -> int:
 
 
 def _rename(df: pd.DataFrame, table: str) -> pd.DataFrame:
-    """库返回的列名是全大写, 按字典驼峰重命名。不动列的顺序和数量。"""
+    """把列名还原成数据字典的写法。不动列的顺序和数量。
+
+    ★ SQLAlchemy 的 Oracle 方言把「全大写」标识符当成大小写不敏感,
+      返回时折成小写: 库里是 S_INFO_WINDCODE, 到手变成 s_info_windcode。
+      Wind 数据字典的 field_name 实测 89 张表 100% 全大写, 折成小写就与字典
+      对不上了 —— 而"严格对齐数据字典"正是这版 raw 的目的。所以把全小写的
+      列名原样还原成大写。
+      混合大小写的列名是 Oracle 里带引号建的标识符, 本来就该原样保留, 不动它。
+      (聚源那边靠 COLUMN_RENAME 映射到驼峰, 顺带盖住了这件事; 字典没收录的
+       US_ItemCode / PIT_QIncomeState 就露出了全小写的真相。)
+    """
+    ren = {c: c.upper() for c in df.columns
+           if c == c.lower() and c != c.upper()}      # 有字母且全小写 → 还原
     m = COLUMN_RENAME.get(table)
-    if not m:
-        return df
-    up = {c.upper(): c for c in df.columns}
-    ren = {up[k.upper()]: v for k, v in m.items() if k.upper() in up}
+    if m:
+        up = {c.upper(): c for c in df.columns}
+        ren.update({up[k.upper()]: v for k, v in m.items() if k.upper() in up})
     return df.rename(columns=ren) if ren else df
 
 
