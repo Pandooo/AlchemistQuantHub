@@ -95,7 +95,7 @@ _SPLIT_EVENT_LOADER = {
     "select_columns": list(_SPLIT_EVENT_FIELDS),
 }
 _SYMBOL_CHANGE_RAW = ".data/raw/fmp/global_symbol_change_event"
-_SYMBOL_CHANGE_FIELDS = ("date", "companyName", "oldSymbol", "newSymbol")
+_SYMBOL_CHANGE_FIELDS = ("date", "companyname", "oldsymbol", "newsymbol")
 _SYMBOL_CHANGE_LOADER = {
     "type": "ParquetPartitionLoader",
     "mode": "full_history",
@@ -581,9 +581,9 @@ def build_clean_quote_views(
     ) | contradicted
 
     # ── R5 改名去重 ─────────────────────────────────────────────────────
-    renames = symbol_change.loc[:, ["oldSymbol", "newSymbol", "date"]].copy()
-    renames["oldSymbol"] = renames["oldSymbol"].astype("string").str.strip().str.upper()
-    renames["newSymbol"] = renames["newSymbol"].astype("string").str.strip().str.upper()
+    renames = symbol_change.loc[:, ["oldsymbol", "newsymbol", "date"]].copy()
+    renames["oldsymbol"] = renames["oldsymbol"].astype("string").str.strip().str.upper()
+    renames["newsymbol"] = renames["newsymbol"].astype("string").str.strip().str.upper()
     renames["date"] = pd.to_datetime(renames["date"], errors="coerce").dt.normalize()
     renames = renames.dropna().drop_duplicates()
     drop_rename = _stale_after_rename(working, dates, symbols, renames)
@@ -959,7 +959,7 @@ class FmpUsAcsEodCleanMatrix(BaseMatrix):
         MatrixDependency(
             ref=_SPLIT_EVENT_RAW, ref_type="raw", fields=_SPLIT_EVENT_FIELDS
         ),
-        MatrixDependency(ref=_LISTED_DATE, ref_type="matrix", fields=("ipoDate",)),
+        MatrixDependency(ref=_LISTED_DATE, ref_type="matrix", fields=("ipodate",)),
         MatrixDependency(
             ref=_SYMBOL_CHANGE_RAW, ref_type="raw", fields=_SYMBOL_CHANGE_FIELDS
         ),
@@ -1028,7 +1028,7 @@ class FmpUsAcsMktCapCleanMatrix(BaseMatrix):
         ".data/raw/fmp/us_security_master_snapshot。)",
     )
     dependencies = (
-        MatrixDependency(ref=_CAP_REPAIRED, ref_type="matrix", fields=("marketCap",)),
+        MatrixDependency(ref=_CAP_REPAIRED, ref_type="matrix", fields=("marketcap",)),
         MatrixDependency(
             ref="fmp_us_acs_eod_clean_1d_close", ref_type="matrix", fields=("close",)
         ),

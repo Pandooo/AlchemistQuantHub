@@ -330,12 +330,6 @@ TABLES = {
     "WIND.WINDCHINAOPTIONVALUATION": {"year_col": 'TRADE_DT', "chunksize": 150000},  # 字典未收录
 }
 
-# 列名: Wind 数据库返回的就是 S_INFO_WINDCODE 这种全大写下划线, 与数据字典的
-# field_name 完全一致 —— 所以一个字都不改, 原样落地。
-#: Wind 数据字典的字段名本来就是 S_INFO_WINDCODE 这种全大写下划线, 与 Oracle
-#: 返回的列名完全一致 —— 不需要任何重命名。(聚源字典是驼峰, 才要一张映射表。)
-#: 上一代 export 把列名小写化并把 S_INFO_WINDCODE 改成 wind_code, 正是与字典的偏离。
-COLUMN_RENAME: dict[str, dict[str, str]] = {}
 
 
 def _year_binds(year: int) -> dict[str, str]:
@@ -383,23 +377,18 @@ def _rows_of(path: Path) -> int:
 
 
 def _rename(df: pd.DataFrame, table: str) -> pd.DataFrame:
-    """把列名还原成数据字典的写法。不动列的顺序和数量。
+    """列名一律小写 (用户 2026-09-15 裁定, 适用 raw 全部数据源)。
 
-    ★ SQLAlchemy 的 Oracle 方言把「全大写」标识符当成大小写不敏感,
-      返回时折成小写: 库里是 S_INFO_WINDCODE, 到手变成 s_info_windcode。
-      Wind 数据字典的 field_name 实测 89 张表 100% 全大写, 折成小写就与字典
-      对不上了 —— 而"严格对齐数据字典"正是这版 raw 的目的。所以把全小写的
-      列名原样还原成大写。
-      混合大小写的列名是 Oracle 里带引号建的标识符, 本来就该原样保留, 不动它。
-      (聚源那边靠 COLUMN_RENAME 映射到驼峰, 顺带盖住了这件事; 字典没收录的
-       US_ItemCode / PIT_QIncomeState 就露出了全小写的真相。)
+    为什么统一成小写而不是跟字典的写法走:
+      字典里同一个语义有三种写法 —— 聚源是驼峰 (InfoPublDate)、Wind 是全大写下划线
+      (S_INFO_WINDCODE)、米筐有 camelCase 尾巴 (operating_payoutTTM)。而 Oracle 返回的
+      又是全大写、SQLAlchemy 再折成小写。跨源消费时"这一列到底怎么拼"要一张表一张表地记,
+      是纯粹的心智负担。统一小写之后, 消费端不必再猜大小写。
+      gogoal / mkt 的导出本来就是这么做的, 这次把 gild / wind 也对齐。
+
+    ★ 只动列名大小写, 不动顺序、不动数量。
     """
-    ren = {c: c.upper() for c in df.columns
-           if c == c.lower() and c != c.upper()}      # 有字母且全小写 → 还原
-    m = COLUMN_RENAME.get(table)
-    if m:
-        up = {c.upper(): c for c in df.columns}
-        ren.update({up[k.upper()]: v for k, v in m.items() if k.upper() in up})
+    ren = {c: c.lower() for c in df.columns if c != c.lower()}
     return df.rename(columns=ren) if ren else df
 
 

@@ -82,25 +82,25 @@ def a_share_symbol_map(secu_main: pd.DataFrame,
 
     Returns: index=InnerCode, values=`600000.XSHG` 这样的字符串。
     """
-    need = {"InnerCode", "SecuCode", "SecuMarket", "SecuCategory"}
+    need = {"innercode", "secucode", "secumarket", "secucategory"}
     missing = need - set(secu_main.columns)
     if missing:
         raise KeyError(f"SecuMain 缺列 {sorted(missing)}; 实际 {list(secu_main.columns)[:8]}")
     sel = secu_main[
-        secu_main["SecuCategory"].isin(categories)
-        & secu_main["SecuMarket"].isin(markets)
+        secu_main["secucategory"].isin(categories)
+        & secu_main["secumarket"].isin(markets)
     ].copy()
-    sfx = sel["SecuMarket"].astype(int).map(MARKET_SUFFIX)
+    sfx = sel["secumarket"].astype(int).map(MARKET_SUFFIX)
     if sfx.isna().any():
-        bad = sorted(sel.loc[sfx.isna(), "SecuMarket"].unique())
+        bad = sorted(sel.loc[sfx.isna(), "secumarket"].unique())
         raise KeyError(f"MARKET_SUFFIX 没有这些市场码的后缀: {bad}")
-    sel["symbol"] = sel["SecuCode"].astype(str) + sfx
+    sel["symbol"] = sel["secucode"].astype(str) + sfx
     # 同一 InnerCode 理应只有一行; 真出现重复宁可报错也不静默取第一条 ——
     # 代码轴错一个, 整张 matrix 的那一列就归错标的
-    dup = sel["InnerCode"].duplicated().sum()
+    dup = sel["innercode"].duplicated().sum()
     if dup:
         raise ValueError(f"SecuMain 里 {dup} 个 InnerCode 重复, 代码轴无法唯一确定")
-    return sel.set_index("InnerCode")["symbol"]
+    return sel.set_index("innercode")["symbol"]
 
 
 def load_a_share_symbols(root: pathlib.Path | str,
@@ -108,12 +108,12 @@ def load_a_share_symbols(root: pathlib.Path | str,
                          categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
     """读 SecuMain 并返回 A 股代码映射 (上面两步的便捷组合)。"""
     sm = read_table(root, "SecuMain",
-                    columns=["InnerCode", "SecuCode", "SecuMarket", "SecuCategory"])
+                    columns=["innercode", "secucode", "secumarket", "secucategory"])
     return a_share_symbol_map(sm, markets, categories)
 
 
 def attach_symbol(frame: pd.DataFrame, symbol_map: pd.Series,
-                  inner_col: str = "InnerCode") -> pd.DataFrame:
+                  inner_col: str = "innercode") -> pd.DataFrame:
     """给原表数据贴上代码轴, 并**顺带把非 A 股的行筛掉** (inner join)。
 
     QT_DailyQuote 这类表收的是全资产 (2023 年 874 万行里只有 108 万行是 A 股),
@@ -136,18 +136,18 @@ def a_share_code_map(secu_main: pd.DataFrame,
     走的是同一个规范化函数, 才好逐点对账。
     """
     sel = secu_main[
-        secu_main["SecuCategory"].isin(categories)
-        & secu_main["SecuMarket"].isin(markets)
+        secu_main["secucategory"].isin(categories)
+        & secu_main["secumarket"].isin(markets)
     ]
-    dup = sel["InnerCode"].duplicated().sum()
+    dup = sel["innercode"].duplicated().sum()
     if dup:
         raise ValueError(f"SecuMain 里 {dup} 个 InnerCode 重复, 代码轴无法唯一确定")
-    return sel.set_index("InnerCode")["SecuCode"].astype(str).str.zfill(6)
+    return sel.set_index("innercode")["secucode"].astype(str).str.zfill(6)
 
 
 def load_a_share_codes(root: pathlib.Path | str,
                        markets: tuple[int, ...] = DEFAULT_MARKETS,
                        categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
     sm = read_table(root, "SecuMain",
-                    columns=["InnerCode", "SecuCode", "SecuMarket", "SecuCategory"])
+                    columns=["innercode", "secucode", "secumarket", "secucategory"])
     return a_share_code_map(sm, markets, categories)

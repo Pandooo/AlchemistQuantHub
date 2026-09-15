@@ -78,12 +78,12 @@ def _publish_calendar(project_root) -> pd.Series:
     if not files:
         return pd.Series(dtype="datetime64[ns]")
     raw = pd.concat(
-        [pd.read_parquet(f, columns=["EndDate", "InfoPublDate", "ReportPeriod", "ReportArea"])
+        [pd.read_parquet(f, columns=["enddate", "infopubldate", "reportperiod", "reportarea"])
          for f in files], ignore_index=True)
-    raw = raw[(raw["ReportPeriod"] == _MONTHLY_PERIOD) & (raw["ReportArea"] == _NATIONAL_AREA)]
-    sel = raw[["EndDate", "InfoPublDate"]].dropna().drop_duplicates("EndDate")
-    end = pd.to_datetime(sel["EndDate"])
-    pub = pd.to_datetime(sel["InfoPublDate"])
+    raw = raw[(raw["reportperiod"] == _MONTHLY_PERIOD) & (raw["reportarea"] == _NATIONAL_AREA)]
+    sel = raw[["enddate", "infopubldate"]].dropna().drop_duplicates("enddate")
+    end = pd.to_datetime(sel["enddate"])
+    pub = pd.to_datetime(sel["infopubldate"])
     nm = end + pd.offsets.MonthBegin(1)
     ok = (pub >= nm + pd.Timedelta(days=4)) & (pub <= nm + pd.Timedelta(days=19))
     return pd.Series(pub[ok].values, index=end[ok].values)
@@ -152,7 +152,7 @@ class _EdbMacroBase(BaseMatrix):
         MatrixDependency(ref=".data/raw/mkt/edb/edbinfo", ref_type="raw",
                          fields=("trade_code", "sec_name", "remark")),
         MatrixDependency(ref=_GILD_CPI, ref_type="raw",
-                         fields=("EndDate", "InfoPublDate", "ReportPeriod", "ReportArea")),
+                         fields=("enddate", "infopubldate", "reportperiod", "reportarea")),
     )
 
 

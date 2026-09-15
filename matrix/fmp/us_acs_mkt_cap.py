@@ -306,20 +306,20 @@ class FmpUsAcsMktCap1dMarketCapMatrix(BaseMatrix):
         "ann_date_col": "date",
         "biz_date_col": "date",
         "symbol_col": "symbol",
-        "field": "marketCap",
+        "field": "marketcap",
     }
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "incremental_with_overlap",
         "overlap_days": 10,
         "merge_policy": "keep_last",
-        "select_columns": ["date", "symbol", "marketCap"],
+        "select_columns": ["date", "symbol", "marketcap"],
     }
     dependencies = (
         MatrixDependency(
             ref=".data/raw/fmp/us_acs_mkt_cap",
             ref_type="raw",
-            fields=("symbol", "date", "marketCap"),
+            fields=("symbol", "date", "marketcap"),
         ),
         MatrixDependency(
             ref="fmp_us_acs_eod_1d_close",
@@ -336,9 +336,9 @@ class FmpUsAcsMktCap1dMarketCapMatrix(BaseMatrix):
             unique_key=("date", "symbol"),
             start=ctx.since,
         )
-        if "marketCap" not in raw.columns:
+        if "marketcap" not in raw.columns:
             raise ValueError("FMP us_acs_mkt_cap raw 缺字段: marketCap")
-        normalized = raw[["date", "symbol", "marketCap"]].copy()
+        normalized = raw[["date", "symbol", "marketcap"]].copy()
         normalized["date"] = pd.to_datetime(normalized["date"], errors="coerce").dt.normalize()
         if normalized["date"].isna().any():
             raise MatrixBuildError("FMP us_acs_mkt_cap raw 含无效 date")
@@ -348,8 +348,8 @@ class FmpUsAcsMktCap1dMarketCapMatrix(BaseMatrix):
         )
         if raw_symbols.empty:
             raise MatrixBuildError("FMP us_acs_mkt_cap raw 无有效 symbol")
-        market_cap = pd.to_numeric(normalized["marketCap"], errors="coerce")
-        normalized["marketCap"] = market_cap.mask(market_cap.le(0))
+        market_cap = pd.to_numeric(normalized["marketcap"], errors="coerce")
+        normalized["marketcap"] = market_cap.mask(market_cap.le(0))
         wide = OTVHandler().fit(normalized, self.fields_spec)
 
         close = ctx.load_matrix(_CLOSE_MATRIX, keep_ann=True)
@@ -391,7 +391,7 @@ class FmpUsAcsMktCap1dMarketCapRepairedMatrix(BaseMatrix):
         "5000-row API cap 造成的历史缺口不回填。",
     )
     dependencies = (
-        MatrixDependency(ref=_MARKET_CAP_MATRIX, ref_type="matrix", fields=("marketCap",)),
+        MatrixDependency(ref=_MARKET_CAP_MATRIX, ref_type="matrix", fields=("marketcap",)),
         MatrixDependency(ref=_CLOSE_MATRIX, ref_type="matrix", fields=("close",)),
         MatrixDependency(ref=_NOMINAL_CLOSE_MATRIX, ref_type="matrix", fields=("close",)),
         MatrixDependency(ref=_NOMINAL_VOLUME_MATRIX, ref_type="matrix", fields=("volume",)),

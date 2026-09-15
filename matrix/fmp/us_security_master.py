@@ -64,19 +64,19 @@ _MAX_TAIL_SESSIONS = 5
 _MASTER_MERGE_LOADER = {
     "type": "ParquetPartitionLoader",
     "mode": "full_snapshot",
-    "select_columns": ["symbol", "delistedDate", "ipoDate", "isActivelyTrading"],
+    "select_columns": ["symbol", "delisteddate", "ipodate", "isactivelytrading"],
     "drop_duplicates_subset": ["symbol"],
 }
 _INFO_MERGE_LOADER = {
     "type": "ParquetPartitionLoader",
     "mode": "full_snapshot",
-    "select_columns": ["symbol", "delistedDate"],
+    "select_columns": ["symbol", "delisteddate"],
     "drop_duplicates_subset": ["symbol"],
 }
 _SYMBOL_CHANGE_MERGE_LOADER = {
     "type": "ParquetPartitionLoader",
     "mode": "full_snapshot",
-    "select_columns": ["date", "oldSymbol", "newSymbol"],
+    "select_columns": ["date", "oldSymbol", "newsymbol"],
 }
 
 
@@ -103,17 +103,17 @@ def merge_orphan_delisted_dates(
     返回 ``(合并后的退市日 Series, 逐条裁定记录, 审计计数)``。裁定记录只作构建期
     可见性 (打印 / 断言), 不落盘 —— 落盘的只有退市日本身。
     """
-    delisted = pd.to_datetime(_symbol_series(master, "delistedDate", "主表"), errors="coerce")
-    listed = pd.to_datetime(_symbol_series(master, "ipoDate", "主表"), errors="coerce")
-    active = _symbol_series(master, "isActivelyTrading", "主表")
-    orphan = pd.to_datetime(_symbol_series(info, "delistedDate", "us_acs_info"), errors="coerce").dropna()
+    delisted = pd.to_datetime(_symbol_series(master, "delisteddate", "主表"), errors="coerce")
+    listed = pd.to_datetime(_symbol_series(master, "ipodate", "主表"), errors="coerce")
+    active = _symbol_series(master, "isactivelytrading", "主表")
+    orphan = pd.to_datetime(_symbol_series(info, "delisteddate", "us_acs_info"), errors="coerce").dropna()
 
     # 换码事件按 ticker 归并 (作为 old 或 new 都算这个 ticker 被腾挪过)
     changes = symbol_change.copy()
     changes["date"] = pd.to_datetime(changes["date"], errors="coerce")
     changes = changes.loc[changes["date"].notna()]
     rename_dates: dict[str, list[pd.Timestamp]] = {}
-    for column in ("oldSymbol", "newSymbol"):
+    for column in ("oldSymbol", "newsymbol"):
         tickers = changes[column].astype("string").str.strip()
         for ticker, when in zip(tickers, changes["date"], strict=True):
             if not pd.isna(ticker) and str(ticker).strip():
@@ -193,7 +193,7 @@ def merge_orphan_delisted_dates(
     audit = {
         "master_symbols": int(delisted.size),
         "master_delisted_before": int(
-            pd.to_datetime(_symbol_series(master, "delistedDate", "主表"), errors="coerce").notna().sum()
+            pd.to_datetime(_symbol_series(master, "delisteddate", "主表"), errors="coerce").notna().sum()
         ),
         "orphan_candidates": len(decisions),
         "orphan_adopted": len(adopted),
@@ -241,15 +241,15 @@ class FmpUsSecurityStaticIsEtfMatrix(BaseMatrix):
     adjusted = "not applicable"
     frequency = "static"
     known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "isEtf"}
+    fields_spec = {"symbol_col": "symbol", "field": "isetf"}
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_snapshot",
-        "select_columns": ["symbol", "isEtf"],
+        "select_columns": ["symbol", "isetf"],
         "drop_duplicates_subset": ["symbol"],
     }
     dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isEtf")),
+        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isetf")),
     )
 
 
@@ -266,15 +266,15 @@ class FmpUsSecurityStaticIsFundMatrix(BaseMatrix):
     adjusted = "not applicable"
     frequency = "static"
     known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "isFund"}
+    fields_spec = {"symbol_col": "symbol", "field": "isfund"}
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_snapshot",
-        "select_columns": ["symbol", "isFund"],
+        "select_columns": ["symbol", "isfund"],
         "drop_duplicates_subset": ["symbol"],
     }
     dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isFund")),
+        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isfund")),
     )
 
 
@@ -291,15 +291,15 @@ class FmpUsSecurityStaticIsActivelyTradingMatrix(BaseMatrix):
     adjusted = "not applicable"
     frequency = "static"
     known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "isActivelyTrading"}
+    fields_spec = {"symbol_col": "symbol", "field": "isactivelytrading"}
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_snapshot",
-        "select_columns": ["symbol", "isActivelyTrading"],
+        "select_columns": ["symbol", "isactivelytrading"],
         "drop_duplicates_subset": ["symbol"],
     }
     dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isActivelyTrading")),
+        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isactivelytrading")),
     )
 
 
@@ -316,18 +316,18 @@ class FmpUsSecurityStaticIsCommonStockCandidateMatrix(BaseMatrix):
     adjusted = "not applicable"
     frequency = "static"
     known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "isCommonStockCandidate"}
+    fields_spec = {"symbol_col": "symbol", "field": "iscommonstockcandidate"}
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_snapshot",
-        "select_columns": ["symbol", "isCommonStockCandidate"],
+        "select_columns": ["symbol", "iscommonstockcandidate"],
         "drop_duplicates_subset": ["symbol"],
     }
     dependencies = (
         MatrixDependency(
             ref=_RAW_REF,
             ref_type="raw",
-            fields=("symbol", "isCommonStockCandidate"),
+            fields=("symbol", "iscommonstockcandidate"),
         ),
     )
 
@@ -374,15 +374,15 @@ class FmpUsSecurityStaticListedDateMatrix(BaseMatrix):
     adjusted = "not applicable"
     frequency = "static"
     known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "ipoDate"}
+    fields_spec = {"symbol_col": "symbol", "field": "ipodate"}
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_snapshot",
-        "select_columns": ["symbol", "ipoDate"],
+        "select_columns": ["symbol", "ipodate"],
         "drop_duplicates_subset": ["symbol"],
     }
     dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "ipoDate")),
+        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "ipodate")),
     )
 
 
@@ -432,20 +432,20 @@ class FmpUsSecurityStaticDelistedDateMatrix(BaseMatrix):
         "的直接回包): 其中 478 只在退市日之后仍有真实成交 bar, 1.9% 的末根 bar 距"
         "退市日超过 250 个 session。守卫只约束新补入的事实, 不追溯清洗存量。",
     )
-    fields_spec = {"symbol_col": "symbol", "field": "delistedDate"}
+    fields_spec = {"symbol_col": "symbol", "field": "delisteddate"}
     dependencies = (
         MatrixDependency(
             ref=_RAW_REF,
             ref_type="raw",
-            fields=("symbol", "delistedDate", "ipoDate", "isActivelyTrading"),
+            fields=("symbol", "delisteddate", "ipodate", "isactivelytrading"),
         ),
         MatrixDependency(
-            ref=_INFO_RAW_REF, ref_type="raw", fields=("symbol", "delistedDate")
+            ref=_INFO_RAW_REF, ref_type="raw", fields=("symbol", "delisteddate")
         ),
         MatrixDependency(
             ref=_SYMBOL_CHANGE_RAW_REF,
             ref_type="raw",
-            fields=("date", "oldSymbol", "newSymbol"),
+            fields=("date", "oldSymbol", "newsymbol"),
         ),
         MatrixDependency(
             ref=_NOMINAL_VOLUME_MATRIX, ref_type="matrix", fields=("volume",)
@@ -489,7 +489,7 @@ class FmpUsSecurityStaticDelistedDateMatrix(BaseMatrix):
 
         merged = merged.sort_index()
         frame = pd.DataFrame(
-            {"symbol": merged.index.astype(str), "delistedDate": merged.to_numpy()}
+            {"symbol": merged.index.astype(str), "delisteddate": merged.to_numpy()}
         )
         return OVHandler().fit(frame, self.fields_spec)
 
@@ -566,13 +566,13 @@ class FmpUsSecurityStaticCompanyNameMatrix(BaseMatrix):
     known_limitations = _LIMITATIONS + (
         "证券全名是当前快照: 改名后只保留新名, 历史名称见 global_symbol_change_event。",
     )
-    fields_spec = {"symbol_col": "symbol", "field": "companyName"}
+    fields_spec = {"symbol_col": "symbol", "field": "companyname"}
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_snapshot",
-        "select_columns": ["symbol", "companyName"],
+        "select_columns": ["symbol", "companyname"],
         "drop_duplicates_subset": ["symbol"],
     }
     dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "companyName")),
+        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "companyname")),
     )

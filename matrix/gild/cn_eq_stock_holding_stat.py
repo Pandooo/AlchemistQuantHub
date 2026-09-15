@@ -31,22 +31,22 @@ _SECU = ".data/raw/gild/SecuMain"
 
 #: 聚源字典原名 → 上一代 matrix 的字段名 (全小写)。产物名沿用小写, 不改。
 _QFII: tuple[tuple[str, str], ...] = (
-    ("QFIIHoldings", "qfiiholdings"),
-    ("QFIIHoldProp", "qfiiholdprop"),
-    ("QFIIHoldingsA", "qfiiholdingsa"),
-    ("QFIIHoldPropA", "qfiiholdpropa"),
-    ("QFIIHoldingsT", "qfiiholdingst"),
-    ("QFIIHoldPropT", "qfiiholdpropt"),
-    ("QFIIHoldTNumber", "qfiiholdtnumber"),
-    ("QFIIHoldANum", "qfiiholdanum"),
-    ("QFIIHoldingsNum", "qfiiholdingsnum"),
+    ("qfiiholdings", "qfiiholdings"),
+    ("qfiiholdprop", "qfiiholdprop"),
+    ("qfiiholdingsa", "qfiiholdingsa"),
+    ("qfiiholdpropa", "qfiiholdpropa"),
+    ("qfiiholdingst", "qfiiholdingst"),
+    ("qfiiholdpropt", "qfiiholdpropt"),
+    ("qfiiholdtnumber", "qfiiholdtnumber"),
+    ("qfiiholdanum", "qfiiholdanum"),
+    ("qfiiholdingsnum", "qfiiholdingsnum"),
 )
 #: 可见日的构造顺序 —— 与上一代导出 SQL 的 COALESCE 顺序严格一致
-_ANN_SOURCES = ("InsertTime", "StatDate", "UpdateTime", "EndDate")
+_ANN_SOURCES = ("inserttime", "statdate", "updatetime", "enddate")
 #: 去重: EndDate 既是业务日也是可见日的最后兜底, 两处都列会让 select_columns
 #: 出现重复列名, pandas 取到的就不是 Series 而是 DataFrame
-_RAW_COLS = tuple(dict.fromkeys(("InnerCode", "EndDate", "jsid", *_ANN_SOURCES)))
-_SECU_COLS = ("InnerCode", "SecuCode", "SecuMarket", "SecuCategory")
+_RAW_COLS = tuple(dict.fromkeys(("innercode", "enddate", "jsid", *_ANN_SOURCES)))
+_SECU_COLS = ("innercode", "SecuCode", "SecuMarket", "SecuCategory")
 
 
 def _qfii_output(matrix_name: str, field: str) -> MatrixOutput:
@@ -77,13 +77,13 @@ def _load(ctx, deps) -> tuple[pd.DataFrame, pd.Series]:
 def _prepare(raw: pd.DataFrame, codes: pd.Series) -> pd.DataFrame:
     """贴代码轴 + 构造可见日 + 类型规整。非 A 股的行在这里被筛掉。"""
     out = raw.copy()
-    out["secu_code"] = out["InnerCode"].map(codes)
+    out["secu_code"] = out["innercode"].map(codes)
     out = out[out["secu_code"].notna()]
     ann = pd.Series(pd.NaT, index=out.index, dtype="datetime64[ns]")
     for col in _ANN_SOURCES:                       # COALESCE: 先到先得, 不覆盖已有值
         ann = ann.fillna(pd.to_datetime(out[col], errors="coerce"))
     out["ann_date"] = ann.dt.normalize()
-    out["enddate"] = pd.to_datetime(out["EndDate"], errors="coerce").dt.normalize()
+    out["enddate"] = pd.to_datetime(out["enddate"], errors="coerce").dt.normalize()
     out["jsid"] = pd.to_numeric(out["jsid"], errors="coerce")
     return out.dropna(subset=["secu_code", "ann_date", "enddate"])
 
@@ -170,7 +170,7 @@ class HoldingStatLegacyReportdateMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(ref=_RAW, ref_type="raw",
-                         fields=("InnerCode", "EndDate", "QFIIHoldings")),
+                         fields=("innercode", "enddate", "qfiiholdings")),
         MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_COLS),
     )
 
@@ -181,10 +181,10 @@ class HoldingStatLegacyReportdateMatrix(BaseMatrix):
                             loader={"select_columns": list(self.dependencies[1].fields)})
         codes = a_share_code_map(secu)
         frame = raw.copy()
-        frame["secu_code"] = frame["InnerCode"].map(codes)
+        frame["secu_code"] = frame["innercode"].map(codes)
         frame = frame[frame["secu_code"].notna()]
-        frame["enddate"] = pd.to_datetime(frame["EndDate"], errors="coerce").dt.normalize()
-        frame["qfiiholdings"] = pd.to_numeric(frame["QFIIHoldings"], errors="coerce")
+        frame["enddate"] = pd.to_datetime(frame["enddate"], errors="coerce").dt.normalize()
+        frame["qfiiholdings"] = pd.to_numeric(frame["qfiiholdings"], errors="coerce")
         frame = frame.dropna(subset=["secu_code", "enddate", "qfiiholdings"])
         frame = frame.drop_duplicates(subset=["secu_code", "enddate"], keep="last")
         wide = OTVHandler().fit(frame, {

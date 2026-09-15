@@ -394,7 +394,7 @@ class FmpUsIndexMembershipMatrix(BaseMatrix):
         MatrixDependency(ref=_SP500_RAW, ref_type="raw", fields=("date", "members")),
         MatrixDependency(ref=_NDX_CUR_RAW, ref_type="raw", fields=("symbol", "as_of_date")),
         MatrixDependency(
-            ref=_NDX_CHG_RAW, ref_type="raw", fields=("date", "symbol", "removedTicker")
+            ref=_NDX_CHG_RAW, ref_type="raw", fields=("date", "symbol", "removedticker")
         ),
         MatrixDependency(ref=_TICKER_LINEAGE, ref_type="matrix",
                          fields=("ticker", "innercode", "start", "end")),
