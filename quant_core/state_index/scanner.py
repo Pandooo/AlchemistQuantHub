@@ -1009,7 +1009,8 @@ def scan_raw() -> int:
             if not source_dir.is_dir() or source_dir.name.startswith("."):
                 continue
             for dataset_dir in source_dir.iterdir():
-                if not dataset_dir.is_dir() or dataset_dir.name.startswith("."):
+                # `_` 开头的是运维辅助目录 (如 gild 的 _failures 失败日志), 不是数据集
+                if not dataset_dir.is_dir() or dataset_dir.name.startswith((".", "_")):
                     continue
                 code = f"{source_dir.name}/{dataset_dir.name}"
                 try:
