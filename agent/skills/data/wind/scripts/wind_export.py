@@ -46,7 +46,7 @@ import tarfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -365,6 +365,240 @@ def build_null_sql(table: str, year_col: str) -> str:
     """年份列为 NULL 的行 —— `EXTRACT(YEAR FROM col) = :year` 对 NULL 恒为假,
     这些行在任何一个年份分片里都取不到。不补这一刀就是静默丢数据。"""
     return f"SELECT * FROM {T(table)} WHERE {year_col} IS NULL"
+
+
+# =============================================================================
+# 增量 (-i N = 最近 N 个**交易日**)
+# =============================================================================
+#: 交易日历来源, 按顺序探测实例里第一个存在的 —— (表, 日期列, 附加条件)。
+#: 万得有 AShareCalendar 专表 (TRADE_DAYS 是 VARCHAR2(8) 的 'YYYYMMDD');
+#: 拿不到就用行情表反推 ——「那天有行情」就是交易日, 结论一样。
+TRADING_DAY_SOURCES = (
+    ("AShareCalendar", "TRADE_DAYS", "S_INFO_EXCHMARKET = 'SSE'"),
+    ("AShareCalendarZL", "TRADE_DAYS", None),
+    ("AShareEODPrices", "TRADE_DT", None),
+)
+
+#: 「这一行是什么时候变的」列, 按顺序取实例里存在的第一个。
+#:
+#: ★ 增量**必须**走这类列, 不能走分片列 (REPORT_PERIOD/TRADE_DT)。按报告期开窗口
+#:   会漏掉「今天新披露的 2015 年报」—— 它的 REPORT_PERIOD 在 2015。
+#: ★ OPDATE 是万得落地库的通用更新时间列 (上一代 export 也用它做 incr_pub_col),
+#:   但**数据字典不收录**这类内部列, 所以只能向实例现问 —— 某张表没有就退到
+#:   分片列并吼一声, 不假设。
+SINCE_COL_CANDIDATES = ("OPDATE", "OPTIME", "UPDATE_DT")
+
+#: 增量分片在包里的落点。**独立目录**而不是混进 <表>/ —— 否则本地导入会把只含
+#: 最近几天的文件当成整年分片装进去, 静默截断一整年。目录名以 _ 开头, 即便误装
+#: 到 raw 也会被 StateIndex 扫描跳过。
+INCR_DIR = "_incremental"
+
+#: 行身份列。万得落地库的物理主键是 OBJECT_ID (上一代 export 把它当内部列丢掉了,
+#: 原表镜像下 SELECT * 会带出来), 合并即按它 upsert。
+PRIMARY_KEY = "OBJECT_ID"
+
+_INCR_META: dict[str, dict] = {}     # 表 → {since_col, kind, indexed}; 写进 manifest
+
+
+def _table_exists(engine, table: str) -> bool:
+    """只取元数据, 不取行。探交易日历候选时不能用 _dbtypes_cached ——
+    那个在表不存在时会打一条「取列类型失败」告警, 探测失败是正常分支不该报警。"""
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f"SELECT * FROM {T(table)} WHERE 1=0")
+        return True
+    except Exception:                        # noqa: BLE001
+        return False
+
+
+def _day_bind(kind: str, day: datetime, width: int = 8):
+    """按列的真实类型给绑定值。
+
+    ★ 不要对列套函数 (TO_CHAR / TRUNC / REPLACE) —— 那会让索引失效, 增量查询
+      退化成全表扫描。所以是**绑定值去迁就列**, 不是列去迁就绑定值。
+    """
+    if kind == "date":
+        return datetime(day.year, day.month, day.day)
+    return day.strftime("%Y-%m-%d") if width >= 10 else day.strftime("%Y%m%d")
+
+
+def _varchar_date_width(engine, table: str, col: str) -> int:
+    """VARCHAR 日期列的存储宽度: 8 = 'YYYYMMDD', 10 = 'YYYY-MM-DD'。
+    取一行样本判定 —— 猜错方向会让比较结果整体错位。"""
+    try:
+        with engine.connect() as conn:
+            row = conn.exec_driver_sql(
+                f"SELECT {col} FROM {T(table)} WHERE {col} IS NOT NULL AND ROWNUM <= 1"
+            ).fetchone()
+        if row and row[0]:
+            return 10 if len(str(row[0]).strip()) >= 10 else 8
+    except Exception:                        # noqa: BLE001
+        pass
+    return 8
+
+
+def _nth_latest_trading_day(engine, n: int) -> datetime | None:
+    """最近 n 个交易日里**最早**的那一天。取不到返回 None。
+
+    ORDER BY + ROWNUM 而不是 FETCH FIRST —— 后者要 Oracle 12c, 聚源/万得这几个
+    实例都可能是 11.x。先用窄时间窗兜住扫描量, 窗口内凑不够 n 天 (长假/停市) 再放宽。
+    """
+    for tbl, col, extra in TRADING_DAY_SOURCES:
+        if not _table_exists(engine, tbl):
+            continue
+        kind = _dbtypes_cached(engine, tbl).get(col.upper())
+        if kind not in ("date", "str"):
+            continue
+        width = _varchar_date_width(engine, tbl, col) if kind == "str" else 8
+        today = datetime.now()
+        for span in (2, 4, 12):              # 窗口逐级放宽, 别一上来就扫全表
+            lo = _day_bind(kind, today - timedelta(days=n * span + 30), width)
+            hi = _day_bind(kind, today, width)
+            where = [f"{col} IS NOT NULL", f"{col} >= :lo", f"{col} <= :hi"]
+            if extra:
+                where.append(extra)
+            sql = (f"SELECT MIN(d), COUNT(*) FROM ("
+                   f"  SELECT d FROM ("
+                   f"    SELECT DISTINCT {col} AS d FROM {T(tbl)} WHERE {' AND '.join(where)}"
+                   f"    ORDER BY d DESC"
+                   f"  ) WHERE ROWNUM <= :n)")
+            try:
+                with engine.connect() as conn:
+                    got = conn.execute(text(sql), {"lo": lo, "hi": hi, "n": n}).fetchone()
+            except Exception as e:           # noqa: BLE001
+                _log(f"  ⚠ 交易日历 {tbl}.{col} 查询失败, 换下一个: "
+                     f"{type(e).__name__}: {str(e)[:80]}")
+                break
+            if not got or got[0] is None:
+                continue
+            day, cnt = got[0], int(got[1] or 0)
+            if cnt < n and span != 12:
+                continue                     # 窗口里交易日不够, 放宽再来
+            d = _year_of_day(day)
+            if d is None:
+                continue
+            _log(f"[增量] 交易日历取自 {tbl}.{col} —— 最近 {n} 个交易日实得 {cnt} 天, "
+                 f"起点 {d:%Y-%m-%d}")
+            return d
+    return None
+
+
+def _year_of_day(v) -> datetime | None:
+    """把日历查询返回值化成 datetime。DATE 列直接是 datetime; VARCHAR 列是
+    'YYYYMMDD' / 'YYYY-MM-DD' 字符串。"""
+    if isinstance(v, datetime):
+        return datetime(v.year, v.month, v.day)
+    s = str(v).strip().replace("-", "")
+    if len(s) >= 8 and s[:8].isdigit():
+        return datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))
+    return None
+
+
+def resolve_since(engine, trading_days: int | None, since_arg: str | None) -> datetime:
+    """确定增量窗口起点 (含)。
+
+    --since 显式给就用它; 否则按 N 个交易日回推。实例里找不到任何交易日历时
+    **不静默降级成 N 个自然日** —— 那会少覆盖约 4 成日历天数, 是漏数据。
+    改用 ceil(N*7/5)+5 个自然日, 宁可**多覆盖**: 合并是按主键 upsert 的,
+    多捞的行只是重写一遍, 少捞的行才是永久缺失。
+    """
+    if since_arg:
+        d = _year_of_day(since_arg)
+        if d is None:
+            sys.exit(f"错误: --since 格式不对 ({since_arg!r}), 要 YYYY-MM-DD 或 YYYYMMDD")
+        _log(f"[增量] 起点由 --since 指定: {d:%Y-%m-%d}")
+        return d
+    d = _nth_latest_trading_day(engine, trading_days)
+    if d is not None:
+        return d
+    days = -(-trading_days * 7 // 5) + 5
+    d = datetime.now() - timedelta(days=days)
+    d = datetime(d.year, d.month, d.day)
+    _log(f"[增量] ★ 实例里没找到可用的交易日历表 ({[s[0] for s in TRADING_DAY_SOURCES]}), "
+         f"改按 {days} 个自然日回推 (= {trading_days} 交易日向上放宽, 宁多勿少) "
+         f"→ 起点 {d:%Y-%m-%d}")
+    return d
+
+
+def _indexed_first_cols(engine) -> dict[str, set[str]]:
+    """每张表「有索引且是索引首列」的列 —— 增量条件落在它上面才走 range scan,
+    否则就是一次全表扫描。只读元数据, 一次查完不逐表往返。"""
+    out: dict[str, set[str]] = {}
+    try:
+        with engine.connect() as conn:
+            for tname, col in conn.exec_driver_sql(
+                    "SELECT table_name, column_name FROM ALL_IND_COLUMNS "
+                    "WHERE column_position = 1"):
+                out.setdefault(str(tname).upper(), set()).add(str(col).upper())
+    except Exception as e:                   # noqa: BLE001
+        _log(f"  ⚠ 索引元数据取不到 ({type(e).__name__}), 跳过「是否全表扫描」提示")
+    return out
+
+
+def _since_col_of(engine, table: str) -> tuple[str | None, str | None]:
+    """这张表用哪一列做增量条件。返回 (列名, 'date'|'str')。"""
+    kinds = _dbtypes_cached(engine, table)
+    if not kinds:
+        return None, None
+    for c in SINCE_COL_CANDIDATES:
+        if kinds.get(c) in ("date", "str"):
+            return c, kinds[c]
+    ycol = (TABLES.get(table, {}).get("year_col") or "").upper()
+    if ycol and kinds.get(ycol) in ("date", "str"):
+        _log(f"  ⚠ {table}: 没有任何更新时间列, 增量退化到分片列 {ycol} —— "
+             f"窗口落在业务日期而不是「这行什么时候变的」, "
+             f"今天新披露的旧日期数据会漏掉。")
+        return ycol, kinds[ycol]
+    return None, None
+
+
+def build_incr_sql(table: str, col: str) -> str:
+    """整张表按更新时间开窗, 其余一个条件都不加 —— 与全量 SELECT * 同源同列。"""
+    return f"SELECT * FROM {T(table)} WHERE {col} >= :since"
+
+
+def run_incr_task(engine, table: str, since: datetime, staging: Path,
+                  idx_cols: dict[str, set[str]], dry_run: bool = False):
+    """跑一张表的增量。返回 (相对路径, 行数); 失败返回 None 并记失败日志。"""
+    if _STOP.is_set():
+        return None
+    out = staging / INCR_DIR / f"{D(table)}.parquet"
+    rel = str(out.relative_to(staging))
+    if dry_run:
+        print(f"  [DRY-RUN] {table}: "
+              f"{build_incr_sql(table, '<' + '|'.join(SINCE_COL_CANDIDATES) + '>')}")
+        return rel, 0
+    col, kind = _since_col_of(engine, table)
+    if col is None:
+        with _LOCK:
+            capture_failure(
+                engine, f"{table}[incr]", f"SELECT * FROM {T(table)} WHERE <更新时间列> >= :since",
+                RuntimeError("这张表没有任何可用作增量条件的日期列 "
+                             f"(找过 {SINCE_COL_CANDIDATES} 和分片列) —— 本表本轮未导出, "
+                             "要更新它只能全量重导"),
+                staging)
+        _log(f"  ✗ {table}: 找不到增量条件列, 跳过 (要更新它得全量重导)")
+        return None
+    width = _varchar_date_width(engine, table, col) if kind == "str" else 8
+    sql = build_incr_sql(table, col)
+    params = {"since": _day_bind(kind, since, width)}
+    indexed = col.upper() in idx_cols.get(table.upper(), set())
+    with _LOCK:
+        _INCR_META[table] = {"since_col": col.lower(), "kind": kind, "indexed": indexed}
+    t0 = time.time()
+    try:
+        n = _save(engine, sql, params, table, out, TABLES[table].get("chunksize") or 300000)
+    except KeyboardInterrupt:
+        out.unlink(missing_ok=True)
+        return None
+    except Exception as e:                   # noqa: BLE001
+        with _LOCK:
+            capture_failure(engine, f"{table}[incr]", sql, e, staging)
+        _log(f"  ✗ {table} [增量] 失败: {type(e).__name__}: {str(e)[:100]}")
+        return None
+    _log(f"  ✓ {table} [增量 {col}{'' if indexed else ' ·全表扫描'}] "
+         f"{n:,} 行 ({time.time()-t0:.1f}s)")
+    return rel, n
 
 
 def _rows_of(path: Path) -> int:
@@ -774,11 +1008,19 @@ def capture_failure(engine, name, sql, err, staging):
     print(f"  [已捕获失败结构 → _failures/{name}.json"
           + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
 
-def create_manifest(staging, file_results, incremental=False, lookback_days=None):
+def create_manifest(staging, file_results, incremental=False, lookback_days=None,
+                    since=None, year_cols=None):
     manifest = {
         "export_time": datetime.now().isoformat(),
         "incremental": incremental,
         "lookback_days": lookback_days if incremental else None,
+        # ★ 单位是**交易日**不是自然日 (用户 2026-09-16 定)。本地合并侧只认
+        #   since/primary_key/year_cols 三项, lookback_trading_days 是给人看的。
+        "lookback_trading_days": lookback_days if incremental else None,
+        "since": since.strftime("%Y-%m-%d") if (incremental and since) else None,
+        "primary_key": PRIMARY_KEY.lower() if incremental else None,
+        # 合并时要靠它把增量行分回各年份分片 —— 增量条件是更新时间, 一行可能属于任何一年
+        "year_cols": year_cols or {},
         "incr_meta": dict(_INCR_META) if incremental else {},
         "datasets": {},
         "files": [],
@@ -790,7 +1032,10 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         if not full_path.exists():
             continue
         size = full_path.stat().st_size
-        ds_name = rel_path.split("/")[0]
+        # 增量包所有文件都在 _incremental/ 下, 按目录归组就只剩一个组, 看不出哪张表
+        # 有变动 —— 按文件名 (= 表名) 归组才有信息量。
+        ds_name = (Path(rel_path).stem if incremental and rel_path.startswith(INCR_DIR + "/")
+                   else rel_path.split("/")[0])
         if ds_name not in manifest["datasets"]:
             manifest["datasets"][ds_name] = {"files": 0, "rows": 0, "size": 0}
         manifest["datasets"][ds_name]["files"] += 1
@@ -1253,11 +1498,93 @@ def write_failure_log(staging):
     print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
 
 
+def run_incremental(engine, targets, trading_days: int, args) -> int:
+    """增量导出: 每张表一个 _incremental/<表>.parquet。
+
+    与全量的区别只有 WHERE —— 列还是 SELECT *, 类型还是按库校正, 所以产出的
+    parquet 与全量分片逐列同型, 合并时不会引入跨年类型漂移。
+    """
+    since = (resolve_since(engine, trading_days, args.since)
+             if not args.dry_run else datetime.now() - timedelta(days=trading_days * 2))
+    idx_cols = {} if args.dry_run else _indexed_first_cols(engine)
+    (STAGING_DIR / INCR_DIR).mkdir(parents=True, exist_ok=True)
+    print(f"[增量] {len(targets)} 张表, 窗口 {since:%Y-%m-%d} 起 "
+          f"({trading_days} 个交易日), 并发 {args.workers} → {STAGING_DIR / INCR_DIR}")
+
+    results: list[tuple[str, int]] = []
+    t0 = time.time()
+    if args.dry_run:
+        for t in targets:
+            r = run_incr_task(None, t, since, STAGING_DIR, idx_cols, True)
+            if r:
+                results.append(r)
+        print(f"\n[DRY-RUN] 将产出 {len(results)} 个增量文件")
+        return 0
+
+    ex = ThreadPoolExecutor(max_workers=args.workers)
+    interrupted = False
+    try:
+        futs = {ex.submit(run_incr_task, engine, t, since, STAGING_DIR, idx_cols): t
+                for t in targets}
+        for i, f in enumerate(as_completed(futs), 1):
+            try:
+                r = f.result()
+            except KeyboardInterrupt:
+                r = None
+            except Exception as e:           # noqa: BLE001
+                _log(f"  ✗ {futs[f]} worker 异常: {type(e).__name__}: {e}")
+                r = None
+            if r:
+                results.append(r)
+            if i % 20 == 0 or i == len(futs):
+                _log(f"  ── {i}/{len(futs)} 张表, 已用 {(time.time()-t0)/60:.1f} 分")
+            if _STOP.is_set():
+                interrupted = True
+                break
+    except KeyboardInterrupt:
+        interrupted = True
+        _STOP.set()
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
+
+    write_failure_log(STAGING_DIR)
+    if interrupted:
+        print(f"\n[已中断] 完成 {len(results)} 张表。**不打包** —— "
+              f"半截的增量包装到本地会让没导到的表停在旧数据上, 而 manifest 看着是成功的。")
+        return 130
+
+    kept: list[tuple[str, int]] = []
+    for rel, n in results:
+        if n:
+            kept.append((rel, n))
+        else:
+            (STAGING_DIR / rel).unlink(missing_ok=True)
+            _INCR_META.pop(Path(rel).stem, None)
+    print(f"\n[小计] {len(kept)} 张表有变动 / {sum(n for _, n in kept):,} 行 "
+          f"(另有 {len(results)-len(kept)} 张窗口内无变动), 耗时 {(time.time()-t0)/60:.1f} 分")
+    if not kept:
+        print("[完成] 窗口内一行都没变, 不打包。")
+        return 0
+    ycols = {D(t): (TABLES[t].get("year_col") or "").lower() or None for t in targets}
+    create_manifest(STAGING_DIR, kept, incremental=True, lookback_days=trading_days,
+                    since=since, year_cols=ycols)
+    parts = package_and_split(STAGING_DIR, OUTPUT_DIR, args.max_mb * 1024 * 1024)
+    print(f"\n[完成] {len(parts)} 个文件 → {OUTPUT_DIR}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="+", help="只导指定表 (表名, 非数据集名)")
     ap.add_argument("--exclude", nargs="+")
     ap.add_argument("--years", metavar="SPEC", help="只导指定年份, 如 2020-2024 或 1995,2003")
+    ap.add_argument("-i", "--incremental", type=int, nargs="?", const=10, metavar="N",
+                    help="增量模式: 只导最近 N 个**交易日**内变动过的行 (默认 10)。"
+                         "条件落在每张表的更新时间列 (OPDATE), 不是分片列 —— "
+                         "所以今天新披露的旧报告期数据也会带出来。"
+                         "产出 _incremental/<表>.parquet, 本地 wind_import 按主键 upsert 合并。")
+    ap.add_argument("--since", metavar="YYYY-MM-DD",
+                    help="直接指定增量窗口起点 (含), 跳过交易日历回推; 与 -i 二选一")
     ap.add_argument("--resume", action="store_true", help="跳过 staging 里已存在的分片")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -1328,6 +1655,16 @@ def main():
     if args.bench_year is not None:
         run_bench_year(engine, args.bench_year or ["QT_DailyQuote"], args.bench_year_at)
         return 0
+
+    incr_days = args.incremental
+    if args.since and incr_days is None:
+        incr_days = 0                        # --since 单用也算增量模式
+    if incr_days is not None and (args.years or args.scan):
+        sys.exit("错误: -i/--since 与 --years/--scan 不能同时用 —— "
+                 "增量是按更新时间开窗, 与按年份分片是两条互斥的取数路径")
+
+    if incr_days is not None:
+        return run_incremental(engine, targets, incr_days, args)
 
     plan = plan_tasks(engine, targets, STAGING_DIR, args.year_end,
                       only_years, args.dry_run, args.resume, args.workers,
