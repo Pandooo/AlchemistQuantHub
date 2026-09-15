@@ -35,7 +35,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 import pathlib
 from pathlib import Path
 
@@ -330,7 +330,9 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
     manifest = {
         "export_time": datetime.now().isoformat(),
         "incremental": incremental,
-        "lookback_days": lookback_days if incremental else None,
+        # ★ 单位是**交易日**不是自然日 (用户 2026-09-16 定); since 是实际窗口起点
+        "lookback_trading_days": lookback_days if incremental else None,
+        "since": since if incremental else None,
         "incr_meta": dict(_INCR_META) if incremental else {},
         "datasets": {},
         "files": [],
@@ -391,8 +393,124 @@ def _build_snapshot_sql(table: str) -> str:
     return f"SELECT * FROM {table}"
 
 
-def _build_incremental_sql(table: str, date_col: str, days: int) -> str:
-    return f"SELECT * FROM {table} WHERE {date_col} >= TRUNC(SYSDATE) - {days} ORDER BY {date_col}"
+# ─────────────────────────────────────────────────────────────────────
+# 增量 (-i N = 最近 N 个**交易日**)
+# ─────────────────────────────────────────────────────────────────────
+#: 交易日历来源, 按顺序探测实例里第一个存在的 —— (表, 日期列, 附加条件)。
+#: ★ 朝阳永续是研究数据库, 大概率**没有**交易日历表 —— con_date 看着像日频, 实测
+#:   2025 年 296 个不同取值里 16.2% 落在周末, 拿它当交易日历会把窗口算错。所以这里
+#:   只列真正的日历表名, 探不到就走下面 resolve_since 的自然日放宽兜底, 不将就。
+TRADING_DAY_SOURCES = (
+    ("qt_trade_date", "trade_date", None),
+    ("trade_calendar", "trade_date", None),
+)
+
+#: 「这一行是什么时候变的」列。实测落地的 84 张表 updatetime / tmstamp / entrytime
+#: 三者都是 84/84 全覆盖, 取 updatetime。
+#: ★ 不能用 con_date 这类业务日期开窗口 —— 今天新入库的旧日期研报/预测会漏掉。
+SINCE_COL_CANDIDATES = ("UPDATETIME", "ENTRYTIME")
+
+
+def _table_exists(engine, table: str) -> bool:
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
+        return True
+    except Exception:                        # noqa: BLE001
+        return False
+
+
+def _day_of(v):
+    """把日历查询返回值化成 datetime。DATE 列直接是 datetime; VARCHAR 列是
+    'YYYYMMDD' / 'YYYY-MM-DD' 字符串。"""
+    if isinstance(v, datetime):
+        return datetime(v.year, v.month, v.day)
+    t = str(v).strip().replace("-", "")
+    if len(t) >= 8 and t[:8].isdigit():
+        return datetime(int(t[:4]), int(t[4:6]), int(t[6:8]))
+    return None
+
+
+def _nth_latest_trading_day(engine, n: int):
+    """最近 n 个交易日里**最早**的那一天。取不到返回 None。
+
+    ORDER BY + ROWNUM 而不是 FETCH FIRST —— 后者要 Oracle 12c。
+    """
+    for tbl, col, extra in TRADING_DAY_SOURCES:
+        if not _table_exists(engine, tbl):
+            continue
+        today = datetime.now()
+        for span in (2, 4, 12):
+            lo = today - timedelta(days=n * span + 30)
+            where = [f"{col} IS NOT NULL", f"{col} >= :lo", f"{col} <= :hi"]
+            if extra:
+                where.append(extra)
+            sql = (f"SELECT MIN(d), COUNT(*) FROM ("
+                   f"  SELECT d FROM ("
+                   f"    SELECT DISTINCT {col} AS d FROM {tbl} WHERE {' AND '.join(where)}"
+                   f"    ORDER BY d DESC"
+                   f"  ) WHERE ROWNUM <= :n)")
+            try:
+                with engine.connect() as conn:
+                    got = conn.execute(text(sql), {"lo": lo, "hi": today, "n": n}).fetchone()
+            except Exception as e:           # noqa: BLE001
+                print(f"  ⚠ 交易日历 {tbl}.{col} 查询失败, 换下一个: "
+                      f"{type(e).__name__}: {str(e)[:80]}")
+                break
+            if not got or got[0] is None:
+                continue
+            cnt = int(got[1] or 0)
+            if cnt < n and span != 12:
+                continue
+            d = _day_of(got[0])
+            if d is None:
+                continue
+            print(f"[增量] 交易日历取自 {tbl}.{col} —— 最近 {n} 个交易日实得 {cnt} 天, "
+                  f"起点 {d:%Y-%m-%d}")
+            return d
+    return None
+
+
+def resolve_since(engine, trading_days: int, since_arg: str | None) -> datetime:
+    """确定增量窗口起点 (含)。
+
+    实例里找不到交易日历时**不静默降级成 N 个自然日** —— 那会少覆盖约四成日历天数,
+    是漏数据。改用 ceil(N*7/5)+5 个自然日, 宁可多覆盖: 合并是按主键去重的,
+    多捞的行只是重写一遍, 少捞的行才是永久缺失。
+    """
+    if since_arg:
+        d = _day_of(since_arg)
+        if d is None:
+            sys.exit(f"错误: --since 格式不对 ({since_arg!r}), 要 YYYY-MM-DD 或 YYYYMMDD")
+        print(f"[增量] 起点由 --since 指定: {d:%Y-%m-%d}")
+        return d
+    d = _nth_latest_trading_day(engine, trading_days)
+    if d is not None:
+        return d
+    days = -(-trading_days * 7 // 5) + 5
+    d = datetime.now() - timedelta(days=days)
+    d = datetime(d.year, d.month, d.day)
+    print(f"[增量] 本库没有交易日历表, {trading_days} 个交易日按 {days} 个自然日折算 "
+          f"(向上放宽, 宁多勿少) → 起点 {d:%Y-%m-%d}")
+    return d
+
+
+def _since_col_of(engine, table: str, date_col: str) -> str:
+    """这张表用哪一列做增量条件。拿不到库类型时退回配置的业务日期列。"""
+    kinds = _dbtypes_cached(engine, table) if engine is not None else {}
+    for c in SINCE_COL_CANDIDATES:
+        if kinds.get(c) in ("date", "str"):
+            return c
+    if kinds:
+        print(f"  ⚠ {table}: 没有 {SINCE_COL_CANDIDATES} 任何一列, 增量退化到业务日期列 "
+              f"{date_col} —— 今天新入库的旧日期数据会漏掉")
+    return date_col
+
+
+def _build_incremental_sql(table: str, col: str) -> str:
+    """整张表按更新时间开窗, 其余一个条件都不加。绑定值直接给 datetime, 不对列套
+    TRUNC/TO_CHAR —— 套了索引就失效, 增量退化成全表扫描。"""
+    return f"SELECT * FROM {table} WHERE {col} >= :since ORDER BY {col}"
 
 
 # =============================================================================
@@ -1160,7 +1278,8 @@ def _save_scan_split(engine, key, cfg, staging, chunksize=200_000):
 
 
 def _export_by_year(engine, key: str, cfg: dict, years: list[int],
-                    dry_run: bool = False, incremental_days: int | None = None):
+                    dry_run: bool = False, since: datetime | None = None,
+                    trading_days: int | None = None):
     """按年导出时序数据集。"""
     table = cfg["table"]
     date_col = cfg["date_col"]
@@ -1169,8 +1288,12 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
     staging = STAGING_DIR / key
     staging.mkdir(parents=True, exist_ok=True)
 
-    if incremental_days:
-        sql = _build_incremental_sql(table, date_col, incremental_days)
+    if since is not None:
+        # dry-run 连不上库, 选不出真实的条件列 —— 那就把候选摆出来, 别打印一条
+        # 落在业务日期列上的 SQL 让人以为正式跑也是这么跑的
+        incr_col = ("<" + "|".join(SINCE_COL_CANDIDATES) + f"|{date_col}>" if dry_run
+                    else _since_col_of(engine, table, date_col))
+        sql = _build_incremental_sql(table, incr_col)
         _INCR_META[key] = {
             "schema_version": "raw_incremental_v2",
             "date_col": date_col,  # legacy
@@ -1180,12 +1303,13 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
             "watermark_col": cfg.get("watermark_col") or cfg.get("pit_col") or date_col,
             "merge_key": cfg.get("merge_key") or cfg.get("dedup_keys") or [],
             "path_tmpl": f"{key}/{path_tmpl}.parquet",
+            "since_col": str(incr_col).lower(),
         }
         if dry_run:
             print(f"  [DRY-RUN] SQL:\n    {sql}\n")
             return
-        print(f"  增量模式: 最近 {incremental_days} 天")
-        df = pd.read_sql(text(sql), engine)
+        print(f"  增量模式: {trading_days} 个交易日 → {since:%Y-%m-%d} 起 (条件列 {incr_col})")
+        df = pd.read_sql(text(sql), engine, params={"since": since})
         df = _postprocess(df, cfg)
         if df.empty:
             print(f"  无增量数据")
@@ -1252,7 +1376,7 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
 # =============================================================================
 
 def _package(max_mb: int = MAX_MB, incremental: bool = False,
-             lookback_days: int | None = None,
+             lookback_days: int | None = None, since: str | None = None,
              target_n: int = 0, keep_staging: bool = False,
              resume_split: bool = False, low_disk: bool = False):
     """将 staging 打包为 tar.gz，按 max_mb 分片。"""
@@ -1408,8 +1532,13 @@ def main():
     parser.add_argument("--list", action="store_true", help="列出所有可导出数据集")
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
     parser.add_argument("--year-end", type=int, default=None, help="结束年份")
-    parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int,
-                        metavar="DAYS", help="增量模式 (默认最近10天)")
+    parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int, metavar="N",
+                        help="增量模式: 只导最近 N 个**交易日**内变动过的行 (默认 10)。"
+                             "条件落在 UPDATETIME 而不是业务日期列 —— 所以今天新入库的"
+                             "旧日期研报/预测也会带出来。产出 <数据集>/incr.parquet, "
+                             "本地 gogoal_merge_incr.py 按主键去重合并。")
+    parser.add_argument("--since", metavar="YYYY-MM-DD",
+                        help="直接指定增量窗口起点 (含), 跳过交易日历回推; 与 -i 二选一")
     parser.add_argument("--split-only", action="store_true",
                         help="跳过导出和打包, 直接切分 %s 里已有的 tar.gz。"
                              "用于打包成功但切分中断 (如磁盘满) 的续跑。" % OUTPUT_DIR)
@@ -1486,8 +1615,10 @@ def main():
     print(f"\n{'='*60}")
     print(f"  GoGoal Export — {len(keys)} 数据集")
     print(f"  年份: 起点由库实测 (无 year_start 配置) ~ {year_end}")
-    if args.incremental:
-        print(f"  模式: 增量 (最近 {args.incremental} 天)")
+    if args.incremental is not None or args.since:
+        print(f"  模式: 增量 ("
+              + (f"起点 {args.since}" if args.since
+                 else f"最近 {args.incremental} 个交易日") + ")")
     if args.dry_run:
         print(f"  模式: DRY-RUN (仅打印SQL)")
     print(f"{'='*60}\n")
@@ -1507,12 +1638,20 @@ def main():
             print(f"  ✗ 连接失败: {e}")
             sys.exit(1)
 
-    # 增量模式保持逐个串行 (只取最近 N 天, 本来就快, 且要写 _INCR_META)
-    if args.incremental or args.dry_run or not args.scan:
+    incr_days = args.incremental
+    if args.since and incr_days is None:
+        incr_days = 0                        # --since 单用也算增量模式
+    since_dt = None
+    if incr_days is not None:
+        since_dt = (resolve_since(engine, incr_days, args.since) if not args.dry_run
+                    else datetime.now() - timedelta(days=incr_days * 2))
+
+    # 增量模式保持逐个串行 (窗口很短, 本来就快, 且要写 _INCR_META)
+    if incr_days is not None or args.dry_run or not args.scan:
         # ★ 这条是**默认**路径 (按年分片)。2026-09-14 之前它完全没有 resume 判断 ——
         #   --resume 只在下面的 scan 分支生效, 于是默认跑法下续跑会把所有数据重拉一遍。
         #   用户实测: staging 已导完并打包, 切分时磁盘满中断, --resume 重启后从头重拉。
-        if args.resume and not args.incremental and not args.dry_run:
+        if args.resume and incr_days is None and not args.dry_run:
             _done = [k for k in keys if (STAGING_DIR / k / SCAN_DONE).exists()]
             if _done:
                 keys = [k for k in keys if k not in set(_done)]
@@ -1522,7 +1661,8 @@ def main():
         for key in keys:
             cfg = DATASETS[key]
             print(f"─── {key} ({cfg['desc']}) ───")
-            if cfg["type"] == "by_year" and not args.dry_run:
+            # 增量模式不探起点 —— 那是一次全表 MIN() 扫描, 而增量根本不按年切
+            if cfg["type"] == "by_year" and not args.dry_run and incr_days is None:
                 _ys = _probe_min_year(engine, cfg["table"], cfg["date_col"])
                 if _ys is None:
                     # 记进 _FAILURES —— 只 print 的话, 屏幕被后续日志冲走后
@@ -1541,12 +1681,12 @@ def main():
             try:
                 if cfg["type"] == "by_year":
                     _export_by_year(engine, key, cfg, ds_years, dry_run=args.dry_run,
-                                    incremental_days=args.incremental)
+                                    since=since_dt, trading_days=incr_days)
                 else:
                     _export_snapshot(engine, key, cfg, dry_run=args.dry_run)
                 # 完成标记 —— --resume 只认它。增量/dry-run 不写: 前者只取最近 N 天
                 # 不代表整表导完, 后者根本没落数据。
-                if not args.dry_run and not args.incremental:
+                if not args.dry_run and incr_days is None:
                     _d = STAGING_DIR / key
                     _d.mkdir(parents=True, exist_ok=True)
                     (_d / SCAN_DONE).write_text(json.dumps(
@@ -1629,8 +1769,10 @@ def main():
         # 这样"完成标记数 == 目标数"才真正代表全导完了
         _target = args.only if args.only else list(DATASETS.keys())
         _target = [k for k in _target if k not in UNAVAILABLE_TABLES]
-        _package(max_mb=max_mb, incremental=bool(args.incremental),
-                 lookback_days=args.incremental, target_n=len(_target),
+        _package(max_mb=max_mb, incremental=incr_days is not None,
+                 lookback_days=incr_days,
+                 since=since_dt.strftime("%Y-%m-%d") if since_dt else None,
+                 target_n=len(_target),
                  resume_split=args.resume, low_disk=args.low_disk)
 
 

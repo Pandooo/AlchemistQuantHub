@@ -37,7 +37,7 @@ import shutil
 import tarfile
 import time
 import traceback
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -710,6 +710,12 @@ def _parser() -> argparse.ArgumentParser:
         default="full",
         help="full 全量快照；incremental 按更新时间窗口导出",
     )
+    parser.add_argument(
+        "-i", "--incremental", type=int, nargs="?", const=10, metavar="N",
+        help="增量模式的简写: 取最近 N 个**交易日** (默认 10) 作为窗口, 自动置 "
+             "--mode incremental 并算出 --since/--until。"
+             "★ MAC 是研究报告库, 库里没有交易日历 —— N 个交易日按 ceil(N*7/5)+5 个"
+             "自然日向上折算, 宁可多覆盖 (窗口重叠只是重复搬运, 少覆盖是漏报告)。")
     parser.add_argument("--since", help="增量窗口起点（含），ISO 时间")
     parser.add_argument("--until", help="增量窗口终点（不含），ISO 时间")
     parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL，不读取配置、不连库")
@@ -726,6 +732,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.max_mb <= 0:
         raise ValueError("--max-mb 必须 > 0")
+    if args.incremental is not None:
+        if args.incremental <= 0:
+            raise ValueError("-i/--incremental 要求正整数个交易日")
+        days = -(-args.incremental * 7 // 5) + 5
+        now = datetime.now().replace(microsecond=0)
+        args.mode = "incremental"
+        args.until = args.until or now.isoformat(sep="T")
+        args.since = args.since or (now - timedelta(days=days)).replace(
+            hour=0, minute=0, second=0).isoformat(sep="T")
+        print(f"[增量] {args.incremental} 个交易日 → {days} 个自然日 "
+              f"(MAC 库无交易日历, 向上放宽) → 窗口 [{args.since}, {args.until})")
     if args.mode == "incremental":
         if not args.since or not args.until:
             raise ValueError("incremental 模式必须同时提供 --since 与 --until")
