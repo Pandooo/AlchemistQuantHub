@@ -11,7 +11,7 @@
     · 缺身份列   有数据但无法定位到证券 → 要重导
     · 实例没有   字典有而库里没有 → **重导也拿不到**, 不是缺口
     · 类型漂移   同表各年份类型打架 → 本地就能修, 不用重导
-    · 列名没还原 SQLAlchemy 把全大写折成小写 → 本地就能修
+    · 列名未小写 raw 规范是列名一律小写 (Oracle 导出源) → 本地就能修
 
 五道门, 只有前两类判 FAIL。
 """
@@ -101,7 +101,7 @@ def main() -> int:
             instance_missing = json.loads(prov_f.read_text(encoding="utf-8")).get("instance_missing") or {}
         except Exception:                    # noqa: BLE001
             pass
-    absent, no_identity, thin, drifted, lowercased, unreadable, nodict = [], [], [], [], [], [], []
+    absent, no_identity, thin, drifted, notlower, unreadable, nodict = [], [], [], [], [], [], []
     total_rows = 0
 
     for t in sorted(tables):
@@ -114,9 +114,9 @@ def main() -> int:
             unreadable.append((t, info["unreadable"]))
         if info["drift"]:
             drifted.append((t, len(info["drift"])))
-        low = [c for c in info["cols"] if c == c.lower() and c != c.upper()]
-        if low:
-            lowercased.append((t, low))
+        bad = [c for c in info["cols"] if c != c.lower()]
+        if bad:
+            notlower.append((t, bad))
         dcols = dicts.get(t.upper())
         if dcols is None:
             nodict.append(t)
@@ -157,12 +157,12 @@ def main() -> int:
     for t, n in drifted:
         print(f"    · {t:<26s} {n} 列类型跨分片不一致")
 
-    print(f"\n【⑤ 列名未还原】{len(lowercased)} 张 —— 本地可修; 字典写法是大写/驼峰, "
-          f"全小写是 SQLAlchemy 折叠后没还原")
-    for t, low in lowercased[:10]:
-        print(f"    · {t:<26s} {low[:6]}{'…' if len(low) > 6 else ''}")
-    if len(lowercased) > 10:
-        print(f"    … 共 {len(lowercased)} 张")
+    print(f"\n【⑤ 列名未小写】{len(notlower)} 张 —— 本地可修; raw 规范是列名一律小写 "
+          f"(用户 2026-09-15 裁定, 适用 Oracle 导出源)")
+    for t, bad in notlower[:10]:
+        print(f"    · {t:<26s} {bad[:6]}{'…' if len(bad) > 6 else ''}")
+    if len(notlower) > 10:
+        print(f"    … 共 {len(notlower)} 张")
 
     if unreadable:
         print(f"\n【坏片】{len(unreadable)} 张")
