@@ -39,7 +39,7 @@ from data.pipeline.base.cache_path import GILD_CACHE as DEFAULT_CACHE_DIR
 # =============================================================================
 # 1. 发现输入文件
 # =============================================================================
-def discover_sources(input_path: Path) -> tuple[list[Path], list[Path]]:
+def discover_sources(input_path: Path, package: str | None = None) -> tuple[list[Path], list[Path]]:
     """扫描目录，返回 (bin分片列表, tar.gz列表)。"""
     if input_path.is_file():
         if input_path.name.endswith(".tar.gz"):
@@ -56,7 +56,38 @@ def discover_sources(input_path: Path) -> tuple[list[Path], list[Path]]:
     if not parts and not tarballs:
         print(f"ERROR: 在 {input_path} 中未找到 bin 分片或 tar.gz 文件")
         sys.exit(1)
+    parts = _select_one_package(parts, package)
     return parts, tarballs
+
+
+_PART_RE = re.compile(r"^(?P<pkg>.+)\.part\d+\.bin$")
+
+
+def _select_one_package(parts: list[Path], want: str | None) -> list[Path]:
+    """同一目录里可能躺着**两轮**导出的分片。
+
+    分片是裸字节流, 拼接时只按序号排序 —— 两轮混在一起拼出来的 tar 必然坏,
+    而且坏在解压才报错, 这时已经浪费了一次完整的导出 + 搬运。包名带时间戳
+    (gild_export_YYYYmmdd_HHMMSS.partNNN.bin) 就是为了让这里能区分开。
+    """
+    groups: dict[str, list[Path]] = {}
+    for f in parts:
+        m = _PART_RE.match(f.name)
+        groups.setdefault(m.group("pkg") if m else "?", []).append(f)
+    if want:
+        hit = [k for k in groups if want in k]
+        if len(hit) != 1:
+            print(f"ERROR: --package {want!r} 匹配到 {len(hit)} 个包: {hit or list(groups)}")
+            sys.exit(2)
+        return sorted(groups[hit[0]])
+    if len(groups) <= 1:
+        return parts
+    print(f"ERROR: 目录里有 {len(groups)} 批不同的导出包, 混在一起拼接必然拼坏:")
+    for k, v in sorted(groups.items()):
+        mb = sum(f.stat().st_size for f in v) / 1024 / 1024
+        print(f"    {k}  —— {len(v)} 片 / {mb:,.0f} MB")
+    print("  用 --package <包名片段> 指定装哪一批, 或把另一批移出这个目录。")
+    sys.exit(2)
 
 
 # =============================================================================
@@ -382,12 +413,14 @@ def main():
                         help="保留临时解压目录")
     parser.add_argument("--dedup", action="store_true",
                         help="install 后基于推断 PK 去重 (50%% 安全阈值保护)")
+    parser.add_argument("--package",
+                        help="目录里有多批导出包时, 指定装哪一批 (包名片段, 如时间戳 20260916)")
     parser.add_argument("--no-merge-incremental", action="store_true",
                         help="增量包仅解压/安装 incr.parquet，不自动合并 (调试用)")
     args = parser.parse_args()
 
     input_path = Path(args.input).resolve()
-    parts, tarballs = discover_sources(input_path)
+    parts, tarballs = discover_sources(input_path, args.package)
     print(f"[输入] {len(parts)} 个 bin 分片, {len(tarballs)} 个 tar.gz")
 
     work_dir = Path(tempfile.mkdtemp(prefix="gild_import_"))

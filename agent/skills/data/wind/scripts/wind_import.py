@@ -37,7 +37,37 @@ SKILL_ROOT = Path(__file__).resolve().parents[1]
 from data.pipeline.base.cache_path import WIND_CACHE as DEFAULT_CACHE_DIR
 
 
-def find_parts(input_path: Path) -> tuple[list[Path], str]:
+_PART_RE = re.compile(r"^(?P<pkg>.+)\.part\d+\.bin$")
+
+
+def _select_one_package(parts: list[Path], want: str | None) -> list[Path]:
+    """同一目录里可能躺着**两轮**导出的分片。
+
+    分片是裸字节流, 拼接时只按序号排序 —— 两轮混在一起拼出来的 tar 必然坏,
+    而且坏在解压才报错, 这时已经浪费了一次完整的导出 + 搬运。包名带时间戳
+    (wind_export_YYYYmmdd_HHMMSS.partNNN.bin) 就是为了让这里能区分开。
+    """
+    groups: dict[str, list[Path]] = {}
+    for f in parts:
+        m = _PART_RE.match(f.name)
+        groups.setdefault(m.group("pkg") if m else "?", []).append(f)
+    if want:
+        hit = [k for k in groups if want in k]
+        if len(hit) != 1:
+            print(f"ERROR: --package {want!r} 匹配到 {len(hit)} 个包: {hit or list(groups)}")
+            sys.exit(2)
+        return sorted(groups[hit[0]])
+    if len(groups) <= 1:
+        return parts
+    print(f"ERROR: 目录里有 {len(groups)} 批不同的导出包, 混在一起拼接必然拼坏:")
+    for k, v in sorted(groups.items()):
+        mb = sum(f.stat().st_size for f in v) / 1024 / 1024
+        print(f"    {k}  —— {len(v)} 片 / {mb:,.0f} MB")
+    print("  用 --package <包名片段> 指定装哪一批, 或把另一批移出这个目录。")
+    sys.exit(2)
+
+
+def find_parts(input_path: Path, package: str | None = None) -> tuple[list[Path], str]:
     """查找分片或 tar.gz 文件，返回 (有序文件列表, 模式)。"""
     if input_path.is_file():
         if input_path.name.endswith(".tar.gz"):
@@ -49,24 +79,17 @@ def find_parts(input_path: Path) -> tuple[list[Path], str]:
         print(f"ERROR: {input_path} 不是有效的目录或文件")
         sys.exit(1)
 
-    parts = sorted(input_path.glob("wind_export.part*.bin"))
+    # 包名带时间戳后就不该再按固定前缀 glob —— 只按 *.partNNN.bin 收, 再按包分组
+    parts = sorted(input_path.glob("*.part*.bin"))
     if parts:
-        return parts, "parts"
-
-    tgz = sorted(input_path.glob("wind_export.tar.gz"))
-    if tgz:
-        return tgz, "single"
+        return _select_one_package(parts, package), "parts"
 
     tgz = sorted(input_path.glob("*.tar.gz"))
     if tgz:
         return tgz[:1], "single"
 
-    parts = sorted(input_path.glob("*.part*.bin"))
-    if parts:
-        return parts, "parts"
-
-    print(f"ERROR: 在 {input_path} 中未找到 wind_export 文件")
-    print(f"  期望: wind_export.tar.gz 或 wind_export.part*.bin")
+    print(f"ERROR: 在 {input_path} 中未找到 wind 导出文件")
+    print(f"  期望: *.partNNN.bin 分片 或 *.tar.gz")
     sys.exit(1)
 
 
@@ -224,12 +247,14 @@ def main():
                         help="仅验证不安装")
     parser.add_argument("--keep-temp", action="store_true",
                         help="保留临时解压目录")
+    parser.add_argument("--package",
+                        help="目录里有多批导出包时, 指定装哪一批 (包名片段, 如时间戳 20260916)")
     parser.add_argument("--no-merge-incremental", action="store_true",
                         help="增量包仅解压/安装 incr.parquet，不自动合并 (调试用)")
     args = parser.parse_args()
 
     input_path = Path(args.input).resolve()
-    parts, mode = find_parts(input_path)
+    parts, mode = find_parts(input_path, args.package)
     if mode == "parts":
         parts = validate_part_sequence(parts)
     print(f"[输入] 找到 {len(parts)} 个文件 (模式: {mode})")

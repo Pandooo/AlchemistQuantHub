@@ -16,74 +16,91 @@ produces:
 # /auto-data:wind — Wind 金融终端数据运维
 
 
-## 🚀 导出改造 (2026-09-09, 与 gild/gogoal 同批)
+## 🚀 wind_export 重建为原表镜像 (2026-09-15, 用户裁定)
 
-### ① 14 个数据集的分年查询让索引失效
+**上一代 `wind_export.py` 已整体退役, 不要按它的心智模型工作。** 它按**需求**组织
+raw: 目录名按业务取 (`cn_eq_index_mktinfo_1d`), SQL 按当时的用途裁列、过滤、JOIN。
+代价在对账时集中暴露:
 
-`WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year` —— **对列套函数, 索引直接失效**,
-每个年份分片退化成一次全表扫描。中招的 14 个:
-`bs / is / cf / fin_indicator / fin_derivative / consensus / consensus_rolling /
-profit_express / profit_notice / hk_bs / hk_is / hk_cf /
-fund_stock_portfolio / fund_asset_portfolio`。
+- `index_eod_wanda` = `AIndexWindIndustriesEOD` 过滤 881001.WI 再 JOIN 估值表 ——
+  同一张原表被拆成两个数据集, 其中一个只有一个代码
+- **885001.WI (偏股混合型基金指数) 在任何数据集里都是 0 行** —— 它在 `CMFIndexEOD`,
+  而那张表"当时没人要"所以从没导过。需求变了就得重导, 这正是难维护的地方
+- `strange_trade` 的 `LIKE '%.SH'` 把其它后缀一并挡了
+- 9 个数据集导出时就裁了列 (`AShareEODPrices` 只取 22/25 列)
+- `_post_process` 把列名小写并把 `S_INFO_WINDCODE` 改成 `wind_code`, 与字典对不上
 
-另外 11 个用 `TRADE_DT >= :y0 AND <= :y1`,虽然 sargable, 但取一整年往往仍走全表扫描
-(gild 侧实测: 范围写法只比 EXTRACT 快 1.58 倍, 远不是索引生效该有的量级)。
+现在的脚本只做一件事: **`SELECT * FROM <表>`** —— 没有 JOIN、没有列裁剪、没有行过滤。
+原始表怎么长的就怎么落, 需要什么在**消费层**自己筛。
 
-现在统一走 `_save_scan_split()`: **一次 `SELECT * FROM 主表` 扫完, 边读边按年份分流**。
-gild 侧按库快照算过总账 —— 分年 592.8 亿行 vs 一次扫描 19.6 亿行, **30.2 倍**。
-想退回老模式用 `--per-year`。
+### 表清单 (90 张)
 
-### ② wind 的日期是字符串, 分流逻辑与 gild/gogoal 不同
-
-`TRADE_DT` / `REPORT_PERIOD` / `END_DT` 都是 **VARCHAR8**(`'20240101'`), 不是 DATE。
-所以取年份**直接切前 4 位**, 不走 `pd.to_datetime`(格式杂且慢)。
-实测覆盖了 `None` 和空串 `''` 两种空值, 都会归进 `_null_<列名>.parquet` ——
-旧写法下这些行在任何年份分片里都取不到, 是静默丢数据。
-
-各数据集的日期列登记在 `DATE_COL`(25 个, 其中 23 个由 SQL 自动提取,
-`index_eod_wanda` / `opt_valuation_1d` 因带表别名前缀而手工补)。
-
-### ③ 明文凭据 (安全)
-
-`CONN_STR` 里曾硬编码账号密码 + 主机 IP + 服务名, 而本文件在 git 里。现已改为与
-`gild_export.py` 一致的外置方式:
+来自本地 Wind 数据字典 89 张 (`browse_winddict.py extract-all` 提取), 剔除债券 5 张
+与 `AShareL2Indicators` (用户 2026-09-15 定), 另补 7 张字典未收录但实例确实存在的表
+(期权三表 / 融资融券 / 龙虎榜 / 回购 / 滚动一致预期)。**清单以 `--list` 为准, 不在本文档手工维护**:
 
 ```bash
-# 同目录放 wind_export_config.json
+.venv/bin/python3 agent/skills/data/wind/scripts/wind_export.py --list   # 本机也能跑, 无需 oracledb
+# 共 90 张表 (分年 53 / 整表 37)
+```
+
+### 运行
+
+```bash
+python3 wind_export.py --list                       # 清单 + 每张表的分片列
+python3 wind_export.py                              # 全量, 默认 2 并发
+python3 wind_export.py --workers 4                  # 共享库, 调高前确认不挤占他人
+python3 wind_export.py --resume                     # 断点续跑
+python3 wind_export.py --only AShareEODPrices CMFIndexEOD
+python3 wind_export.py --years 2020-2024            # 只补某几年 (只对分年表生效)
+python3 wind_export.py --dry-run
+```
+
+产出 `./wind_packages/` 下 ≤48MB 的 `wind_export_<时间戳>.partNNN.bin` 分片 + `manifest.json`。
+
+### 这些坑已经踩过, 别再踩一遍
+
+- **分片列是 VARCHAR2 的 `'YYYYMMDD'` 字符串**, 不是 Oracle DATE (字典实测 53 张分片表
+  无一例外)。所以年份绑定值是**字符串** (`:y0='20200101'`), 与聚源那边不同 —— 见 `_year_binds`。
+  取年份直接切前 4 位, 不走 `pd.to_datetime`。
+- **半开区间 `col >= :y0 AND col < :y1`**, 不写 `SUBSTR(col,1,4) = :year` ——
+  对列套函数索引直接失效, 每个年份分片退化成一次全表扫描。
+- **`--resume` 认的是落地文件**, 不是"跑过一遍"。此前 resume 不生效的根因是
+  起点探测每次重跑; 已修 (63e5c85e)。
+- **包名带时间戳** (`wind_export_YYYYmmdd_HHMMSS.partNNN.bin`) —— 两轮导出同名会互相
+  覆盖, gild 侧实测整包永久拼不起来。判据: 一个包里出现两个"末片尺寸"。
+- **列名一律小写** (用户 2026-09-15 裁定, 适用全部 Oracle 导出源)。SQLAlchemy 的 Oracle
+  方言本就把全大写标识符折成小写, 现在是显式统一, 不再往回还原。
+- **Ctrl+C 能停**: 手动管理线程池, 中断时 `cancel_futures=True`; 不用
+  `with ThreadPoolExecutor` (退出时 `shutdown(wait=True)` 会等完全部排队任务,
+  表现就是"按了没反应")。第二次 Ctrl+C 强退。
+- **失败自动抓 DDL**: 查 `ALL_TAB_COLUMNS` 把真实列结构写进 `_failures/`, 随包搬回。
+- **`arraysize` 50000** (oracledb 原生默认才 100)。实测收益有限 (1.4 倍)。
+- **`--scan` 默认关闭**: DBA 对全表扫描告警 (2026-09-10)。仅在 `probe_index.py`
+  确认该表日期列无索引时才值得开。
+
+### ★ 导出前先跑 inventory
+
+别拿本地数据字典当表清单/列清单的事实源 —— gild 侧实测字典与实例不一致
+(1 张表实例没有, 6 张表实例比字典少列), 而这只有在导完落地对账后才暴露。
+
+```bash
+python3 snapshot_wind_db.py --inventory            # 只读字典视图, 不扫业务表
+python3 snapshot_wind_db.py --inventory --owner WIND
+```
+→ `wind_db_inventory.json`, 搬回本机, **表/列清单以它为准**。
+
+### 明文凭据 (安全)
+
+`CONN_STR` 里曾硬编码账号密码 + 主机 IP + 服务名, 而本文件在 git 里。现已外置:
+
+```bash
+# 同目录放 wind_export_config.json (已 gitignore)
 {"user": "...", "password": "...", "host": "...", "port": 1521, "service_name": "..."}
 # 或环境变量 WIND_ORACLE_USER / _PASSWORD / _HOST / _SERVICE_NAME
 ```
 
 > ⚠ **git 历史里仍有旧的明文凭据, 改这个文件删不掉历史 —— 需要单独轮换。**
-
-### 新增的运行能力
-
-```bash
-python3 wind_export.py                  # 全量, 默认 2 并发
-python3 wind_export.py --workers 4      # 提高并发 (共享库, 调高前确认不挤占他人)
-python3 wind_export.py --resume         # 断点续跑, 跳过有完成标记的数据集
-python3 wind_export.py --no-package     # 只导不打包 (产物留 staging, 便于检查)
-python3 wind_export.py --per-year       # 退回老的分年查询模式
-```
-
-- **Ctrl+C 能停**: 手动管理线程池, 中断时 `cancel_futures=True` 丢弃排队任务;
-  worker 在每个 chunk 边界检查停止标志。**不用 `with ThreadPoolExecutor`** ——
-  那样退出时 `shutdown(wait=True)` 会等完所有排队任务, 表现就是"按了没反应"
-  (gild 侧实测: 1.5s 按下, 9.0s 才退出, 正好等于全跑完的时间)。第二次 Ctrl+C 强退。
-- **`--resume` 只认完成标记** `_scan_done.json`, 不认"目录里有 parquet"——
-  后者可能是导到一半的残留, 认它就会静默跳过缺失年份。
-- **staging 的清理时机**: `--resume` 时不清 (否则"续跑"变成"从头再来");
-  打包后只在**全部成功**时清理, 有失败则保留供续跑。
-- **失败自动抓 DDL**: 查 `ALL_TAB_COLUMNS` 把真实列结构写进 `_failures/`, 随包搬回。
-- **arraysize 50000**(原生默认才 100)。实测收益有限(1.4 倍), 真正瓶颈是 ①。
-
-### 仍待处理
-
-- **9 个数据集是显式列清单**(其余 29 个已是 `SELECT *`), 有缺列风险 ——
-  gild 那边实测出 933 个字段当初没 SELECT。等 gild 导完后按同样方式对账确认。
-- **2 个数据集含 JOIN**(`index_eod_wanda` / `opt_valuation_1d`), 有行数炸开风险 ——
-  gild 侧 25 张表因 JOIN 炸开, 最高 67 倍。一次扫描取的是主表, JOIN 的对手表
-  需要另行登记为独立数据集。
 
 ## 🚨 P0 — 全表导出铁律 (2026-09-04 确立, 用户裁定)
 
@@ -170,14 +187,17 @@ agent 看缓存推断源表覆盖, 会得出**系统性错误结论**, 且这种
 
 Wind 是落地数据库（Oracle 11.x，非 API），数据获取流程与 iFinD/Tushare 不同：
 - Agent 无法直接调用 API 拉取数据
-- Agent 的职责：定位所需的表和字段 → 生成 SQL → 告知用户搬运路径 → 验证导入数据
+- Agent 的职责：定位**表** → 确认它在 `--list` 的 90 张里 → 告知用户搬运 → 验证导入
 
 ```
-用户需求 → 查 references/ → [已有] → 生成 SQL + 存储路径 → 告知用户搬运
-                           → [未知] → 查 MD 数据字典 → 定位表 → 生成 SQL
-                                                        ↓
-                                              沉淀到 references/
+用户需求 → 查 FIELD_INDEX / references → [已落地] → 直接指到 .data/raw/wind/<表名>/
+                                       → [没落地] → 查数据字典定位表 → 登记进 wind_export
+                                                                         ↓
+                                                              沉淀到 references/
 ```
+
+> **不要"生成 SQL"** —— 原表镜像下 SQL 只有 `SELECT * FROM <表>` 一种形态, 需求的具体性
+> 决定**导哪张表**, 不决定导表的哪一部分 (见下方 P0 铁律)。
 
 ---
 
@@ -191,7 +211,8 @@ Wind 使用 **WindCode** 作为全局主键，格式 `{证券代码}.{交易所}
 | **S_INFO_COMPCODE** | 公司 ID | 公司级数据使用 |
 | **SEC_ID** | 内部证券 ID | **不导出** |
 
-**与聚源的关键区别**: Wind 表直接包含 WindCode，**无需 JOIN** 任何主表。所有 SQL 都是简单的 `SELECT ... FROM Table`。
+**与聚源的关键区别**: Wind 表直接包含 WindCode，**无需 JOIN** 任何主表 —— 聚源那边要靠
+`InnerCode` 关联 `SecuMain` 才知道是哪只证券, wind 不用。所有 SQL 都是 `SELECT * FROM <表>`。
 
 ---
 
@@ -219,6 +240,7 @@ Wind 使用 **WindCode** 作为全局主键，格式 `{证券代码}.{交易所}
    - `references/tables_fund.md` — 基金相关表
    - `references/tables_index.md` — 指数相关表
 4. 已有映射 → Phase 3；未覆盖 → Phase 2
+5. **确认表在 `wind_export.py --list` 的 90 张里** —— 不在就要先登记进脚本, 否则导不出来
 
 ### Phase 2: 数据字典探索
 
@@ -277,16 +299,19 @@ agent/skills/data/wind/scripts/
 **导出（远程 Oracle 环境）**:
 ```bash
 # 在远端环境 (Oracle 可达, 已安装 oracledb / sqlalchemy / pandas / pyarrow):
-# 把 wind_export.py 带过去 (脚本带过去后), 在远端跑:
-python3 wind_export.py --list
-python3 wind_export.py --only stock_basic eod_prices bs is cf consensus
-python3 wind_export.py --only index_all --year-start 2000
-python3 wind_export.py --dry-run --only stock_basic
-python3 wind_export.py --incremental -i 30 --only eod_prices bs is cf
-python3 wind_export.py -i 30 --only index_all
+# 把 wind_export.py + snapshot_wind_db.py 带过去, 在远端跑:
+python3 snapshot_wind_db.py --inventory     # ① 先对齐清单 (不扫业务表, 几分钟)
+python3 wind_export.py --list               # ② 看要导哪 90 张
+python3 wind_export.py                      # ③ 全量
+python3 wind_export.py --resume             #    中断后原样再跑一次即可
+python3 wind_export.py --only AShareEODPrices CMFIndexEOD   # 单表补导
+python3 wind_export.py --years 2020-2024 --only AShareEODPrices
 
-# 输出: ./wind_packages/ 下的 ≤48MB 分片文件 (tar.gz + manifest.json)
+# 输出: ./wind_packages/ 下 ≤48MB 分片 wind_export_<时间戳>.partNNN.bin + manifest.json
 ```
+
+> **`--only` 的参数是表名, 不是数据集名** —— 原表镜像下两者已经是同一个东西。
+> 写错表名会硬报错并给出相近名提示, 不会静默跳过。
 
 **本地清单预览** (远端执行前先在 AQH 本机检查):
 ```bash
@@ -387,34 +412,18 @@ agent/skills/data/wind/references/
 
 ## 已对接数据集
 
-> 缓存路径遵循命名约定 `.data/raw/wind/{数据集名}/`，详见 `references/naming_conventions.md`。当前状态和完整配置见 `data/pipeline/registry.yaml`。
+**原表镜像下不再有"数据集"这一层** —— raw 目录名就是 Wind 表名, 一张表一个目录:
+`.data/raw/wind/<表名>/{YYYY.parquet | data.parquet}`。
 
-| 数据集 | Wind 表 |
-|--------|---------|
-| cn_eq_stock_basicinfo | AShareDescription |
-| cn_eq_stock_mktinfo_1d | AShareEODPrices |
-| cn_eq_stock_fininfo | AShareBalanceSheet / AShareIncome / AShareCashFlow |
-| cn_eq_stock_finind | AShareFinancialIndicator |
-| cn_eq_stock_valinfo | AShareEODDerivativeIndicator |
-| cn_eq_stock_capitalization | AShareCapitalization |
-| cn_eq_stock_freefloat | AShareFreeFloat |
-| cn_eq_stock_dividinfo | AShareDividend |
-| cn_eq_stock_industries | AShareIndustriesClass |
-| cn_eq_stock_consensus | AShareConsensusData |
-| cn_eq_stock_consensus_rolling | AShareConsensusRollingData |
-| cn_eq_stock_profitexpress | AShareProfitExpress |
-| cn_eq_stock_profitnotice | AShareProfitNotice |
-| cn_eq_index_basicinfo | AIndexDescription |
-| cn_eq_index_mktinfo_1d | AIndexEODPrices |
-| cn_eq_index_members | AIndexMembers |
-| cn_eq_index_valinfo | AIndexValuation |
-| cn_eq_index_wind_industries_mktinfo_1d | AIndexWindIndustriesEOD ⟕ AIndexValuation |
-| cn_eq_index_wind_members | AIndexMembersWIND |
-| cn_eq_index_wanda | AIndexWindIndustriesEOD ⟕ AIndexValuation (LEGACY: 881001.WI 专用) |
-| cn_fund_basicinfo | ChinaMutualFundDescription |
-| cn_fund_nav | ChinaMutualFundNAV |
-| cn_fund_stock_portfolio | ChinaMutualFundStockPortfolio |
-| cn_fund_asset_portfolio | ChinaMutualFundAssetPortfolio |
+清单不在本文档手工维护 (维护不动, 也必然过期), 以两处为准:
+
+```bash
+.venv/bin/python3 agent/skills/data/wind/scripts/wind_export.py --list   # 该导什么
+grep -n "关键词" .data/raw/wind/FIELD_INDEX.md                            # 已落地什么字段
+```
+
+> 上一代那张"数据集 → Wind 表"映射表 (`cn_eq_stock_basicinfo` → `AShareDescription` 等
+> 24 行) 已随上一代 export 一并退役。旧 raw `.data/raw/wind/` 若还留着旧目录, 属于待清理项。
 
 ---
 
