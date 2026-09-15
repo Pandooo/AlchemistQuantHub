@@ -240,9 +240,6 @@ TABLES = {
     "Bond_Deriv": {"year_col": 'TRADINGDAY', "chunksize": 150000},              #  143,916,219 行 ×  65 列
     "Bond_ExchangeQuote": {"year_col": 'TRADINGDAY', "chunksize": 150000},      #    1,545,292 行 ×  50 列
     "Bond_IndexBasicInfo": {"year_col": None, "chunksize": 300000},             #       10,367 行 ×  22 列
-    "CT_IndustryType": {"year_col": None, "chunksize": 300000},                 #       19,571 行 ×  21 列
-    "CT_Product": {"year_col": None, "chunksize": 300000},                      #        5,569 行 ×   7 列
-    "CT_SystemConst": {"year_col": None, "chunksize": 300000},                  #      172,840 行 ×  11 列
     "C_ED_IDXSystemConst": {"year_col": None, "chunksize": 300000},             #       27,438 行 ×  12 列
     "C_ED_IndicatorMain": {"year_col": None, "chunksize": 300000},              #      705,896 行 ×  19 列
     "C_ED_IndicatorTree": {"year_col": None, "chunksize": 300000},              #      762,699 行 ×  13 列
@@ -251,13 +248,17 @@ TABLES = {
     "C_EX_Stock": {"year_col": 'ENDDATE', "chunksize": 150000},                 #   53,521,036 行 ×  30 列
     "C_EX_TargetPrice": {"year_col": 'ENDDATE', "chunksize": 300000},           #   35,100,083 行 ×  26 列
     "C_RR_ProfitForecast": {"year_col": 'WRITINGDATE', "chunksize": 150000},    #    9,663,660 行 ×  48 列
+    "CT_IndustryType": {"year_col": None, "chunksize": 300000},                 #       19,571 行 ×  21 列
+    "CT_Product": {"year_col": None, "chunksize": 300000},                      #        5,569 行 ×   7 列
+    "CT_SystemConst": {"year_col": None, "chunksize": 300000},                  #      172,840 行 ×  11 列
     "ED_ConsumerPriceIndex": {"year_col": None, "chunksize": 300000},           #        9,727 行 ×  25 列
     "ED_GrossDomesticProduct": {"year_col": None, "chunksize": 150000},         #        3,264 行 ×  52 列
+    "ED_ProducerPIForMP": {"year_col": 'ENDDATE', "chunksize": 300000},       # 14 列, 工业品出厂价格指数 (PPI)
     "FIN_TTMDerivative": {"year_col": 'ENDDATE', "chunksize": 50000},           #    1,663,781 行 × 191 列
     "FS_USBalanceSheet": {"year_col": 'ENDDATE', "chunksize": 300000},          #   34,556,012 行 ×  19 列
     "FS_USCashFlowState": {"year_col": 'ENDDATE', "chunksize": 300000},         #   18,380,517 行 ×  19 列
-    "FS_USDIndiForValue": {"year_col": 'TRADINGDAY', "chunksize": 300000},      #  234,321,049 行 ×  11 列
     "FS_USDerivedData": {"year_col": 'ENDDATE', "chunksize": 300000},           #  125,080,601 行 ×  19 列
+    "FS_USDIndiForValue": {"year_col": 'TRADINGDAY', "chunksize": 300000},      #  234,321,049 行 ×  11 列
     "FS_USIncomeState": {"year_col": 'ENDDATE', "chunksize": 300000},           #   30,707,831 行 ×  19 列
     "Fut_ContractMain": {"year_col": None, "chunksize": 150000},                #       59,790 行 ×  47 列
     "Fut_DailyQuote": {"year_col": 'ENDDATE', "chunksize": 300000},             #   11,100,568 行 ×  29 列
@@ -288,31 +289,38 @@ TABLES = {
     "LC_ExecutivesHoldings": {"year_col": 'ENDDATE', "chunksize": 150000},      #    2,054,349 行 ×  36 列
     "LC_ExgIndChange": {"year_col": None, "chunksize": 300000},                 #       10,309 行 ×  19 列
     "LC_ExgIndustry": {"year_col": None, "chunksize": 300000},                  #      129,156 行 ×  19 列
-    "LC_FSDerivedData": {"year_col": 'ENDDATE', "chunksize": 150000},           #    1,688,553 行 ×  54 列
-    "LC_FSPerformedLetters": {"year_col": 'ENDDATE', "chunksize": 80000},       #       26,289 行 × 101 列
     "LC_FinancialExpense": {"year_col": 'ENDDATE', "chunksize": 300000},        #      344,600 行 ×  27 列
     "LC_FixedAssetsDepreciation": {"year_col": 'ENDDATE', "chunksize": 150000},  #    1,227,836 行 ×  31 列
     "LC_FreeFloat": {"year_col": None, "chunksize": 300000},                    #      352,546 行 ×  22 列
+    "LC_FSDerivedData": {"year_col": 'ENDDATE', "chunksize": 150000},           #    1,688,553 行 ×  54 列
+    "LC_FSPerformedLetters": {"year_col": 'ENDDATE', "chunksize": 80000},       #       26,289 行 × 101 列
     "LC_IncomeStatementPSCN": {"year_col": 'ENDDATE', "chunksize": 300000},     #   10,369,462 行 ×  17 列
     "LC_IndexBasicInfo": {"year_col": None, "chunksize": 150000},               #       49,637 行 ×  30 列
     "LC_IndexComponent": {"year_col": 'INDATE', "chunksize": 300000},           #   10,203,727 行 ×   9 列
     "LC_IndexComponentsWeight": {"year_col": 'ENDDATE', "chunksize": 300000},   #  259,421,667 行 ×   8 列
     "LC_IndexDerivative": {"year_col": 'TRADINGDAY', "chunksize": 150000},      #   19,927,552 行 ×  36 列
-    "LC_IntAssetsDetail": {"year_col": 'ENDDATE', "chunksize": 300000},         #      117,837 行 ×  22 列
     "LC_IntangibleAsset": {"year_col": 'INFOPUBLDATE', "chunksize": 300000},    #       63,208 行 ×  12 列
     "LC_IntangibleAssetNew": {"year_col": 'ENDDATE', "chunksize": 300000},      #      898,410 行 ×  26 列
+    "LC_IntAssetsDetail": {"year_col": 'ENDDATE', "chunksize": 300000},         #      117,837 行 ×  22 列
     "LC_LeaderPosition": {"year_col": None, "chunksize": 300000},               #      564,152 行 ×  17 列
     "LC_MainOperIncome": {"year_col": 'ENDDATE', "chunksize": 150000},          #    6,008,901 行 ×  33 列
     "LC_MainSHListNew": {"year_col": 'ENDDATE', "chunksize": 150000},           #    6,135,795 行 ×  60 列
     "LC_PerformanceForecast": {"year_col": 'ENDDATE', "chunksize": 300000},     #      239,285 行 ×  29 列
     "LC_RewardStat": {"year_col": None, "chunksize": 300000},                   #       81,556 行 ×  14 列
+    "LC_ShareStru": {"year_col": None, "chunksize": 150000},                    #      300,862 行 ×  74 列
     "LC_SHNumber": {"year_col": 'ENDDATE', "chunksize": 150000},                #      519,982 行 ×  64 列
+    "LC_SpecialTrade": {"year_col": None, "chunksize": 300000},                 #        4,197 行 ×  11 列
+    "LC_STIBAdjustingFactor": {"year_col": 'EXDIVIDATE', "chunksize": 300000},  # 11 列, 科创板复权因子
     "LC_STIBBalanceSheetPS": {"year_col": 'ENDDATE', "chunksize": 300000},      #      845,648 行 ×  25 列
+    "LC_STIBDailyQuote": {"year_col": 'TRADINGDAY', "chunksize": 300000},     # 14 列, 科创板日行情
+    "LC_STIBDIndiForValue": {"year_col": 'TRADINGDAY', "chunksize": 150000},  # 51 列, 科创板估值分析日指标
+    "LC_STIBDividend": {"year_col": 'ENDDATE', "chunksize": 150000},          # 35 列, 科创板分红
+    "LC_STIBExgIndustry": {"year_col": 'INFOPUBLDATE', "chunksize": 300000},  # 20 列, 科创板公司行业划分
     "LC_STIBIncomeStatePS": {"year_col": 'ENDDATE', "chunksize": 300000},       #      934,662 行 ×  14 列
     "LC_STIBOpTradInfo": {"year_col": None, "chunksize": 300000},               #        5,762 行 ×  16 列
+    "LC_STIBPerformForecast": {"year_col": 'ENDDATE', "chunksize": 300000},   # 20 列, 科创板业绩预告
+    "LC_STIBPerformLetters": {"year_col": 'ENDDATE', "chunksize": 80000},     # 97 列, 科创板业绩快报
     "LC_STIBStockArchives": {"year_col": None, "chunksize": 150000},            #        1,011 行 ×  35 列
-    "LC_ShareStru": {"year_col": None, "chunksize": 150000},                    #      300,862 行 ×  74 列
-    "LC_SpecialTrade": {"year_col": None, "chunksize": 300000},                 #        4,197 行 ×  11 列
     "LC_StockArchives": {"year_col": None, "chunksize": 150000},                #       21,357 行 ×  54 列
     "LC_StockHoldingSt": {"year_col": 'ENDDATE', "chunksize": 80000},           #      976,191 行 × 141 列
     "LC_SuppCustDetail": {"year_col": None, "chunksize": 300000},               #      776,964 行 ×  19 列
@@ -348,6 +356,7 @@ TABLES = {
     "QT_OSIndexQuote": {"year_col": 'TRADINGDAY', "chunksize": 300000},         #    5,720,262 行 ×  18 列
     "QT_PriceLimit": {"year_col": 'TRADINGDAY', "chunksize": 300000},           #   18,776,998 行 ×  15 列
     "QT_StockAdjustFactor": {"year_col": None, "chunksize": 300000},            #       59,260 行 ×   7 列
+    "QT_TradingCapitalFlow": {"year_col": 'TRADINGDATE', "chunksize": 300000},  # 11 列, 股票交易资金流向
     "SecuMain": {"year_col": None, "chunksize": 300000},                        #      775,281 行 ×  20 列
     "US_AdjustedDailyQuote": {"year_col": 'TRADINGDAY', "chunksize": 300000},   #   70,285,694 行 ×  11 列
     "US_CapEvents": {"year_col": None, "chunksize": 150000},                    #        7,932 行 ×  45 列
