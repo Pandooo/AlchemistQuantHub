@@ -448,22 +448,29 @@ def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
             #   提升为 float64, 后续 chunk 出现真实日期时 cast 报
             #   "Unsupported cast from timestamp[us] to double"。
             #   C_EX_Stock / C_EX_TargetPrice 2026-09-10 整表导不出来就是这个。
-            chunk = _coerce_by_db_types(_rename(chunk, dataset["_table"]),
-                                        _dbtypes_cached(engine, dataset["_table"]))
-            table = pa.Table.from_pandas(chunk, preserve_index=False)
+            dbt = _dbtypes_cached(engine, dataset["_table"])
+            chunk = _coerce_by_db_types(_rename(chunk, dataset["_table"]), dbt)
             if schema is None:
-                # 首个 chunk: 将 null 类型列提升为 float64，固定 schema
-                fields = []
-                for field in table.schema:
-                    if pa.types.is_null(field.type):
-                        fields.append(pa.field(field.name, pa.float64(), nullable=True))
-                    else:
-                        fields.append(field)
-                schema = pa.schema(fields, metadata=table.schema.metadata)
-                table = table.cast(schema)
-                writer = pq.ParquetWriter(str(tmp_path), schema, compression="zstd")
+                schema = _schema_from_db(chunk, dbt)     # 首选: 按库类型定死
+            if schema is not None:
+                try:
+                    table = pa.Table.from_pandas(chunk, schema=schema, preserve_index=False)
+                except Exception as e:       # noqa: BLE001
+                    raise RuntimeError(
+                        f"{dataset['_table']}: 这一片的数据装不进已定的 schema。"
+                        f"{'库列类型取不到, 退回了按首片数据猜类型的老路 (见上面的「取列类型失败」告警) —— 只要库类型能取到就不会走到这里' if _dbtypes_cached(engine, dataset['_table']) == {} else '库类型与实际数据不符, 把这条报错发我'}"
+                        f"。原始错误: {type(e).__name__}: {str(e)[:200]}") from e
             else:
-                # 后续 chunk: cast 到固定 schema（处理 null↔double 漂移）
+                table = pa.Table.from_pandas(chunk, preserve_index=False)
+            if writer is None:
+                if schema is None:
+                    # 退路: 库类型拿不到时才靠首片推断 (null 列提升为 float64)
+                    fields = [pa.field(f.name, pa.float64(), nullable=True)
+                              if pa.types.is_null(f.type) else f for f in table.schema]
+                    schema = pa.schema(fields, metadata=table.schema.metadata)
+                    table = table.cast(schema)
+                writer = pq.ParquetWriter(str(tmp_path), schema, compression="zstd")
+            elif table.schema != schema:
                 table = table.cast(schema)
             writer.write_table(table)
             total_rows += len(chunk)
@@ -496,19 +503,57 @@ def _db_column_types(engine, table: str) -> dict[str, str]:
         with engine.connect() as conn:
             res = conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
             desc = res.cursor.description
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        # 不静默: 拿不到类型 = 下面整套"按库类型定 schema"全部失效, 退回靠 chunk
+        # 内容猜 —— 那正是 2026-09-09 那次 C_EX_Stock 导不出来的老路。
+        _log(f"  ⚠ {table}: 取列类型失败, 本表退回按数据推断 schema "
+             f"({type(e).__name__}: {str(e)[:100]})")
         return {}
     out = {}
     for col in desc or []:
         name, tcode = col[0], col[1]
+        prec = col[4] if len(col) > 4 else None
+        scale = col[5] if len(col) > 5 else None
         t = str(tcode).upper()
         if "DATE" in t or "TIMESTAMP" in t:
             out[name.upper()] = "date"
         elif "NUMBER" in t or "FLOAT" in t or "BINARY_DOUBLE" in t or "BINARY_FLOAT" in t:
-            out[name.upper()] = "num"
+            # 整数型 (标度 0) 落 int64, 带小数的落 double —— 与已落地的 126 张一致
+            intish = (scale in (0, None)) and (prec is None or prec <= 19)
+            out[name.upper()] = "int" if intish and "NUMBER" in t else "num"
         else:
             out[name.upper()] = "str"
     return out
+
+
+def _arrow_type(kind: str):
+    import pyarrow as pa
+    return {"date": pa.timestamp("us"), "int": pa.int64(),
+            "num": pa.float64(), "str": pa.large_string()}.get(kind)
+
+
+def _schema_from_db(df, dbtypes: dict):
+    """按**库里的列类型**定 arrow schema, 而不是靠这一片数据长什么样去猜。
+
+    ★ 为什么必须这样: 按年分片是每年独立写的, 某一年某列恰好全空就会被推成
+      null/double, 另一年有值则是 timestamp/int64 —— 同一张表的分片之间类型打架,
+      整目录读就炸 (`Unsupported cast from timestamp[us] to double`)。
+      已落地数据里能直接看到: 9-09 那批按年导的 5 张表全都有跨年漂移,
+      9-10 走一次扫描(单一 schema)的 126 张一张都没有。
+      库类型是全表唯一的事实, 据它定 schema, 分片之间天生一致。
+
+    拿不到库类型时返回 None, 调用方退回原来的推断逻辑 (不因为取不到类型就不导)。
+    """
+    import pyarrow as pa
+    if not dbtypes:
+        return None
+    fields = []
+    for c in df.columns:
+        t = _arrow_type(dbtypes.get(str(c).upper()))
+        if t is None:                       # 库里没有这列 (理论上不会), 交给推断
+            return None
+        fields.append(pa.field(str(c), t, nullable=True))
+    return pa.schema(fields)
 
 
 def _coerce_by_db_types(df, dbtypes: dict):
