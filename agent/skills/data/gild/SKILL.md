@@ -232,7 +232,8 @@ p3 日志实测 5 张表 `ALL_TABLES` + `ALL_VIEWS` 双查为 0 (ORA-00942):
 不是数据可用性问题。把它和 `ppi` 这类真·缺表并列, 会让下一轮继续白跑。
 
 处置: `UNAVAILABLE_TABLES` 登记表 + 全量导出时自动跳过, `--only` 点名时仍尝试(用来复查权限)。
-**不删 DATASETS 定义** —— 权限开通后去掉登记即可恢复; 删了就丢失「我们要过这个数据、SQL 长什么样」的记录。
+**不删登记条目** —— 权限开通后去掉 `UNAVAILABLE_TABLES` 标记即可恢复; 删了就丢失「我们要过这个数据」的记录。
+(改造后登记表是 `TABLES`, 上一代叫 `DATASETS`。)
 
 ### 🚨 事故: 失败日志的 ORA 码被 SQL 挤掉 (2026-09-08)
 
@@ -256,15 +257,19 @@ p3 日志实测 5 张表 `ALL_TABLES` + `ALL_VIEWS` 双查为 0 (ORA-00942):
 | | 旧 | 新 |
 |---|---|---|
 | 目录 | `cn_eq_stock_fininfo/notes_bs/2024.parquet` | `LC_BalanceSheetPSCN/2024.parquet` |
-| 列名 | `end_date` (snake_case) | `EndDate` (字典原名) |
-| JOIN 列 | 含 `secu_code` / `*_name` 解码列 | **全部丢弃**, 用时在 DuckDB 里 JOIN |
+| 列名 | `end_date` (snake_case 改名) | `enddate` (字典原词形, 全小写) |
+| JOIN 列 | 含 `secu_code` / `*_name` 解码列 | **全部丢弃**, 用时在 matrix 层 JOIN |
 | 与字典 | 对不上 (一个数据集可能 UNION 两张表) | **1:1** |
 
 理由: 字典即 schema 文档, 表名列名一致就能直接照着聚源官方文档写 SQL;
 JOIN 列是导出时的便利产物, 存起来既冗余又让「这张表到底有哪些列」失去权威答案。
 维表 (`SecuMain` / `CT_SystemConst` 等) 都已作为 `dim_*` 独立落地, JOIN 随时能做。
 
-转换脚本 `build_gild_new.py`, 验收脚本 `verify_gild_new.py` (四道门全绿才可替换)。
+**列名一律小写** (用户 2026-09-15 裁定, 适用 raw 里全部 Oracle 导出源: gild / wind /
+gogoal / mkt)。理由是 Oracle 经 SQLAlchemy 取回来本就是小写, 与其各源各自还原不如全局
+统一。非 Oracle 来源 (fmp / ricequant / ifind 等) **保留各自的原始标签形式**, 不强转。
+
+验收脚本 `verify_raw.py` (五道门; 只有①未落地②缺身份列判 FAIL)。
 
 ### 列归属怎么判 (三条依据, 按优先级)
 
@@ -354,7 +359,7 @@ python3 snapshot_gild_db.py --resume     # 断点续跑, 每 10 张落一次盘
 
 **通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/gild/FIELD_INDEX.md`, 不允许只读单表 README 外推. gild 特例: 行业分类有 `standard` 字段标识不同版本 (e.g. standard=9 旧申万到 2019, standard=38 新申万 1990-至今), 选错版本会导致样本截止. 财报分 `Q/MRQ/TTM` 多种汇总形态, 选错会导致单季度 vs 累计数据混淆.
 
-## 🚨 P0 — 科创板数据分表必读 (更新 2026-04-28)
+## 🚨 P0 — 科创板数据分表必读 (事实 2026-04-28; 处理方式 2026-09-09 已改)
 
 聚源对"国内上市公司数据库" (product 103) 与"科创板数据库" (product 489) **物理分表**。
 
@@ -363,46 +368,31 @@ python3 snapshot_gild_db.py --resume     # 断点续跑, 每 10 张落一次盘
 - `LC_DIndicesForValuation` / `LC_MainSHListNew` / `LC_SHNumber` / `QT_DailyQuote` / `QT_PriceLimit` / `LC_Dividend` / `QT_StockAdjustFactor` / `LC_ShareStru` / `LC_ExecutivesHoldings` / `LC_RewardStat` / `LC_LeaderPosition` / `LC_ExgIndustry` 等同理
 - 科创板对应独立表 **`LC_STIB*`** (LC_STIBBalanceSheet / LC_STIBDailyQuote / LC_STIBMainSHList / ...)
 
-### ✅ 架构决策 (2026-04-28): STIB 已合并到 gild_export.py 主流程
+### 原表镜像下怎么处理 (2026-09-09 改造后, 取代 2026-04-28 的合并方案)
 
-**不再需要独立的科创板补拉脚本**（`gild_starboard_backfill.py` / `gild_starboard_merge.py` 已废弃设计）。`agent/skills/data/gild/scripts/gild_export.py` 在导出时同时查询主板表 + 对应 STIB 表，合并后写入同一 parquet。
+**STIB 表各自独立落地, export 不再做任何合并。** 上一代 `gild_export.py` 在导出时把
+主板 SQL 与 `stib_sql_fn` 的结果 concat 进同一个 parquet —— 那套东西连同 `DATASETS`
+字典已整体删除。现在 11 张 `LC_STIB*` 是 `TABLES` 里 11 个平等条目, 落到
+`.data/raw/gild/LC_STIB*/` 各自的目录:
 
-**统一导出流水线**:
 ```
-远程 Oracle (主板 SQL + STIB SQL 同批) → 邮件搬运 → 本地导入 → (可选) 衍生刷新
+LC_STIBAdjustingFactor  LC_STIBBalanceSheetPS  LC_STIBDIndiForValue  LC_STIBDailyQuote
+LC_STIBDividend  LC_STIBExgIndustry  LC_STIBIncomeStatePS  LC_STIBOpTradInfo
+LC_STIBPerformForecast  LC_STIBPerformLetters  LC_STIBStockArchives
 ```
-- 远程: `python3 gild_export.py --only <keys>` → 主板 + STIB 自动合并, 输出 `gild_packages/*.bin`
-- 本地 (全量): `agent/skills/data/gild/scripts/gild_import.py <收件目录>` → 直接归档到 `.data/raw/gild/`
-- 本地 (增量): `agent/skills/data/gild/scripts/gild_merge_incr.py <收件目录>` → 将 `incr.parquet` 按年合并入缓存
-- 本地 (衍生刷新): 若涉及 fininfo → 重跑 `data/pipeline/sources/gild/cn_eq_stock_fininfo_wind/`
 
-**三类表处理策略** (在 gild_export.py 中的实现方式):
+**合并是 matrix 层的事, 不是 raw 层的事。** 需要"A 股全口径"的下游, 在
+`matrix/gild/<dataset>.py` 里把主板表与对应 STIB 表 concat —— 这样口径写在消费端、
+看得见、可改; 而写在 export 里就意味着口径一变就要重新跑一轮导出加搬运。
 
-| 类型 | 主表 | 科创板数据 | gild_export.py 实现 |
-|---|---|---|---|
-| **A. 物理分表** | LC_BalanceSheetAll / QT_DailyQuote 等 | LC_STIBBalanceSheet / LC_STIBDailyQuote | DATASETS 条目同时含 `sql_fn` + `stib_sql_fn`; 导出引擎自动 concat 后写入同一文件 |
-| **B. 跨市场表 + SecuCategory 过滤** | C_EX_Stock / C_EX_TargetPrice / LC_FreeFloat / LC_SpecialTrade | 与主板同表 | WHERE 去掉 `SecuCategory=1`; 无需 `stib_sql_fn` |
-| **C. STIB 无 CompanyCode 的特殊表** | LC_LeaderPosition | LC_STIBLeaderPosition (无 CompanyCode) | `stib_sql_fn` 中 JOIN LC_STIBLeaderIntroduce 经 RID→ID 反查 CompanyCode |
-
-**STIB 合并细节** (gild_export.py 内部逻辑):
-1. **by_year 非分块**: STIB df 在内存中与主板 df concat → 写同一 parquet
-2. **by_year 分块大表** (如 quote_1d): 主板分块写完后, 小批 STIB 数据 read-back concat → 覆写
-3. **snapshot 快照**: 同内存 concat 方式
-4. **增量 `-i N`**: `_sql_to_incremental()` 同样作用于 STIB SQL 模板, 产出含 STIB 的 `incr.parquet`
-5. **年份守卫**: 科创板 2019-07-22 开板, `year < 2019` 时跳过 STIB 查询
-
-**Agent 硬约束**:
-1. **新增 A 股数据集时**, 在 `agent/skills/data/gild/scripts/gild_export.py` 的 DATASETS 条目中必须同时注册 `stib_sql_fn`（Type A）或修改 WHERE（Type B），禁止只导主板数据
-2. **定位 A 股数据时**, 必须查 references/ 明确说明 STIB 对应关系
-3. **排查 `.data/raw/gild/` 数据异常**时, 优先检查 688*/689* 覆盖率, 若为 0 且时间>2019-07 → 需用含 STIB 的新版 gild_export.py 重新导出该年份
-
-**使用限制** (策略开发前必读):
-1. 回测 2019-07-22 后, **必须**核验 `df[df.secu_code.str.startswith(('688','689'))]` 行数>0
-2. 新增 A 股源表时, 必须同步在 `gild_export.py::DATASETS` 中登记 `stib_sql_fn`（或放宽 WHERE）
-3. 定位已有 A 股数据时, **必须**查 references/tables_stock.md 的 STIB 对应关系
-4. **字段差异遗留**: 合并后 bulletintype / accountingstandards / position (code) / sequencenumber 等字段科创板行为 NaN, 下游需处理
-5. `cn_eq_stock_fininfo_wind/` 派生视图自动含科创板 (依赖 fininfo 已合并), 增量时需重跑衍生管道
-6. **永久缺失**: `cn_eq_stock_suppcust` 科创板数据 (LC_STIBSuppCustDetail 聚源未落表)
+**Agent 硬约束 (改造后)**:
+1. **新增 A 股原表时**, 查字典看有没有对应的 `LC_STIB*`, 有就**一并登记进 `TABLES`** ——
+   不是去写什么 `stib_sql_fn`, 那个参数已经不存在了
+2. **建 A 股 matrix 时**, 必须显式决定要不要并科创板; 并了要在 matrix `.md` 的使用限制里写明
+3. **排查数据异常**时, 主板表里查不到 688*/689* 是**正常的**, 不是缺数据 —— 去看对应 STIB 表
+4. **字段不对齐**: STIB 表与主板表列名列数并不一致 (如 `LC_STIBBalanceSheetPS` 25 列),
+   concat 前要按列对齐并接受缺列为 NaN, 这件事在 matrix 层做
+5. **永久缺失**: `LC_STIBSuppCustDetail` (科创板供应商/客户) 聚源未落表, 任何口径都拿不到
 
 **科创板独立库分组 (product 489)**:
 - 基本资料 (490) / 行业板块 (491) / 分红融资 (492) / 股东股本 (493) / 公告资讯 (494) / 行情交易 (495)
@@ -450,13 +440,10 @@ python3 snapshot_gild_db.py --resume     # 断点续跑, 每 10 张落一次盘
 
 10 个 snapshot 表 SQL **零 WHERE**, 库里有多少导多少; 按年切片的两个: `us_stock_quote_1d` 区间 `[1960, 当前年+1]`; `us_stock_adj_quote_1d` 为 `[1980, 当前年+1]` (probe 实测最早 1980-07-28；其源表按 TradingDay 过滤走不了索引，每年一次全表扫描约 15 秒，故起点贴实测值不留空扫)。
 
-> ⚠️ 全局 `YEAR_START = 1990` 是 **A 股导向的默认值**, 原调用点 `ys = max(args.year_start, ds.year_start)`
-> 使它成为所有 by_year 数据集的硬下界 —— 数据集声明的更早起点会被静默抬高。2026-09-03 已修复为
-> "用户未显式传 `--year-start` 时以 dataset 声明为准"。**新增 by_year 数据集时务必显式声明 `year_start`,
-> 不要默认继承 1990。**
->
-> 仍受此默认影响、尚未处理的数据集: `hk_stock_quote_1d` (字典 1980 起, 实导 1990, 缺 10 年)、
-> `exec_holdings` (字典 1989 起, 实导 1990, 缺 1 年) —— 补齐需重导对应数据集, 待用户决策。
+> ⚠️ **起点截断这件事已在 2026-09-09 改造中根除**: 全局 `YEAR_START` / `--year-start` /
+> 每表 `year_start` 三者一并删除, 起点改为**开跑前向库实测**该表分片列的最小年份
+> (`_probe_min_year`, 结果缓存在 staging 的 `_probe.json`)。上面那两个受默认值影响的
+> 历史缺口 (港股行情缺 1980-1989、高管持股缺 1989) 已随重导消失。
 
 ### 语义陷阱
 
@@ -467,66 +454,54 @@ python3 snapshot_gild_db.py --resume     # 断点续跑, 每 10 张落一次盘
 
 ### Agent 硬约束
 
-- 新增美股数据集时，SQL 一律 `LEFT JOIN US_SecuMain` 带出 innercode + secucode + secumarket，并在 DATASETS 声明 `since_col` (UpdateTime) 与 `merge_key` (innercode 打头)。
-- 美股表**无 STIB 概念**，不要套用 `stib_sql_fn`。
+- 美股表也是**原表镜像**: `SELECT * FROM US_*`, 不再 `LEFT JOIN US_SecuMain` 带 secucode ——
+  代码轴的缝合 (innercode → chain_id) 在 matrix 层做, 见 `US_SecuMain` / `US_CodeRelationship` 两张表。
+- 美股表**无 STIB 概念**。
 
 ---
 
-## 增量更新模式 (-i N)
+## 补数 / 增量
 
-`gild_export.py` 支持增量模式，只导出最近 N 天的数据，用于日常/定期维护（无需全量重出大包）。
-
-### 增量导出（远端）
-
-```bash
-# 过去 30 天增量，指定数据集
-python3 gild_export.py -i 30 --only stock_quote_1d valuation_1d fin_derived
-
-# 过去 7 天，全量数据集
-python3 gild_export.py -i 7
-```
-
-**增量模式工作原理**:
-- `_sql_to_incremental()` 自动将 `WHERE EXTRACT(YEAR ...) = :year` 改写为日期范围过滤（`trading_day >= SYSDATE - N` 等）
-- snapshot 类型数据集无法改写 SQL，仍做全量导出（量小，无妨）
-- 产出文件写入 `{dataset}/incr.parquet`（不覆盖年度 `{year}.parquet`，由本地合并脚本处理）
-- STIB 数据同样走增量过滤，与主板数据写入同一 `incr.parquet`
-
-### 增量导入 + 合并（本地，两步）
+**`-i N` 增量模式已随上一代 export 删除** —— 它靠 `_sql_to_incremental()` 改写
+`WHERE EXTRACT(YEAR ...) = :year`, 而现在的 SQL 里根本没有那种 WHERE。现在补数就是
+**重导对应的表或年份**:
 
 ```bash
-# Step 1: 解包（同全量流程，写到临时目录）
-.venv/bin/python3 agent/skills/data/gild/scripts/gild_import.py /path/to/received/ --dest /tmp/gild_incr
+# 远端: 只补某几张表
+python3 gild_export.py --only QT_DailyQuote LC_Dividend
 
-# Step 2: 增量合并（将 incr.parquet 写回年度文件）
-.venv/bin/python3 agent/skills/data/gild/scripts/gild_merge_incr.py /tmp/gild_incr
+# 远端: 只补某几年 (只对分年表生效, 整表落地的表会整张重导)
+python3 gild_export.py --only QT_DailyQuote --years 2025-2026
 
-# 或：直接传分片目录，gild_merge_incr.py 自动解包
-.venv/bin/python3 agent/skills/data/gild/scripts/gild_merge_incr.py /path/to/received/
+# 远端: 中断后原样再跑一次, 已落地的分片会跳过
+python3 gild_export.py --resume
 ```
-
-**`gild_merge_incr.py` 合并逻辑**:
-- `snapshot` 数据集: 直接覆盖 `.data/raw/gild/` 中对应文件 + 全行去重
-- `by_year` 数据集 (`incr.parquet`):
-  1. 按日期列将增量数据拆分到各年份
-  2. 截断缓存年度文件中与增量重叠的日期区间（防止重复）
-  3. Concat + 按主键去重 → 写回对应年度 parquet
-
-### 增量更新后必须执行
 
 ```bash
-# 去重验证（以 stock_quote_1d 为例）
-.venv/bin/python3 -c "
-import pandas as pd
-df = pd.read_parquet('.data/raw/gild/cn_eq_stock_quote_1d/2026.parquet')
-dup = df.duplicated(subset=['secucode','tradingday'], keep=False)
-print(f'重复行: {dup.sum()} / {len(df)}')
-stib = df['secucode'].astype(str).str.startswith(('688','689'))
-print(f'STIB 行: {stib.sum()} / {len(df)}')
-"
-# 衍生管道刷新（若 fininfo 有更新）
-.venv/bin/python3 data/pipeline/sources/gild/cn_eq_stock_fininfo_wind/cli.py run
+# 本地: 分片装回 (目录里有多批包时用 --package 指定装哪一批)
+.venv/bin/python3 agent/skills/data/gild/scripts/gild_import.py ~/Downloads/data/gild_packages
 ```
+
+导入是**按表整目录替换**, 不做行级合并 —— 原表镜像下一张表就是一个目录, 重导什么就
+覆盖什么, 不存在上一代那种"incr.parquet 合回年度文件再去重"的语义。
+`gild_merge_incr.py` 只服务上一代产物, 新流程用不到。
+
+### 装完必做
+
+```bash
+.venv/bin/python3 agent/skills/data/gild/scripts/verify_raw.py
+```
+
+五道门一次给出"到底还缺什么", 且**把性质分开**报 —— 只有①未落地和②缺身份列会判 FAIL,
+③缺普通列 (实例比字典旧) 和④类型漂移⑤列名未小写都不需要重导:
+
+| 门 | 含义 | 要不要重导 |
+|---|---|---|
+| ① 未落地 | 表没落地 | 要 (除非 `_provenance.json#instance_missing` 标了"实例没有") |
+| ② 缺身份列 | 有数据但缺 ID/InnerCode, 无法定位到证券 | 要 |
+| ③ 缺普通列 | 落地列 = 库里的列, 说明本地字典比实例新 | **不要, 重导也拿不到** |
+| ④ 跨年类型漂移 | 同表各年份 parquet 类型打架 | 不要, 本地可修 |
+| ⑤ 列名未小写 | 违反 raw 列名规范 | 不要, 本地可修 |
 
 ---
 
@@ -635,23 +610,24 @@ data_sources:
 - **`search --keyword` 覆盖有限** — 优先搜索本地缓存，如未命中应手动检查在线分类树
 - **推荐方式**: 先 `explore` 全览分类 → 按分类 ID 钻取，而非仅关键词搜索
 
-#### 字典未收录的表 — 以 DDL 为准 + `--probe` 实测口径
+#### 字典未收录的表 — 以 DDL 为准 + 只读实测口径
 
 **字典与库不同步是既成事实**（实例: `US_AdjustedDailyQuote` 美股复权日行情，2026-09-04 由用户提供 DDL 接入，
 `browse_gildata.py` 完全搜不到）。遇到这类表:
 
 1. **表结构以用户提供的建表 DDL 为准** — DDL 里的 `UNIQUE INDEX` 就是主键，不用像字典表那样实测校正
 2. **字典缺失的语义不臆测** — 特别是指向 `CT_SystemConst` 的枚举列，LB 未知时**不做常量 JOIN**，原值落盘
-3. **正式全量前先 probe** — 在 DATASETS 条目加 `probe_fn`（返回 `[(标题, SQL), ...]`），然后:
+3. **正式全量前先探一次** — `--probe` 已随上一代 export 删除 (它依附 `DATASETS` 的
+   `probe_fn`)。同样的事现在由两个只读动作完成, 都不落 parquet、不分片、不占搬运:
 
 ```bash
-python3 gild_export.py --probe --only <key>        # 远端执行，结果直接打印终端
-python3 gild_export.py --probe --dry-run --only <key>   # 本机预览探测 SQL
+python3 snapshot_gild_db.py --inventory            # 表在不在、有哪些列、索引首列
+python3 snapshot_gild_db.py --quick --only <表名>  # 行数 + 逐年行数 (体积估算)
 ```
 
-`--probe` 只读查询、不落 parquet、不分片，输出几十行文本用户直接从终端复制回来 —— **省掉一整轮邮件搬运**。
-探测该问的三件事: ① 枚举列取值域与含义 ② 时间覆盖与逐年行数 ③ JOIN 主表的孤儿行数
-（正式 SQL 用 INNER JOIN，孤儿会被静默丢弃）。体积估算直接决定用户要发多少封邮件，务必先问清楚再全量导。
+要问清的三件事没变: ① 枚举列取值域与含义 ② 时间覆盖与逐年行数 ③ 体积
+(直接决定用户要发多少封邮件)。原表镜像下没有 JOIN, 所以上一代那条"孤儿行被 INNER JOIN
+静默丢弃"的探测项已不适用。
 
 #### 常见数据需求 → 分类/表快速索引
 
@@ -726,16 +702,19 @@ agent/skills/data/gild/scripts/
 ├── gild_export.py        ★    远端导出脚本 (自包含, cp 到 Oracle 环境执行)
 ├── gild_export_config.example.json  Oracle 凭据模板 (实配 gild_export_config.json 不入 git)
 ├── gild_import.py              本地导入: 拼接分片→解压→校验→归档
-├── gild_merge_incr.py          增量合并 (incr.parquet → 年度 parquet)
+├── gild_merge_incr.py          增量合并 (只服务上一代 incr.parquet 产物, 新流程用不到)
+├── snapshot_gild_db.py   ★    远端快照 + --inventory 清单 (cp 到 Oracle 环境执行)
+├── verify_raw.py         ★    本地验收: 五道门回答「还缺什么」
+├── build_raw_harness.py       生成 raw README / FIELD_INDEX / matrix_schema
 ├── merge_adj_factor.py        adj_factor 特殊合并工具 (本地执行)
 └── validate_import.py         导入验证 (本地执行)
 ```
 
-**关键原则**: `gild_export.py` 是自包含单文件，**仅 SQL/STIB/打包逻辑修改在这里发生**。用户将此文件 cp 到聚源数据库可达的环境执行，产出 tar.gz 分片后邮件搬回。**每次更新 gild_export.py 后必须将最新版本同步到远端环境**，否则新加的 STIB SQL 或修复不会生效。在 AQH 本机可以跑 `--list / --dry-run` 看清单（无 oracledb 也能跑，因已做条件 import）。
+**关键原则**: `gild_export.py` 是自包含单文件，**仅表登记/分片/打包逻辑修改在这里发生**。用户将此文件 cp 到聚源数据库可达的环境执行，产出分片后邮件搬回。**每次更新 gild_export.py 后必须把最新版同步到远端环境**，否则新登记的表或修复不会生效。在 AQH 本机可以跑 `--list / --dry-run` 看清单（无 oracledb 也能跑，因已做条件 import）。
 
-**新增数据集要求**（必须同时完成以下两步）:
-1. 在 `agent/skills/data/gild/scripts/gild_export.py` 的 DATASETS 字典中注册新条目（含 `stib_sql_fn` 或修改 WHERE）
-2. 在 `references/tables_*.md` 中更新对应表的 STIB 对应关系说明
+**新增表要求**（两步都要做）:
+1. 在 `gild_export.py` 的 `TABLES` 字典里登记表名 + `year_col` (整表落地写 `None`) + `chunksize`
+2. 在 `references/tables_*.md` 记下这张表是什么、为什么要；若它有对应的 `LC_STIB*`，一并登记
 
 **导出（远程 Oracle 环境）**:
 ```bash
@@ -747,21 +726,25 @@ cd ~/gild_workspace/
 cp <AQH>/agent/skills/data/gild/scripts/gild_export_config.example.json ./gild_export_config.json
 vi gild_export_config.json && chmod 600 gild_export_config.json   # 填 user/password/host/service_name
 # 或走环境变量: export GILD_ORACLE_USER=... GILD_ORACLE_PASSWORD=... GILD_ORACLE_HOST=... GILD_ORACLE_SERVICE_NAME=...
-# 或单次指定:   python3 gild_export.py --conn-str 'oracle+oracledb://...' --only bs
+# 或单次指定:   python3 gild_export.py --conn-str 'oracle+oracledb://...' --only SecuMain
 
-python3 gild_export.py --list                                     # 查看所有数据集
-python3 gild_export.py --only bs is cf valuation_1d stock_quote_1d  # 全量指定集合
-python3 gild_export.py --only stock_quote_1d --year-start 2026    # 指定年份
-python3 gild_export.py -i 30 --only stock_quote_1d valuation_1d   # 增量最近30天
-python3 gild_export.py --dry-run --only bs                        # 仅打印 SQL
-python3 gild_export.py --probe --only us_stock_adj_quote_1d       # 口径探测: 结果直接打印终端
-# 输出: ./gild_packages/ 下的 ≤48MB 分片文件（含主板+STIB合并数据）
+python3 snapshot_gild_db.py --inventory                # ① 先对齐清单 (只读字典视图)
+python3 gild_export.py --list                          # ② 看要导哪些表
+python3 gild_export.py                                 # ③ 全量
+python3 gild_export.py --resume                        #    中断后原样再跑一次
+python3 gild_export.py --only QT_DailyQuote SecuMain   # 单表补导 (参数是**表名**)
+python3 gild_export.py --only QT_DailyQuote --years 2025-2026   # 只补某几年
+python3 gild_export.py --dry-run                       # 仅打印将要执行的 SQL
+# 输出: ./gild_packages/ 下 ≤48MB 分片 gild_export_<时间戳>.partNNN.bin + manifest.json
 ```
 
-**本地清单预览** (远端执行前先在 AQH 本机检查):
+**本地清单预览** (远端执行前先在 AQH 本机检查, 无 oracledb 也能跑):
 ```bash
 .venv/bin/python3 agent/skills/data/gild/scripts/gild_export.py --list
 ```
+
+> **`--only` 的参数是聚源表名, 不是上一代那种数据集 key** (`bs` / `stock_quote_1d` 已不存在)。
+> 写错表名会硬报错并给出相近名提示, 不会静默跳过 —— 上一代整个数据集无声消失过。
 
 ### ★ 汇报约定: 引导用户复制脚本到远端
 
@@ -780,50 +763,59 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/pa
 1. 复制脚本文件到剪贴板:
    <osascript 命令上面那行>
 
-2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 gild_export.py (177KB, 含 STIB 合并)
+2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 gild_export.py
+   (同时带上 snapshot_gild_db.py —— 导出前要先跑一次 --inventory)
 
 2b. 远端首次运行前配好 Oracle 凭据 (脚本已不含明文凭据):
    同目录放 gild_export_config.json (模板 gild_export_config.example.json),
    或 export GILD_ORACLE_USER / GILD_ORACLE_PASSWORD / GILD_ORACLE_HOST / GILD_ORACLE_SERVICE_NAME
 
 3. 在远端环境跑:
-   python3 gild_export.py -i 30 --only <数据集列表>
-   (财报已按 InfoPublDate 真增量, 含跨年披露)
+   python3 snapshot_gild_db.py --inventory     # 先对齐清单
+   python3 gild_export.py --only <表名列表>    # 或不加 --only 跑全量
+   (中断后 python3 gild_export.py --resume 续跑)
 
-4. 收件后告诉我接收路径, 我跑本地 gild_import + gild_merge_incr
+4. 收件后告诉我接收路径, 我跑本地 gild_import + verify_raw
 ```
 
 导出脚本自动处理:
-- SQLAlchemy + oracledb 连接 Oracle
-- 主板 SQL + STIB SQL 同批执行，concat 后写入同一 parquet
-- Oracle 查询 → parquet (zstd 压缩) → tar.gz → 按 48MB 分片
-- 大表自动降级拆分: 年→半年→行分块（STIB 量小，不分块直接 concat）
-- 异常捕获: 单数据集失败不阻断其余导出；STIB 查询失败降级为仅主板数据
+- SQLAlchemy + oracledb 连接 Oracle (thin 连不上老服务端时自动切 thick)
+- 每张表 `SELECT * FROM <表>`, 分片表按年份半开区间 `col >= :y0 AND col < :y1`
+- 起点向库实测 (`_probe_min_year`), 不用任何写死的起始年
+- Oracle 查询 → parquet (zstd, 列名一律小写) → tar.gz → 按 48MB 分片
+- 大表自动降级拆分: 年→半年→行分块
+- 异常捕获: 单表失败不阻断其余; 失败时查 ALL_TAB_COLUMNS 把真实列结构写进 `_failures/` 随包搬回
+- 包名带时间戳 `gild_export_<时间戳>.partNNN.bin` —— 两轮导出不会互相覆盖
 - 输出 manifest.json: MD5 校验 + 行数统计
 
 **传输**: 将 `gild_packages/` 下的文件逐个邮件发送。
 
 **导入（本地）**:
 ```bash
-# 全量导入（直接覆盖对应年度 parquet）
+# 导入（按表整目录替换）
 .venv/bin/python3 agent/skills/data/gild/scripts/gild_import.py /path/to/received/
 # 自动: 拼接分片 → 解压 → MD5 校验 → 归档到 .data/raw/gild/
+# 目录里有多批导出包时会直接报错并列出, 用 --package <时间戳> 指定装哪一批
 
-# 增量导入（先解包，再合并 incr.parquet 到年度文件）
-.venv/bin/python3 agent/skills/data/gild/scripts/gild_import.py /path/to/received/ --dest /tmp/gild_incr
-.venv/bin/python3 agent/skills/data/gild/scripts/gild_merge_incr.py /tmp/gild_incr
+# 装完验收
+.venv/bin/python3 agent/skills/data/gild/scripts/verify_raw.py
 ```
 
-**SQL 模板通用规则**（定义在 `gild_datasets.py` 中）:
+**SQL 规则** (原表镜像, 2026-09-09 起):
 ```sql
--- 1. 必须 JOIN SecuMain 获取可读代码（除宏观/收益率表外）
--- 2. 双 JOIN 场景: 基金持仓(基金+股票)、指数成分(指数+股票) 需 alias
--- 3. WHERE 过滤: SecuCategory (证券类别) + SecuMarket (市场)
--- 4. 常量字段: IfMerged 等用 WHERE 筛选；EnterpriseType 等导出原值
--- 5. 命名: CamelCase 自动转 snake_case（与 ifind 风格一致）
+-- 只有一种形态: SELECT * FROM <表>
+-- 分片表加半开区间:  WHERE <year_col> >= :y0 AND <year_col> < :y1
+--
+-- 以下全部禁止 (都是上一代的东西, 已从脚本删除):
+--   ✗ JOIN SecuMain 换可读代码   → InnerCode 原样落地, 缝合在 matrix 层做
+--   ✗ WHERE SecuCategory/SecuMarket 过滤
+--   ✗ 列裁剪 / CASE 映射 / UNION 合并
+--   ✗ CamelCase → snake_case 改名 → 列名只做小写, 不改词形
 ```
 
-> 详细关联依赖: `references/join_dependencies.md`
+> 为什么: JOIN SecuMain 曾让 25 张表行数炸开 (最高 67 倍), 因为一个 CompanyCode
+> 对应多个证券 (A/B/H 股)。详见本文顶部「raw 存储形态」章节。
+> 代码轴缝合关系仍记在 `references/join_dependencies.md`, 但那是 matrix 层的参考, 不是 export 的。
 
 ### Phase 4: 验证导入数据
 
@@ -841,9 +833,11 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/pa
 
 ### Phase 5: 收尾
 
-1. 更新 `.data/raw/gild/FIELD_INDEX.md`
-2. 更新 `data/pipeline/CATALOG.md`
-3. 更新 `data/pipeline/registry.yaml`
+1. 重建 raw 文档 (README / FIELD_INDEX / matrix_schema 头, 别手写):
+   `.venv/bin/python3 agent/skills/data/gild/scripts/build_raw_harness.py`
+2. 刷新 StateIndex: `.venv/bin/python3 -m quant_core.state_index rebuild`
+3. 推 NAS —— **推送期间不要并发改写本地文件**, 否则 NAS 会留旧内容而文件数完全一致,
+   查不出来 (2026-09-15 实测 1878 个文件中招)。推完按逐文件字节数复核。
 
 ---
 
@@ -865,79 +859,28 @@ agent/skills/data/gild/references/
 
 ---
 
-## 已对接数据集
+## 已落地的表
 
-> 缓存路径遵循命名约定 `.data/raw/gild/{数据集名}/`，详见 `references/naming_conventions.md`。当前状态和完整配置见 `data/pipeline/registry.yaml`。
->
-> **STIB 列说明**: ✅ = gild_export.py 已含 STIB SQL（新导出自动含科创板）；⚠️ = 历史缓存可能仍缺 2026 年 STIB 数据，需重新导出；— = 非 A 股数据集或无 STIB 对应。
+**原表镜像下不再有"数据集"这一层** —— raw 目录名就是聚源表名, 一张表一个目录:
+`.data/raw/gild/<表名>/{YYYY.parquet | data.parquet}`。当前 138 张。
 
-| 数据集 | 聚源表 | STIB | gild_export.py key |
-|--------|--------|------|--------------------|
-| cn_eq_stock_basicinfo | SecuMain + LC_StockArchives | — | basicinfo |
-| cn_fund_basicinfo | SecuMain + MF_FundArchives | — | fund_basicinfo |
-| cn_eq_index_basicinfo | SecuMain + LC_IndexBasicInfo | — | index_basicinfo |
-| cn_eq_stock_fininfo/bs | LC_BalanceSheetAll | ✅ LC_STIBBalanceSheet | bs |
-| cn_eq_stock_fininfo/is | LC_IncomeStatementAll | ✅ LC_STIBIncomeState | is |
-| cn_eq_stock_fininfo/cf | LC_CashFlowStatementAll | ✅ LC_STIBCashFlowState | cf |
-| cn_eq_stock_fininfo/fin_derived | LC_FinancialIndex (财务衍生) | ✅ LC_STIBFinancialIndex | fin_derived |
-| cn_eq_stock_fininfo_notes | LC_BalanceSheetPSCN / LC_IncomeStatementPSCN | — | notes_bs / notes_is |
-| cn_fund_portfolio | MF_KeyStockPortfolio | — | fund_portfolio |
-| cn_eq_index_members | LC_IndexComponent | — | index_members |
-| cn_eq_index_weight | LC_IndexComponentsWeight | — | index_weight |
-| cn_eq_index_valuation | LC_IndexDerivative | — | index_valuation |
-| cn_macro_price | ED_ConsumerPriceIndex / ED_ProducerPIForMP | — | macro_price |
-| cn_fi_rate | Bond_SAPYieldCurve | — | fi_rate |
-| cn_fund_nav | MF_NetValue + MF_AdjustingFactor | — | fund_nav |
-| cn_fund_share | MF_SharesChange | — | fund_share |
-| cn_fund_manager | MF_FundManagerNew | — | fund_manager |
-| cn_eq_stock_quote_1d | QT_DailyQuote | ✅ LC_STIBDailyQuote | stock_quote_1d |
-| cn_eq_stock_adj_factor | QT_StockAdjustFactor | ✅ LC_STIBAdjustingFactor (快照) | stock_adj_factor |
-| cn_eq_stock_price_limit | QT_PriceLimit | ✅ LC_STIBPriceLimit | price_limit |
-| cn_eq_stock_dividinfo | LC_Dividend | ✅ LC_STIBDividend (快照) | dividend |
-| cn_eq_stock_valuation_1d | LC_DIndicesForValuation | ✅ LC_STIBDIndiForValue | valuation_1d |
-| cn_eq_stock_holdnum | LC_SHNumber (按 EndDate 年分区) | ✅ LC_STIBSHNumber | holder_num |
-| cn_eq_stock_top10holders | LC_MainSHListNew | ✅ LC_STIBMainSHList | top10_shareholders |
-| cn_eq_stock_express | LC_FSPerformedLetters (业绩快报) | ✅ LC_STIBPerformLetters | express |
-| cn_eq_stock_forecast | LC_PerformanceForecast (业绩预告) | ✅ LC_STIBPerformForecast | forecast |
-| cn_eq_stock_analyst_rating | C_EX_Stock (90d 评级统计, Type B) | ✅ 同表含科创板 | analyst_rating |
-| cn_eq_stock_analyst_target_price | C_EX_TargetPrice (90d 目标价, Type B) | ✅ 同表含科创板 | analyst_target_price |
-| hk_eq_stock_basicinfo | HK_SecuMain + HK_StockArchives | — | hk_stock_basic |
-| hk_eq_stock_quote_1d | QT_HKDailyQuote | — | hk_stock_quote_1d |
-| hk_eq_stock_adj_factor | HK_AdjustingFactor | — | hk_adj_factor |
-| hk_eq_stock_valuation_1d | QT_HKDailyQuoteIndex | — | hk_valuation_1d |
-| hk_eq_stock_fininfo/fin_index | HK_FinancialIndex | — | hk_fin_index |
-| hk_eq_stock_fininfo/bs | HK_BalanceSheet (竖表) | — | hk_bs |
-| hk_eq_stock_fininfo/is | HK_IncomeStatement (竖表) | — | hk_is |
-| hk_eq_stock_fininfo/cf | HK_CashFlowStatement (竖表) | — | hk_cf |
-| hk_eq_stock_fininfo/bs_gest | HK_BalanceSheetGEST (简表) | — | hk_bs_gest |
-| hk_eq_stock_fininfo/is_gest | HK_IncomeStatementGEST (简表) | — | hk_is_gest |
-| hk_eq_stock_fininfo/cf_st | HK_CashFlowStatementST (简表) | — | hk_cf_st |
-| hk_eq_index_members | HK_IndexComponent | — | hk_index_members |
-| us_eq_stock_basicinfo | US_SecuMain (全证券类别) | — | us_stock_basic |
-| us_eq_company_info | US_CompanyInfo | — | us_company_info |
-| us_eq_stock_marking | US_SecuMarking | — | us_stock_marking |
-| us_eq_stock_adr_ratio | US_ADRRatioChange | — | us_stock_adr_ratio |
-| us_eq_stock_secu_changes | US_SecuChanges | — | us_stock_secu_changes |
-| us_eq_company_changes | US_CompanyChanges | — | us_company_changes |
-| us_eq_stock_code_rel | US_CodeRelationship | — | us_stock_code_rel |
-| us_eq_stock_quote_1d | US_DailyQuote (全证券类别) | — | us_stock_quote_1d |
-| us_eq_stock_adj_quote_1d | US_AdjustedDailyQuote (复权OHLC×前/后复权, 字典未收录, 1980起, 7024万行) | — | us_stock_adj_quote_1d |
-| us_eq_stock_concept | US_ConceptComponent (概念板块 + 标普500/纳指100/道指/罗素1000 历史成分) | — | us_stock_concept |
-| us_eq_stock_industry | US_ExgIndustry (FactSet/SIC 两级行业, 公司维度) | — | us_stock_industry |
-| us_eq_stock_share_stru | US_ShareStru (股本结构: 公司总股本/内部人持股/自由流通股本 + 证券股本, 2011-05 起; **注册就绪, 数据未搬运**) | — | us_share_stru |
-| us_eq_stock_fininfo/bs·is·cf | FS_USBalanceSheet / IncomeState / CashFlowState (竖表, FactSet 近5年) | — | us_fin_bs / us_fin_is / us_fin_cf |
-| us_eq_stock_fininfo/main·derived | FS_USMainData / FS_USDerivedData (竖表) | — | us_fin_main / us_fin_derived |
-| us_eq_stock_valuation_1d | FS_USDIndiForValue (估值日指标竖表, 2020起) | — | us_valuation_1d |
-| us_eq_stock_section_info | FS_USSectionInfo (主营构成, 近5年年报) | — | us_section_info |
-| us_eq_item_code | US_ItemCode (财务科目中文字典, **未授权待确认**) | — | us_item_code |
-| us_eq_stock_forecast_stat | US_EX_DataStock (盈利预测统计, FactSet) | — | us_forecast_stat |
-| us_eq_stock_analyst_rating | US_EX_Stock (评级统计, 100日窗) | — | us_analyst_rating |
-| us_eq_stock_analyst_target_price | US_EX_TargetPrice (目标价统计, 100日窗) | — | us_target_price |
-| us_eq_stock_dividend | US_Dividend | — | us_stock_dividend |
-| us_eq_stock_ipo | US_IPOIssue | — | us_stock_ipo |
-| us_eq_stock_cap_events | US_CapEvents | — | us_stock_cap_events |
-| cn_bond_convert (**待落地**) | Bond_ConBDBasicInfo (757) + Bond_Code (802) | — | — |
-| cn_eq_stock_main_oper_income | LC_MainOperIncome (361) 主营业务构成 | — (无 STIB 对应表) | main_oper_income |
+清单不在本文档手工维护 (维护不动, 也必然过期), 以这几处为准:
+
+```bash
+.venv/bin/python3 agent/skills/data/gild/scripts/gild_export.py --list   # 该导什么 (登记表)
+.venv/bin/python3 agent/skills/data/gild/scripts/verify_raw.py           # 已落地什么 + 还缺什么
+grep -n "关键词" .data/raw/gild/FIELD_INDEX.md                            # 哪张表有这个字段
+```
+
+已知的两类"缺", 都**不是**重导能解决的 (见 `_provenance.json`):
+
+- `ED_ProducerPIForMP` —— 聚源字典有, **本实例没有部署**
+- `Bond_Code` / `LC_7PercentChange` / `LC_Buyback` / `LC_STIBDividend` /
+  `LC_STIBPerformForecast` / `LC_ShareStru` —— 实例比本地字典少 1–6 列
+
+> 上一代那张"数据集 → 聚源表 → export key"映射表 (含 `bs` / `stock_quote_1d` 等 key 与
+> STIB ✅/⚠️ 列) 已随上一代 export 一并退役。旧 raw 归档在 `.data/raw/gild_legacy/`,
+> 23 个 matrix 类仍指向它, 迁移是另一条线的事。
 
 ---
 
