@@ -42,8 +42,8 @@ _SECU = ".data/raw/gild/SecuMain"
 #:   一列全 NaN**, 不报错 —— 我第一版按字典大小写写, 主板 pe/pb 整列变空,
 #:   对账时表现为"新产物少了一万多行"。
 _FIELDS: dict[str, tuple[str, str]] = {
-    "pe": ("pe", "PETTM"),                        # 滚动市盈率
-    "pb": ("pb", "PB"),                           # 市净率 MRQ
+    "pe": ("pe", "pettm"),                        # 滚动市盈率
+    "pb": ("pb", "pb"),                           # 市净率 MRQ
     # ★ 口径已统一为**滚动**股息率 (用户 2026-09-15 裁定: 追求逻辑正确)。
     #   上一代按列名 union, 而两张表的 DividendRatio 反义 (主板=滚动, 科创板=静态),
     #   于是 688/689 那批股票的 dividendratio 一直是静态口径。逐点对账证实:
@@ -51,13 +51,13 @@ _FIELDS: dict[str, tuple[str, str]] = {
     #   差异 287,840 个单元格 —— 现在取后者, 与主板口径一致。
     #   **这是一次有意的口径变更**: 重建后科创板的 dividendratio 数值会变,
     #   消费该字段的因子需要重跑。
-    "dividendratio": ("DividendRatio", "DividendRatioTTM"),
-    "totalmv": ("TotalMV", "TotalMV"),            # 总市值
-    "negotiablemv": ("NegotiableMV", "NegotiableMV"),         # A/B 股流通市值
+    "dividendratio": ("dividendratio", "dividendratiottm"),
+    "totalmv": ("totalmv", "totalmv"),            # 总市值
+    "negotiablemv": ("negotiablemv", "negotiablemv"),         # A/B 股流通市值
 }
-_MAIN_COLS = ("InnerCode", "TradingDay", *dict.fromkeys(m for m, _ in _FIELDS.values()))
-_STIB_COLS = ("InnerCode", "TradingDay", *dict.fromkeys(s for _, s in _FIELDS.values()))
-_SECU_COLS = ("InnerCode", "SecuCode", "SecuMarket", "SecuCategory")
+_MAIN_COLS = ("innercode", "tradingday", *dict.fromkeys(m for m, _ in _FIELDS.values()))
+_STIB_COLS = ("innercode", "tradingday", *dict.fromkeys(s for _, s in _FIELDS.values()))
+_SECU_COLS = ("innercode", "secucode", "secumarket", "secucategory")
 
 
 def _output(field: str) -> MatrixOutput:
@@ -68,7 +68,7 @@ def _output(field: str) -> MatrixOutput:
         md_overrides={
             "matrix_source": (f"gild.LC_DIndicesForValuation.{main_col} ∪ "
                               f"LC_STIBDIndiForValue.{stib_col}"),
-            "raw_fields": ["InnerCode", "TradingDay", main_col, stib_col],
+            "raw_fields": ["innercode", "tradingday", main_col, stib_col],
             "extract_snippet": (
                 f"union LC_DIndicesForValuation.{main_col} + LC_STIBDIndiForValue.{stib_col} "
                 "(按语义配对, 非同名); join SecuMain for secu_code; "
@@ -118,8 +118,8 @@ class GildCnEqStockValuation1dMatrix(BaseMatrix):
 
         def norm(frame: pd.DataFrame, which: int) -> pd.DataFrame:
             out = pd.DataFrame({
-                "InnerCode": frame["InnerCode"],
-                "tradingday": pd.to_datetime(frame["TradingDay"], errors="coerce").dt.normalize(),
+                "innercode": frame["innercode"],
+                "tradingday": pd.to_datetime(frame["tradingday"], errors="coerce").dt.normalize(),
             })
             for field, cols in _FIELDS.items():
                 out[field] = pd.to_numeric(frame[cols[which]], errors="coerce")
@@ -127,7 +127,7 @@ class GildCnEqStockValuation1dMatrix(BaseMatrix):
 
         val = pd.concat([norm(main, 0), norm(stib, 1)], ignore_index=True)
         secu = ctx.load_raw(secu_dep, loader={"select_columns": list(secu_dep.fields)})
-        val["secucode"] = val["InnerCode"].map(a_share_code_map(secu))
+        val["secucode"] = val["innercode"].map(a_share_code_map(secu))
         val = val[val["secucode"].notna()].dropna(subset=["tradingday"])
 
         symbols = sorted(val["secucode"].drop_duplicates().astype(str))

@@ -46,7 +46,7 @@ _ANN_SOURCES = ("inserttime", "statdate", "updatetime", "enddate")
 #: 去重: EndDate 既是业务日也是可见日的最后兜底, 两处都列会让 select_columns
 #: 出现重复列名, pandas 取到的就不是 Series 而是 DataFrame
 _RAW_COLS = tuple(dict.fromkeys(("innercode", "enddate", "jsid", *_ANN_SOURCES)))
-_SECU_COLS = ("innercode", "SecuCode", "SecuMarket", "SecuCategory")
+_SECU_COLS = ("innercode", "secucode", "secumarket", "secucategory")
 
 
 def _qfii_output(matrix_name: str, field: str) -> MatrixOutput:

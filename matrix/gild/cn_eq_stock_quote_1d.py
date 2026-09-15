@@ -32,15 +32,15 @@ _SECU = ".data/raw/gild/SecuMain"
 
 #: 聚源字典原名 → 上一代 matrix 字段名。产物名沿用后者, 不改。
 _FIELDS: tuple[tuple[str, str], ...] = (
-    ("ClosePrice", "close_price"),
-    ("HighPrice", "high_price"),
-    ("LowPrice", "low_price"),
-    ("PrevClosePrice", "prev_close"),
-    ("TurnoverValue", "turnover_value"),
-    ("TurnoverVolume", "turnover_volume"),
+    ("closeprice", "close_price"),
+    ("highprice", "high_price"),
+    ("lowprice", "low_price"),
+    ("prevcloseprice", "prev_close"),
+    ("turnovervalue", "turnover_value"),
+    ("turnovervolume", "turnover_volume"),
 )
-_QUOTE_COLS = ("InnerCode", "TradingDay", *(src for src, _ in _FIELDS))
-_SECU_COLS = ("InnerCode", "SecuCode", "SecuMarket", "SecuCategory")
+_QUOTE_COLS = ("innercode", "tradingday", *(src for src, _ in _FIELDS))
+_SECU_COLS = ("innercode", "secucode", "secumarket", "secucategory")
 
 
 def _output(field: str) -> MatrixOutput:
@@ -50,7 +50,7 @@ def _output(field: str) -> MatrixOutput:
         fields_spec={"field": field},
         md_overrides={
             "matrix_source": f"gild.QT_DailyQuote ∪ LC_STIBDailyQuote — {src}",
-            "raw_fields": ["InnerCode", "TradingDay", src],
+            "raw_fields": ["innercode", "tradingday", src],
             "extract_snippet": (
                 "union QT_DailyQuote + LC_STIBDailyQuote; join SecuMain "
                 "(SecuCategory=1, SecuMarket 83/90) for secu_code; "
@@ -100,9 +100,9 @@ class GildCnEqStockQuote1dMatrix(BaseMatrix):
         secu = ctx.load_raw(secu_dep, loader={"select_columns": list(secu_dep.fields)})
         codes = a_share_code_map(secu)   # 默认含科创板 CDR (九号公司 689009)
 
-        quote["secu_code"] = quote["InnerCode"].map(codes)
+        quote["secu_code"] = quote["innercode"].map(codes)
         quote = quote[quote["secu_code"].notna()]
-        quote["trading_day"] = pd.to_datetime(quote["TradingDay"], errors="coerce").dt.normalize()
+        quote["trading_day"] = pd.to_datetime(quote["tradingday"], errors="coerce").dt.normalize()
         quote = quote.dropna(subset=["trading_day"])
         for src, dst in _FIELDS:
             quote[dst] = pd.to_numeric(quote[src], errors="coerce")

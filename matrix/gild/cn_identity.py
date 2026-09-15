@@ -29,6 +29,7 @@ strategy 用的都是 `000001.XSHE` 这种米筐式代码。两者之间唯一�
 from __future__ import annotations
 
 import pathlib
+import re
 
 import pandas as pd
 
@@ -56,6 +57,26 @@ DEFAULT_CATEGORIES: tuple[int, ...] = (A_SHARE_CATEGORY, CDR_CATEGORY)
 CATEGORIES_WITH_CDR: tuple[int, ...] = (A_SHARE_CATEGORY, CDR_CATEGORY)
 
 
+#: 可交易代码的判据 = **6 位纯数字**。
+#: SecuMain 里 SecuCategory=1 且沪深两市的记录, 有 2287 条是 `X01001` / `C18001`
+#: 这类非交易占位码 (上市前登记编号、CDR 内部编号)。它们在 QT_DailyQuote 里一条
+#: 行情都没有, 所以行情类 matrix 不受影响; 但按 companycode 关联的表 (如行业分类)
+#: 会把它们带进列轴 —— 一张 A 股行业矩阵里冒出 `X01001` 这种列, 下游按代码取数
+#: 必然对不上。
+#:
+#: ★ 判据是"纯数字"而不是前缀白名单 (00x/30x/60x/68x 那种)。上一代用的就是前缀
+#:   白名单, 而它会误杀历史代码 —— 实测 `990018` (上港集箱, 2000 上市 / 2006 被
+#:   上港集团吸收合并退市) 是真实 A 股, 旧 matrix 里有 1506 天行情, 却不匹配任何
+#:   现行前缀。占位码与真代码的真正结构差别是"含字母 vs 纯数字", 按这个判就不会
+#:   随交易所新增代码段而失效。
+_TRADABLE_CODE = re.compile(r"^\d{6}$")
+
+
+def _tradable(codes: pd.Series) -> pd.Series:
+    """布尔掩码: 这一串是不是可交易的 6 位数字代码。"""
+    return codes.astype(str).str.match(_TRADABLE_CODE)
+
+
 def read_table(root: pathlib.Path | str, table: str,
                columns: list[str] | None = None,
                years: list[int] | None = None) -> pd.DataFrame:
@@ -77,7 +98,8 @@ def read_table(root: pathlib.Path | str, table: str,
 
 def a_share_symbol_map(secu_main: pd.DataFrame,
                        markets: tuple[int, ...] = DEFAULT_MARKETS,
-                       categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
+                       categories: tuple[int, ...] = DEFAULT_CATEGORIES,
+                       tradable_only: bool = True) -> pd.Series:
     """SecuMain → `InnerCode -> 米筐式代码` 的映射。
 
     Returns: index=InnerCode, values=`600000.XSHG` 这样的字符串。
@@ -90,6 +112,8 @@ def a_share_symbol_map(secu_main: pd.DataFrame,
         secu_main["secucategory"].isin(categories)
         & secu_main["secumarket"].isin(markets)
     ].copy()
+    if tradable_only:
+        sel = sel[_tradable(sel["secucode"])]
     sfx = sel["secumarket"].astype(int).map(MARKET_SUFFIX)
     if sfx.isna().any():
         bad = sorted(sel.loc[sfx.isna(), "secumarket"].unique())
@@ -105,11 +129,12 @@ def a_share_symbol_map(secu_main: pd.DataFrame,
 
 def load_a_share_symbols(root: pathlib.Path | str,
                          markets: tuple[int, ...] = DEFAULT_MARKETS,
-                         categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
+                         categories: tuple[int, ...] = DEFAULT_CATEGORIES,
+                         tradable_only: bool = True) -> pd.Series:
     """读 SecuMain 并返回 A 股代码映射 (上面两步的便捷组合)。"""
     sm = read_table(root, "SecuMain",
                     columns=["innercode", "secucode", "secumarket", "secucategory"])
-    return a_share_symbol_map(sm, markets, categories)
+    return a_share_symbol_map(sm, markets, categories, tradable_only)
 
 
 def attach_symbol(frame: pd.DataFrame, symbol_map: pd.Series,
@@ -127,7 +152,8 @@ def attach_symbol(frame: pd.DataFrame, symbol_map: pd.Series,
 
 def a_share_code_map(secu_main: pd.DataFrame,
                      markets: tuple[int, ...] = DEFAULT_MARKETS,
-                     categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
+                     categories: tuple[int, ...] = DEFAULT_CATEGORIES,
+                     tradable_only: bool = True) -> pd.Series:
     """`InnerCode -> 裸 6 位代码` (不带后缀)。
 
     上一代 raw 的 `secu_code` 就是裸 6 位, matrix 类再交给
@@ -139,6 +165,8 @@ def a_share_code_map(secu_main: pd.DataFrame,
         secu_main["secucategory"].isin(categories)
         & secu_main["secumarket"].isin(markets)
     ]
+    if tradable_only:
+        sel = sel[_tradable(sel["secucode"])]
     dup = sel["innercode"].duplicated().sum()
     if dup:
         raise ValueError(f"SecuMain 里 {dup} 个 InnerCode 重复, 代码轴无法唯一确定")
@@ -147,7 +175,8 @@ def a_share_code_map(secu_main: pd.DataFrame,
 
 def load_a_share_codes(root: pathlib.Path | str,
                        markets: tuple[int, ...] = DEFAULT_MARKETS,
-                       categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
+                       categories: tuple[int, ...] = DEFAULT_CATEGORIES,
+                       tradable_only: bool = True) -> pd.Series:
     sm = read_table(root, "SecuMain",
                     columns=["innercode", "secucode", "secumarket", "secucategory"])
-    return a_share_code_map(sm, markets, categories)
+    return a_share_code_map(sm, markets, categories, tradable_only)
