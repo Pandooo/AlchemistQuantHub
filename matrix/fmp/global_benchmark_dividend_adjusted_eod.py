@@ -8,7 +8,7 @@ import pandas as pd
 from quant_core.matrix import BaseMatrix, MatrixDependency
 from quant_core.matrix.raw_loader import MatrixBuildError
 
-_RAW_FIELDS = ("symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume")
+_RAW_FIELDS = ("symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume")
 _REQUIRED = ("^IXIC", "SOXX")
 _LOADER = {
     "type": "ParquetPartitionLoader",
@@ -47,7 +47,7 @@ class FmpGlobalBenchmarkDividendAdjustedEod1dCloseMatrix(BaseMatrix):
         "ann_date_col": "date",
         "biz_date_col": "date",
         "symbol_col": "symbol",
-        "field": "adjclose",
+        "field": "adjClose",
     }
     loader = _LOADER
     dependencies = (
@@ -93,12 +93,12 @@ class FmpGlobalBenchmarkDividendAdjustedEod1dCloseMatrix(BaseMatrix):
                 f"missing={missing_required} extra={extra}"
             )
         bad_bar = (
-            frame[["adjopen", "adjhigh", "adjlow", "adjclose"]].le(0).any(axis=1)
-            | frame["adjhigh"].lt(frame["adjopen"])
-            | frame["adjhigh"].lt(frame["adjlow"])
-            | frame["adjhigh"].lt(frame["adjclose"])
-            | frame["adjlow"].gt(frame["adjopen"])
-            | frame["adjlow"].gt(frame["adjclose"])
+            frame[["adjOpen", "adjHigh", "adjLow", "adjClose"]].le(0).any(axis=1)
+            | frame["adjHigh"].lt(frame["adjOpen"])
+            | frame["adjHigh"].lt(frame["adjLow"])
+            | frame["adjHigh"].lt(frame["adjClose"])
+            | frame["adjLow"].gt(frame["adjOpen"])
+            | frame["adjLow"].gt(frame["adjClose"])
             | frame["volume"].lt(0)
         )
         if bad_bar.any():
@@ -106,7 +106,7 @@ class FmpGlobalBenchmarkDividendAdjustedEod1dCloseMatrix(BaseMatrix):
                 f"FMP dividend-adjusted benchmark 含非法 adjusted bar: {int(bad_bar.sum())}"
             )
         dates = pd.DatetimeIndex(frame["date"].unique()).sort_values()
-        wide = frame.pivot(index="date", columns="symbol", values="adjclose")
+        wide = frame.pivot(index="date", columns="symbol", values="adjClose")
         wide = wide.reindex(index=dates, columns=pd.Index(_REQUIRED, name="symbol"))
         if not np.isfinite(wide.to_numpy(dtype=float)).all():
             missing_counts = wide.isna().sum().to_dict()

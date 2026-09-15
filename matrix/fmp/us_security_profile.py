@@ -11,7 +11,7 @@ from quant_core.matrix.raw_loader import MatrixBuildError
 _SYMBOL_CHANGE_LOADER = {
     "type": "ParquetPartitionLoader",
     "mode": "full_history",
-    "select_columns": ["date", "companyname", "oldsymbol", "newsymbol"],
+    "select_columns": ["date", "companyName", "oldSymbol", "newSymbol"],
 }
 
 _RAW_REF = ".data/raw/fmp/us_security_profile_snapshot"
@@ -34,15 +34,15 @@ class FmpUsSecurityProfileStaticIsAdrMatrix(BaseMatrix):
     adjusted = "not applicable"
     frequency = "static"
     known_limitations = _LIMITATIONS
-    fields_spec = {"symbol_col": "symbol", "field": "isadr"}
+    fields_spec = {"symbol_col": "symbol", "field": "isAdr"}
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_snapshot",
-        "select_columns": ["symbol", "isadr"],
+        "select_columns": ["symbol", "isAdr"],
         "drop_duplicates_subset": ["symbol"],
     }
     dependencies = (
-        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isadr")),
+        MatrixDependency(ref=_RAW_REF, ref_type="raw", fields=("symbol", "isAdr")),
     )
 
 
@@ -366,12 +366,12 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
         MatrixDependency(
             ref="fmp_us_security_static_company_name",
             ref_type="matrix",
-            fields=("companyname",),
+            fields=("companyName",),
         ),
         MatrixDependency(
             ref="fmp_us_security_static_delisted_date",
             ref_type="matrix",
-            fields=("delisteddate",),
+            fields=("delistedDate",),
         ),
         MatrixDependency(
             ref="fmp_us_acs_liquidity_static_median_turnover",
@@ -396,7 +396,7 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
         MatrixDependency(
             ref=".data/raw/fmp/global_symbol_change_event",
             ref_type="raw",
-            fields=("date", "companyname", "oldsymbol", "newsymbol"),
+            fields=("date", "companyName", "oldSymbol", "newSymbol"),
         ),
     )
 
@@ -437,17 +437,17 @@ class FmpUsSecurityStaticIsPrimaryCommonNonAdrCleanMatrix(BaseMatrix):
             loader=_SYMBOL_CHANGE_LOADER,
             date_col="date",
         )
-        chg = changes.loc[:, ["date", "companyname", "oldsymbol"]].copy()
+        chg = changes.loc[:, ["date", "companyName", "oldSymbol"]].copy()
         chg["date"] = pd.to_datetime(chg["date"], errors="coerce").dt.normalize()
-        chg["oldsymbol"] = chg["oldsymbol"].astype("string").str.strip().str.upper()
-        chg = chg.dropna(subset=["date", "oldsymbol"])
+        chg["oldSymbol"] = chg["oldSymbol"].astype("string").str.strip().str.upper()
+        chg = chg.dropna(subset=["date", "oldSymbol"])
         adr_named = chg[
-            chg["companyname"].astype("string").str.contains(
+            chg["companyName"].astype("string").str.contains(
                 ADR_NAME_PATTERN, case=False, na=False, regex=True
             )
         ]
         renamed_adr: set[str] = set()
-        for old_symbol, change_date in adr_named[["oldsymbol", "date"]].itertuples(index=False):
+        for old_symbol, change_date in adr_named[["oldSymbol", "date"]].itertuples(index=False):
             key = str(old_symbol)
             stop = delisted_series.get(key)
             if pd.isna(stop):

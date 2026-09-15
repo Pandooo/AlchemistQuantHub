@@ -138,19 +138,19 @@ class RicequantCnEqStockFinIsAllFinancialExpensettmMatrix(BaseMatrix):
         "biz_date_col": "quarter",
         "biz_date_is_quarter": True,
         "symbol_col": "secu_code",
-        "field": "financial_expensettm",
+        "field": "financial_expenseTTM",
     }  # noqa: RUF012
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["secu_code", "quarter", "info_date", "financial_expensettm"],
-        "dropna_subset": ["info_date", "quarter", "financial_expensettm"],
+        "select_columns": ["secu_code", "quarter", "info_date", "financial_expenseTTM"],
+        "dropna_subset": ["info_date", "quarter", "financial_expenseTTM"],
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
             ref=".data/raw/ricequant/cn_cs_fin/is/ALL",
             ref_type="raw",
-            fields=("secu_code", "quarter", "info_date", "financial_expensettm"),
+            fields=("secu_code", "quarter", "info_date", "financial_expenseTTM"),
         ),
     )
 
@@ -282,19 +282,19 @@ class RicequantCnEqStockFinIsAllNetProfitttmMatrix(BaseMatrix):
         "biz_date_col": "quarter",
         "biz_date_is_quarter": True,
         "symbol_col": "secu_code",
-        "field": "net_profitttm",
+        "field": "net_profitTTM",
     }  # noqa: RUF012
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["secu_code", "quarter", "info_date", "net_profitttm"],
-        "dropna_subset": ["info_date", "quarter", "net_profitttm"],
+        "select_columns": ["secu_code", "quarter", "info_date", "net_profitTTM"],
+        "dropna_subset": ["info_date", "quarter", "net_profitTTM"],
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
             ref=".data/raw/ricequant/cn_cs_fin/is/ALL",
             ref_type="raw",
-            fields=("secu_code", "quarter", "info_date", "net_profitttm"),
+            fields=("secu_code", "quarter", "info_date", "net_profitTTM"),
         ),
     )
 
@@ -426,19 +426,19 @@ class RicequantCnEqStockFinIsAllNpParentCompanyOwnersttmMatrix(BaseMatrix):
         "biz_date_col": "quarter",
         "biz_date_is_quarter": True,
         "symbol_col": "secu_code",
-        "field": "np_parent_company_ownersttm",
+        "field": "np_parent_company_ownersTTM",
     }  # noqa: RUF012
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["secu_code", "quarter", "info_date", "np_parent_company_ownersttm"],
-        "dropna_subset": ["info_date", "quarter", "np_parent_company_ownersttm"],
+        "select_columns": ["secu_code", "quarter", "info_date", "np_parent_company_ownersTTM"],
+        "dropna_subset": ["info_date", "quarter", "np_parent_company_ownersTTM"],
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
             ref=".data/raw/ricequant/cn_cs_fin/is/ALL",
             ref_type="raw",
-            fields=("secu_code", "quarter", "info_date", "np_parent_company_ownersttm"),
+            fields=("secu_code", "quarter", "info_date", "np_parent_company_ownersTTM"),
         ),
     )
 
@@ -462,19 +462,19 @@ class RicequantCnEqStockFinIsAllOperatingProfitttmMatrix(BaseMatrix):
         "biz_date_col": "quarter",
         "biz_date_is_quarter": True,
         "symbol_col": "secu_code",
-        "field": "operating_profitttm",
+        "field": "operating_profitTTM",
     }  # noqa: RUF012
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["secu_code", "quarter", "info_date", "operating_profitttm"],
-        "dropna_subset": ["info_date", "quarter", "operating_profitttm"],
+        "select_columns": ["secu_code", "quarter", "info_date", "operating_profitTTM"],
+        "dropna_subset": ["info_date", "quarter", "operating_profitTTM"],
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
             ref=".data/raw/ricequant/cn_cs_fin/is/ALL",
             ref_type="raw",
-            fields=("secu_code", "quarter", "info_date", "operating_profitttm"),
+            fields=("secu_code", "quarter", "info_date", "operating_profitTTM"),
         ),
     )
 
@@ -534,19 +534,19 @@ class RicequantCnEqStockFinIsAllOperatingRevenuettmMatrix(BaseMatrix):
         "biz_date_col": "quarter",
         "biz_date_is_quarter": True,
         "symbol_col": "secu_code",
-        "field": "operating_revenuettm",
+        "field": "operating_revenueTTM",
     }  # noqa: RUF012
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["secu_code", "quarter", "info_date", "operating_revenuettm"],
-        "dropna_subset": ["info_date", "quarter", "operating_revenuettm"],
+        "select_columns": ["secu_code", "quarter", "info_date", "operating_revenueTTM"],
+        "dropna_subset": ["info_date", "quarter", "operating_revenueTTM"],
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
             ref=".data/raw/ricequant/cn_cs_fin/is/ALL",
             ref_type="raw",
-            fields=("secu_code", "quarter", "info_date", "operating_revenuettm"),
+            fields=("secu_code", "quarter", "info_date", "operating_revenueTTM"),
         ),
     )
 
@@ -678,19 +678,19 @@ class RicequantCnEqStockFinIsAllTotalProfitttmMatrix(BaseMatrix):
         "biz_date_col": "quarter",
         "biz_date_is_quarter": True,
         "symbol_col": "secu_code",
-        "field": "total_profitttm",
+        "field": "total_profitTTM",
     }  # noqa: RUF012
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["secu_code", "quarter", "info_date", "total_profitttm"],
-        "dropna_subset": ["info_date", "quarter", "total_profitttm"],
+        "select_columns": ["secu_code", "quarter", "info_date", "total_profitTTM"],
+        "dropna_subset": ["info_date", "quarter", "total_profitTTM"],
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
             ref=".data/raw/ricequant/cn_cs_fin/is/ALL",
             ref_type="raw",
-            fields=("secu_code", "quarter", "info_date", "total_profitttm"),
+            fields=("secu_code", "quarter", "info_date", "total_profitTTM"),
         ),
     )
 
@@ -714,18 +714,18 @@ class RicequantCnEqStockFinIsTtmOperatingRevenueMatrix(BaseMatrix):
         "biz_date_col": "quarter",
         "biz_date_is_quarter": True,
         "symbol_col": "secu_code",
-        "field": "operating_revenuettm",
+        "field": "operating_revenueTTM",
     }  # noqa: RUF012
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["secu_code", "quarter", "info_date", "operating_revenuettm"],
-        "dropna_subset": ["info_date", "quarter", "operating_revenuettm"],
+        "select_columns": ["secu_code", "quarter", "info_date", "operating_revenueTTM"],
+        "dropna_subset": ["info_date", "quarter", "operating_revenueTTM"],
     }  # noqa: RUF012
     dependencies = (
         MatrixDependency(
             ref=".data/raw/ricequant/cn_cs_fin/is/ALL",
             ref_type="raw",
-            fields=("secu_code", "quarter", "info_date", "operating_revenuettm"),
+            fields=("secu_code", "quarter", "info_date", "operating_revenueTTM"),
         ),
     )

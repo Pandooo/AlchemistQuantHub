@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""把 .data/raw 下所有 parquet 的列名统一成小写 (用户 2026-09-15 裁定)。
+"""把 **Oracle 导出源** 的 parquet 列名统一成小写 (用户 2026-09-15 裁定)。
 
     .venv/bin/python3 bin/normalize_raw_column_case.py --dry-run
     .venv/bin/python3 bin/normalize_raw_column_case.py
     .venv/bin/python3 bin/normalize_raw_column_case.py --source gild ricequant
 
-为什么要统一: 字典里同一个语义各源写法不同 —— 聚源驼峰 (InfoPublDate)、Wind 全大写
-下划线 (S_INFO_WINDCODE)、米筐 camelCase 尾巴 (operating_payoutTTM); 而 Oracle 返回全大写、
-SQLAlchemy 再折成小写。跨源消费时"这一列到底怎么拼"要逐表去记, 是纯粹的心智负担。
+适用范围只有 gild / wind / gogoal / mkt 这四个走 *_export.py 从内部 Oracle 导出的源。
+理由: Oracle 本来就以小写输出 (SQLAlchemy 把全大写标识符折成小写), 各源之间的差异
+纯粹来自导出脚本各自加的重命名 —— 聚源映射成驼峰 (InfoPublDate)、wind 保留全大写
+下划线 (S_INFO_WINDCODE)。统一回小写等于回到 Oracle 的原样, 跨源消费不必再记大小写。
+
+★ 其它来源一律不动 (用户 2026-09-15 明确): fmp 的 camelCase (adjClose / marketCap) 是
+  FMP API 的原生字段名、ricequant 的 ADX / AMV10 是米筐官方因子代码、1Y / ON 是期限标签、
+  ...TTM 是口径后缀 —— 这些带特殊语义, 小写化会把信息压掉。它们的"原始标签形式"就是规范。
 
 ★ 硬性排除: **用证券代码当列名的宽表**。
   remote_factor/df 这类表的列是 `000001.SZ` / `110067.XSHG`, 那不是"列名"而是数据本身 ——
@@ -29,6 +34,11 @@ import pyarrow.parquet as pq
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RAW = ROOT / ".data" / "raw"
 WRITING = ".__writing__"
+
+#: 只对这四个源生效 —— 它们走 *_export.py 从内部 Oracle 导出, 列名本来就该是小写。
+#: 其它源 (fmp / ricequant / ifind / remote_factor / mac / mysteel …) 的列名带各自的
+#: 原生语义, 保留原始标签形式。
+ORACLE_SOURCES = {"gild", "wind", "gogoal", "mkt"}
 
 #: 证券代码形态 —— 交易所后缀是关键特征
 CODE_RE = re.compile(
@@ -72,7 +82,8 @@ def main() -> int:
     a = ap.parse_args()
 
     sources = [d for d in sorted(RAW.iterdir())
-               if d.is_dir() and not d.is_symlink() and not d.name.startswith((".", "_"))]
+               if d.is_dir() and not d.is_symlink() and not d.name.startswith((".", "_"))
+               and d.name in ORACLE_SOURCES]
     if a.source:
         want = {s.lower() for s in a.source}
         sources = [d for d in sources if d.name.lower() in want]

@@ -8,7 +8,7 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 from quant_core.matrix.form_handlers.otv_handler import OTVHandler
 from quant_core.matrix.raw_loader import MatrixBuildError
 
-_RAW_FIELDS = ("symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume")
+_RAW_FIELDS = ("symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume")
 _CALENDAR_MATRIX = "fmp_us_all_market_trading_calendar_1d_is_open"
 _LOADER = {
     "type": "ParquetPartitionLoader",
@@ -65,12 +65,12 @@ class _FmpUsAcsEodNominalBase(BaseMatrix):
         if normalized.empty:
             raise MatrixBuildError("FMP 未复权 EOD 过滤非 session 行后为空")
 
-        open_ = normalized["adjopen"]
-        high = normalized["adjhigh"]
-        low = normalized["adjlow"]
-        close = normalized["adjclose"]
+        open_ = normalized["adjOpen"]
+        high = normalized["adjHigh"]
+        low = normalized["adjLow"]
+        close = normalized["adjClose"]
         bad_bar = (
-            normalized[["adjopen", "adjhigh", "adjlow", "adjclose"]].le(0).any(axis=1)
+            normalized[["adjOpen", "adjHigh", "adjLow", "adjClose"]].le(0).any(axis=1)
             | high.lt(open_)
             | high.lt(low)
             | high.lt(close)
@@ -109,20 +109,20 @@ class FmpUsAcsEodNominal1dOpenMatrix(_FmpUsAcsEodNominalBase):
         "ann_date_col": "date",
         "biz_date_col": "date",
         "symbol_col": "symbol",
-        "field": "adjopen",
+        "field": "adjOpen",
     }
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "incremental_with_overlap",
         "overlap_days": 10,
         "merge_policy": "keep_last",
-        "select_columns": ["symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"],
+        "select_columns": ["symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"],
     }
     dependencies = (
         MatrixDependency(
             ref=".data/raw/fmp/us_acs_eod_non_split_adjusted",
             ref_type="raw",
-            fields=("symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"),
+            fields=("symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"),
         ),
         MatrixDependency(
             ref="fmp_us_all_market_trading_calendar_1d_is_open",
@@ -153,20 +153,20 @@ class FmpUsAcsEodNominal1dHighMatrix(_FmpUsAcsEodNominalBase):
         "ann_date_col": "date",
         "biz_date_col": "date",
         "symbol_col": "symbol",
-        "field": "adjhigh",
+        "field": "adjHigh",
     }
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "incremental_with_overlap",
         "overlap_days": 10,
         "merge_policy": "keep_last",
-        "select_columns": ["symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"],
+        "select_columns": ["symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"],
     }
     dependencies = (
         MatrixDependency(
             ref=".data/raw/fmp/us_acs_eod_non_split_adjusted",
             ref_type="raw",
-            fields=("symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"),
+            fields=("symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"),
         ),
         MatrixDependency(
             ref="fmp_us_all_market_trading_calendar_1d_is_open",
@@ -197,20 +197,20 @@ class FmpUsAcsEodNominal1dLowMatrix(_FmpUsAcsEodNominalBase):
         "ann_date_col": "date",
         "biz_date_col": "date",
         "symbol_col": "symbol",
-        "field": "adjlow",
+        "field": "adjLow",
     }
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "incremental_with_overlap",
         "overlap_days": 10,
         "merge_policy": "keep_last",
-        "select_columns": ["symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"],
+        "select_columns": ["symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"],
     }
     dependencies = (
         MatrixDependency(
             ref=".data/raw/fmp/us_acs_eod_non_split_adjusted",
             ref_type="raw",
-            fields=("symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"),
+            fields=("symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"),
         ),
         MatrixDependency(
             ref="fmp_us_all_market_trading_calendar_1d_is_open",
@@ -241,20 +241,20 @@ class FmpUsAcsEodNominal1dCloseMatrix(_FmpUsAcsEodNominalBase):
         "ann_date_col": "date",
         "biz_date_col": "date",
         "symbol_col": "symbol",
-        "field": "adjclose",
+        "field": "adjClose",
     }
     loader = {
         "type": "ParquetPartitionLoader",
         "mode": "incremental_with_overlap",
         "overlap_days": 10,
         "merge_policy": "keep_last",
-        "select_columns": ["symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"],
+        "select_columns": ["symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"],
     }
     dependencies = (
         MatrixDependency(
             ref=".data/raw/fmp/us_acs_eod_non_split_adjusted",
             ref_type="raw",
-            fields=("symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"),
+            fields=("symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"),
         ),
         MatrixDependency(
             ref="fmp_us_all_market_trading_calendar_1d_is_open",
@@ -292,13 +292,13 @@ class FmpUsAcsEodNominal1dVolumeMatrix(_FmpUsAcsEodNominalBase):
         "mode": "incremental_with_overlap",
         "overlap_days": 10,
         "merge_policy": "keep_last",
-        "select_columns": ["symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"],
+        "select_columns": ["symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"],
     }
     dependencies = (
         MatrixDependency(
             ref=".data/raw/fmp/us_acs_eod_non_split_adjusted",
             ref_type="raw",
-            fields=("symbol", "date", "adjopen", "adjhigh", "adjlow", "adjclose", "volume"),
+            fields=("symbol", "date", "adjOpen", "adjHigh", "adjLow", "adjClose", "volume"),
         ),
         MatrixDependency(
             ref="fmp_us_all_market_trading_calendar_1d_is_open",
