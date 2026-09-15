@@ -39,8 +39,21 @@ MARKET_SUFFIX: dict[int, str] = {83: ".XSHG", 90: ".XSHE", 18: ".BJSE"}
 #: 迁移期默认口径 —— 与上一代 raw 一致, 不含北交所
 DEFAULT_MARKETS: tuple[int, ...] = (83, 90)
 
-#: A 股的证券类别码 (SecuMain.SecuCategory)
+#: 证券类别码 (SecuMain.SecuCategory): 1=A股, 41=存托凭证(CDR)
 A_SHARE_CATEGORY = 1
+CDR_CATEGORY = 41
+
+#: 默认类别 —— A 股 + 科创板 CDR。
+#: 上一代 raw 的口径就含 CDR (见下), 迁移期保持一致才能逐点对账; 只要纯 A 股
+#: 显式传 `categories=(A_SHARE_CATEGORY,)`。
+DEFAULT_CATEGORIES: tuple[int, ...] = (A_SHARE_CATEGORY, CDR_CATEGORY)
+
+#: 含科创板 CDR。上一代 raw 的 cn_eq_stock_quote_1d 是
+#: `QT_DailyQuote (按类别筛) ∪ LC_STIBDailyQuote (科创板表, 没筛类别)`,
+#: 于是九号公司 689009 (CDR, SecuCategory=41) 跟着科创板那张表进来了。
+#: 行情类要复现同一列轴就得带上它 —— 沪深两市 CDR 共 5 只, 另外 4 只是
+#: C18001/C20001/C21001/C21002 这种非交易代码, 本来就没有行情数据。
+CATEGORIES_WITH_CDR: tuple[int, ...] = (A_SHARE_CATEGORY, CDR_CATEGORY)
 
 
 def read_table(root: pathlib.Path | str, table: str,
@@ -63,7 +76,8 @@ def read_table(root: pathlib.Path | str, table: str,
 
 
 def a_share_symbol_map(secu_main: pd.DataFrame,
-                       markets: tuple[int, ...] = DEFAULT_MARKETS) -> pd.Series:
+                       markets: tuple[int, ...] = DEFAULT_MARKETS,
+                       categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
     """SecuMain → `InnerCode -> 米筐式代码` 的映射。
 
     Returns: index=InnerCode, values=`600000.XSHG` 这样的字符串。
@@ -73,8 +87,8 @@ def a_share_symbol_map(secu_main: pd.DataFrame,
     if missing:
         raise KeyError(f"SecuMain 缺列 {sorted(missing)}; 实际 {list(secu_main.columns)[:8]}")
     sel = secu_main[
-        (secu_main["SecuCategory"] == A_SHARE_CATEGORY)
-        & (secu_main["SecuMarket"].isin(markets))
+        secu_main["SecuCategory"].isin(categories)
+        & secu_main["SecuMarket"].isin(markets)
     ].copy()
     sfx = sel["SecuMarket"].astype(int).map(MARKET_SUFFIX)
     if sfx.isna().any():
@@ -90,11 +104,12 @@ def a_share_symbol_map(secu_main: pd.DataFrame,
 
 
 def load_a_share_symbols(root: pathlib.Path | str,
-                         markets: tuple[int, ...] = DEFAULT_MARKETS) -> pd.Series:
+                         markets: tuple[int, ...] = DEFAULT_MARKETS,
+                         categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
     """读 SecuMain 并返回 A 股代码映射 (上面两步的便捷组合)。"""
     sm = read_table(root, "SecuMain",
                     columns=["InnerCode", "SecuCode", "SecuMarket", "SecuCategory"])
-    return a_share_symbol_map(sm, markets)
+    return a_share_symbol_map(sm, markets, categories)
 
 
 def attach_symbol(frame: pd.DataFrame, symbol_map: pd.Series,
@@ -111,7 +126,8 @@ def attach_symbol(frame: pd.DataFrame, symbol_map: pd.Series,
     return out[out["symbol"].notna()]
 
 def a_share_code_map(secu_main: pd.DataFrame,
-                     markets: tuple[int, ...] = DEFAULT_MARKETS) -> pd.Series:
+                     markets: tuple[int, ...] = DEFAULT_MARKETS,
+                     categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
     """`InnerCode -> 裸 6 位代码` (不带后缀)。
 
     上一代 raw 的 `secu_code` 就是裸 6 位, matrix 类再交给
@@ -120,8 +136,8 @@ def a_share_code_map(secu_main: pd.DataFrame,
     走的是同一个规范化函数, 才好逐点对账。
     """
     sel = secu_main[
-        (secu_main["SecuCategory"] == A_SHARE_CATEGORY)
-        & (secu_main["SecuMarket"].isin(markets))
+        secu_main["SecuCategory"].isin(categories)
+        & secu_main["SecuMarket"].isin(markets)
     ]
     dup = sel["InnerCode"].duplicated().sum()
     if dup:
@@ -130,7 +146,8 @@ def a_share_code_map(secu_main: pd.DataFrame,
 
 
 def load_a_share_codes(root: pathlib.Path | str,
-                       markets: tuple[int, ...] = DEFAULT_MARKETS) -> pd.Series:
+                       markets: tuple[int, ...] = DEFAULT_MARKETS,
+                       categories: tuple[int, ...] = DEFAULT_CATEGORIES) -> pd.Series:
     sm = read_table(root, "SecuMain",
                     columns=["InnerCode", "SecuCode", "SecuMarket", "SecuCategory"])
-    return a_share_code_map(sm, markets)
+    return a_share_code_map(sm, markets, categories)
