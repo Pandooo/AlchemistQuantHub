@@ -228,6 +228,10 @@ def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None
 #            ≥30 列 15 万 / 其余 30 万), 目标单批峰值 < ~300MB。
 # 行数/列数注释来自 2026-09-09 的库快照, 仅供估算, 不参与逻辑。
 #
+# ★ 已退役: Bond_Deriv (债券基础衍生指标, 1.44 亿行 × 65 列) —— 2026-09-15 用户裁定
+#   不再导出, 依据是本地零消费 (无 matrix 类 / 无因子策略引用, 只在 probe_index 的
+#   表清单里出现过)。要恢复: 字典里有完整定义, 在下面加回一行即可。
+#
 # ★ 新增表的做法: 到 dd.gildata.com 查到表名 → 在这里加一行 → 跑 --only <表名>。
 #   不需要写 SQL, 不需要考虑 JOIN, 不需要挑列。
 TABLES = {
@@ -237,7 +241,6 @@ TABLES = {
     "Bond_Code": {"year_col": None, "chunksize": 150000},                       #      589,722 行 ×  31 列
     "Bond_ConBDBasicInfo": {"year_col": None, "chunksize": 80000},              #        1,673 行 ×  80 列
     "Bond_ConBDExchangeQuote": {"year_col": 'TRADINGDAY', "chunksize": 150000},  #      846,918 行 ×  44 列
-    "Bond_Deriv": {"year_col": 'TRADINGDAY', "chunksize": 150000},              #  143,916,219 行 ×  65 列
     "Bond_ExchangeQuote": {"year_col": 'TRADINGDAY', "chunksize": 150000},      #    1,545,292 行 ×  50 列
     "Bond_IndexBasicInfo": {"year_col": None, "chunksize": 300000},             #       10,367 行 ×  22 列
     "C_ED_IDXSystemConst": {"year_col": None, "chunksize": 300000},             #       27,438 行 ×  12 列
@@ -373,6 +376,14 @@ TABLES = {
     "US_ShareStru": {"year_col": 'ENDDATE', "chunksize": 300000},               #    7,106,113 行 ×  11 列
 }
 
+
+
+#: 曾登记、现已退役的表 → 退役原因。--only 点名时要说清楚是"有意不导"而不是拼错,
+#: 否则会被当成笔误提示"是不是想写 Bond_Code", 反而误导。
+RETIRED_TABLES: dict[str, str] = {
+    "Bond_Deriv": "2026-09-15 用户裁定不再导出 —— 本地零消费 (无 matrix 类 / 无因子策略引用)。"
+                  "字典里定义仍在, 真要恢复就在 TABLES 里加回一行。",
+}
 
 
 def build_sql(table: str, year_col: str | None) -> str:
@@ -700,13 +711,23 @@ def _resolve_tables(names: list[str], what: str) -> list[str]:
     for key in TABLES:
         index[key.lower()] = key
         index[key.rpartition(".")[2].lower()] = key
+    retired = {k.lower(): (k, v) for k, v in RETIRED_TABLES.items()}
     out, bad = [], []
     for n in names:
         hit = index.get(n.lower())
         (out.append(hit) if hit else bad.append(n))
     if bad:
-        print(f"错误: {what} 里有 {len(bad)} 个未登记的表: {bad}")
-        for n in bad:
+        gone = [n for n in bad if n.lower() in retired]
+        if gone:
+            print(f"错误: {what} 里有 {len(gone)} 个**已退役**的表:")
+            for n in gone:
+                name, why = retired[n.lower()]
+                print(f"    {name}: {why}")
+        rest = [n for n in bad if n.lower() not in retired]
+        if not rest:
+            sys.exit(2)
+        print(f"错误: {what} 里有 {len(rest)} 个未登记的表: {rest}")
+        for n in rest:
             near = difflib.get_close_matches(n.lower(), index, n=3, cutoff=0.6)
             if near:
                 print(f"    {n} → 是不是想写 {sorted({index[x] for x in near})}?")
