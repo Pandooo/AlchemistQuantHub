@@ -356,35 +356,6 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     return manifest
 
-def package_and_split(staging, output, max_bytes):
-    output.mkdir(parents=True, exist_ok=True)
-    tar_gz_path = output / "gild_export.tar.gz"
-    print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
-    t0 = time.time()
-    with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
-        tar.add(str(staging), arcname="gild")
-    total_size = tar_gz_path.stat().st_size
-    print(f" {total_size / 1024 / 1024:.1f} MB ({time.time()-t0:.1f}s)")
-
-    if total_size <= max_bytes:
-        print(f"[分片] 无需分片 (≤ {max_bytes // 1024 // 1024} MB)")
-        return [tar_gz_path]
-
-    n_parts = (total_size + max_bytes - 1) // max_bytes
-    print(f"[分片] {total_size / 1024 / 1024:.1f} MB → {n_parts} 个分片")
-    parts = []
-    with open(tar_gz_path, "rb") as f:
-        for i in range(1, n_parts + 1):
-            chunk = f.read(max_bytes)
-            if not chunk:
-                break
-            part_path = output / f"gild_export.part{i:03d}.bin"
-            with open(part_path, "wb") as pf:
-                pf.write(chunk)
-            print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
-            parts.append(part_path)
-    tar_gz_path.unlink()
-    return parts
 
 def _tune_fetch(engine, arraysize: int) -> None:
     """把每次网络往返取回的行数从默认 100 调到 arraysize。

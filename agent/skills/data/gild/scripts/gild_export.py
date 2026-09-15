@@ -891,9 +891,29 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     return manifest
 
+def _warn_foreign_parts(output: Path, base: str) -> None:
+    """同目录里有**别轮**导出留下的分片就吼一声。
+
+    ★ 2026-09-15 教训: 包名原来写死成 `<源>_export.partNNN.bin` 不带时间戳,
+      两轮导出落在同一个 output 目录会**同名互相覆盖**。实际后果: C_EX_Stock 那轮的
+      part001-017 覆盖了 9 表包的同名分片, 9 表包从此永远拼不起来 (gzip 在 017 处
+      报 data stream error), 白折腾了好几轮传输。现在包名带时间戳, 不会再撞;
+      这里再补一道提示, 免得旧分片混在里面让人误以为是同一个包。
+    """
+    others = sorted({p.name.split(".part")[0] for p in output.glob("*.part*.bin")
+                     if not p.name.startswith(base)})
+    if others:
+        print(f"  ⚠ {output} 里还有别轮导出的分片: {others}")
+        print(f"    本轮是 {base}.partNNN.bin —— 搬运时**按前缀分开**, 不同轮的分片"
+              f"拼在一起会 gzip 报错")
+
+
 def package_and_split(staging, output, max_bytes):
     output.mkdir(parents=True, exist_ok=True)
-    tar_gz_path = output / "gild_export.tar.gz"
+    # 包名带时间戳 —— 见 _warn_foreign_parts 的注释, 不带的话两轮导出会同名互相覆盖
+    base = f"gild_export_{datetime.now():%Y%m%d_%H%M%S}"
+    _warn_foreign_parts(output, base)
+    tar_gz_path = output / f"{base}.tar.gz"
     print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
     t0 = time.time()
     with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
@@ -913,7 +933,7 @@ def package_and_split(staging, output, max_bytes):
             chunk = f.read(max_bytes)
             if not chunk:
                 break
-            part_path = output / f"gild_export.part{i:03d}.bin"
+            part_path = output / f"{base}.part{i:03d}.bin"
             with open(part_path, "wb") as pf:
                 pf.write(chunk)
             print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
