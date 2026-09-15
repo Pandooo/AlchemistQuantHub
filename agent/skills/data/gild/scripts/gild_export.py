@@ -631,6 +631,34 @@ def _save_scan_split(engine, table, ycol, staging, chunksize):
     return out
 
 
+def _resolve_tables(names: list[str], what: str) -> list[str]:
+    """把命令行给的表名解析成 TABLES 的键。名字不认识就**报错退出**。
+
+    原来只打一行 WARNING 然后继续 —— 拼错一个表名的后果是"导了 0 张表,
+    退出码 0", 而这条 WARNING 早被后面几千行分片日志冲走了。
+    另外允许用裸表名指代带 schema 前缀的键 (COPTIONIMPLIEDVOLATILITY
+    ↔ WIND.COPTIONIMPLIEDVOLATILITY), 并且大小写不敏感。
+    """
+    import difflib
+    index: dict[str, str] = {}
+    for key in TABLES:
+        index[key.lower()] = key
+        index[key.rpartition(".")[2].lower()] = key
+    out, bad = [], []
+    for n in names:
+        hit = index.get(n.lower())
+        (out.append(hit) if hit else bad.append(n))
+    if bad:
+        print(f"错误: {what} 里有 {len(bad)} 个未登记的表: {bad}")
+        for n in bad:
+            near = difflib.get_close_matches(n.lower(), index, n=3, cutoff=0.6)
+            if near:
+                print(f"    {n} → 是不是想写 {sorted({index[x] for x in near})}?")
+        print("    用 --list 看全部已登记的表")
+        sys.exit(2)
+    return list(dict.fromkeys(out))
+
+
 def _parse_years(spec: str) -> list[int]:
     """解析 --years: "1980-2009" 或 "1995,1996,2003" 或混合 "1990-1995,2003"。"""
     out = set()
@@ -1074,14 +1102,39 @@ def run_task(engine, table, year, staging, dry_run=False):
     return rel, n
 
 
+def _year_of(v) -> int | None:
+    """把 MIN(日期列) 的返回值化成年份。
+
+    ★ 两种真身都要认: 聚源的日期列是 Oracle DATE (驱动返回 datetime, 有 .year),
+      Wind 的是 VARCHAR2(8) 的 'YYYYMMDD' 字符串 (没有 .year)。
+      原来直接写 v.year, 放到 Wind 上会抛 AttributeError 被下面的 except 吞掉、
+      返回 None, 于是**每一张分年表都被判成"探测失败"整表跳过** —— 正是
+      2026-09-11 那轮 21 个数据集无声消失的同一种死法。
+    """
+    if v is None:
+        return None
+    if hasattr(v, "year"):
+        return int(v.year)
+    m = re.match(r"\s*(\d{4})", str(v))
+    if not m:
+        return None
+    y = int(m.group(1))
+    return y if 1900 <= y <= 2100 else None      # 明显不是年份就当没探到, 不硬用
+
+
 def _probe_min_year_of(engine, table, ycol):
     """MIN(日期列) 的年份 —— 起点去库里问, 不写死也不猜。"""
     try:
         with engine.connect() as conn:
             v = conn.execute(text(f"SELECT MIN({ycol}) FROM {T(table)}")).scalar()
-        return v.year if v is not None else None
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        # 不静默: 探测失败 = 整张表不导, 原因必须能看见
+        _log(f"  ✗ {table} 探测起点失败: {type(e).__name__}: {str(e)[:120]}")
         return None
+    y = _year_of(v)
+    if y is None:
+        _log(f"  ✗ {table} 探测起点失败: MIN({ycol}) = {v!r}, 解析不出年份")
+    return y
 
 
 def write_failure_log(staging):
@@ -1142,12 +1195,12 @@ def main():
 
     targets = list(TABLES)
     if args.only:
-        bad = [t for t in args.only if t not in TABLES]
-        if bad:
-            print(f"WARNING: 未登记的表 {bad}")
-        targets = [t for t in args.only if t in TABLES]
+        targets = _resolve_tables(args.only, "--only")
     if args.exclude:
-        targets = [t for t in targets if t not in args.exclude]
+        drop = set(_resolve_tables(args.exclude, "--exclude"))
+        targets = [t for t in targets if t not in drop]
+    if not targets:
+        sys.exit("错误: 筛选之后一张表都不剩 —— 不做空跑 (空跑会产出一个空包)")
     only_years = _parse_years(args.years) if args.years else None
 
     if not args.resume and STAGING_DIR.exists():
