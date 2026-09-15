@@ -1,30 +1,37 @@
-"""gild 行业分类 event-state snapshot matrix (custom builder 真迁移, class-base)。
+r"""gild 行业分类 event-state snapshot matrix (单文件多类, 共享 raw 装载)。
 
-class-base 迁移自 ``data/pipeline/sources/gild/cn_eq_stock_industry/
-build_industry_matrix.py`` ``build_matrix(scheme)`` (executor 契约
-``gild_industry_matrix`` 的 custom 分支调用点): 逻辑真搬进 ``build()``, 不 import
-原脚本。
+2026-09-15 迁移: raw 从上一代业务宽表 ``gild_legacy/cn_eq_stock_industry``
+(classification.parquet / change.parquet 两文件) 改为聚源原表镜像:
 
-派生链 = 按文件分别读 classification.parquet / change.parquet (两文件在同一 raw
-目录且 standard 过滤集不同, loader 无文件级选择 — 按声明 raw 依赖直接读文件) →
-``_normalize_classification`` 区间归一 → ``build_event_state_snapshots``
-(区间 [infopubldate, canceldate) → 事件日全量状态快照, standard 优先级裁决) →
-``event_state_snapshots_to_otv`` 长表 → ``OTVHandler().fit`` +
-``normalize_columns`` (复用 ``raw_to_matrix.convert`` 内同一批 quant_core 构建
-工具, 非复制实现) — 与旧脚本产物逐字节 parity。
+    分类  ``LC_ExgIndustry`` (主板/创业板) ∪ ``LC_STIBExgIndustry`` (科创板 622 家)
+    变更  ``LC_ExgIndChange`` (申万 2021, standard=41)
+    代码轴 ``SecuMain`` (companycode → secucode)
 
-产物 (matrix_class=raw_direct, 对齐原产物 .md §1; 事件态 OTV 宽表, ann==biz=事件日):
-- gild_cn_eq_stock_industry_zx1_firstindustrycode ← classification standard=37
-- gild_cn_eq_stock_industry_sw1_firstindustrycode ← classification 9/24/38 + change 41
+★★ 顺带改掉一处**上一代的错误逻辑** (用户 2026-09-15 授权: 逻辑不对就用新的):
+
+  上一代靠一条正则白名单 (`^(00[0-3]|30[0-2]|60[0135]|68[89]|430|8[378]\d|920)\d{3}$`)
+  从"全资产行业分类"里挑 A 股 —— 它只看代码的**数字形态**, 挡不住形态相同但
+  根本不是 A 股的码。实测旧产物 7,820 列里有 **1,689 列是污染**, 例如 `003050`:
+  SecuMain 里它对应「Ｇ联通」股改临时码 (market=640)、一只债券基金、以及
+  长江铝指数 —— 三个都不是深市主板 A 股。
+
+  现在走 SecuMain: companycode → 仅 (SecuCategory ∈ {1 A股, 41 CDR}) ×
+  (SecuMarket ∈ {83 沪, 90 深, 18 北}) × 6 位纯数字代码。污染**结构性消失**,
+  不用再维护会随交易所新增代码段而失效的白名单。
+
+  ★ 因此新产物的列轴比旧的**窄**且更干净 (少掉那 1,689 列), 不是丢数据。
+
+产物 (事件态 OTV 宽表, ann==biz=事件日):
+- gild_cn_eq_stock_industry_zx1_firstindustrycode ← 中信 standard=37
+- gild_cn_eq_stock_industry_sw1_firstindustrycode ← 申万 9/24/38 + 变更表 41
+- gild_cn_eq_stock_universe_1d_sw_tmt_member      ← 申万一级 TMT 四行业 0/1 日频
 """
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
 import pandas as pd
 
+from matrix.gild.cn_identity import DEFAULT_CATEGORIES
 from quant_core.matrix import BaseMatrix, MatrixDependency
 from quant_core.matrix.event_state import (
     build_event_state_snapshots,
@@ -33,45 +40,65 @@ from quant_core.matrix.event_state import (
 from quant_core.matrix.form_handlers.otv_handler import OTVHandler
 from quant_core.matrix.symbol_normalize import normalize_columns
 
-_RAW_DIR = ".data/raw/gild_legacy/cn_eq_stock_industry"
-_RAW_FIELDS = (
-    "secucode",
-    "infopubldate",
-    "canceldate",
-    "standard",
-    "standard_name",
-    "firstindustrycode",
-)
+_CLS_MAIN = ".data/raw/gild/LC_ExgIndustry"
+_CLS_STIB = ".data/raw/gild/LC_STIBExgIndustry"
+_CHANGE = ".data/raw/gild/LC_ExgIndChange"
+_SECU = ".data/raw/gild/SecuMain"
 
-# ★ A 股代码白名单 (2026-09-09 修)
-# raw cn_eq_stock_industry 已不再只含 A 股: standard 9/24/38/41 下共 161,603 个唯一
-# secucode, 其中 10.8 万个是债券 (9 位, 如 011103001)、另有港股/海外代码 (G2/X2/DE 前缀),
-# 真正的 A 股只有 7,820 个。原实现只做 zfill(6) 不做资产过滤, 用新 raw 重建会把 16 万个
-# 非股票代码全部落成 matrix 列 (实测 12GB, 且行业矩阵语义被污染)。
-# 覆盖: 深主板 000-003 / 创业板 300-302 / 沪主板 600·601·603·605 / 科创板 688·689 /
-#       北交所 430·83x·87x·88x·920。已与行情 matrix 列对账: 无真 A 股被此规则排除。
-_A_SHARE_CODE = re.compile(r"^(?:00[0-3]|30[0-2]|60[0135]|68[89]|430|8[378][0-9]|920)\d{3}$")
+#: 分类/变更表共用的取数列 (三张表列名一致)
+_CLS_FIELDS = ("companycode", "infopubldate", "canceldate", "standard", "firstindustrycode")
+_SECU_FIELDS = ("innercode", "secucode", "secumarket", "secucategory", "companycode")
+
+#: 行业分类覆盖全 A 股, 含北交所 —— 与行情类 matrix 的沪深口径不同, 是有意的:
+#: 北交所股票有行业归属这件事本身成立, 而它们的行情在 gild 里另有出处。
+#: 消费端若要与行情对齐, 按行情 matrix 的列轴取交集即可。
+_INDUSTRY_MARKETS = (83, 90, 18)
 
 
-def _normalize_classification(
-    raw: pd.DataFrame, standards: tuple[str, ...], path: Path
-) -> pd.DataFrame:
-    """区间行归一 (原脚本 _normalize_classification 原样搬运)。"""
-    required = set(_RAW_FIELDS)
-    missing = required - set(raw.columns)
+def _company_to_code(secu: pd.DataFrame) -> pd.Series:
+    """companycode → 6 位 A 股代码。
+
+    一个 companycode 对应多只 A 股的只有 4 例 (601268/601399 这类换码), 这里保留
+    全部对应关系 —— 每个代码在事件快照里各占一列, 不会互相覆盖。
+    """
+    sel = secu[
+        secu["secucategory"].isin(DEFAULT_CATEGORIES)
+        & secu["secumarket"].isin(_INDUSTRY_MARKETS)
+    ].copy()
+    sel = sel[sel["secucode"].astype(str).str.match(r"^\d{6}$")]
+    return sel.set_index("companycode")["secucode"].astype(str)
+
+
+def _normalize_classification(raw: pd.DataFrame, standards: tuple[str, ...],
+                              code_map: pd.Series, what: str) -> pd.DataFrame:
+    """区间行归一 + 贴 A 股代码轴 (非 A 股的行在这里被筛掉)。"""
+    missing = set(_CLS_FIELDS) - set(raw.columns)
     if missing:
-        raise ValueError(f"{path} missing columns: {sorted(missing)}")
-
-    df = raw.loc[raw["standard"].astype(str).isin(standards), list(_RAW_FIELDS)].copy()
+        raise ValueError(f"{what} 缺列: {sorted(missing)}; 实际 {list(raw.columns)[:10]}")
+    df = raw.loc[raw["standard"].astype(str).isin(standards), list(_CLS_FIELDS)].copy()
     df["standard"] = df["standard"].astype(str)
-    df["secucode"] = df["secucode"].astype(str).str.zfill(6)
+    df = df.merge(code_map.rename("secucode"), left_on="companycode",
+                  right_index=True, how="inner")
     df["infopubldate"] = pd.to_datetime(df["infopubldate"]).dt.normalize()
     df["canceldate"] = pd.to_datetime(df["canceldate"], errors="coerce").dt.normalize()
     df["firstindustrycode"] = pd.to_numeric(df["firstindustrycode"], errors="coerce")
-    df = df.dropna(subset=["infopubldate", "secucode", "firstindustrycode"])
-    # ★ 只保留 A 股 (见 _A_SHARE_CODE 注释): 本文件两张 matrix 均为 cn_eq_stock 域,
-    #   债券/港股行业分类不属于其语义, 且不过滤会让列轴从 7,820 炸到 161,603。
-    return df[df["secucode"].map(lambda c: bool(_A_SHARE_CODE.match(c)))]
+    return df.dropna(subset=["infopubldate", "secucode", "firstindustrycode"])
+
+
+def _load_raw(ctx, deps, classification_standards, change_standards) -> pd.DataFrame:
+    """装载分类 (主板 ∪ 科创板) + 变更, 贴代码轴, 拼成一张长表。"""
+    main_dep, stib_dep, chg_dep, secu_dep = deps
+    secu = ctx.load_raw(secu_dep, loader={"select_columns": list(secu_dep.fields)})
+    codes = _company_to_code(secu)
+    frames = []
+    for dep, what in ((main_dep, "LC_ExgIndustry"), (stib_dep, "LC_STIBExgIndustry")):
+        raw = ctx.load_raw(dep, loader={"select_columns": list(dep.fields)})
+        frames.append(_normalize_classification(raw, classification_standards, codes, what))
+    if change_standards:
+        raw = ctx.load_raw(chg_dep, loader={"select_columns": list(chg_dep.fields)})
+        frames.append(_normalize_classification(raw, change_standards, codes, "LC_ExgIndChange"))
+    return pd.concat(frames, ignore_index=True).sort_values(
+        ["infopubldate", "secucode", "standard"])
 
 
 class _IndustryStateBase(BaseMatrix):
@@ -80,15 +107,19 @@ class _IndustryStateBase(BaseMatrix):
     source = "gild"
     author = "panyue"
     form = "OTV"
-    raw_cache_dir = "gild/cn_eq_stock_industry"
+
     transform_desc = (
         "event_state_snapshot: raw intervals -> event-date complete symbol industry state"
     )
     scope = "A 股全市场"
     adjusted = "不复权"
     frequency = "event_state_snapshot"
+    raw_cache_dir = "gild/LC_ExgIndustry"
     dependencies = (
-        MatrixDependency(ref=_RAW_DIR, ref_type="raw", fields=_RAW_FIELDS),
+        MatrixDependency(ref=_CLS_MAIN, ref_type="raw", fields=_CLS_FIELDS),
+        MatrixDependency(ref=_CLS_STIB, ref_type="raw", fields=_CLS_FIELDS),
+        MatrixDependency(ref=_CHANGE, ref_type="raw", fields=_CLS_FIELDS),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_FIELDS),
     )
 
     # 子类覆盖: matrix_name / matrix_source / known_limitations + 三个 scheme 参数
@@ -97,25 +128,8 @@ class _IndustryStateBase(BaseMatrix):
     _priority: dict[str, int] = {}  # noqa: RUF012 — 类级只读配置, build 内 dict() 复制
 
     def build(self, ctx):
-        raw_dir = ctx.project_root / _RAW_DIR
-        path = raw_dir / "classification.parquet"
-        if not path.exists():
-            raise FileNotFoundError(f"missing raw file: {path}")
-        frames = [
-            _normalize_classification(pd.read_parquet(path), self._classification_standards, path)
-        ]
-        if self._change_standards:
-            change_path = raw_dir / "change.parquet"
-            if not change_path.exists():
-                raise FileNotFoundError(f"missing raw file: {change_path}")
-            frames.append(
-                _normalize_classification(
-                    pd.read_parquet(change_path), self._change_standards, change_path
-                )
-            )
-        raw_df = pd.concat(frames, ignore_index=True).sort_values(
-            ["infopubldate", "secucode", "standard"]
-        )
+        raw_df = _load_raw(ctx, self.dependencies,
+                           self._classification_standards, self._change_standards)
         snapshots = build_event_state_snapshots(
             raw_df,
             symbol_col="secucode",
@@ -151,7 +165,11 @@ class IndustryZx1FirstIndustryCodeMatrix(_IndustryStateBase):
     matrix_source = "gild LC_ExgIndustry classification ZX1 standard=37"
     known_limitations = (
         "沿用既有 zx1 matrix 的中信 standard=37 一级行业口径",
-        "raw cn_eq_stock_industry 已扩为全资产行业分类 (161,603 个唯一 secucode, 其中 10.8 万为债券、另有港股/海外代码); 本 matrix 按 _A_SHARE_CODE 白名单只保留 A 股 7,820 只。2026-09-09 前的历史版本无此过滤 (当时 raw 只含 A 股), 若见到列数远超 8,000 的旧产物即为污染版, 须重建。",
+        "列轴由 SecuMain 决定: companycode → (SecuCategory ∈ {1 A股, 41 CDR}) × "
+        "(SecuMarket ∈ {83 沪, 90 深, 18 北}) × 6 位纯数字代码。"
+        "★ 2026-09-15 前的旧产物用的是正则白名单 (只看代码数字形态), 7,820 列里有 1,689 列"
+        "是污染 —— 如 003050 实为「Ｇ联通」股改临时码/债券基金/长江铝指数, 都不是深市 A 股。"
+        "新产物列轴更窄且干净, 不是丢数据。",
         "index 为行业事件发生日期, 不是日频交易日",
         "NaN 表示该事件日无 active 行业状态, 消费端不得列级 ffill 覆盖",
     )
@@ -164,7 +182,11 @@ class IndustrySw1FirstIndustryCodeMatrix(_IndustryStateBase):
     matrix_source = "gild LC_ExgIndustry + LC_ExgIndChange PIT stitched SW1/SW2021"
     known_limitations = (
         "PIT 拼接申万行业: standard=41 新版发布前沿用 9/24/38, 发布后由 41 接管",
-        "raw cn_eq_stock_industry 已扩为全资产行业分类 (161,603 个唯一 secucode, 其中 10.8 万为债券、另有港股/海外代码); 本 matrix 按 _A_SHARE_CODE 白名单只保留 A 股 7,820 只。2026-09-09 前的历史版本无此过滤 (当时 raw 只含 A 股), 若见到列数远超 8,000 的旧产物即为污染版, 须重建。",
+        "列轴由 SecuMain 决定: companycode → (SecuCategory ∈ {1 A股, 41 CDR}) × "
+        "(SecuMarket ∈ {83 沪, 90 深, 18 北}) × 6 位纯数字代码。"
+        "★ 2026-09-15 前的旧产物用的是正则白名单 (只看代码数字形态), 7,820 列里有 1,689 列"
+        "是污染 —— 如 003050 实为「Ｇ联通」股改临时码/债券基金/长江铝指数, 都不是深市 A 股。"
+        "新产物列轴更窄且干净, 不是丢数据。",
         "index 为行业事件发生日期, 不是日频交易日",
         "NaN 表示该事件日无 active 行业状态, 消费端不得列级 ffill 覆盖",
     )
@@ -233,22 +255,8 @@ class SwTmtMemberMatrix(_IndustryStateBase):
     def build(self, ctx):
         from quant_core.data.universe_membership import load_calendar
 
-        raw_dir = ctx.project_root / _RAW_DIR
-        frames = [
-            _normalize_classification(
-                pd.read_parquet(raw_dir / "classification.parquet"),
-                self._classification_standards,
-                raw_dir / "classification.parquet",
-            ),
-            _normalize_classification(
-                pd.read_parquet(raw_dir / "change.parquet"),
-                self._change_standards,
-                raw_dir / "change.parquet",
-            ),
-        ]
-        raw_df = pd.concat(frames, ignore_index=True).sort_values(
-            ["infopubldate", "secucode", "standard"]
-        )
+        raw_df = _load_raw(ctx, self.dependencies,
+                           self._classification_standards, self._change_standards)
         snapshots = build_event_state_snapshots(
             raw_df,
             symbol_col="secucode",

@@ -136,7 +136,15 @@ class HoldingStatQfiiMatrix(BaseMatrix):
         handler = OTVHandler()
         frames: dict[str, pd.DataFrame] = {}
         for name, field in ((o.matrix_name, o.fields_spec["field"]) for o in self.outputs):
-            wide = handler.fit(frame, {
+            # ★ 同一 (ann_date, enddate, secu_code) 下 raw 常有多行 (聚源多次重发同一
+            #   报告期), 其中一部分该字段为空。pivot 取重复组里的最后一行 —— 若那行恰好
+            #   是空值就会把真值盖掉 (实测 000987 的 2007-12-31 / 2008-06-30 等 9 个单元格
+            #   正是这么丢的)。这里按"该字段是否非空"再稳定排一次, 让有值的行排到最后。
+            #   不能改成 dropna(subset=[field]): 那会把整个 (ann,biz) 行从索引里抹掉,
+            #   而旧产物是保留这些全空行的 (行轴会从 6,523 掉到 1,904)。
+            sub = frame.assign(_has=frame[field].notna()).sort_values(
+                "_has", kind="stable").drop(columns="_has")
+            wide = handler.fit(sub, {
                 "date_col": "ann_date",
                 "ann_date_col": "ann_date",
                 "biz_date_col": "enddate",
