@@ -414,12 +414,24 @@ def _rows_of(path: Path) -> int:
 
 
 def _rename(df: pd.DataFrame, table: str) -> pd.DataFrame:
-    """库返回的列名是全大写, 按字典驼峰重命名。不动列的顺序和数量。"""
+    """按字典写法还原列名。不动列的顺序和数量。
+
+    两步:
+    ① COLUMN_RENAME 把全大写还原成字典的驼峰 (INNERCODE → InnerCode)。
+    ② 映射表没覆盖到的列, 把全小写的还原成大写。
+
+    ★ 为什么需要第 ② 步: SQLAlchemy 的 Oracle 方言把「全大写」标识符当成大小写
+      不敏感, 返回时折成小写。而 COLUMN_RENAME 是按"字典写法是混合大小写"生成的,
+      字典里本来就全大写的列 (ID / JSID / XGRQ / EPS / ISIN / EBIT …) 一条映射都
+      没有 —— 于是这些列一路小写落进 parquet。实测已落地 138 张里有 126 张中招,
+      `id` / `jsid` 各 126 次、`xgrq` 45 次。这不是约定, 是漏改。
+    """
+    ren = {c: c.upper() for c in df.columns
+           if c == c.lower() and c != c.upper()}      # 有字母且全小写 → 还原
     m = COLUMN_RENAME.get(table)
-    if not m:
-        return df
-    up = {c.upper(): c for c in df.columns}
-    ren = {up[k.upper()]: v for k, v in m.items() if k.upper() in up}
+    if m:
+        up = {c.upper(): c for c in df.columns}
+        ren.update({up[k.upper()]: v for k, v in m.items() if k.upper() in up})
     return df.rename(columns=ren) if ren else df
 
 
