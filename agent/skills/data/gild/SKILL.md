@@ -298,6 +298,24 @@ STIB 却选中 `info_source IS NULL` (STIB 侧把它写成 CAST(NULL)) —— �
 
 **新增 JOIN 维表时必须同步登记 `dim_*`**, 否则那张表的数据在 raw 层就是黑洞。
 
+### 导出前: 先把清单对齐到实例 (2026-09-15 起必做)
+
+**别拿本地那份聚源字典当表清单/列清单的事实源。** 上一轮 gild 导出来回折腾了一周,
+根因就在这里 —— 字典与实例不一致, 而不一致只有在导完、落地、对账之后才暴露:
+
+- `ED_ProducerPIForMP` 字典里有, 本实例根本没部署 → 每轮导出都报一次错
+- `Bond_Code` / `LC_ShareStru` 等 6 张表, 实例比字典少 1–6 列 → 重导也拿不到
+
+`--inventory` 只读 `ALL_TABLES` / `ALL_VIEWS` / `ALL_TAB_COLUMNS` / 表列注释 / 主键 /
+索引这些数据字典视图, **不扫任何业务表**, 几秒到几分钟就能拿到"这个实例真实长什么样":
+
+```bash
+python3 snapshot_gild_db.py --inventory              # 全部非系统 schema
+python3 snapshot_gild_db.py --inventory --owner JYDB # 限定 schema
+```
+→ 产出 `gild_db_inventory.json`, 搬回本机。**表清单与列清单以它为准**;
+它也给出索引首列 —— 决定某张表按年分片走不走 range scan, 直接决定导出是几小时还是几天。
+
 ### 与聚源库对账 (改造后必做)
 
 本地转换出来的东西对不对, **不能自己证自己** —— 必须拿聚源库的真身来比。两个脚本:
