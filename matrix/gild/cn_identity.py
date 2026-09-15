@@ -109,3 +109,28 @@ def attach_symbol(frame: pd.DataFrame, symbol_map: pd.Series,
     out = frame.copy()
     out["symbol"] = out[inner_col].map(symbol_map)
     return out[out["symbol"].notna()]
+
+def a_share_code_map(secu_main: pd.DataFrame,
+                     markets: tuple[int, ...] = DEFAULT_MARKETS) -> pd.Series:
+    """`InnerCode -> 裸 6 位代码` (不带后缀)。
+
+    上一代 raw 的 `secu_code` 就是裸 6 位, matrix 类再交给
+    `quant_core.matrix.symbol_normalize.normalize_columns` 补后缀。迁移时沿用
+    这条路径, 而不是在这里直接拼 `.XSHG` —— 少一处自造实现, 产物与旧路径
+    走的是同一个规范化函数, 才好逐点对账。
+    """
+    sel = secu_main[
+        (secu_main["SecuCategory"] == A_SHARE_CATEGORY)
+        & (secu_main["SecuMarket"].isin(markets))
+    ]
+    dup = sel["InnerCode"].duplicated().sum()
+    if dup:
+        raise ValueError(f"SecuMain 里 {dup} 个 InnerCode 重复, 代码轴无法唯一确定")
+    return sel.set_index("InnerCode")["SecuCode"].astype(str).str.zfill(6)
+
+
+def load_a_share_codes(root: pathlib.Path | str,
+                       markets: tuple[int, ...] = DEFAULT_MARKETS) -> pd.Series:
+    sm = read_table(root, "SecuMain",
+                    columns=["InnerCode", "SecuCode", "SecuMarket", "SecuCategory"])
+    return a_share_code_map(sm, markets)
