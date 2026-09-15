@@ -44,13 +44,14 @@ _SECU = ".data/raw/gild/SecuMain"
 _FIELDS: dict[str, tuple[str, str]] = {
     "pe": ("pe", "PETTM"),                        # 滚动市盈率
     "pb": ("pb", "PB"),                           # 市净率 MRQ
-    # ★★ 存量缺陷, 迁移期原样复现: 主板取的是**滚动**股息率, 科创板取的是
-    #    **静态**股息率 —— 上一代按列名 union, 两张表的 DividendRatio 反义,
-    #    于是 688/689 那批股票的 dividendratio 是另一个口径。逐点对账证实:
-    #    旧产物科创板部分 vs STIB.DividendRatio 差异 0, vs DividendRatioTTM
-    #    差异 287,840 个单元格。改成 DividendRatioTTM 才语义一致, 但那会改动
-    #    科创板的因子输入, 属口径变更, 应作为单独一次变更决策, 不在迁移里顺手改。
-    "dividendratio": ("DividendRatio", "DividendRatio"),
+    # ★ 口径已统一为**滚动**股息率 (用户 2026-09-15 裁定: 追求逻辑正确)。
+    #   上一代按列名 union, 而两张表的 DividendRatio 反义 (主板=滚动, 科创板=静态),
+    #   于是 688/689 那批股票的 dividendratio 一直是静态口径。逐点对账证实:
+    #   旧产物科创板部分 vs STIB.DividendRatio 差异 0, vs DividendRatioTTM
+    #   差异 287,840 个单元格 —— 现在取后者, 与主板口径一致。
+    #   **这是一次有意的口径变更**: 重建后科创板的 dividendratio 数值会变,
+    #   消费该字段的因子需要重跑。
+    "dividendratio": ("DividendRatio", "DividendRatioTTM"),
     "totalmv": ("TotalMV", "TotalMV"),            # 总市值
     "negotiablemv": ("NegotiableMV", "NegotiableMV"),         # A/B 股流通市值
 }
@@ -90,10 +91,10 @@ class GildCnEqStockValuation1dMatrix(BaseMatrix):
     frequency = "1d"
     known_limitations = (
         "pe 为滚动市盈率 (主板 pe, 科创板 PETTM), 按语义配对而非按名字。",
-        "★ dividendratio **口径不统一**: 主板是滚动股息率, 科创板 (688/689) 是静态股息率。"
-        "这是上一代按列名 union 留下的存量缺陷 (两表的 DividendRatio 反义), 迁移期原样复现"
-        "以保证可对账。要统一成滚动口径, 把 _FIELDS 里科创板那一侧改成 DividendRatioTTM,"
-        "但那会改动科创板的因子输入, 需单独决策。",
+        "★ dividendratio 为**滚动**股息率, 主板科创板口径已统一 (主板 DividendRatio, "
+        "科创板 DividendRatioTTM)。2026-09-15 前的旧产物里科创板 (688/689) 用的是**静态**"
+        "股息率 —— 上一代按列名 union 而两表 DividendRatio 反义所致, 已修正。"
+        "跨这个时点比较该字段的历史研究结果时需注意口径变更。",
         "不含北交所和 B 股 —— 与上一代口径一致。",
     )
     # ★ outputs 内联字面量调用 (AST 分派/投影按产出名命中的前提, 禁改回生成式)
