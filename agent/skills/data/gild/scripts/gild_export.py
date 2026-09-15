@@ -999,6 +999,41 @@ def _save_probe_cache(staging: Path, starts: dict) -> None:
     tmp.replace(f)
 
 
+#: 配置的年份列在这个实例上不存在时, 按这个顺序找替代 (聚源的常见写法)。
+#: 本地数据字典比实例新是常态 —— wind 侧已两次撞上 (ChinaMutualFundShare.END_DT
+#: 字典里有、实例报 ORA-00904; AShareDescription 少 IS_DELISTED)。聚源同理,
+#: 且这次要导的 9 张科创板/资金流表从没实测过, 更需要兜底。
+YEAR_COL_FALLBACKS = (
+    "TRADINGDAY", "TRADINGDATE", "TRADEDATE", "ENDDATE", "INFOPUBLDATE",
+    "PUBLDATE", "EXDIVIDATE", "REPORTDATE", "STATDATE", "EFFECTIVEDATE",
+    "DECLAREDATE", "INDATE", "INSERTTIME", "UPDATETIME",
+)
+
+
+def _effective_year_col(engine, table: str, want: str | None) -> str | None:
+    """这个实例上真正能用的年份列。
+
+    只看元数据 (`SELECT * WHERE 1=0`, 已按表缓存), 不扫表。配置的列在就用配置的;
+    不在就按 YEAR_COL_FALLBACKS 挑一个存在的; 都没有就退化成整表一片 ——
+    整表一片也比"整张表不导"强, 但要吼一声, 因为大表整片就是一次全表扫描。
+    """
+    if not want:
+        return None
+    cols = _dbtypes_cached(engine, table)
+    if not cols:                             # 元数据拿不到就别乱改, 按配置走
+        return want
+    if want.upper() in cols:
+        return want
+    for alt in YEAR_COL_FALLBACKS:
+        if alt in cols:
+            _log(f"  ⚠ {table}: 配置的年份列 {want} 在本实例不存在, 改用 {alt} "
+                 f"(本地数据字典版本比实例新)")
+            return alt
+    _log(f"  ★ {table}: 配置的年份列 {want} 不存在, 也找不到任何可用日期列 "
+         f"({sorted(cols)[:6]}…) —— 退化成整表一片, 这是一次全表扫描")
+    return None
+
+
 def plan_tasks(engine, targets, staging, year_end, only_years=None,
                dry_run=False, resume=False, workers=1, scan_split=True):
     """把 131 张表摊平成**分片级**任务列表 [(表, 年份|None), ...]。
@@ -1012,6 +1047,17 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
     #  scan 模式不需要探测起点 —— 一次扫全表, 年份由数据自己决定
     need_probe = [] if scan_split and not only_years else [
         t for t in targets if TABLES[t].get("year_col") and not only_years]
+
+    # 年份列按实例校正 (只读元数据), 放在探测之前 —— 列都不存在就别费那次全表扫描
+    ycols: dict[str, str | None] = {}
+    if need_probe and not dry_run:
+        for t in need_probe:
+            eff = _effective_year_col(engine, t, TABLES[t].get("year_col"))
+            ycols[t] = eff
+            # 写回 TABLES: run_task 建 SQL、_task_path 起 NULL 片文件名、
+            # _save_scan_split 找分流列读的都是它, 只改 plan 会对不上
+            TABLES[t]["year_col"] = eff
+        need_probe = [t for t in need_probe if ycols[t]]
 
     starts: dict[str, int | None] = {}
     if not dry_run:
@@ -1047,7 +1093,7 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
 
     for table in targets:
         spec = TABLES[table]
-        ycol = spec.get("year_col")
+        ycol = ycols.get(table, spec.get("year_col")) if not dry_run else spec.get("year_col")
         if not ycol:
             plan.append((table, None))
             continue
