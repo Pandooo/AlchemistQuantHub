@@ -31,7 +31,14 @@ _PURE_DIGIT = re.compile(r"^\d{6}$")
 
 
 def _exchange_suffix_for_stock(code: str) -> str:
-    """根据 A 股股票代码前缀推断交易所后缀。"""
+    """根据 A 股股票代码前缀推断交易所后缀。
+
+    ★ 920xxx 是北交所 2024-06 启用的新代码段, 必须在 "9 开头 → 上交所" 之前判 ——
+      否则 348 只北交所股票 (硅烷科技 920402 / 天润科技 920564 …) 会被标成 `.SH`。
+      能拿到数据源的交易所字段时优先用真值, 这里只是最后的兜底猜测。
+    """
+    if code.startswith("920"):
+        return ".BJ"
     c = code[0]
     if c in ("0", "2", "3"):
         return ".SZ"
