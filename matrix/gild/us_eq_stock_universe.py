@@ -101,8 +101,8 @@ FAR_FUTURE = pd.Timestamp("2100-01-01")
 #       AGC 827 天 Advent Claymore→Grab · ADPT 780 天 · GOLD 207 天 Barrick→Gold.com
 CONTIGUITY_DAYS = 30
 
-_BASIC_RAW = ".data/raw/gild_legacy/us_eq_stock_basicinfo"
-_CHANGE_RAW = ".data/raw/gild_legacy/us_eq_stock_secu_changes"
+_BASIC_RAW = ".data/raw/gild/US_SecuMain"
+_CHANGE_RAW = ".data/raw/gild/US_SecuChanges"
 
 _BASIC_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_snapshot"}
 _CHANGE_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_history"}

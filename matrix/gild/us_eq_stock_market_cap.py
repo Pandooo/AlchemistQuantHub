@@ -75,9 +75,9 @@ import pandas as pd
 from quant_core.matrix import BaseMatrix, MatrixBuildError, MatrixDependency, MatrixOutput
 from matrix.gild.us_eq_stock_chain import resolve_identity_chains, trading_day_axis
 
-_QUOTE_RAW = ".data/raw/gild_legacy/us_eq_stock_quote_1d"
-_BASIC_RAW = ".data/raw/gild_legacy/us_eq_stock_basicinfo"
-_REL_RAW = ".data/raw/gild_legacy/us_eq_stock_code_rel"
+_QUOTE_RAW = ".data/raw/gild/US_DailyQuote"
+_BASIC_RAW = ".data/raw/gild/US_SecuMain"
+_REL_RAW = ".data/raw/gild/US_CodeRelationship"
 
 # close 不进产出, 但 chain 缝合的 segment_stats 需要它算端点价/稳健波动率 ——
 # 少这一列会得到与 gild_us_eq_stock_1d_close 不同的 chain 轴。
@@ -216,7 +216,7 @@ class GildUsEqStockMarketCapMatrix(BaseMatrix):
     derivation = "source_normalized"
     owner_code = "matrix/gild/us_eq_stock_market_cap.py"
     rebuild_hint = (
-        "先确保 .data/raw/gild_legacy/us_eq_stock_{quote_1d,basicinfo,code_rel} 就绪, "
+        "先确保 .data/raw/gild/{US_DailyQuote,US_SecuMain,US_CodeRelationship} 就绪, "
         "再 build; 与 gild_us_eq_stock_1d_close 同轴同源, 换 raw 水位时两者应一起重建"
     )
     scope = "美股主板普通股 chain 轴日度总市值 1990-2026; 供 us_rnn_research 规模通道与市值分层诊断"
