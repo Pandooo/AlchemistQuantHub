@@ -42,9 +42,19 @@ DEFAULTS: dict[str, Any] = {
     "web_port": 9999,
     "sftp_port": 22,
     # 池内分层 (share 内的相对路径) → .data 落点
+    #
+    # 两种接入形态, 按「数据有多重 / 要不要反复随机读」分:
+    #   links — symlink 直挂 NAS。适合**又大又不常读**的原始归档 (level2 7z 近 5TB,
+    #           搬回本地既放不下也没意义, 加工作业顺序读一遍就够)。
+    #   sync  — rsync 到本地真实目录。适合**衍生高频 parquet** (2026-09-16 用户定):
+    #           因子/回测要反复随机读, 走 SMB 每次都过网, 本地盘能快一个量级。
     "links": {
+        # 保留: 老消费端仍按 .data/raw/ugreen 寻址 (2026-09-16 用户要求暂留)
         "derived": {"pool_subpath": "derived", "data_path": ".data/raw/ugreen"},
         "level2": {"pool_subpath": "cn_eq_stock_level2_unkonw", "data_path": ".data/raw/ugreen_level2"},
+    },
+    "sync": {
+        "derived": {"pool_subpath": "derived", "data_path": ".data/raw/derived"},
     },
     # 脚本自挂时的挂载点父目录 (无需 sudo; Finder 挂的 /Volumes/<share> 会被优先复用)
     "mount_root": "~/mnt",
@@ -79,6 +89,18 @@ def load_config() -> dict[str, Any]:
             print(f"[warn] 读取 {path.name} 失败, 忽略: {exc}", file=sys.stderr)
             continue
         section = (loaded.get("data_sources") or {}).get("ugreen")
+        if not isinstance(section, dict):
+            # ★ 2026-09-16 实测: config/settings.yaml 的凭据块写成了 `data_source:`
+            #   (单数), 而全仓消费端读的都是 `data_sources:` (复数) —— 于是整块 13 个源
+            #   的凭据**一个都没生效**。表现是 rsync daemon 密码取不到, pull 静默退回
+            #   SMB 挂载点, 实测 3.4 MB/s vs daemon 36 MB/s, 差 10.7 倍。
+            #   这里只兜住 ugreen 这一段 (本脚本只读它), 不去改用户的配置文件。
+            alt = (loaded.get("data_source") or {}).get("ugreen")
+            if isinstance(alt, dict):
+                print(f"[warn] {path.name}: 凭据块的键是 `data_source:` (单数), "
+                      f"全仓读的是 `data_sources:` (复数)。本脚本已兜住 ugreen 段, "
+                      f"但其余源的凭据仍然失效 —— 建议把该键改成复数。", file=sys.stderr)
+                section = alt
         if isinstance(section, dict):
             cfg = _deep_merge(cfg, section)
 
@@ -670,6 +692,44 @@ def cmd_pull(cfg: dict[str, Any], args: argparse.Namespace) -> int:
     return _run_rsync(cmd + [f"{src_path}/", str(dst)], None)
 
 
+def cmd_sync(cfg: dict[str, Any], args: argparse.Namespace) -> int:
+    """把 NAS 上的衍生数据同步成本地真实目录 (rsync), 而不是 symlink。
+
+    与 `pull` 的区别: pull 是"随便拉哪个目录到哪儿"的通用工具, sync 跑的是
+    **配置里登记好的那几个集合** —— 日常维护只要 `sync` 一条命令, 不必记路径。
+
+    ★ 通道优先 daemon (873): daemon 模式两端各有一个 rsync 进程, 增量协商真正生效;
+      SMB 挂载点模式只有本地一端, 会退化成"带 stat 的 cp"。实测 36 MB/s vs 3.4 MB/s。
+    """
+    entries = cfg.get("sync") or {}
+    names = args.only or sorted(entries)
+    unknown = [n for n in names if n not in entries]
+    if unknown:
+        print(f"未登记的同步集合: {unknown}; 可用: {sorted(entries)}")
+        return 2
+
+    if not _rsync_daemon(cfg) and args.via != "smb":
+        print("⚠ rsync daemon 不可用 (缺密码?) —— 会退回 SMB 挂载点, 实测慢约 10 倍。"
+              "大批量同步前先把 daemon 密码配好。")
+
+    rc = 0
+    for name in names:
+        e = entries[name]
+        dst = PROJECT_ROOT / e["data_path"]
+        before = sum(1 for _ in dst.rglob("*") if _.is_file()) if dst.is_dir() else 0
+        print(f"\n─── sync {name}: NAS:{e['pool_subpath']} → {e['data_path']} "
+              f"(本地现有 {before:,} 文件) ───")
+        sub_args = argparse.Namespace(
+            source=e["pool_subpath"], dest=str(dst), dry_run=args.dry_run,
+            progress=args.progress, delete=args.delete, bwlimit=args.bwlimit, via=args.via)
+        r = cmd_pull(cfg, sub_args)
+        rc = rc or r
+        if not args.dry_run and dst.is_dir():
+            after = sum(1 for _ in dst.rglob("*") if _.is_file())
+            print(f"  本地 {before:,} → {after:,} 文件")
+    return rc
+
+
 def cmd_verify(cfg: dict[str, Any], args: argparse.Namespace) -> int:
     """校验本地与 NAS 的一致性: 文件数 / 总字节 / 抽样内容比对。"""
     import hashlib
@@ -997,6 +1057,16 @@ def main() -> int:
     pl.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto",
                     help="通道: auto=有 daemon 配置就用(默认) / daemon=强制 873 / smb=强制挂载点")
     pl.set_defaults(func=cmd_pull)
+
+    sy = sub.add_parser("sync", help="把登记的衍生数据集 rsync 成本地真实目录 (derived)")
+    sy.add_argument("--only", nargs="+", help="只同步指定集合 (默认全部登记项)")
+    sy.add_argument("--dry-run", action="store_true")
+    sy.add_argument("--progress", action="store_true")
+    sy.add_argument("--delete", action="store_true",
+                    help="删除本地多出的文件 (NAS 侧删过文件时才用)")
+    sy.add_argument("--bwlimit", type=int, help="限速 KB/s")
+    sy.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto")
+    sy.set_defaults(func=cmd_sync)
 
     vf = sub.add_parser("verify", help="校验本地与 NAS 一致性 (文件数/字节/抽样 md5)")
     vf.add_argument("source")
