@@ -53,8 +53,19 @@ python3 wind_export.py --workers 4                  # 共享库, 调高前确认
 python3 wind_export.py --resume                     # 断点续跑
 python3 wind_export.py --only AShareEODPrices CMFIndexEOD
 python3 wind_export.py --years 2020-2024            # 只补某几年 (只对分年表生效)
+python3 wind_export.py -i 10                        # 增量: 最近 10 个**交易日**
+python3 wind_export.py --since 2026-08-01           # 增量: 直接指定起点
 python3 wind_export.py --dry-run
 ```
+
+**增量 `-i N` 的三条设计** (与聚源同一套, 口径按万得换):
+- 窗口条件落在 **OPDATE** (更新时间) 而不是 `TRADE_DT`/`REPORT_PERIOD` ——
+  否则今天新披露的旧报告期数据会漏。★ `OPDATE`/`OBJECT_ID` 这类内部列
+  **数据字典不收录**, 只能向实例现问, 某张表没有就退到分片列并告警。
+- 交易日历取 `AShareCalendar.TRADE_DAYS` (限 SSE) → `AShareCalendarZL` →
+  `AShareEODPrices.TRADE_DT` 反推。
+- 产出 `_incremental/<表>.parquet`, 本地 `wind_import.py` 按主键 `OBJECT_ID`
+  upsert 回各年份分片 —— 增量行可能落进任何一年, 所以不能"截窗口再追加"。
 
 产出 `./wind_packages/` 下 ≤48MB 的 `wind_export_<时间戳>.partNNN.bin` 分片 + `manifest.json`。
 

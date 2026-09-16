@@ -462,29 +462,41 @@ LC_STIBPerformForecast  LC_STIBPerformLetters  LC_STIBStockArchives
 
 ## 补数 / 增量
 
-**`-i N` 增量模式已随上一代 export 删除** —— 它靠 `_sql_to_incremental()` 改写
-`WHERE EXTRACT(YEAR ...) = :year`, 而现在的 SQL 里根本没有那种 WHERE。现在补数就是
-**重导对应的表或年份**:
+### 增量 `-i N` —— 最近 N 个**交易日** (2026-09-16 用户定)
 
 ```bash
-# 远端: 只补某几张表
-python3 gild_export.py --only QT_DailyQuote LC_Dividend
-
-# 远端: 只补某几年 (只对分年表生效, 整表落地的表会整张重导)
-python3 gild_export.py --only QT_DailyQuote --years 2025-2026
-
-# 远端: 中断后原样再跑一次, 已落地的分片会跳过
-python3 gild_export.py --resume
+# 远端: 最近 10 个交易日 (不给 N 就是 10)
+python3 gild_export.py -i 10
+python3 gild_export.py -i 30 --only QT_DailyQuote LC_BalanceSheetPSCN
+python3 gild_export.py --since 2026-08-01          # 直接指定起点, 不走日历回推
 ```
 
 ```bash
-# 本地: 分片装回 (目录里有多批包时用 --package 指定装哪一批)
+# 本地: 同一条 import 命令, 自动识别增量包并按主键 upsert 合并
 .venv/bin/python3 agent/skills/data/gild/scripts/gild_import.py ~/Downloads/data/gild_packages
 ```
 
-导入是**按表整目录替换**, 不做行级合并 —— 原表镜像下一张表就是一个目录, 重导什么就
-覆盖什么, 不存在上一代那种"incr.parquet 合回年度文件再去重"的语义。
-`gild_merge_incr.py` 只服务上一代产物, 新流程用不到。
+**三件事必须理解, 否则会以为增量"漏数据"**:
+
+| 设计 | 为什么 |
+|---|---|
+| 窗口条件落在**更新时间列** (`UPDATETIME` / `XGRQ`), 不是分片列 | `LC_Dividend` 的 `enddate` 最大值是 2026-09-30 (未来的分红登记期) 而 `xgrq` 是导出当天。按 `enddate` 开窗既漏掉"今天新披露的 2015 年报", 又会捞进一堆没变过的行。落地 138 张表里 UPDATETIME 93 / XGRQ 45 **恰好互补**, 并集 = 138 |
+| 增量行**可能落进任何一年**的分片 | 正因为条件是更新时间 —— 今天回改的 2015 年报, 它的 `enddate` 在 2015。合并按主键 `id` upsert 分发到各年份分片, **不是**"截掉窗口再追加" |
+| 交易日由**实例自己的日历**回推 | `QT_TradingDayNew` → `QT_TradingDay` → 用 `QT_IndexQuote`/`QT_DailyQuote` 的行情日反推。一个都没有时按 `ceil(N*7/5)+5` 个自然日**向上放宽**并明说, 不静默当成 N 个自然日 (那会少覆盖约四成日历天数) |
+
+增量产出 `_incremental/<表>.parquet` 独立目录 —— 混进 `<表>/` 会被本地当成整年分片
+装进去, 静默截断一整年。目录名以 `_` 开头, 即便误装进 raw 也会被 StateIndex 跳过。
+
+### 全量补某几张表 / 某几年
+
+```bash
+python3 gild_export.py --only QT_DailyQuote LC_Dividend        # 整表重导
+python3 gild_export.py --only QT_DailyQuote --years 2025-2026  # 只补某几年 (只对分年表生效)
+python3 gild_export.py --resume                                # 中断后续跑, 已落地分片跳过
+```
+
+全量包的导入是**按表整目录替换**, 不做行级合并 —— 重导什么就覆盖什么。
+`gild_merge_incr.py` 只服务上一代 `incr.parquet` 产物, 新流程用不到。
 
 ### 装完必做
 
@@ -734,6 +746,7 @@ python3 gild_export.py                                 # ③ 全量
 python3 gild_export.py --resume                        #    中断后原样再跑一次
 python3 gild_export.py --only QT_DailyQuote SecuMain   # 单表补导 (参数是**表名**)
 python3 gild_export.py --only QT_DailyQuote --years 2025-2026   # 只补某几年
+python3 gild_export.py -i 10                           # 增量: 最近 10 个交易日
 python3 gild_export.py --dry-run                       # 仅打印将要执行的 SQL
 # 输出: ./gild_packages/ 下 ≤48MB 分片 gild_export_<时间戳>.partNNN.bin + manifest.json
 ```
