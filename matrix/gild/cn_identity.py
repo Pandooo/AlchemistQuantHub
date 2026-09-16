@@ -180,3 +180,92 @@ def load_a_share_codes(root: pathlib.Path | str,
     sm = read_table(root, "SecuMain",
                     columns=["innercode", "secucode", "secumarket", "secucategory"])
     return a_share_code_map(sm, markets, categories, tradable_only)
+
+
+# ── 公司轴: CompanyCode → A 股代码 ────────────────────────────────────────
+
+#: 按 companycode 组织的表 (财务 PIT / 行业分类 / 业绩预告 …) 默认含北交所。
+#: 行情类表按 InnerCode 走 `DEFAULT_MARKETS` (不含北交所) —— 两者口径不同是
+#: 有意的: 行情类要与上一代逐点对账, 而 companycode 类上一代用的是会误杀的
+#: 正则白名单, 本来就要改口径。
+COMPANY_MARKETS: tuple[int, ...] = (83, 90, 18)
+
+
+def a_share_company_map(secu_main: pd.DataFrame,
+                        markets: tuple[int, ...] = COMPANY_MARKETS,
+                        categories: tuple[int, ...] = DEFAULT_CATEGORIES,
+                        ) -> pd.Series:
+    """`CompanyCode -> 裸 6 位 A 股代码`, **允许一对多**。
+
+    聚源里一个 CompanyCode 可以对应多只证券 (A 股 + B 股 + H 股 + 历史换码)。
+    这里只留 A 股/CDR 且沪深北三市的 6 位数字代码; 换码类 (601268 / 601399)
+    保留全部对应关系 —— 事件型数据每个代码各占一列, 互不覆盖。
+
+    ★ 返回值可能有重复 index, 所以**只能用 merge, 不能用 Series.map**
+      (map 遇到重复 index 直接抛 InvalidIndexError)。
+    """
+    need = {"companycode", "secucode", "secumarket", "secucategory"}
+    missing = need - set(secu_main.columns)
+    if missing:
+        raise KeyError(f"SecuMain 缺列 {sorted(missing)}; 实际 {list(secu_main.columns)[:8]}")
+    sel = secu_main[
+        secu_main["secucategory"].isin(categories)
+        & secu_main["secumarket"].isin(markets)
+    ].copy()
+    sel = sel[_tradable(sel["secucode"])]
+    return sel.set_index("companycode")["secucode"].astype(str)
+
+
+# ── 指数轴: InnerCode → 指数代码 ──────────────────────────────────────────
+
+#: 境内指数所在的 SecuMarket。83/90/18 是交易所挂牌指数; 84 是"其他"——
+#: 中证 (930/931/932…) / 申万 (801/851…) / 天相 (998…) 这些**场外发布**的指数
+#: 都登记在这里, 中证 2000 (932000) 即是。
+INDEX_MARKETS: tuple[int, ...] = (83, 90, 18, 84)
+
+#: 证券类别 4 = 指数
+INDEX_CATEGORY = 4
+
+#: 指数列轴的后缀 —— **Wind 式**, 与其他 matrix 的列轴一致 (个股类走
+#: `normalize_columns` 也是产 `.SH/.SZ`)。84 市场没有条目 → 裸码。
+INDEX_MARKET_SUFFIX: dict[int, str] = {83: ".SH", 90: ".SZ", 18: ".BJ"}
+
+
+def index_symbol_map(secu_main: pd.DataFrame,
+                     markets: tuple[int, ...] = INDEX_MARKETS) -> pd.Series:
+    """`InnerCode -> 指数代码` (交易所挂牌的带后缀, 场外的用裸码)。
+
+    ★★ 交易所后缀读 `SecuMain.SecuMarket` 的**真值**, 不按代码段猜。
+      `normalize_columns` 的两套猜法用在指数上都会出错:
+
+        asset_cat="stock" (0/2/3 → .SZ, 6/9 → .SH)
+            沪深300 000300 实际在上交所 → 猜成 000300.SZ  ✗
+        asset_cat="index" (399 开头 → .SZ, 其余 → .SH)
+            国证芯片 980017 实际在**深交所** → 猜成 980017.SH  ✗
+            申万化学制药 801151 **场外发布, 没有交易所** → 猜成 801151.SH  ✗
+
+      上一代 `gild_cn_eq_index_valuation_1d_free_float_mv` 走的是后者, 于是
+      21 只深市国证指数、2 只北交所指数、2904 只场外指数的后缀都是错的
+      (沪深两市挂牌的宽基碰巧被猜对)。
+
+    场外指数 (SecuMarket=84) 保留裸码: 聚源没有给它们交易所归属, 编一个
+    `.CSI` 后缀会把申万/天相的指数也标成中证, 比裸码更糟。
+    """
+    need = {"innercode", "secucode", "secumarket", "secucategory"}
+    missing = need - set(secu_main.columns)
+    if missing:
+        raise KeyError(f"SecuMain 缺列 {sorted(missing)}; 实际 {list(secu_main.columns)[:8]}")
+    sel = secu_main[
+        (secu_main["secucategory"] == INDEX_CATEGORY)
+        & secu_main["secumarket"].isin(markets)
+    ].copy()
+    sfx = sel["secumarket"].astype(int).map(INDEX_MARKET_SUFFIX).fillna("")
+    sel["symbol"] = sel["secucode"].astype(str) + sfx
+    dup = sel["innercode"].duplicated().sum()
+    if dup:
+        raise ValueError(f"SecuMain 里 {dup} 个指数 InnerCode 重复, 代码轴无法唯一确定")
+    clash = sel["symbol"].duplicated().sum()
+    if clash:
+        bad = sel.loc[sel["symbol"].duplicated(keep=False), "symbol"].unique()[:5]
+        raise ValueError(f"{clash} 个指数代码轴撞列 (如 {list(bad)}), 会互相覆盖")
+    return sel.set_index("innercode")["symbol"]
