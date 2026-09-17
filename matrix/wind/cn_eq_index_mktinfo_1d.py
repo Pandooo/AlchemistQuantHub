@@ -20,7 +20,7 @@ class _IndexMktInfoBase(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_index_mktinfo_1d"
-    raw_cache_dir = "wind/cn_eq_index_mktinfo_1d"
+    raw_cache_dir = "wind_legacy/cn_eq_index_mktinfo_1d"
     transform_desc = "OTV direct index market field (ann=biz=trade_dt)"
     scope = "Wind 指数日行情"
     adjusted = "不复权"
@@ -50,7 +50,7 @@ class _IndexMktInfoBase(BaseMatrix):
         }
         cls.dependencies = (
             MatrixDependency(
-                ref=".data/raw/wind/cn_eq_index_mktinfo_1d",
+                ref=".data/raw/wind_legacy/cn_eq_index_mktinfo_1d",
                 ref_type="raw",
                 fields=("trade_dt", "wind_code", field),
             ),

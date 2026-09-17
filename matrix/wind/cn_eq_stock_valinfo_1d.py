@@ -1,6 +1,6 @@
 """wind A 股估值 matrix (raw_direct, OTV 直转 pivot)。
 
-M2 批量迁移: raw dataset ``wind/cn_eq_stock_valinfo`` (AShareEODDerivativeIndicator
+M2 批量迁移: raw dataset ``wind_legacy/cn_eq_stock_valinfo`` (AShareEODDerivativeIndicator
 落地) 直接字段炸开成 9 个字段 matrix, 共享 raw 加载 + form/loader 声明 —— 一 dataset
 一文件多类。
 
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from quant_core.matrix import BaseMatrix, MatrixDependency
 
-_RAW_PATH = ".data/raw/wind/cn_eq_stock_valinfo"
+_RAW_PATH = ".data/raw/wind_legacy/cn_eq_stock_valinfo"
 
 
 class _ValInfoBase(BaseMatrix):
@@ -33,7 +33,7 @@ class _ValInfoBase(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_stock_valinfo"
-    raw_cache_dir = "wind/cn_eq_stock_valinfo"
+    raw_cache_dir = "wind_legacy/cn_eq_stock_valinfo"
     transform_desc = "OTV direct Wind stock valuation field (ann=biz=trade_dt)"
     scope = "Wind A 股估值日频字段"
     adjusted = "不复权"

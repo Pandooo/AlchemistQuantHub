@@ -1,6 +1,6 @@
 """wind 业绩预告 matrix (raw_direct, OTV 事件直转 pivot)。
 
-M2 class-base 迁移: raw dataset ``wind/cn_eq_stock_profitnotice`` 炸开为 3 个
+M2 class-base 迁移: raw dataset ``wind_legacy/cn_eq_stock_profitnotice`` 炸开为 3 个
 raw_direct matrix, 共享 raw 装载声明 (契约 wind_profitnotice_firstann_event /
 wind_profitnotice_pit_direct_fields 直译):
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from quant_core.matrix import BaseMatrix, MatrixDependency
 
-_RAW_PATH = ".data/raw/wind/cn_eq_stock_profitnotice"
+_RAW_PATH = ".data/raw/wind_legacy/cn_eq_stock_profitnotice"
 _KEY_COLS = ["wind_code", "s_profitnotice_firstanndate", "s_profitnotice_period"]
 
 
@@ -27,7 +27,7 @@ class _ProfitNoticeBase(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_stock_profitnotice"
-    raw_cache_dir = "wind/cn_eq_stock_profitnotice"
+    raw_cache_dir = "wind_legacy/cn_eq_stock_profitnotice"
     adjusted = "not applicable"
     frequency = "event/report_period"
 

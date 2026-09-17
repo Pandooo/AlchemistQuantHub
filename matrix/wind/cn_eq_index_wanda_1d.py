@@ -1,6 +1,6 @@
 """wind 万得全 A 指数 (881001.WI) 日行情 matrix (raw_direct, OTV 直转 pivot)。
 
-M2 存量迁移: raw dataset ``wind/cn_eq_index_wanda`` 的直转字段 matrix。
+M2 存量迁移: raw dataset ``wind_legacy/cn_eq_index_wanda`` 的直转字段 matrix。
 
 治理裁决 (2026-07-02): 原 wind_cn_eq_index_wanda_1d_close (契约 wind_index_wanda_close)
 与本 matrix 数值完全相同 (同一 raw 字段 s_dq_close, 8667x1 单指数), 属语义重复 —
@@ -24,7 +24,7 @@ class WandaIndexSDqCloseMatrix(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_index_wanda"  # RawCatalog 名 (提供 date_col / unique_key)
-    raw_cache_dir = "wind/cn_eq_index_wanda"
+    raw_cache_dir = "wind_legacy/cn_eq_index_wanda"
     matrix_source = "wind.cn_eq_index_wanda - s_dq_close"
     transform_desc = "OTV direct Wind All-A index field (ann=biz=trade_dt)"
     scope = "Wind 万得全 A 指数"
@@ -49,7 +49,7 @@ class WandaIndexSDqCloseMatrix(BaseMatrix):
     }
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_index_wanda",
+            ref=".data/raw/wind_legacy/cn_eq_index_wanda",
             ref_type="raw",
             fields=("trade_dt", "wind_code", "s_dq_close"),
         ),

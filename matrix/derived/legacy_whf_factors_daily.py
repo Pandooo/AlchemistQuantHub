@@ -105,7 +105,7 @@ class WhfProfitnoticePitNetprofitminMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_stock_profitnotice",
+            ref=".data/raw/wind_legacy/cn_eq_stock_profitnotice",
             ref_type="raw",
             fields=(
                 "wind_code",

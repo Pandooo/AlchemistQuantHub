@@ -19,7 +19,7 @@ class WindIndustriesMktInfoCloseMatrix(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_index_wind_industries_mktinfo_1d"
-    raw_cache_dir = "wind/cn_eq_index_wind_industries_mktinfo_1d"
+    raw_cache_dir = "wind_legacy/cn_eq_index_wind_industries_mktinfo_1d"
     matrix_source = "wind.cn_eq_index_wind_industries_mktinfo_1d - s_dq_close"
     transform_desc = "OTV direct Wind industry index market field (ann=biz=trade_dt)"
     scope = "Wind 行业/主题指数日行情"
@@ -41,7 +41,7 @@ class WindIndustriesMktInfoCloseMatrix(BaseMatrix):
     }
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_index_wind_industries_mktinfo_1d",
+            ref=".data/raw/wind_legacy/cn_eq_index_wind_industries_mktinfo_1d",
             ref_type="raw",
             fields=("trade_dt", "wind_code", "s_dq_close"),
         ),

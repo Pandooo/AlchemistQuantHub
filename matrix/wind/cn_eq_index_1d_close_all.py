@@ -44,17 +44,17 @@ class IndexCloseAllMatrix(BaseMatrix):
     frequency = "1d"
     known_limitations = (
         "该矩阵合并同一 Wind 源内两张指数行情表的收盘价字段；raw 原始表结构仍分别保留。",
-        "第二个上游 raw 为 [[raw/wind/cn_eq_index_wind_industries_mktinfo_1d/README|cn_eq_index_wind_industries_mktinfo_1d]]。",
+        "第二个上游 raw 为 [[raw/wind_legacy/cn_eq_index_wind_industries_mktinfo_1d/README|cn_eq_index_wind_industries_mktinfo_1d]]。",
         "需要特定指数时由消费侧按 wind_code 切列，例如 UMR 因子使用 881001.WI。",
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_index_mktinfo_1d",
+            ref=".data/raw/wind_legacy/cn_eq_index_mktinfo_1d",
             ref_type="raw",
             fields=("wind_code", "trade_dt", "s_dq_close"),
         ),
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_index_wind_industries_mktinfo_1d",
+            ref=".data/raw/wind_legacy/cn_eq_index_wind_industries_mktinfo_1d",
             ref_type="raw",
             fields=("wind_code", "trade_dt", "s_dq_close"),
         ),

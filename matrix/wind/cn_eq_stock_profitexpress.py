@@ -1,7 +1,7 @@
 """wind 业绩快报公告事件 matrix (raw_direct, OTV 事件直转 pivot)。
 
 M2 class-base 迁移: 契约 ``wind_profitexpress_ann_event`` 直译 — raw dataset
-``wind/cn_eq_stock_profitexpress`` 的业绩快报公告事件旗标 (常量 1.0, AOG 类
+``wind_legacy/cn_eq_stock_profitexpress`` 的业绩快报公告事件旗标 (常量 1.0, AOG 类
 旧因子消费)。
 
 raw_direct 纯声明: 不覆盖 build() (返回 None), runner 用 form + fields_spec 走
@@ -23,7 +23,7 @@ class ProfitExpressAnnEventMatrix(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_stock_profitexpress"
-    raw_cache_dir = "wind/cn_eq_stock_profitexpress"
+    raw_cache_dir = "wind_legacy/cn_eq_stock_profitexpress"
     matrix_source = "wind.cn_eq_stock_profitexpress"
     transform_desc = (
         "OTV event flag: ann=ann_dt, biz=report_period, "
@@ -52,7 +52,7 @@ class ProfitExpressAnnEventMatrix(BaseMatrix):
     }
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_stock_profitexpress",
+            ref=".data/raw/wind_legacy/cn_eq_stock_profitexpress",
             ref_type="raw",
             fields=tuple(_KEY_COLS),
         ),

@@ -25,7 +25,7 @@ import pandas as pd
 
 from quant_core.matrix import BaseMatrix, MatrixDependency
 
-_RAW_PROFITEXPRESS = ".data/raw/wind/cn_eq_stock_profitexpress"
+_RAW_PROFITEXPRESS = ".data/raw/wind_legacy/cn_eq_stock_profitexpress"
 
 
 def _pit_pivot(

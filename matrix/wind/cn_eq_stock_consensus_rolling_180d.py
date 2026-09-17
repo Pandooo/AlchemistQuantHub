@@ -50,8 +50,8 @@ from quant_core.matrix.symbol_normalize import normalize_columns, parse_asset_ca
 CYCLE_180D = "263003000"
 FFILL_LIMIT_DAYS = 180  # 与 Wind 180 天综合窗口语义一致, 防退市/停更僵尸值
 
-_RAW_CONSENSUS = ".data/raw/wind/cn_eq_stock_consensus"
-_RAW_PROFITEXPRESS = ".data/raw/wind/cn_eq_stock_profitexpress"
+_RAW_CONSENSUS = ".data/raw/wind_legacy/cn_eq_stock_consensus"
+_RAW_PROFITEXPRESS = ".data/raw/wind_legacy/cn_eq_stock_profitexpress"
 _RQ_FIN_NP = "ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company"
 _RQ_FIN_REV = "ricequant_cn_eq_stock_fin_is_all_revenue"
 

@@ -98,7 +98,7 @@ class FundStockPortfolioOotvLongMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_fund_stock_portfolio",
+            ref=".data/raw/wind_legacy/cn_fund_stock_portfolio",
             ref_type="raw",
             fields=RAW_FIELDS,
         ),
@@ -204,7 +204,7 @@ def _team_output(matrix_name: str, field_name: str) -> MatrixOutput:
         matrix_name=matrix_name,
         md_overrides={
             "transform_desc": _team_transform_desc(field_name),
-            "raw_path": ".data/raw/wind/cn_fund_stock_portfolio/",
+            "raw_path": ".data/raw/wind_legacy/cn_fund_stock_portfolio/",
             "raw_fields": list(_PORTFOLIO_COLS),
             "extract_snippet": _TEAM_EXTRACT_SNIPPET,
             "update_reason": "TEAM strict Wind fund T factor data repair",
@@ -538,7 +538,7 @@ class TeamFundTLeadingScoreMatrix(BaseMatrix):
     source = "wind"
     author = "panyue"
     form = "OTV"
-    raw_cache_dir = "wind/cn_fund_stock_portfolio"
+    raw_cache_dir = "wind_legacy/cn_fund_stock_portfolio"
     matrix_source = "wind.cn_fund_stock_portfolio + wind.cn_fund_basicinfo + wind stock valuation"
     transform_desc = _team_transform_desc("t_leading_score")
     scope = "Wind A 方案公募主动权益基金 / 中信一级行业"
@@ -561,12 +561,12 @@ class TeamFundTLeadingScoreMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_fund_stock_portfolio",
+            ref=".data/raw/wind_legacy/cn_fund_stock_portfolio",
             ref_type="raw",
             fields=_PORTFOLIO_COLS,
         ),
         MatrixDependency(
-            ref=".data/raw/wind/cn_fund_basicinfo",
+            ref=".data/raw/wind_legacy/cn_fund_basicinfo",
             ref_type="raw",
             fields=_BASICINFO_COLS,
         ),

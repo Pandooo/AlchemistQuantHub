@@ -3,7 +3,7 @@
 考证源 (逻辑真搬进 build(), 不 import 原脚本):
 - ``data/pipeline/sources/ricequant/build_event_stream_matrices.py``
   ``build_cancel_amount_wind()`` → Wind 口径注销回购金额日度宽表
-  (raw 在 wind: ``.data/raw/wind/cn_eq_stock_repo``; 原脚本因历史原因挂在
+  (raw 在 wind: ``.data/raw/wind_legacy/cn_eq_stock_repo``; 原脚本因历史原因挂在
   ricequant pipeline 文件内, 与米筐/聚源口径同场对比)。
 
 parity 结论 (2026-07-02, 同当前 raw / 上游日历 matrix):
@@ -59,7 +59,7 @@ class BuybackCancelAmountMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_stock_repo",
+            ref=".data/raw/wind_legacy/cn_eq_stock_repo",
             ref_type="raw",
             fields=(
                 "wind_code",

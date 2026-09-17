@@ -22,7 +22,7 @@ class _ConsensusRollingBase(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_stock_consensus_rolling"
-    raw_cache_dir = "wind/cn_eq_stock_consensus_rolling"
+    raw_cache_dir = "wind_legacy/cn_eq_stock_consensus_rolling"
     scope = "Wind A 股 rolling consensus legacy fields"
     adjusted = "不复权"
     frequency = "1d"
@@ -59,7 +59,7 @@ class _ConsensusRollingBase(BaseMatrix):
         }
         cls.dependencies = (
             MatrixDependency(
-                ref=".data/raw/wind/cn_eq_stock_consensus_rolling",
+                ref=".data/raw/wind_legacy/cn_eq_stock_consensus_rolling",
                 ref_type="raw",
                 fields=("wind_code", "est_dt", "rolling_type", field),
             ),

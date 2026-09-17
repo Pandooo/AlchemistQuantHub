@@ -21,7 +21,7 @@ import pandas as pd
 
 from quant_core.matrix import BaseMatrix, MatrixDependency
 
-_RAW_FININFO_IS_MRQ = ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
+_RAW_FININFO_IS_MRQ = ".data/raw/wind_legacy/cn_eq_stock_fininfo/is/MRQ"
 
 # WHF get_data() 口径的 statement_type 组 (组内高码优先)
 _ORIGINAL_TYPES = ("408001000", "408005000")  # 原始合并 + 更正前

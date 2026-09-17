@@ -1,7 +1,7 @@
 """wind 财报 (利润表 MRQ) 公告事件 matrix (raw_direct, OTV 事件直转 pivot)。
 
 M2 class-base 迁移: 契约 ``wind_fininfo_is_mrq_statement408001000_ann_event``
-直译 — raw dataset ``wind/cn_eq_stock_fininfo/is/MRQ`` 过滤
+直译 — raw dataset ``wind_legacy/cn_eq_stock_fininfo/is/MRQ`` 过滤
 statement_type=408001000 的公告事件旗标 (常量 1.0, AOG 类旧因子消费);
 仅作事件输入, 不作为财务值 PIT 证据。
 
@@ -25,7 +25,7 @@ class FininfoIsMrqStatement408001000AnnEventMatrix(BaseMatrix):
     author = "panyue"
     form = "OTV"
     raw_dataset = "wind_cn_eq_stock_fininfo_is"
-    raw_cache_dir = "wind/cn_eq_stock_fininfo/is/MRQ"
+    raw_cache_dir = "wind_legacy/cn_eq_stock_fininfo/is/MRQ"
     matrix_source = "wind.cn_eq_stock_fininfo/is/MRQ statement_type=408001000"
     transform_desc = (
         "OTV event flag: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period, "
@@ -68,7 +68,7 @@ class FininfoIsMrqStatement408001000AnnEventMatrix(BaseMatrix):
     }
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_stock_fininfo/is/MRQ",
+            ref=".data/raw/wind_legacy/cn_eq_stock_fininfo/is/MRQ",
             ref_type="raw",
             fields=tuple(_KEY_COLS),
         ),
