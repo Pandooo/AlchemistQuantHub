@@ -113,6 +113,15 @@ python3 snapshot_wind_db.py --inventory --owner WIND
 
 > ⚠ **git 历史里仍有旧的明文凭据, 改这个文件删不掉历史 —— 需要单独轮换。**
 
+### 上一代 raw 的去向
+
+`.data/raw/wind` 里那 34 个按需求组织的业务数据集, 2026-09-17 装新包前整体改名为
+`wind_legacy`, 同日按用户裁定**从本地删除** (备份在绿联 NAS 的 `market/wind_legacy/`,
+删除前实测 34 个数据集 / 1,211 文件 / 12.6 GiB)。
+
+要拉回: `ugreen_nas.py pull wind_legacy .data/raw/wind_legacy` (需在 NAS 内网)。
+仍指向它的 15 个 matrix 类见 `matrix/README.md` 的「wind_legacy 已删除」一节。
+
 ## 🚨 P0 — 全表导出铁律 (2026-09-04 确立, 用户裁定)
 
 **任何导出脚本的 SQL 一律全表导出, 禁止在库侧做业务维度裁剪** —— 无论用户的需求描述得多具体
