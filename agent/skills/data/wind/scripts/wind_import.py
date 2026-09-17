@@ -161,6 +161,17 @@ def extract(tar_gz: Path, work_dir: Path) -> Path:
     return work_dir
 
 
+def _staged(staging: Path, rel: str) -> Path:
+    """按 manifest 里的相对路径定位落地文件。
+
+    ★ manifest 的 path 可能是**反斜杠**的 —— 导出脚本跑在 Windows 上时
+      `str(Path.relative_to())` 产出 `AShareCashFlow\\2018.parquet`, 而 tar 里
+      始终是正斜杠。不归一化的话每个文件都判 MISSING (2026-09-17 wind 那轮 1696/1696
+      全挂)。
+    """
+    return staging / rel.replace("\\", "/")
+
+
 def verify_manifest(staging: Path) -> dict | None:
     """读取并验证 manifest.json。"""
     manifest_path = staging / "manifest.json"
@@ -178,7 +189,7 @@ def verify_manifest(staging: Path) -> dict | None:
 
     errors = 0
     for fi in manifest.get("files", []):
-        fpath = staging / fi["path"]
+        fpath = _staged(staging, fi["path"])
         if not fpath.exists():
             print(f"  MISSING: {fi['path']}")
             errors += 1

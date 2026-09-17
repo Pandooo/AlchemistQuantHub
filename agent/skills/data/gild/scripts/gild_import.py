@@ -208,6 +208,17 @@ def _fragment_sort_key(p: Path) -> tuple:
 # =============================================================================
 # 4. 校验
 # =============================================================================
+def _staged(staging: Path, rel: str) -> Path:
+    """按 manifest 里的相对路径定位落地文件。
+
+    ★ manifest 的 path 可能是**反斜杠**的 —— 导出脚本跑在 Windows 上时
+      `str(Path.relative_to())` 产出 `AShareCashFlow\\2018.parquet`, 而 tar 里
+      始终是正斜杠。不归一化的话每个文件都判 MISSING (2026-09-17 wind 那轮 1696/1696
+      全挂)。
+    """
+    return staging / rel.replace("\\", "/")
+
+
 def verify_manifest(staging: Path) -> dict | None:
     """读取并验证 manifest.json (如存在)。"""
     manifest_path = staging / "manifest.json"
@@ -224,20 +235,34 @@ def verify_manifest(staging: Path) -> dict | None:
     print(f"  总行数: {manifest.get('total_rows', 0):,}")
 
     errors = 0
+    absent = []
+    checked = 0
     for fi in manifest.get("files", []):
-        fpath = staging / fi["path"]
+        fpath = _staged(staging, fi["path"])
         if not fpath.exists():
-            # 碎片已合并为年份文件，检查合并后的文件
+            # 碎片会被 merge_fragments 合并成年份文件, 原分片名就不在了 —— 这是正常的。
+            # 但**不能静默跳过**: 之前这里直接 continue, 于是 manifest 路径带反斜杠时
+            # 每个文件都"不存在"→一个 MD5 都没校验, 却照样打印"✓ 校验通过" (2026-09-17
+            # 发现)。现在把它们计数报出来, 一个都没校到时直接说清楚。
+            absent.append(fi["path"])
             continue
         md5 = hashlib.md5(fpath.read_bytes()).hexdigest()
+        checked += 1
         if md5 != fi.get("md5", ""):
             print(f"  MD5 MISMATCH: {fi['path']}")
             errors += 1
 
+    total = len(manifest.get("files", []))
+    if absent:
+        print(f"  · {len(absent)} 个文件未按 manifest 原名落地 (碎片合并后属正常), "
+              f"例: {absent[:3]}")
     if errors:
         print(f"  ⚠ {errors} 个文件校验失败")
+    elif checked == 0 and total:
+        print(f"  ⚠ 一个 MD5 都没校到 (manifest {total} 条全部对不上落地文件) —— "
+              f"**这不是校验通过**, 先查 manifest 的 path 写法与实际目录是否一致")
     else:
-        print(f"  ✓ 校验通过")
+        print(f"  ✓ 校验通过 ({checked}/{total} 个文件比对了 MD5)")
     return manifest
 
 

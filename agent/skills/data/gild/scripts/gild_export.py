@@ -1124,6 +1124,10 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         "total_size": 0,
     }
     for rel_path, rows in file_results:
+        # ★ manifest 里的 path 一律写正斜杠 —— 导出脚本跑在 Windows 上时
+        #   str(Path.relative_to()) 产出反斜杠, 而 tar 里始终是正斜杠, 本地导入侧
+        #   逐个判 MISSING (2026-09-17 wind 那轮 1696/1696 全挂, 整包装不进去)。
+        rel_path = str(rel_path).replace("\\", "/")
         full_path = staging / rel_path
         if not full_path.exists():
             continue
