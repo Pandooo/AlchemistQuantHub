@@ -147,6 +147,10 @@ def _densify_to_calendar(wide: pd.DataFrame, cal_raw: pd.DataFrame) -> pd.DataFr
     return wide
 
 
+# ⚠ 上游 matrix 已删除 (2026-09-18): `wind_cn_eq_stock_buyback_1d_cancel_amount`
+#   原建自上一代 wind raw (wind_legacy), 该 raw 已退役删除, matrix 类与产物一并移除。
+#   需要这些数据就基于新的 wind 原表镜像 (.data/raw/wind/, 90 张表) 重建 matrix ——
+#   不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 导出时做过 WHERE 裁剪)。
 class GildCancelAmountMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_buyback_1d_cancel_amount"
     source = "gild"

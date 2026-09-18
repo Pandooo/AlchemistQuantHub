@@ -1,1 +1,0 @@
-/Volumes/panyue_ssd/Projects/AlchemistQuantHub/.data/matrix/ricequant_cn_indx_quote_1d_close.md

@@ -1,1 +1,0 @@
-/Users/panyue/Projects/AlchemistQuantHub/.data/matrix/ricequant_cn_eq_stock_fin_is_ttm_operating_revenue.md

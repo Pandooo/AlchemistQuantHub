@@ -107,6 +107,10 @@ class _PortfolioBase(BaseMatrix):
         return _load_portfolio_long(ctx, raw_dep, secu_dep)
 
 
+# ⚠ 上游 matrix 已删除 (2026-09-18): `wind_cn_fund_stock_portfolio_ootv_long`
+#   原建自上一代 wind raw (wind_legacy), 该 raw 已退役删除, matrix 类与产物一并移除。
+#   需要这些数据就基于新的 wind 原表镜像 (.data/raw/wind/, 90 张表) 重建 matrix ——
+#   不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 导出时做过 WHERE 裁剪)。
 class KeyFundPortfolioOotvLongMatrix(_PortfolioBase):
     matrix_name = "gild_cn_fund_portfolio_ootv_long"
     raw_cache_dir = "gild/MF_KeyStockPortfolio"

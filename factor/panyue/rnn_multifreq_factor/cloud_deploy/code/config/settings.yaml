@@ -1,7 +1,0 @@
-# 云端 settings.yaml — 自动生成
-paths:
-  data_root: "/home/featurize/work/aqh/.data"
-  platform_root: "/home/featurize/work/aqh/.platform"
-  cache:
-    factor: "/home/featurize/work/aqh/.data/cache/factor"
-    strategy: "/home/featurize/work/aqh/.data/cache/strategy"

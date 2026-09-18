@@ -735,59 +735,80 @@ class L2CancelFillLe10sSell(_L2CancelIntsecBase):
 
 
 # ---------------------------------------------------------------------------
-# 群体特征 (2026-09-14): 委托金额档 × 该档的特征撤单时刻。时刻集合由 1509 天全市场
-# 直方图的实测抬升倍数选出 (每档挑相对其它档最有辨识度的周期), 不是先验假设。
+# 群体特征 (2026-09-14): 委托金额档 × 该档的特征撤单时刻/窗口。时刻集合由 1509 天全市场
+# 直方图实测抬升倍数选出, 经用户两轮判读定稿 (5/10 秒前五年不显著故改整数秒; 超大单用
+# 3/6/9 秒起 500ms 窗口而非精确格, 因单子厚撤单动作滞后)。
 # 委托金额 = 委托价 × 委托量; 市价/本方最优委托用交易所占位价, 故分档为量级口径。
 # ---------------------------------------------------------------------------
 
 class L2CancelCohTinyM369(_L2CancelIntsecBase):
-    """小单 (<4万) 在 3/6/9 秒的撤单笔数 —— 该档特异性 2.37, 五档最高。"""
+    """小单 (<4万) 落在 3/6/9 秒的撤单笔数 —— 特异性 2.37, 五档最高。"""
 
     matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_tiny_m369"
     raw_column = "coh_tiny_m369"
-    transform_desc = "取 raw 列 coh_tiny_m369 (小单 (<4万) 在 3/6/9 秒的撤单笔数 —— 该档特异性 2.37, 五档最高) 按 date×symbol pivot"
+    transform_desc = "取 raw 列 coh_tiny_m369 (小单 (<4万) 落在 3/6/9 秒的撤单笔数 —— 特异性 2.37, 五档最高) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
                                      fields=("date", "symbol", "coh_tiny_m369")),)
 
 
-class L2CancelCohSmallS510(_L2CancelIntsecBase):
-    """中小单 (4–20万) 在 5/10 秒的撤单笔数 —— 该档特异性 1.33。"""
+class L2CancelCohTinyQuarter(_L2CancelIntsecBase):
+    """小单 (<4万) 落在 1/4 秒 (0.25/0.75/… 不含半秒) 的撤单笔数 —— 抬升仅 1.7 倍但只有小单有。"""
 
-    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_small_s510"
-    raw_column = "coh_small_s510"
-    transform_desc = "取 raw 列 coh_small_s510 (中小单 (4–20万) 在 5/10 秒的撤单笔数 —— 该档特异性 1.33) 按 date×symbol pivot"
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_tiny_quarter"
+    raw_column = "coh_tiny_quarter"
+    transform_desc = "取 raw 列 coh_tiny_quarter (小单 (<4万) 落在 1/4 秒 (0.25/0.75/… 不含半秒) 的撤单笔数 —— 抬升仅 1.7 倍但只有小单有) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
-                                     fields=("date", "symbol", "coh_small_s510")),)
+                                     fields=("date", "symbol", "coh_tiny_quarter")),)
+
+
+class L2CancelCohSmallInt(_L2CancelIntsecBase):
+    """中小单 (4–20万) 落在 1–9 整数秒的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_small_int"
+    raw_column = "coh_small_int"
+    transform_desc = "取 raw 列 coh_small_int (中小单 (4–20万) 落在 1–9 整数秒的撤单笔数) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "coh_small_int")),)
 
 
 class L2CancelCohMidbigHalf(_L2CancelIntsecBase):
-    """中+大单 (20–500万) 在半秒非整秒 (0.5/1.5/…/9.5s) 的撤单笔数。"""
+    """中+大单 (20–500万) 落在半秒非整秒 (0.5/1.5/…/9.5s) 的撤单笔数。"""
 
     matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_midbig_half"
     raw_column = "coh_midbig_half"
-    transform_desc = "取 raw 列 coh_midbig_half (中+大单 (20–500万) 在半秒非整秒 (0.5/1.5/…/9.5s) 的撤单笔数) 按 date×symbol pivot"
+    transform_desc = "取 raw 列 coh_midbig_half (中+大单 (20–500万) 落在半秒非整秒 (0.5/1.5/…/9.5s) 的撤单笔数) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
                                      fields=("date", "symbol", "coh_midbig_half")),)
 
 
-class L2CancelCohHugeInt(_L2CancelIntsecBase):
-    """超大单 (≥500万) 在整数秒 1–9 秒的撤单笔数 —— 该档无强指纹, 作对照。"""
+class L2CancelCohHugeM369w(_L2CancelIntsecBase):
+    """超大单 (≥500万) 落在 3/6/9 秒起 500ms 窗口内的撤单笔数 —— 单子厚故动作滞后。"""
 
-    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_huge_int"
-    raw_column = "coh_huge_int"
-    transform_desc = "取 raw 列 coh_huge_int (超大单 (≥500万) 在整数秒 1–9 秒的撤单笔数 —— 该档无强指纹, 作对照) 按 date×symbol pivot"
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_huge_m369w"
+    raw_column = "coh_huge_m369w"
+    transform_desc = "取 raw 列 coh_huge_m369w (超大单 (≥500万) 落在 3/6/9 秒起 500ms 窗口内的撤单笔数 —— 单子厚故动作滞后) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
-                                     fields=("date", "symbol", "coh_huge_int")),)
+                                     fields=("date", "symbol", "coh_huge_m369w")),)
 
 
 class L2CancelCohMinute(_L2CancelIntsecBase):
-    """全部撤单在 5/10/15/20/30 分钟的笔数 —— 30 分钟 2025 年抬升 41 倍。"""
+    """全部撤单落在 5/10/15/20/30 分钟的笔数 —— 30 分钟格 2025 年抬升 41 倍。"""
 
     matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_minute"
     raw_column = "coh_minute"
-    transform_desc = "取 raw 列 coh_minute (全部撤单在 5/10/15/20/30 分钟的笔数 —— 30 分钟 2025 年抬升 41 倍) 按 date×symbol pivot"
+    transform_desc = "取 raw 列 coh_minute (全部撤单落在 5/10/15/20/30 分钟的笔数 —— 30 分钟格 2025 年抬升 41 倍) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
                                      fields=("date", "symbol", "coh_minute")),)
+
+
+class L2CancelCohSubhalf(_L2CancelIntsecBase):
+    """全部撤单中间隔 < 500ms 的笔数 (前半秒快撤)。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_subhalf"
+    raw_column = "coh_subhalf"
+    transform_desc = "取 raw 列 coh_subhalf (全部撤单中间隔 < 500ms 的笔数 (前半秒快撤)) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "coh_subhalf")),)
 
 
 class L2CancelCohTinyAll(_L2CancelIntsecBase):
@@ -828,3 +849,33 @@ class L2CancelCohHugeAll(_L2CancelIntsecBase):
     transform_desc = "取 raw 列 coh_huge_all (超大单 (≥500万) 的撤单总笔数 (分母)) 按 date×symbol pivot"
     dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
                                      fields=("date", "symbol", "coh_huge_all")),)
+
+
+class L2CancelCancelCountBuy(_L2CancelIntsecBase):
+    """当日买单撤单总笔数 (direction=+1) —— 买方口径比率的分母。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_cancel_count_buy"
+    raw_column = "cancels_total_buy"
+    transform_desc = "取 raw 列 cancels_total_buy (当日买单撤单总笔数, direction=+1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "cancels_total_buy")),)
+
+
+class L2CancelCancelCountSell(_L2CancelIntsecBase):
+    """当日卖单撤单总笔数 (direction=−1) —— 卖方口径比率的分母。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_cancel_count_sell"
+    raw_column = "cancels_total_sell"
+    transform_desc = "取 raw 列 cancels_total_sell (当日卖单撤单总笔数, direction=-1) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "cancels_total_sell")),)
+
+
+class L2CancelLe10s(_L2CancelIntsecBase):
+    """间隔 ≤ 10 秒的撤单总笔数 (买+卖) —— 短间隔口径的分母。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_le10s"
+    raw_column = "cancels_le10s"
+    transform_desc = "取 raw 列 cancels_le10s (间隔 ≤ 10 秒的撤单总笔数) 按 date×symbol pivot"
+    dependencies = (MatrixDependency(ref=_RAW_REF, ref_type="raw",
+                                     fields=("date", "symbol", "cancels_le10s")),)

@@ -40,7 +40,10 @@ UNIVERSE_SPECS: dict[str, dict] = {
     "all_market": {
         "member_matrices": (),
         "benchmark": "881001.WI",
-        "benchmark_field": "wind_cn_eq_index_wanda_1d_s_dq_close",
+        # 2026-09-18: 原来指 wind_cn_eq_index_wanda_1d_s_dq_close (单指数 matrix),
+        # 该 matrix 随 wind matrix 迁移收尾一并删除 —— 改指同源的全指数收盘矩阵,
+        # 它含同一条 881001.WI 序列 (benchmark_col 已经在按列取)。
+        "benchmark_field": "wind_cn_eq_index_1d_s_dq_close",
         "benchmark_col": "881001.WI",
     },
     "csi800": {

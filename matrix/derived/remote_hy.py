@@ -86,8 +86,13 @@ class _RemoteScoreBase(BaseMatrix):
                 f"raw 不存在: {raw_path} (先跑 remote_factor fetch_to_raw / refresh_standard_seeds)"
             )
         wide = pd.read_parquet(raw_path)
-        wide.index = wide.index.astype(str)
-        wide.index = pd.MultiIndex.from_arrays([wide.index, wide.index], names=["ann_date", "biz_date"])
+        # raw 的 index 是 YYYYMMDD 字符串; PIT 契约要求 ann_date/biz_date 为 datetime64,
+        # 直接拿字符串建 MultiIndex 会被 pit_contract 拒 (2026-09-16 修: 契约加严后这批类
+        # 全部无法重建, 只因存量 matrix 是加严前落的才一直没暴露)。
+        idx = pd.to_datetime(wide.index.astype(str), format="%Y%m%d", errors="coerce")
+        if idx.isna().any():                      # 非 YYYYMMDD 的 broker 退回通用解析
+            idx = pd.to_datetime(wide.index.astype(str))
+        wide.index = pd.MultiIndex.from_arrays([idx, idx], names=["ann_date", "biz_date"])
         return wide
 
 

@@ -19,8 +19,8 @@ class _IndexMktInfoBase(BaseMatrix):
     source = "wind"
     author = "panyue"
     form = "OTV"
-    raw_dataset = "wind_cn_eq_index_mktinfo_1d"
-    raw_cache_dir = "wind_legacy/cn_eq_index_mktinfo_1d"
+    raw_dataset = "wind_aindexeodprices"
+    raw_cache_dir = "wind/AIndexEODPrices"
     transform_desc = "OTV direct index market field (ann=biz=trade_dt)"
     scope = "Wind 指数日行情"
     adjusted = "不复权"
@@ -38,21 +38,21 @@ class _IndexMktInfoBase(BaseMatrix):
             "date_col": "trade_dt",
             "ann_date_col": "trade_dt",
             "biz_date_col": "trade_dt",
-            "symbol_col": "wind_code",
+            "symbol_col": "s_info_windcode",
             "field": field,
         }
         cls.loader = {
             "type": "ParquetPartitionLoader",
             "mode": "full_history",
-            "select_columns": ["trade_dt", "wind_code", field],
-            "dropna_subset": ["trade_dt", "wind_code", field],
-            "drop_duplicates_subset": ["trade_dt", "wind_code"],
+            "select_columns": ["trade_dt", "s_info_windcode", field],
+            "dropna_subset": ["trade_dt", "s_info_windcode", field],
+            "drop_duplicates_subset": ["trade_dt", "s_info_windcode"],
         }
         cls.dependencies = (
             MatrixDependency(
-                ref=".data/raw/wind_legacy/cn_eq_index_mktinfo_1d",
+                ref=".data/raw/wind/AIndexEODPrices",
                 ref_type="raw",
-                fields=("trade_dt", "wind_code", field),
+                fields=("trade_dt", "s_info_windcode", field),
             ),
         )
 

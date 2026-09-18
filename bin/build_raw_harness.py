@@ -641,6 +641,10 @@ def main() -> int:
     ap.add_argument("--only", nargs="+", metavar="TABLE",
                     help="只重生成点名的这几张 (用于修补个别不合规的头, "
                          "不碰同源其它已整理过的文档)")
+    ap.add_argument("--emit-registry", metavar="OUT.yaml",
+                    help="顺带产出 raw_registry 声明 yaml (给 "
+                         "`state_index registry-import raw <yaml>` 用)。"
+                         "角色列直接取自刚算出来的 matrix_schema —— 同一份事实不维护两遍")
     ap.add_argument("--only-missing", action="store_true",
                     help="只给**还没有 README** 的表生成, 且不动源级 README/FIELD_INDEX。"
                          "非原表镜像的源 (gogoal/fmp/ricequant/derived) 必须用这个 —— "
@@ -709,6 +713,9 @@ def main() -> int:
     if no_dict:
         print(f"  ? 字典未收录: {no_dict}")
 
+    if a.emit_registry:
+        _emit_registry(a.emit_registry, a.source, root, infos, dct, tables)
+
     if a.only_missing or a.only:
         print("  · 源级 README / FIELD_INDEX **未改动**")
         print(f"  ★ 记得把新表补进 {root.name}/FIELD_INDEX.md, 否则"
@@ -718,6 +725,57 @@ def main() -> int:
         _write_field_index(root, infos, dct, tables, prov)
         print(f"  ✓ README.md + FIELD_INDEX.md")
     return 0
+
+
+def _emit_registry(out_path: str, source: str, root, infos, dct, tables) -> None:
+    """把 matrix_schema 的角色列翻成 raw_registry 声明。
+
+    ★ 不另起一套推断 —— 角色列是刚刚按实测列名 + 覆盖表算出来的, 再推一遍只会产生
+      两份会分叉的事实。PENDING / INDEX 的表**不写进 registry**: 它们要么不该被
+      直接消费 (问题表), 要么根本没有代码轴 (码表/日历), 登记了只会让下游以为能转 matrix。
+    """
+    import yaml as _yaml
+    out: dict[str, dict] = {}
+    skipped: list[str] = []
+    for t in tables:
+        info = infos.get(t)
+        if not info:
+            continue
+        ann = pick_role(info["cols"], ANN_HINTS)
+        biz = pick_role(info["cols"], BIZ_HINTS) or ann
+        sym = pick_role(info["cols"], SYMBOL_HINTS)
+        if t in (SRC.get("overrides") or {}) or t in (SRC.get("problem_tables") or {}):
+            skipped.append(t)
+            continue
+        mi = (SRC.get("member_intervals") or {}).get(t)
+        if mi:
+            o1, o2, st, en, _val, _lay, _why = mi
+            date_col, asset_col, uk = st, o1, [o1, o2, st]
+        elif sym:
+            date_col = (biz or "").lower()
+            asset_col = sym.lower()
+            uk = [x for x in (asset_col, date_col) if x]
+        else:
+            skipped.append(t)
+            continue
+        name = f"{source}_{t.rpartition('.')[2].lower()}"
+        out[name] = {
+            "source": source,
+            "backend": "parquet",
+            "cache_dir": f"{source}/{t.rpartition('.')[2]}",
+            "date_col": date_col,
+            "asset_col": asset_col,
+            "unique_key": uk,
+            "table": name,
+            "partition_pattern": "{year}.parquet" if info["years"] else "all.parquet",
+        }
+    pathlib.Path(out_path).write_text(
+        "# 由 bin/build_raw_harness.py --emit-registry 生成, 勿手改\n"
+        "# 角色列取自同一轮算出来的 matrix_schema; PENDING/INDEX/问题表不登记\n"
+        + _yaml.safe_dump({"datasets": out}, allow_unicode=True, sort_keys=True),
+        encoding="utf-8")
+    print(f"  ✓ registry 声明 {len(out)} 条 → {out_path}"
+          f" (跳过 {len(skipped)} 张: 码表/日历/问题表/无代码轴)")
 
 
 def _write_index(root, infos, dct, tables, prov=None):

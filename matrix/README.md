@@ -166,21 +166,49 @@ class MyMatrix(BaseMatrix):
 测试见 `tests/matrix/test_pit_contract.py` (契约本身) 与
 `tests/matrix/test_pit_gate_in_execute.py` (落盘拦截, 含"被拦住就不该留下任何产物")。
 
-## ⚠ wind_legacy 已删除 (2026-09-17)
+## wind 迁移收尾 (2026-09-18)
 
-`matrix/wind/` 的 **15 个类 + `matrix/derived/legacy_whf_factors_daily.py`** 仍指向
-`.data/raw/wind_legacy/...` (共 22 处 `ref=` / `raw_cache_dir`)。**那份 raw 本地已删**
-(用户 2026-09-17 裁定, 备份在绿联 NAS 的 `market/wind_legacy/`)。
+上一代 wind raw (`wind_legacy`) 已退役删除, 依赖它的 matrix 按用户裁定收敛为两类:
 
-后果精确讲: 这些类产出的 **72 个 matrix 已经建好, 消费完全不受影响**;
-但**重建 / 增量更新会报路径不存在**。要恢复能力, 二选一:
+**保留并已迁到新原表镜像 (3 个类 / 6 个 matrix)** —— 全部 `--force` 重建过, 覆盖到 2026-09-14:
 
-1. 回到 NAS 内网后拉回: `ugreen_nas.py pull wind_legacy .data/raw/wind_legacy`
-   (删除前实测 34 个数据集 / 1,211 文件 / 12.6 GiB)
-2. **把这 15 个类迁到新的 wind 原表镜像 raw** (`.data/raw/wind/`, 90 张表) ——
-   和 gild 那 20 多个类 2026-09-15/16 做的是同一件事。这是终态, 迁完 wind_legacy 就真没人要了。
+| matrix | 新上游原表 | 片数 / 列数 |
+|---|---|---|
+| `wind_cn_eq_index_mktinfo_1d_s_dq_{low,high,open}` | `wind/AIndexEODPrices` | 212 / 3,557 |
+| `wind_cn_eq_index_mktinfo_1d_s_dq_preclose` | 同上 | 219 / 6,984 |
+| `wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_close` | `wind/AIndexWindIndustriesEOD` | 294 / 5,732 |
+| `wind_cn_eq_index_1d_s_dq_close` | 上面两张的并集 | 294 / 12,716 |
 
-删掉的 34 个数据集: `cn_eq_index_basicinfo`, `cn_eq_index_members`, `cn_eq_index_mktinfo_1d`, `cn_eq_index_valinfo`, `cn_eq_index_wanda`, `cn_eq_index_wind_industries_mktinfo_1d`, `cn_eq_index_wind_members`, `cn_eq_opt_iv_1d`, `cn_eq_opt_valuation_1d`, `cn_eq_stock_basicinfo`, `cn_eq_stock_capitalization`, `cn_eq_stock_consensus`, `cn_eq_stock_consensus_rolling`, `cn_eq_stock_dividinfo`, `cn_eq_stock_finderiv`, `cn_eq_stock_finind`, `cn_eq_stock_fininfo`, `cn_eq_stock_freefloat`, `cn_eq_stock_industries`, `cn_eq_stock_mktinfo_1d`, `cn_eq_stock_moneyflow_1d`, `cn_eq_stock_profitexpress`, `cn_eq_stock_profitnotice`, `cn_eq_stock_repo`, `cn_eq_stock_valinfo`, `cn_eq_strange_trade_1d`, `cn_eq_strange_trade_1d_raw`, `cn_fund_asset_portfolio`, `cn_fund_basicinfo`, `cn_fund_nav`, `cn_fund_stock_portfolio`, `cn_meta_wind_typecode`, `hk_eq_stock_basicinfo`, `hk_eq_stock_fininfo`
+**已删除 (12 个类 / 65 个 matrix)** —— 类与产物都删了, 等消费侧真要用时再基于新 wind 原表镜像重建:
+
+`legacy_whf_factors_daily` (28) · `cn_eq_stock_valinfo_1d` (9) · `cn_eq_stock_fininfo_pit` (6) ·
+`cn_eq_stock_express_notice_pit` (5) · `cn_eq_stock_consensus_rolling_180d` (4) ·
+`cn_eq_stock_consensus_rolling_legacy` (4) · `cn_eq_stock_profitnotice` (3) ·
+`cn_fund_stock_portfolio` (2) · `cn_eq_index_wanda_1d` (1) · `cn_eq_stock_fininfo_events` (1) ·
+`cn_eq_stock_profitexpress` (1) · `cn_eq_stock_repo` (1)
+
+下游引用这些 matrix 的 7 个文件已就地加了说明 (factor/strategy 的 SPEC 与代码、
+`matrix/gild/` 两个类)。
+
+### 重建时必看的两条
+
+**① 旧口径的列轴本身是错的, 不要照抄旧名字重建。** 上一代 raw 是按需求 JOIN/裁剪出来的,
+`cn_eq_index_mktinfo_1d` 旧列轴 3,541 个指数里有 12 个在新原表镜像里根本不存在 ——
+用户 2026-09-18 裁定: 那 12 个不知道怎么混进来的, 以前消费的就是错数据。
+
+**② 过滤条件从导出层挪到了消费层, 不补就会静默变样。** 典型例子: 已删的
+`cn_eq_index_wanda_1d` 声明自己是"单指数 matrix (881001.WI)", 但 loader 里一个过滤都没有 ——
+因为旧 raw 在**导出时**就 `WHERE` 掉只剩这一个指数了。新的 `AIndexWindIndustriesEOD` 是整表
+镜像 (5,732 个代码), 直接迁过去这个"单指数 matrix"会悄悄变成全行业指数矩阵且不报错。
+重建任何一个旧 matrix 前, 先去 git 历史里看它对应的旧 export SQL 有没有 WHERE。
+
+**③ `raw_dataset` 才是解析 raw 路径的字段。** 改了 `raw_cache_dir` 和 `ref=` 而没改
+`raw_dataset`, build 仍会按旧 registry 条目找路径并报"raw 目录无 parquet"。新 wind 的
+81 张表已入 raw_registry (`bin/build_raw_harness.py --source wind --emit-registry`),
+名字形如 `wind_aindexeodprices`。
+
+> raw_registry 里还留着 41 条指向旧 wind 数据集的条目 (`cache_dir = wind/cn_eq_*`),
+> 那些目录已不存在 —— 属待清理项, 目前不影响已迁的 3 个类。
 
 ---
 
