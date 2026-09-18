@@ -1520,10 +1520,29 @@ class FmpFetcher:
                 raise RuntimeError(f"{endpoint} 缺去重键字段: {missing_keys}")
             duplicate = frame.duplicated(list(dedup_keys), keep=False)
             if duplicate.any():
-                sample = frame.loc[duplicate, list(dedup_keys)].head(20)
-                raise RuntimeError(
-                    f"{endpoint} 事件键重复: {sample.to_dict(orient='records')}"
-                )
+                # 供应商偶发把**同一条记录**返回两次 (实测 mergers-acquisitions-latest
+                # 的 CFG-PD / 2021-09-16 就是逐字段一模一样的两行)。这种重复去掉是
+                # 无损的; 但"键相同而内容不同"是真冲突 —— 去重会丢掉其中一条真实记录,
+                # 必须继续 fail-closed。所以只允许**整行完全相同**的那一类去重。
+                #
+                # 用 astype(str) 比对整行而不是 drop_duplicates(): 列里可能有 list /
+                # dict 这类不可哈希的值, 直接 drop_duplicates 会抛 TypeError;
+                # 字符串化后比对同样是"逐字段相同才算相同", 不会放宽判据。
+                before = len(frame)
+                exact_dup = frame.astype(str).duplicated(keep="first")
+                if exact_dup.any():
+                    frame = frame.loc[~exact_dup].reset_index(drop=True)
+                    logger.warning(
+                        "%s: 供应商返回了 %d 行逐字段完全相同的重复记录, 已去重 (无损)",
+                        endpoint, int(before - len(frame)),
+                    )
+                duplicate = frame.duplicated(list(dedup_keys), keep=False)
+                if duplicate.any():
+                    sample = frame.loc[duplicate, list(dedup_keys)].head(20)
+                    raise RuntimeError(
+                        f"{endpoint} 事件键重复**且内容不同** (不可去重, 去了会丢真实记录): "
+                        f"{sample.to_dict(orient='records')}"
+                    )
 
         frame["source_endpoint"] = f"fmp:stable/{endpoint}"
         frame["snapshot_as_of_date"] = pd.Timestamp(date.today())
