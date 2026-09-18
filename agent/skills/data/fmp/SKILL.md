@@ -5,6 +5,58 @@ description: "Financial Modeling Prep (FMP) 数据访问 skill。用于通过 FM
 
 # auto-data:fmp
 
+## 委托绿联 NAS 日更 (2026-09-18 上线)
+
+FMP 是美股源, 更新窗口在美东收盘后 (北京时间凌晨) —— 正是本机最可能关着的时候。
+所以拉取委托给常开的绿联 NAS, 本机只负责取回。
+
+```
+FMP API ──[NAS systemd timer, Tue-Sat 06:30]──→ /volume2/market/fmp/
+                                                     │
+                                               [ugreen pull 增量]
+                                                     ↓
+                                   本地 .data/raw/fmp/ (真实目录) ──→ matrix
+```
+
+### 部署 / 运维
+
+```bash
+S=agent/skills/data/fmp/scripts/deploy_to_nas.py
+.venv/bin/python3 $S check      # 探 NAS 环境 (只读)
+.venv/bin/python3 $S deploy     # 建骨架 + 传代码 + 合并配置 + 写日更入口
+.venv/bin/python3 $S smoke      # 冒烟: 依赖/配置/status (不打 API)
+.venv/bin/python3 $S timer      # 装 systemd user timer
+.venv/bin/python3 $S run-once   # 立刻手动跑一次 (真打 API)
+```
+
+### 本机取回
+
+```bash
+S=agent/skills/data/ugreen/scripts/ugreen_nas.py
+.venv/bin/python3 $S pull fmp .data/raw/fmp                 # 增量取回 (走 rsync daemon)
+.venv/bin/python3 $S verify .data/raw/fmp fmp --sample 30   # 一致性校验
+```
+
+### 三条必须知道的约束
+
+**① NAS 是纯取数节点, 不写 raw_registry。** 入口脚本里 `export AQH_RAW_REGISTRY=off`。
+raw_registry 记的是「本工作区有哪些数据集可消费」, 属于**消费侧**的账; NAS 上没有
+`quant_core`, 真让它注册也只会写进一个没人读的本地 sqlite。本机跑时**不要**设这个开关 ——
+那边 quant_core 缺失属于真故障, 必须硬报错。
+
+**② 日更逐个数据集跑, 不用 `cli update` 的全量模式。** `update_all` 遇到第一个失败就
+整轮中止; 实测 FMP 的 `mergers-acquisitions-latest` 会返回两条**逐字段完全相同**的记录
+(CFG-PD, 2021-09-16), 管线对事件键重复 fail-closed —— 本机跑同一命令报一模一样的错,
+是供应商数据问题, 但它会让其余 21 个数据集全都不更新。交互式仍用 `update_all` 的严格
+语义, 无人值守的日更必须能带伤前进, 末尾汇总失败清单并以失败个数作退出码。
+
+**③ 配置是合并式写入。** 工作区 `aqh_worker` 由 fmp / ricequant / tinysoft 共用,
+`deploy` 只增改 `data_sources.fmp` 段, 整体覆盖会抹掉别人的凭据 (表现为对方日更静默失败)。
+
+> 上游细节与踩坑清单见 [[../ricequant/references/nas_delegation|米筐委托 NAS 部署实录]] ——
+> venv 的 ensurepip 缺失、pandas 版本漂移、普通用户无 crontab、unit 权限位等
+> 都已在那份实录里记过, FMP 这次直接复用了同一个 venv, 没有重复踩。
+
 ## 定位
 
 FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符号确认、FMP endpoint 探测、轻量 raw 落地；若结果要进入因子/策略/Web 正式消费，必须继续走 AQH 的 raw → matrix 流程，不能直接从 FMP response 或 `.data/raw/fmp/` 消费。
