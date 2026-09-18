@@ -126,9 +126,14 @@ datasets:
     storage_filename: snapshot.parquet
     date_col: date
     date_fields: [date]
-    symbol_fields: [symbol, removedTicker]
-    required_raw_fields: [date, symbol, removedTicker]
-    dedup_keys: [date, symbol, removedTicker]
+    # removedTicker 在"加入"事件里天然为空 (实测 1525 行里 261 行如此, 如 2024-06-24
+    # 的 KKR / CRWD / GDDY 是纯新增成分, 本就没有被剔除方), 不能进 symbol_fields ——
+    # 管线要求 symbol_fields 非空, 放进去这个数据集就永远拉不下来。
+    # 与姊妹数据集 us_nasdaq100_constituent_change 保持同一口径。
+    # 去重键收窄到 [date, symbol] 不丢行: 实测该组合本身唯一 (1525 → 1525)。
+    symbol_fields: [symbol]
+    required_raw_fields: [date, symbol]
+    dedup_keys: [date, symbol]
 
   us_nasdaq100_constituent:
     mode: asset_list_snapshot
