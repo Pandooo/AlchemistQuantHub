@@ -133,12 +133,12 @@ SOURCES: dict[str, dict] = {
                    "INDICATORCODE", "CURVECODE", "OPTIONCODE",
                    "INVESTADVISORCODE", "TRUSTEECODE", "AREAINNERCODE", "ITEMCODE"),
         "internal": (),
-        "ann_from_join": {
-            "FS_USDerivedData": (True,
-                "本表无公告日列 (只有 fiscalyear / begindate / enddate 会计期)。"
-                "上一版误把 begindate 当可见日 —— 那是会计期起始, 比实际披露早一个季度以上, "
-                "是未来函数。实测可接: FS_USIncomeState 带 infopubldate, "
-                "按 (innercode, enddate) 取 min(infopubldate)"),
+        # 与 wind 那三张同类: 供应商自算的财务衍生, 表里没有公告日
+        "problem_tables": {
+            "FS_USDerivedData": (
+                "聚源自算的美股财务衍生指标 (无公告日列, 只有会计期 begindate/enddate)",
+                "FS_USIncomeState 按 (innercode, enddate) 取 infopubldate —— "
+                "实测 50,766,939/50,813,329 = 99.9%"),
         },
         # 纯码表 / 静态分类标准: 没有时间轴也没有主体轴 —— 走 INDEX, 不是推断失败
         "overrides": {
@@ -230,20 +230,21 @@ SOURCES: dict[str, dict] = {
         # 4 月底才披露)。标 PENDING 而不是硬填一个会被误用的 ann_date, 同时把**实测
         # 过的**接法写进头里, 转 matrix 的人不用再查一遍。
         # 值 = (能不能接上, 接法说明)
-        "ann_from_join": {
-            "AShareTTMAndMRQ": (True,
-                "本表无公告日列。实测可接: AShareIncome 按 (s_info_windcode, report_period) "
-                "取 min(ann_dt) —— 2022-2025 覆盖率 110/110 = 100%"),
-            "AShareFinancialderivative": (True,
-                "本表无公告日列, 且代码轴是 s_info_compcode (公司ID) 不是 Wind 代码。"
-                "实测可接: AShareIncome 同时带 s_info_compcode 与 ann_dt, 按 "
-                "(s_info_compcode, enddate→report_period) 取 min(ann_dt) —— "
-                "2022-2025 覆盖率 89,886/89,940 = 99.9%"),
-            "AIndexFinancialderivative": (False,
-                "本表无公告日列, 且是**指数级**财务衍生 (2024 年 5,498 个指数代码)。"
-                "个股财报表 AShareIncome 按代码根本接不上 —— 指数的'可见日'理论上是其"
-                "成分股全部披露完毕之日, 要靠成分表+逐日展开自己算。在算出来之前"
-                "**不要用于 PIT 回测**"),
+        # ★ 问题表 (用户 2026-09-18 裁定): 万得**自算**的财务衍生指标, 建表时
+        #   本来就不是给量化用的 —— 表里根本没有公告日, 说明供应商没把"这个数
+        #   什么时候能被看到"当回事。**只能做数值比较, 不可用于 PIT**。
+        #   要这些指标就用原始 PIT 财务报表 + 指标逻辑自己重建, 重建结果再拿这
+        #   三张表做数值对账。
+        "problem_tables": {
+            "AShareTTMAndMRQ": (
+                "万得自算的 TTM / MRQ 财务指标",
+                "AShareIncome 按 (s_info_windcode, report_period) —— 实测 110/110 = 100%"),
+            "AShareFinancialderivative": (
+                "万得自算的 A 股财务衍生指标 (124 列); 代码轴还是 s_info_compcode 公司ID 而非 Wind 代码",
+                "AShareIncome 按 (s_info_compcode, enddate) —— 实测 89,886/89,940 = 99.9%"),
+            "AIndexFinancialderivative": (
+                "万得自算的**指数级**财务衍生 (5,498 个指数代码)",
+                "接不上 —— 个股财报表按代码根本对不上指数; 指数的可见日要靠成分表逐日展开自己算"),
         },
         "overrides": {
             "AShareCalendar": ("INDEX", "交易日历: 只有交易日 + 交易所简称, 没有证券轴"),
@@ -477,15 +478,17 @@ def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]
 
     mi = (SRC.get("member_intervals") or {}).get(table)
     ovr = (SRC.get("overrides") or {}).get(table)
-    aj = (SRC.get("ann_from_join") or {}).get(table)
+    pt = (SRC.get("problem_tables") or {}).get(table)
     head = ["---", "matrix_schema:"]
-    if aj:
-        joinable, why = aj
-        head += ["  form: PENDING", f"  symbol_col: {(sym or '').lower()}",
+    if pt:
+        what, join = pt
+        head += ["  form: PENDING", "  vendor_computed: true",
+                 f"  symbol_col: {(sym or '').lower()}",
                  f"  biz_date_col: {(biz or '').lower()}",
-                 "  # ★ ann_date 不在本表内 —— 留空是**有意**的, 不是没推出来。",
-                 f"  # {why}",
-                 f"  # 可接上公告日: {'是' if joinable else '否'}"]
+                 "  # ★★ 问题表: 不可用于 PIT —— ann_date 留空是**有意**的。",
+                 f"  # {what}。表里没有公告日, 说明供应商没把「这个数什么时候能被看到」当回事。",
+                 "  # 用途仅限**数值比较**; 要这些指标请用原始 PIT 财报自建, 再拿本表对账。",
+                 f"  # 口径对齐时可用的公告日来源: {join}"]
     elif mi:
         o1, o2, st, en, val, layouts, why = mi
         head += ["  form: OOTV", "  storage: interval",
@@ -554,6 +557,23 @@ def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]
            + "".join(f" · [[raw/{src}/{p}/README|{p}]]" for p in peers))
 
     body = [title, "", nav, ""]
+    if pt:
+        what, join = pt
+        body += [
+            "> ## ⛔ 问题表 —— 不可用于 PIT 回测", "",
+            f"> {what}。**表里根本没有公告日列**, 说明这张表建的时候就不是给量化用的。",
+            ">", "> 拿报告期当可见日会引入未来函数 (2024Q1 的数据实际 4 月底才披露),",
+            "> 而供应商自算口径本身也无从核对。",
+            ">",
+            "> **允许**: 数值比较 / 口径对账。",
+            "> **禁止**: 作为因子或策略的 PIT 输入。",
+            ">",
+            "> 需要这些财务指标时, 走「原始 PIT 财报 (AShareIncome / AShareBalanceSheet /",
+            "> AShareCashFlow 等) + 指标逻辑」自己重建 matrix, 重建结果再拿本表做数值对账 ——",
+            "> 这样既有公告日可做 PIT 切片, 口径也在自己手里。",
+            ">",
+            f"> 对账时的公告日来源: {join}",
+            "", "(用户 2026-09-18 裁定)", ""]
     warn = ((prov or {}).get("table_warnings") or {}).get(table)
     if warn:
         body += ["> " + warn, ""]
@@ -673,7 +693,7 @@ def main() -> int:
         _s = pick_role(info["cols"], SYMBOL_HINTS)
         _ok = (t in (SRC.get("overrides") or {})            # 本来就没有那两根轴
                or t in (SRC.get("member_intervals") or {})   # 区间型, 走 storage:interval
-               or t in (SRC.get("ann_from_join") or {})      # 公告日要 JOIN, 已写明接法
+               or t in (SRC.get("problem_tables") or {})    # 问题表, 已标 PENDING
                or (_a and _b and _s)                         # OTV / OV 齐活
                or (_s and not info.get("is_series")))       # 实测快照 → OV
         if not _ok:

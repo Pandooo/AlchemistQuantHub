@@ -90,6 +90,28 @@ python3 wind_export.py --dry-run
 - **`--scan` 默认关闭**: DBA 对全表扫描告警 (2026-09-10)。仅在 `probe_index.py`
   确认该表日期列无索引时才值得开。
 
+### ⛔ 三张问题表 —— 不可用于 PIT (用户 2026-09-18 裁定)
+
+| 表 | 是什么 |
+|---|---|
+| `AShareFinancialderivative` | 万得自算的 A 股财务衍生 (124 列); 代码轴是 `s_info_compcode` 公司ID |
+| `AShareTTMAndMRQ` | 万得自算的 TTM / MRQ 指标 |
+| `AIndexFinancialderivative` | 万得自算的**指数级**财务衍生 (5,498 个指数代码) |
+
+三张都**没有公告日列** —— 表建的时候就不是给量化用的。拿报告期当可见日会引入未来函数
+(2024Q1 的数据实际 4 月底才披露), 而自算口径本身也无从核对。
+
+- **允许**: 数值比较 / 口径对账
+- **禁止**: 作为因子或策略的 PIT 输入
+
+要这些财务指标, 走「**原始 PIT 财报 + 指标逻辑**」自己重建 matrix
+(`AShareIncome` / `AShareBalanceSheet` / `AShareCashFlow` 都带 `ann_dt`),
+重建结果再拿这三张表做**数值对账** —— 这样既有公告日可做 PIT 切片, 口径也在自己手里。
+
+> 2026-09-18 查过: 目前**没有任何 matrix 类依赖**这三张 (旧的 `cn_eq_stock_finderiv`
+> 数据集也没有下游)。所以这条是前瞻约束, 不是待修复的存量问题。
+> 聚源的 `FS_USDerivedData` (美股财务衍生) 是同类, 已一并标记。
+
 ### raw harness (README / FIELD_INDEX / matrix_schema)
 
 装完 raw 必须跑一次, 否则 `align` 判 FAIL、转不了 matrix:
