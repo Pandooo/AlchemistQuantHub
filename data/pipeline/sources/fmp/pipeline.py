@@ -2038,7 +2038,21 @@ class FmpPipeline:
     # ── 注册 ───────────────────────────────────────────────
 
     def _register_declaration(self, name: str, ds_cfg: dict) -> str:
-        """拉取落地后把消费侧声明 upsert 入统一状态库 raw_registry。"""
+        """拉取落地后把消费侧声明 upsert 入统一状态库 raw_registry。
+
+        ★ 纯取数节点要显式关掉 (AQH_RAW_REGISTRY=off, 2026-09-18 起):
+          raw_registry 记的是「本工作区有哪些数据集可消费」, 是**消费侧**的账。
+          绿联 NAS 上的 worker 只负责把字节抓进数据池, 它那边根本没有 quant_core,
+          真让它注册也只会写进一个没人读的本地 sqlite, 与主库越走越远。
+
+          用环境变量显式关、而不是"import 失败就跳过", 是因为本机跑的时候
+          quant_core 缺失属于真故障, 必须硬报错 —— 静默跳过注册正是这套管线
+          最容易出的那类问题 (看着成功, 状态库里却什么都没有)。
+        """
+        if os.environ.get("AQH_RAW_REGISTRY", "").strip().lower() in {"0", "off", "no", "skip"}:
+            logger.info("%s: 跳过 raw_registry 注册 (AQH_RAW_REGISTRY=off) —— "
+                        "本节点是纯取数节点, 注册由消费侧完成", name)
+            return "skipped"
         date_col = ds_cfg.get("date_col", "date")
         dedup = list(ds_cfg.get("dedup_keys") or ())
         asset_col = next((k for k in dedup if k != date_col), "")
