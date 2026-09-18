@@ -717,7 +717,7 @@ agent/skills/data/gild/scripts/
 ├── gild_merge_incr.py          增量合并 (只服务上一代 incr.parquet 产物, 新流程用不到)
 ├── snapshot_gild_db.py   ★    远端快照 + --inventory 清单 (cp 到 Oracle 环境执行)
 ├── verify_raw.py         ★    本地验收: 五道门回答「还缺什么」
-├── build_raw_harness.py       生成 raw README / FIELD_INDEX / matrix_schema
+│   (harness 生成器已移到仓库根 `bin/build_raw_harness.py` —— 它现在同时服务 gild 与 wind)
 ├── merge_adj_factor.py        adj_factor 特殊合并工具 (本地执行)
 └── validate_import.py         导入验证 (本地执行)
 ```
@@ -847,7 +847,7 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/pa
 ### Phase 5: 收尾
 
 1. 重建 raw 文档 (README / FIELD_INDEX / matrix_schema 头, 别手写):
-   `.venv/bin/python3 agent/skills/data/gild/scripts/build_raw_harness.py`
+   `.venv/bin/python3 bin/build_raw_harness.py --source gild`
 2. 刷新 StateIndex: `.venv/bin/python3 -m quant_core.state_index rebuild`
 3. 推 NAS —— **推送期间不要并发改写本地文件**, 否则 NAS 会留旧内容而文件数完全一致,
    查不出来 (2026-09-15 实测 1878 个文件中招)。推完按逐文件字节数复核。

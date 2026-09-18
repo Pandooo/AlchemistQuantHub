@@ -90,6 +90,27 @@ python3 wind_export.py --dry-run
 - **`--scan` 默认关闭**: DBA 对全表扫描告警 (2026-09-10)。仅在 `probe_index.py`
   确认该表日期列无索引时才值得开。
 
+### raw harness (README / FIELD_INDEX / matrix_schema)
+
+装完 raw 必须跑一次, 否则 `align` 判 FAIL、转不了 matrix:
+
+```bash
+.venv/bin/python3 bin/build_raw_harness.py --source wind
+```
+
+一份脚本同时服务 gild 与 wind (2026-09-18 从 gild skill 下抽到仓库根): 扫描逻辑、
+4 节模板、wiki-link 规则共用, 各源只差「字典长什么样 / 角色列叫什么 / 怎么分业务域」
+三件事, 收在脚本里的 `SOURCES`。
+
+**万得的角色列是从落地的 90 张表实际列名统计出来的**, 不是照搬聚源:
+`ann` 取 `ACTUAL_ANN_DT > ANN_DT > EST_DT > TRADE_DT`, `biz` 取
+`REPORT_PERIOD > EST_REPORT_DT > END_DT`, `symbol` 取 `S_INFO_WINDCODE` (69/90 张有)。
+`OBJECT_ID / OPDATE / OPMODE / SEC_ID / CRNCY_CODE` 是落地库内部列, 已排除在角色候选之外。
+
+> ★ 指数成分这类表 (`AIndexMembers` 等) 的代码轴到底是指数还是成分股, 取决于消费端
+> 要什么 —— 脚本**刻意不猜**, 留在「待人工确认」里。当前 90 张表里 24 张待确认,
+> 转 matrix 前要逐张填 `matrix_schema` 头。
+
 ### ★ 导出前先跑 inventory
 
 别拿本地数据字典当表清单/列清单的事实源 —— gild 侧实测字典与实例不一致
