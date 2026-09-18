@@ -118,14 +118,53 @@ SOURCES: dict[str, dict] = {
         "legacy": "旧数据归档在 NAS `market/gild_legacy/`。",
         "load_dict": _load_dict_gild,
         "ann": ("INFOPUBLDATE", "INFOPUBDATE", "PUBLDATE", "PUBDATE", "ANNDATE",
-                "TRADINGDAY", "TRADINGDATE", "TRADEDATE",
-                "ACTPUBLTIME", "DECLAREDATE", "LISTEDDATE", "INDATE"),
-        "biz": ("ENDDATE", "REPORTPERIOD", "REPORTDATE",
-                "TRADINGDAY", "TRADINGDATE", "TRADEDATE",
-                "EFFECTIVEDATE", "STATDATE", "STATISPERIOD", "INDATE"),
+                "TRADINGDAY", "TRADINGDATE", "TRADEDATE", "CALDATE",
+                "ACTPUBLTIME", "DECLAREDATE", "LISTEDDATE", "INDATE",
+                # 事件表: 事件日即可见日
+                "EXDIVIDATE", "EXCUTEDATE", "ESTABLISHMENTDATE", "LASTTRADINGDATE",
+                "DELIVERYDATE", "BEGINDATE"),
+        "biz": ("ENDDATE", "REPORTPERIOD", "REPORTDATE", "FISCALYEAR", "FORECASTYEAR",
+                "TRADINGDAY", "TRADINGDATE", "TRADEDATE", "CALDATE",
+                "EFFECTIVEDATE", "STATDATE", "STATISPERIOD", "INDATE",
+                "EXDIVIDATE", "BEGINDATE", "DELIVERYDATE"),
         "symbol": ("SECUCODE", "INNERCODE", "COMPANYCODE", "SECUMARKET",
-                   "CONTRACTCODE", "INDEXCODE", "STOCKCODE"),
+                   "CONTRACTINNERCODE", "CONTRACTCODE", "INDEXCODE", "STOCKCODE",
+                   # 非证券主体轴: 宏观指标 / 收益率曲线 / 期货品种 / 基金管理人
+                   "INDICATORCODE", "CURVECODE", "OPTIONCODE",
+                   "INVESTADVISORCODE", "TRUSTEECODE", "AREAINNERCODE", "ITEMCODE"),
         "internal": (),
+        "ann_from_join": {
+            "FS_USDerivedData": (True,
+                "本表无公告日列 (只有 fiscalyear / begindate / enddate 会计期)。"
+                "上一版误把 begindate 当可见日 —— 那是会计期起始, 比实际披露早一个季度以上, "
+                "是未来函数。实测可接: FS_USIncomeState 带 infopubldate, "
+                "按 (innercode, enddate) 取 min(infopubldate)"),
+        },
+        # 纯码表 / 静态分类标准: 没有时间轴也没有主体轴 —— 走 INDEX, 不是推断失败
+        "overrides": {
+            "CT_SystemConst": ("INDEX", "系统常量表: 枚举码 ↔ 中文名, 无日期无主体"),
+            "CT_IndustryType": ("INDEX", "行业类别码表"),
+            "CT_Product": ("INDEX", "产品码表"),
+            "C_ED_IDXSystemConst": ("INDEX", "宏观指标系统常量表"),
+            "C_ED_IndicatorTree": ("INDEX", "宏观指标树: 节点 ↔ 父节点, 是层级结构不是数据"),
+            "LC_AreaCode": ("INDEX", "国家城市代码表"),
+            "US_ItemCode": ("INDEX", "美股科目码表"),
+            "Fut_FuturesContract": ("INDEX", "期货品种表: 662 行品种字典, 不是合约行情"),
+            "HK_IndustryCategory": ("INDEX", "港股行业分类标准表"),
+        },
+        # 区间型 member 表 (见 matrix_schema_spec.md 2b)
+        "member_intervals": {
+            "LC_IndexComponent": (
+                "indexinnercode", "secuinnercode", "indate", "outdate",
+                None, ("a_primary_per_matrix",),
+                "A股指数历史成分: 一个指数一个 matrix, 成分股进列轴。"
+                "★ 上一版把它判成 OTV 且 symbol 选了 secumarket (成份股市场代码) —— "
+                "那是 83/90 这种市场码, 根本不是证券轴"),
+            "HK_IndexComponent": (
+                "indexinnercode", "secuinnercode", "indate", "outdate",
+                None, ("a_primary_per_matrix",),
+                "港股指数历史成分: 一个指数一个 matrix, 成分股进列轴"),
+        },
         "domains": [
             ("LC_", "上市公司基本面"), ("PIT_", "财报 PIT 快照"), ("FIN_", "财务衍生"),
             ("QT_", "行情"), ("Bond_", "债券"), ("MF_", "基金"), ("Fut_", "期货"),
@@ -227,6 +266,78 @@ SOURCES: dict[str, dict] = {
     },
 }
 
+def _no_dict() -> dict:
+    """这些源没有可机读的表级字典 —— 字段中文名散在各自 skill 的 references 里,
+    格式又各不相同。硬凑一个半吊子 loader 不如老实返回空: 生成器会明写
+    「字典未收录, 以下仅为本地 parquet 的实际列」, 比编一个似是而非的中文名强。"""
+    return {}
+
+
+#: 非原表镜像的源 —— 只用 --only-missing 补**缺 README 的那几张**, 从不覆盖
+#: 已有的 (那些是各自管线写的, 常带人工整理过的口径说明)。
+for _name, _cfg in {
+    "gogoal": dict(
+        root=".data/raw/gogoal", title="gogoal (朝阳永续) — raw",
+        db="朝阳永续", table_label="数据集", dict_label="朝阳永续字典",
+        export_script="`gogoal_export.py`",
+        join_hint="代码轴是 `stock_code` (6 位数字, 无交易所后缀), 与项目 Wind 风格列键不同, 转 matrix 时要补后缀",
+        legacy="",
+        ann=("CON_DATE", "DECLARE_DATE", "BEGIN_DATE", "ENTRY_DATE", "UPDATETIME"),
+        biz=("CON_YEAR", "REPORT_YEAR", "CHG_STARTDATE", "CON_DATE"),
+        symbol=("STOCK_CODE", "COMPANY_CODE", "AUTHOR_ID", "ORGAN_ID"),
+        internal=("ID", "TMSTAMP", "ENTRYTIME", "UPDATETIME"),
+        domains=[("author_", "分析师"), ("factor_", "一致预期因子"),
+                 ("consensus", "一致预期"), ("report", "研报"), ("organ", "机构")],
+    ),
+    "fmp": dict(
+        root=".data/raw/fmp", title="fmp — raw", db="FMP", table_label="数据集",
+        dict_label="FMP 文档", export_script="`fmp_fetch.py`",
+        join_hint="代码轴是 `symbol` (美股 ticker)", legacy="",
+        ann=("DATE", "ANN_DATE", "ACCEPTEDDATE", "FILINGDATE", "TRANSACTIONDATE",
+             "DATEADDED", "SOURCE_FILING_DATE"),
+        biz=("DATE", "ANN_DATE", "TRANSACTIONDATE", "EFFECTIVE_SUSPEND_DATE", "DATEADDED"),
+        symbol=("SYMBOL", "CIK"),
+        internal=("SOURCE_ENDPOINT", "SNAPSHOT_AS_OF_DATE", "LINK", "FINALLINK"),
+        overrides={
+            "us_sp500_constituent": ("INDEX",
+                "只有 date + members 两列, members 是当日成分**数组**, 没有单独的代码列 —— "
+                "要当成分表用得先 explode 成 date × symbol"),
+        },
+        domains=[("us_", "美股"), ("global_", "全球")],
+    ),
+    "ricequant": dict(
+        root=".data/raw/ricequant", title="ricequant (米筐) — raw", db="米筐 RQData",
+        table_label="数据集", dict_label="米筐文档", export_script="`rq_fetcher.py`",
+        join_hint="代码轴是 `secu_code` / `stock_code`", legacy="",
+        ann=("DATE", "ANNOUNCEMENT_DATE", "INFO_DATE", "NEWS_TS"),
+        biz=("DATE", "QUARTER", "END_DATE", "NEWS_TS"),
+        symbol=("SECU_CODE", "STOCK_CODE", "ORDER_BOOK_ID"),
+        internal=("OPERATION",),
+        domains=[("cn_cs_", "A股"), ("cn_eq_", "A股"), ("cn_fund_", "基金"),
+                 ("cn_cb_", "可转债"), ("cn_news_", "舆情"), ("cn_", "中国")],
+    ),
+    "mysteel": dict(
+        root=".data/raw/mysteel", title="mysteel (上海钢联) — raw", db="上海钢联 Mysteel",
+        table_label="品种", dict_label="钢联指标字典", export_script="`mysteel` skill 的取数脚本",
+        join_hint="代码轴是 `index_code` (钢联指标编码), 不是证券代码", legacy="",
+        ann=("PUBLISH_TIME", "DATE"), biz=("DATE",), symbol=("INDEX_CODE",),
+        internal=(), nested=True,
+        domains=[("cn_spot_", "现货品种")],
+    ),
+    "derived": dict(
+        root=".data/raw/derived", title="derived — level2 衍生层", db="绿联 NAS 衍生层",
+        table_label="数据集", dict_label="本层字典",
+        export_script="`data/pipeline/sources/ugreen/l2_cancel_pair/`",
+        join_hint="代码轴是 `symbol` (带交易所后缀), 与项目 matrix 列键一致", legacy="",
+        ann=("DATE",), biz=("DATE",), symbol=("SYMBOL",), internal=(),
+        domains=[("cn_eq_stock_l2_", "level2 撤单衍生")],
+    ),
+}.items():
+    _cfg.setdefault("load_dict", _no_dict)
+    _cfg.setdefault("overrides", {})
+    SOURCES[_name] = _cfg
+
+
 #: main() 选定后写进来, 供各处取用 (原来这些都是 gild 写死的常量)
 SRC: dict = {}
 DOMAINS: list = []
@@ -284,10 +395,44 @@ def _has_dateish(cols) -> bool:
                for c in cols)
 
 
+def rows_per_symbol(d: pathlib.Path, sym: str | None) -> float:
+    """实测「平均每个代码几行」—— 判 OTV 还是 OV 的唯一可靠依据。
+
+    ★ 原来用「文件有没有按年分片」判, 是拿**存储方式**当**数据形态**: LC_Dividend
+      存成单个 all.parquet 却是逐年分红的时序表, 被判成 OV 后 parse_header 直接
+      把 ann/biz 丢掉 (OV 分支硬编码空字符串), PIT 切片就没了。全库这样的有 73 张。
+      反过来 HK_SecuMain 的 listeddate 是证券的属性不是时间轴, 判成 OTV 同样错。
+      两者的区别只有一个: 同一个代码有没有多行。
+    """
+    if not sym:
+        return 0.0
+    import pyarrow.parquet as pq
+    files = sorted(_parquets(d), key=lambda f: -pq.ParquetFile(f).metadata.num_rows)
+    if not files:
+        return 0.0
+    try:
+        t = pq.read_table(files[0], columns=[sym])
+        n = t.num_rows
+        if not n:
+            return 0.0
+        import pyarrow.compute as pc
+        return n / max(pc.count_distinct(t.column(sym)).as_py(), 1)
+    except Exception:                        # noqa: BLE001
+        return 0.0
+
+
+def _parquets(d: pathlib.Path):
+    """本层的 parquet; nested 源 (钢联: 品种/子集/*.parquet) 要往下再找一层。"""
+    files = sorted(d.glob("*.parquet"))
+    if not files and SRC.get("nested"):
+        files = sorted(d.rglob("*.parquet"))
+    return files
+
+
 def scan_table(d: pathlib.Path) -> dict:
     """读该表目录: 列名 / 行数 / 年份覆盖。按 num_rows 取最大的文件推断 schema ——
     每个目录都有 {当年+1}.parquet 这种零行空壳, 取错就把列类型推成 null。"""
-    files = sorted(d.glob("*.parquet"))
+    files = _parquets(d)
     if not files:
         return {}
     best, best_n, total, years = None, -1, 0, []
@@ -305,7 +450,7 @@ def scan_table(d: pathlib.Path) -> dict:
     if best is None:
         return {}
     return {"cols": list(pq.read_schema(best).names), "rows": total,
-            "files": len(files), "years": sorted(years),
+            "files": len(files), "years": sorted(years), "_dir": d,
             "null_slice": [f.name for f in files if f.name.startswith("_null_")]}
 
 
@@ -364,12 +509,13 @@ def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]
     elif ann and biz and sym:
         head += [f"  ann_date_col: {ann.lower()}", f"  biz_date_col: {biz.lower()}",
                  f"  symbol_col: {sym.lower()}",
-                 f"  form: {'OTV' if yrs else 'OV'}", "  field_roles:",
+                 f"  form: {'OTV' if info.get('is_series') else 'OV'}", "  field_roles:",
                  f"    ann_date: {ann.lower()}", f"    biz_date: {biz.lower()}",
                  f"    symbol: {sym.lower()}"]
-    elif sym and not yrs and not (ann or biz) and not _has_dateish(cols):
-        # 静态档案/映射表: 有证券轴但没有时间轴 —— 这就是 OV 快照的定义,
-        # 校验器对 OV 只要求 symbol_col。不是推断失败, 不该进"待人工确认"。
+    elif sym and not info.get("is_series"):
+        # 静态档案/映射表: 有代码轴但**实测每个代码只有一行** —— 这就是 OV 快照。
+        # 判据是实测的行/代码比, 不是"有没有像日期的列": us_nasdaq100_constituent
+        # 有 datefirstadded (加入日, 是属性不是时间轴), 靠列名猜会误判成待确认。
         head += [f"  symbol_col: {sym.lower()}", "  form: OV", "  field_roles:",
                  f"    symbol: {sym.lower()}",
                  "  # 无时间轴 (整表一片, 且没有任何公告/业务日期列) → OV 快照"]
@@ -472,6 +618,13 @@ def main() -> int:
     ap.add_argument("--root", help="覆盖默认 raw 目录 (默认取该源的)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--limit", type=int, default=0, help="只处理前 N 张表 (试跑)")
+    ap.add_argument("--only", nargs="+", metavar="TABLE",
+                    help="只重生成点名的这几张 (用于修补个别不合规的头, "
+                         "不碰同源其它已整理过的文档)")
+    ap.add_argument("--only-missing", action="store_true",
+                    help="只给**还没有 README** 的表生成, 且不动源级 README/FIELD_INDEX。"
+                         "非原表镜像的源 (gogoal/fmp/ricequant/derived) 必须用这个 —— "
+                         "它们已有的文档是各自管线写的, 常带人工整理过的口径, 不能覆盖")
     a = ap.parse_args()
 
     SRC = dict(SOURCES[a.source], name=a.source)
@@ -487,6 +640,16 @@ def main() -> int:
     prov["_export_time"] = export_time(root)
     tables = sorted(d.name for d in root.iterdir()
                     if d.is_dir() and not d.name.startswith((".", "_")))
+    if a.only:
+        unknown = [t for t in a.only if t not in tables]
+        if unknown:
+            sys.exit(f"错误: --only 里这些表在 {root} 下不存在: {unknown}")
+        tables = list(a.only)
+        print(f"[--only] 只重生成 {len(tables)} 张: {tables}")
+    if a.only_missing:
+        before = len(tables)
+        tables = [t for t in tables if not (root / t / "README.md").exists()]
+        print(f"[--only-missing] {before} 张里 {len(tables)} 张没有 README, 只补这些")
     if a.limit:
         tables = tables[:a.limit]
     print(f"[{a.source}] 字典 {len(dct)} 张表 / 目标 {len(tables)} 张 → {root}")
@@ -496,6 +659,9 @@ def main() -> int:
         info = scan_table(root / t)
         if not info:
             continue
+        _sym = pick_role(info["cols"], SYMBOL_HINTS)
+        # 分年存放的必然是时序; 单片的要实测每代码行数 (>1.5 行 = 时序, 不是快照)
+        info["is_series"] = bool(info["years"]) or rows_per_symbol(root / t, _sym) > 1.5
         infos[t] = info
         d = dct.get(t.upper())
         if not d:
@@ -509,8 +675,7 @@ def main() -> int:
                or t in (SRC.get("member_intervals") or {})   # 区间型, 走 storage:interval
                or t in (SRC.get("ann_from_join") or {})      # 公告日要 JOIN, 已写明接法
                or (_a and _b and _s)                         # OTV / OV 齐活
-               or (_s and not info["years"] and not (_a or _b)
-                   and not _has_dateish(info["cols"])))      # 纯快照 OV
+               or (_s and not info.get("is_series")))       # 实测快照 → OV
         if not _ok:
             unresolved.append(t)
         if not a.dry_run:
@@ -524,7 +689,11 @@ def main() -> int:
     if no_dict:
         print(f"  ? 字典未收录: {no_dict}")
 
-    if not a.dry_run:
+    if a.only_missing or a.only:
+        print("  · 源级 README / FIELD_INDEX **未改动**")
+        print(f"  ★ 记得把新表补进 {root.name}/FIELD_INDEX.md, 否则"
+              f"「本源有没有 X 字段」grep 不到它们")
+    elif not a.dry_run:
         _write_index(root, infos, dct, tables, prov)
         _write_field_index(root, infos, dct, tables, prov)
         print(f"  ✓ README.md + FIELD_INDEX.md")
