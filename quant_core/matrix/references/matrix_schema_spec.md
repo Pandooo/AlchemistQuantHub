@@ -93,6 +93,77 @@ matrix_schema:
 
 ---
 
+## 2b. member / 区间型表 (2026-09-18 用户裁定)
+
+### 问题
+
+指数成分、基金板块归属、行业分类、跟踪指数这类表, 供应商存的是**区间压缩**形态:
+
+```
+[主代码(pk), 成分代码(pk), 纳入日(pk), 剔除日(pk), 其他]
+```
+
+一行覆盖一段时期。而 `ann_date_col` / `biz_date_col` / `symbol_col` 这套
+「各一列 + 一个代码轴」的模型**表达不了区间** —— 硬塞会出两种错:
+
+- 拿纳入日当 `ann_date` 而不展开区间 → 成分只在纳入当天"存在", 之后全空
+- 当成 OV 静态快照 → 成分变动历史整个丢掉
+
+**区间是事件数据的压缩存储**; 逐日消费前必须先解压成「发生日的完整成分」:
+
+```
+[主代码(pk), 成分代码(pk), 有变动交易日(pk), 该日权重(如有), 其他列]
+```
+
+### header 写法
+
+```yaml
+matrix_schema:
+  form: OOTV
+  storage: interval              # interval | daily —— 这张表**当前**的物理形态
+  state_semantics: interval_state
+  field_roles:
+    object1: s_info_windcode     # 主代码 (指数 / 基金 / 板块)
+    object2: s_con_windcode      # 成分代码
+    start_date: s_con_indate     # 区间起 (纳入日)
+    end_date: s_con_outdate      # 区间止 (剔除日; 空 = 至今)
+    value: s_con_weight          # 成分权重等数值列; 没有就省略
+  expand:                        # 区间 → 逐日 的中间层
+    to: daily
+    calendar: wind/AShareCalendar
+    grain: change_days           # change_days (仅变动日) | all_trading_days
+    persist: false               # ★ 中间层**不落数据表**, 只在构建时存在
+  downstream_layouts:            # 下游可选结构, 由消费场景挑 (可多选)
+    - a_primary_per_matrix
+    - c_dual_column_index
+```
+
+### 三种下游结构 —— 区别只在两个代码 pk 放在 matrix 的哪个位置
+
+| id | 主代码位置 | 成分代码位置 | 单元格 | 适用 | 代价 |
+|---|---|---|---|---|---|
+| **a_primary_per_matrix** | matrix **名字**里 | 列轴 | 是否成分 / 权重 | 宽基指数历史成分; **回测域限定** | 一个主代码一个 matrix, 主代码多了就是很多 matrix |
+| **b_rank_third_index** | 列轴 | 成分**序号 1..N** 作第三层 index | 权重数值, 或标的名 | 基金前十大重仓这类**定长**成分 | 只适合成分个数固定的场景 |
+| **c_dual_column_index** | 列轴第一层 | 列轴第二层 | 数值 | 信息量最大, 一张表看全 | 表极宽, **严重吃资源; 列数 > 5 万不得使用** |
+
+> `a` 与 `c` 的差别不是"哪个更好", 是**下游要什么**: 回测域限定只需要"这个指数当天有哪些成分"
+> → 走 a; 要同时对比几十个主代码的成分权重 → 才值得付 c 的代价。
+
+### 校验规则
+
+`storage: interval` 时:
+
+- 必填 `field_roles.object1` / `object2` / `start_date`
+- **不要求** `ann_date_col` / `biz_date_col` / `symbol_col` —— 它们是展开之后才有的,
+  写在区间表的头上只会误导
+- 必填 `expand.calendar` 与 `expand.grain`
+- `downstream_layouts` 至少一项, 取值限于上表三个 id
+
+单代码的区间状态表 (ST 区间、曾用名区间这类, 没有"成分代码") 用
+`state_semantics: interval_state` + `start_date` / `end_date`, 但 `object2` 留空。
+
+---
+
 ## 3. 跨数据源列名映射表
 
 ### gild (聚源)

@@ -147,21 +147,73 @@ SOURCES: dict[str, dict] = {
                   "(本地已于 2026-09-17 删除)。",
         "load_dict": _load_dict_wind,
         # ANN_DT 25 张 / TRADE_DT 16 / ENTRY_DT 11 / ACTUAL_ANN_DT 4 (实测)
-        "ann": ("ACTUAL_ANN_DT", "ANN_DT", "ANN_DATE", "EST_DT", "TRADE_DT",
-                "TRADE_DATE", "TRADE_DAYS", "ENTRY_DT", "CHANGE_DT",
-                "S_INFO_LISTDATE", "F_INFO_SETUPDATE"),
+        "ann": ("ACTUAL_ANN_DT", "ANN_DT", "ANN_DATE", "F_ANN_DATE", "EST_DT",
+                "S_PROFITNOTICE_DATE", "STR_ANNDATE",
+                "TRADE_DT", "TRADE_DATE", "TRADE_DAYS",
+                # 事件表: 事件发生日即可见日 (除权日/停牌日/龙虎榜起始日/板块纳入日)
+                "EX_DATE", "S_DQ_SUSPENDDATE", "S_STRANGE_BGDATE",
+                "S_INFO_SECTORENTRYDT", "S_INFO_FTDATE",
+                "ENTRY_DT", "CHANGE_DT", "S_INFO_LISTDATE", "F_INFO_SETUPDATE"),
         # REPORT_PERIOD 15 / END_DT 3 / F_PRT_ENDDATE (基金持仓报告期)
-        "biz": ("REPORT_PERIOD", "EST_REPORT_DT", "END_DT", "F_PRT_ENDDATE",
-                "TRADE_DT", "TRADE_DATE", "TRADE_DAYS", "S_INFO_SECTORENTRYDT",
-                "ENTRY_DT"),
+        "biz": ("REPORT_PERIOD", "EST_REPORT_DT", "S_PROFITNOTICE_PERIOD",
+                "END_DT", "ENDDATE", "F_PRT_ENDDATE", "STR_DATE",
+                "TRADE_DT", "TRADE_DATE", "TRADE_DAYS",
+                "EX_DATE", "S_DQ_SUSPENDDATE", "S_STRANGE_BGDATE",
+                "S_INFO_SECTORENTRYDT", "S_INFO_FTDATE", "ENTRY_DT"),
         # ★ 刻意**不**把 S_CON_INDATE / S_CON_WINDCODE 往前排: 指数成分这类 OOTV 表
         #   的"代码轴"到底是指数还是成分股, 取决于消费端要什么, 猜错就是静默取错数据。
         #   宁可留在「待人工确认」里。
         # S_INFO_WINDCODE 69 / S_INFO_COMPCODE 14 / F_INFO_WINDCODE 11 / WIND_CODE 9
-        "symbol": ("S_INFO_WINDCODE", "F_INFO_WINDCODE", "WIND_CODE", "S_CON_WINDCODE",
+        "symbol": ("S_INFO_WINDCODE", "F_INFO_WINDCODE", "WIND_CODE",
+                   "F_INFO_FEEDER_WINDCODE", "S_INFO_SCCODE", "S_CON_WINDCODE",
                    "S_INFO_INDEXWINDCODE", "S_INFO_COMPCODE", "S_INFO_CODE"),
         # 落地库的内部列: 90/90 张表都有, 但不是业务字段, 不能被选成角色列
         "internal": ("OBJECT_ID", "OPDATE", "OPMODE", "SEC_ID", "CRNCY_CODE"),
+        # 本来就不是「时序 × 证券」两轴的表 —— 不是推断失败, 是它真没有那两根轴。
+        # form: INDEX 是既有先例 (ricequant/cn_trading_calendar), 校验器对 INDEX
+        # 不要求角色列。挂在「待人工确认」里只会让真正要确认的表淹没在噪音里。
+        # member / 区间型表: 一行一段区间, ann/biz/symbol 那套表达不了 (见
+        # matrix_schema_spec.md 2b)。**逐张写死而不是自动识别** —— 自动识别会把
+        # AShareSEO / AShareRightIssue 这类"缴款起止日"也当成成分区间, 而这两类
+        # 的下游结构完全不同, 猜错就是静默取错数据。
+        # 值 = (主代码, 成分代码, 区间起, 区间止, 权重列, 下游结构, 说明)
+        "member_intervals": {
+            "AIndexMembers": (
+                "s_info_windcode", "s_con_windcode", "s_con_indate", "s_con_outdate",
+                None, ("a_primary_per_matrix",),
+                "宽基指数历史成分: 一个指数一个 matrix, 成分股进列轴 —— 回测域限定的标准用法"),
+            "AIndexMembersWIND": (
+                "f_info_windcode", "s_con_windcode", "s_con_indate", "s_con_outdate",
+                None, ("a_primary_per_matrix",),
+                "万得指数历史成分: 同上"),
+        },
+        # 表自己没有公告日列 —— 拿报告期当可见日会引入未来函数 (2024Q1 的数据实际
+        # 4 月底才披露)。标 PENDING 而不是硬填一个会被误用的 ann_date, 同时把**实测
+        # 过的**接法写进头里, 转 matrix 的人不用再查一遍。
+        # 值 = (能不能接上, 接法说明)
+        "ann_from_join": {
+            "AShareTTMAndMRQ": (True,
+                "本表无公告日列。实测可接: AShareIncome 按 (s_info_windcode, report_period) "
+                "取 min(ann_dt) —— 2022-2025 覆盖率 110/110 = 100%"),
+            "AShareFinancialderivative": (True,
+                "本表无公告日列, 且代码轴是 s_info_compcode (公司ID) 不是 Wind 代码。"
+                "实测可接: AShareIncome 同时带 s_info_compcode 与 ann_dt, 按 "
+                "(s_info_compcode, enddate→report_period) 取 min(ann_dt) —— "
+                "2022-2025 覆盖率 89,886/89,940 = 99.9%"),
+            "AIndexFinancialderivative": (False,
+                "本表无公告日列, 且是**指数级**财务衍生 (2024 年 5,498 个指数代码)。"
+                "个股财报表 AShareIncome 按代码根本接不上 —— 指数的'可见日'理论上是其"
+                "成分股全部披露完毕之日, 要靠成分表+逐日展开自己算。在算出来之前"
+                "**不要用于 PIT 回测**"),
+        },
+        "overrides": {
+            "AShareCalendar": ("INDEX", "交易日历: 只有交易日 + 交易所简称, 没有证券轴"),
+            "AShareCalendarZL": ("INDEX", "交易日历 (ZL 版): 同上"),
+            "HKEXCalendar": ("INDEX", "港交所日历: 同上"),
+            "ASHARETYPECODE": ("INDEX", "纯码表: 类型代码 ↔ 名称, 无日期无证券"),
+            "AShareIndustriesCode": ("INDEX", "纯码表: 行业代码 ↔ 名称, 无日期无证券"),
+            "IndexContrastSector": ("INDEX", "指数 ↔ 板块静态映射, 无时间轴"),
+        },
         "domains": [
             ("AIndex", "A股指数"), ("ASHARE", "A股"), ("AShare", "A股"),
             ("CDR", "CDR"), ("CHINAOPTION", "期权"), ("COPTION", "期权"),
@@ -225,6 +277,13 @@ def pick_role(cols: list[str], hints: tuple[str, ...]) -> str | None:
     return None
 
 
+def _has_dateish(cols) -> bool:
+    """表里有没有任何像日期的列 (排除落地库内部列)。"""
+    inter = set(SRC.get("internal", ()))
+    return any(c.upper() not in inter and any(k in c.upper() for k in _DATEISH)
+               for c in cols)
+
+
 def scan_table(d: pathlib.Path) -> dict:
     """读该表目录: 列名 / 行数 / 年份覆盖。按 num_rows 取最大的文件推断 schema ——
     每个目录都有 {当年+1}.parquet 这种零行空壳, 取错就把列类型推成 null。"""
@@ -271,13 +330,49 @@ def table_readme(table: str, info: dict, dct: dict | None, all_tables: list[str]
     # 同域的邻居做 wiki-link, 避免文档成孤岛
     peers = [t for t in all_tables if t != table and domain_of(t) == dom][:3]
 
+    mi = (SRC.get("member_intervals") or {}).get(table)
+    ovr = (SRC.get("overrides") or {}).get(table)
+    aj = (SRC.get("ann_from_join") or {}).get(table)
     head = ["---", "matrix_schema:"]
-    if ann and biz and sym:
+    if aj:
+        joinable, why = aj
+        head += ["  form: PENDING", f"  symbol_col: {(sym or '').lower()}",
+                 f"  biz_date_col: {(biz or '').lower()}",
+                 "  # ★ ann_date 不在本表内 —— 留空是**有意**的, 不是没推出来。",
+                 f"  # {why}",
+                 f"  # 可接上公告日: {'是' if joinable else '否'}"]
+    elif mi:
+        o1, o2, st, en, val, layouts, why = mi
+        head += ["  form: OOTV", "  storage: interval",
+                 "  state_semantics: interval_state",
+                 f"  # {why}",
+                 "  # ★ 区间是压缩存储; 逐日消费前必须先展开成「发生日的完整成分」,",
+                 "  #   展开层不落数据表 (expand.persist: false)。见 matrix_schema_spec.md 2b",
+                 "  field_roles:",
+                 f"    object1: {o1}", f"    object2: {o2}",
+                 f"    start_date: {st}", f"    end_date: {en}"]
+        if val:
+            head.append(f"    value: {val}")
+        head += ["  expand:", "    to: daily",
+                 "    calendar: wind/AShareCalendar", "    grain: change_days",
+                 "    persist: false",
+                 "  downstream_layouts:"] + [f"    - {x}" for x in layouts]
+    elif ovr:
+        # 本来就没有那两根轴 —— 不是推断失败, 所以不进"待人工确认"
+        form, why = ovr
+        head += [f"  form: {form}", f"  # {why}"]
+    elif ann and biz and sym:
         head += [f"  ann_date_col: {ann.lower()}", f"  biz_date_col: {biz.lower()}",
                  f"  symbol_col: {sym.lower()}",
                  f"  form: {'OTV' if yrs else 'OV'}", "  field_roles:",
                  f"    ann_date: {ann.lower()}", f"    biz_date: {biz.lower()}",
                  f"    symbol: {sym.lower()}"]
+    elif sym and not yrs and not (ann or biz) and not _has_dateish(cols):
+        # 静态档案/映射表: 有证券轴但没有时间轴 —— 这就是 OV 快照的定义,
+        # 校验器对 OV 只要求 symbol_col。不是推断失败, 不该进"待人工确认"。
+        head += [f"  symbol_col: {sym.lower()}", "  form: OV", "  field_roles:",
+                 f"    symbol: {sym.lower()}",
+                 "  # 无时间轴 (整表一片, 且没有任何公告/业务日期列) → OV 快照"]
     else:
         miss = [n for n, v in (("ann_date", ann), ("biz_date", biz), ("symbol", sym)) if not v]
         head += ["  # ★ 待人工确认: 从列名推断不出 " + "/".join(miss),
@@ -405,7 +500,18 @@ def main() -> int:
         d = dct.get(t.upper())
         if not d:
             no_dict.append(t)
-        if not (pick_role(info["cols"], ANN_HINTS) and pick_role(info["cols"], SYMBOL_HINTS)):
+        _a = pick_role(info["cols"], ANN_HINTS)
+        # ★ 与 table_readme 保持同一套判据: biz 取不到时回落到 ann。
+        #   之前这里少了回落, 计数把 20 张已经解出来的表也算成"待确认", 数字虚高。
+        _b = pick_role(info["cols"], BIZ_HINTS) or _a
+        _s = pick_role(info["cols"], SYMBOL_HINTS)
+        _ok = (t in (SRC.get("overrides") or {})            # 本来就没有那两根轴
+               or t in (SRC.get("member_intervals") or {})   # 区间型, 走 storage:interval
+               or t in (SRC.get("ann_from_join") or {})      # 公告日要 JOIN, 已写明接法
+               or (_a and _b and _s)                         # OTV / OV 齐活
+               or (_s and not info["years"] and not (_a or _b)
+                   and not _has_dateish(info["cols"])))      # 纯快照 OV
+        if not _ok:
             unresolved.append(t)
         if not a.dry_run:
             (root / t / "README.md").write_text(
