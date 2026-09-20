@@ -3,8 +3,8 @@
   "domain": "factor",
   "author": "panyue",
   "name": "l2_cancel_rhythm",
-  "factor_code": "L2CRD_M3_TOT_N5",
-  "factor_name": "撤单节奏·3倍数秒·总撤单·5日",
+  "factor_code": "L2C4_ALL_DAY_VS_F5_S1",
+  "factor_name": "撤单·小单远离VWAP占比 (正式因子 A)",
   "path": "factor/panyue/l2_cancel_rhythm",
   "spec_path": "factor/panyue/l2_cancel_rhythm/SPEC.md",
   "pipeline_method": {
@@ -22,5 +22,12 @@
     ]
   },
   "origin": "self_built",
-  "source_report": "无 (基于自有 level2 数据的实证观察)"
+  "source_report": "无 (基于自有 level2 数据的实证观察)",
+  "official_factors": [
+    "L2C4_ALL_DAY_VS_F5_S1",
+    "L2C5_G3_VS_F7_N10"
+  ],
+  "candidate_factors": [
+    "L2C5_K1_VX_F6_N5"
+  ]
 }
