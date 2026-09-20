@@ -1,15 +1,15 @@
-"""撤单研究 · 正式因子 (2026-09-21 收尾精简版)
+"""撤单研究 · 正式因子 (2026-09-21 收尾精简版, 四因子两章)
 
-SPEC: factor/panyue/l2_cancel_rhythm/SPEC.md
+SPEC: factor/panyue/l2_cancel_rhythm/SPEC.md §6.4 · 报告「撤单指纹」第二章 2.3 / 第三章 3.4
 网格全量版本 (1732 个类) 存于 git 提交 891726a3 与本目录 factor_grid_full.py (待删)。
 
-正式因子 (全市场 + 中证1000 两域, 相关 ≤0.6):
-  A  L2C4_ALL_DAY_VS_F5_S1  小单≤4万 · 全天 · 委托价偏离当日 VWAP 2–4% 的撤单笔数 ÷ 全天小单撤单笔数 · 10 日均
-  B  L2C5_G3_VS_F7_N10     小单≤4万 · 存活 5–30 分 · 撤单时刻偏离 VWAP ≥8% 的撤单笔数 ÷ 全天小单撤单笔数 · 10 日均
-  备 L2C5_K1_VX_F6_N5      大单>100万 · 存活 10 秒–1 分 · 下单时刻偏离 VWAP 4–8% 的撤单笔数 ÷ 全天大单撤单笔数 · 5 日均 (只有空头端 alpha, 覆盖率 25%)
-主类: 无 Factor 别名 (三个类并列, 正式因子 A 为 L2c4AllDayVsF5S1)。
-方向: 三个因子 IC 均为负 —— 远离 VWAP 的撤单占比越高, 后续收益越低; 多头端 = 因子值最低的一组。
-经济含义 (2026-09-20 语义澄清): 远离 VWAP 的撤单不是"挂得远", 而是股票本身已偏离当日 VWAP; 该条件剔除了对标 VWAP/TWAP 的算法执行。
+第二章 · 无 VWAP 增强 (同章相关 −0.19):
+  ① L2C3_OTHER_DIFF_OC  (开盘小单其余存活段撤单 − 尾盘同口径) ÷ 全天小单撤单笔数 · 10 日均  (其余存活段 = ≤1 秒或 >10 秒)
+  ② L2C3_PURE_A         纯机构 A: 小单 3 秒整撤单 ÷ 四分之一秒节拍撤单 · 10 日均 (IC 为正)
+第三章 · VWAP 增强 (同章相关 0.47):
+  A  L2C4_ALL_DAY_VS_F5_S1  小单≤4万 · 全天 · 委托价偏离当日 VWAP 2–4% 撤单笔数 ÷ 全天小单撤单笔数 · 10 日均
+  B  L2C5_K1_VX_F6_N5      大单>100万 · 存活 10 秒–1 分 · 下单时刻偏离 VWAP 4–8% ÷ 全天大单撤单笔数 · 5 日均 (alpha 在空头端, 覆盖率 ~25%)
+方向: ①/A/B 的 IC 为负 (该口径占比高 → 后续跑输, 多头端 = 最低分组); ② 的 IC 为正。
 """
 from __future__ import annotations
 
@@ -30,19 +30,79 @@ def _safe_ratio(num: pd.DataFrame, den: pd.DataFrame) -> pd.DataFrame:
     d = den.reindex(columns=num.columns)
     return num.where(d > 0) / d.where(d > 0)
 
+_MX_C3 = "ugreen_cn_eq_stock_l2cancel_1d_{}"
+
 C3_SMOOTH = 10            # SPEC.3 c3_smooth: 与 sess_smooth / cohort_smooth 同档
 
+def _c3(data: dict, col: str) -> pd.DataFrame:
+    return data[_MX_C3.format(col)]
+
 _MX_V4 = "ugreen_cn_eq_stock_l2cancel_1d_{}"
+
 V4_WIN = C3_SMOOTH + 1        # 环比要昨日值, 窗口多取一天
 
 def _v4(data, col):
     return data[_MX_V4.format(col)]
 
 _MX_V5 = "ugreen_cn_eq_stock_l2cancel_1d_vg5_{}"
+
 V5_WIN = 11        # 最长平滑 10 日, 窗口留一天余量
 
 def _v5(data, col):
     return data[_MX_V5.format(col)]
+
+
+class L2c3PureA(BaseFactor):
+    """口径·纯机构 A — 小单 3 秒撤单笔数 ÷ 小单四分之一秒撤单笔数 (全天), 剔除高频后的小单机构特征, 逐日比值后 10 日均值; 全市场截面 z-score。"""
+
+    factor_code = "L2C3_PURE_A"
+    factor_name = "口径·纯机构A·3秒比四分之一秒·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "小单 3 秒撤单笔数 ÷ 小单四分之一秒撤单笔数 (全天), 剔除高频后的小单机构特征, 逐日比值后 10 日均值; 全市场截面 z-score。"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_tiny_s03_cnt", window=C3_SMOOTH),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_tiny_quarter_cnt", window=C3_SMOOTH),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _window_mean(_safe_ratio(_c3(data, "tiny_s03_cnt"), _c3(data, "tiny_quarter_cnt")), C3_SMOOTH)
+
+
+class L2c3OtherDiffOc(BaseFactor):
+    """反证·开盘减尾盘小单其余存活段占全天小单·10日 — (开盘小单 − 开盘小单 1–10 秒) − (尾盘小单 − 尾盘小单 1–10 秒), 再 ÷ 全天小单撤单笔数; 其余存活段 = 1 秒以内或 10 秒以上, 占全天小单撤单的 70–84%。与节拍版 / 非节拍版三者分子相加正好等于全场第一名的分子。"""
+
+    factor_code = "L2C3_OTHER_DIFF_OC"
+    factor_name = "反证·开盘减尾盘小单其余存活段占全天小单·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "(开盘小单其余存活段撤单笔数 − 尾盘小单其余存活段撤单笔数) ÷ 全天小单撤单笔数; 其余存活段 = 1 秒以内或 10 秒以上。"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_open_tiny_cnt", window=C3_SMOOTH),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_close_tiny_cnt", window=C3_SMOOTH),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_open_tiny_rhy_cnt", window=C3_SMOOTH),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_close_tiny_rhy_cnt", window=C3_SMOOTH),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_open_tiny_norhy_cnt", window=C3_SMOOTH),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_close_tiny_norhy_cnt", window=C3_SMOOTH),
+        Dependency("ugreen_cn_eq_stock_l2cancel_1d_tiny_cnt", window=C3_SMOOTH),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        op = _c3(data, "open_tiny_cnt") - _c3(data, "open_tiny_rhy_cnt") - _c3(data, "open_tiny_norhy_cnt")
+        cl = _c3(data, "close_tiny_cnt") - _c3(data, "close_tiny_rhy_cnt") - _c3(data, "close_tiny_norhy_cnt")
+        return _window_mean(_safe_ratio(op - cl, _c3(data, "tiny_cnt")), C3_SMOOTH)
 
 
 class L2c4AllDayVsF5S1(BaseFactor):
@@ -70,32 +130,6 @@ class L2c4AllDayVsF5S1(BaseFactor):
         return _window_mean(_safe_ratio(_v4(data, "vgf_b_day_vs_f5_c") + _v4(data, "vgf_s_day_vs_f5_c"), _v4(data, "vgf_b_day_vs_fall_c") + _v4(data, "vgf_s_day_vs_fall_c")), C3_SMOOTH)
 
 
-class L2c5G3VsF7N10(BaseFactor):
-    """网格5·5–30分·撤单时刻·小单≤4万·偏离>8%·占全天撤单比·10日"""
-
-    factor_code = "L2C5_G3_VS_F7_N10"
-    factor_name = "网格5·5–30分·撤单时刻·小单≤4万·偏离>8%·占全天撤单比·10日"
-    author = "panyue"
-    version = "0.1.0"
-    category = "liquidity"
-    market = "CN_STOCK"
-    frequency = "D"
-    description = "全天 小单≤4万 5–30分·撤单时刻 委托价 偏离>8% 的撤单笔数占全天同体量全距离比, 10 日均值。"
-    origin = "self_built"
-
-    dependencies = (
-        Dependency(_MX_V5.format("b_day_vs_g37_c"), window=V5_WIN),
-        Dependency(_MX_V5.format("s_day_vs_g37_c"), window=V5_WIN),
-        Dependency(_MX_V5.format("b_day_vs_g3all_c"), window=V5_WIN),
-        Dependency(_MX_V5.format("s_day_vs_g3all_c"), window=V5_WIN),
-    )
-    post_processing = (STANDARDIZE_ZSCORE,)
-
-    def calc(self, data: dict) -> pd.Series:
-        return _window_mean(_safe_ratio(_v5(data, "b_day_vs_g37_c") + _v5(data, "s_day_vs_g37_c"),
-                                        _v5(data, "b_day_vs_g3all_c") + _v5(data, "s_day_vs_g3all_c")), 10)
-
-
 class L2c5K1VxF6N5(BaseFactor):
     """网格5·10秒–1分·下单时刻·大单>100万·偏离4–8%·占全天撤单比·5日"""
 
@@ -120,5 +154,3 @@ class L2c5K1VxF6N5(BaseFactor):
     def calc(self, data: dict) -> pd.Series:
         return _window_mean(_safe_ratio(_v5(data, "b_day_vx_k16_c") + _v5(data, "s_day_vx_k16_c"),
                                         _v5(data, "b_day_vx_k1all_c") + _v5(data, "s_day_vx_k1all_c")), 5)
-
-

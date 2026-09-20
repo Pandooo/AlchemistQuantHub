@@ -1,20 +1,16 @@
 """生成清理清单 + 删除脚本 (只生成, 不执行). 保留集: 正式因子依赖的 12 个 matrix + 择时/正式因子所需 rounds + 派生表; 其余列为可删."""
 import json, pathlib, os, re
-keep_codes = [c for c, _ in json.load(open("logs/runs/official_selected.json"))["chosen"]]
-src = pathlib.Path("factor/panyue/l2_cancel_rhythm/exploration/factor.py").read_text()
+from quant_core.factor.factor_class_registry import load_factor_classes
 mx = set()
-for c in keep_codes:
-    i = src.find(f'factor_code = "{c}"'); body = src[src.rfind("\nclass ", 0, i): src.find("\nclass ", i)]
-    for name in re.findall(r'format\("([^"]+)"\)', body):
-        pre = "ugreen_cn_eq_stock_l2cancel_1d_" + ("" if name.startswith("vgf") else "vg5_")
-        mx.add(pre + name)
+for c in load_factor_classes("factor/panyue/l2_cancel_rhythm/exploration/factor.py"):
+    for d in c.dependencies: mx.add(d.field)
 MX = pathlib.Path(".data/matrix"); size = lambda p: (sum(f.stat().st_size for f in p.rglob("*")) if p.is_dir() else p.stat().st_size)
 all_l2 = sorted(p for p in MX.iterdir() if p.name.startswith("ugreen_cn_eq_stock_l2cancel_1d"))
 keep_p = [p for p in all_l2 if p.name.split(".")[0] in mx]; del_p = [p for p in all_l2 if p.name.split(".")[0] not in mx]
 print("matrix 保留:", sorted(set(p.name.split('.')[0] for p in keep_p)), f"{sum(size(p) for p in keep_p)/1e9:.2f} GB")
 print(f"matrix 可删: {len(del_p)} 文件 {sum(size(p) for p in del_p)/1e9:.1f} GB")
 RD = pathlib.Path("factor/panyue/l2_cancel_rhythm/rounds")
-keep_rounds = {"r55", "r56", "r57", "r59", "r61", "r63", "r28", "r29", "r30", "r31", "r32", "r33", "r34", "r35", "r36", "r37", "r38", "r43", "r44", "r45", "r46", "latest"}
+keep_rounds = {"r55", "r56", "r57", "r59", "r61", "r63", "r64", "r28", "r29", "r30", "r31", "r32", "r33", "r34", "r35", "r36", "r37", "r38", "r43", "r44", "r45", "r46", "latest"}
 rounds = sorted([p for p in RD.iterdir() if p.is_dir()], key=lambda p: int(p.name[1:]) if p.name[1:].isdigit() else 999)
 def du(p):
     return int(os.popen(f"du -sk '{p}' | cut -f1").read().strip() or 0) * 1024

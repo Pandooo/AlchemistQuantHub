@@ -2,16 +2,9 @@
 import os, sys, json, re, numpy as np, pandas as pd, pathlib
 os.environ.setdefault("VG_GRID", "c5"); sys.path.insert(0, "logs/runs"); sys.path.insert(0, ".")
 from vg_data import read
-C = pd.read_parquet("logs/runs/vwap_filter_rhythm_counts.parquet")
-def series(df): return df.groupby("surv")["n"].sum().reindex(range(0, 10001), fill_value=0)
-hist = {}
-for hs in (False, True):
-    for size in ("big", "tiny"):
-        base = C[(C.hs300 == hs) & (C["size"] == size)] if hs else C[C["size"] == size]
-        for lab, sub in (("near", base[base.dist == "d0_le0.3"]), ("far", base[base.dist.isin(["d3_4-8", "d4_ge8"])]), ("all", base)):
-            s = series(sub); tot = int(s.sum()); dens = (s / tot * 100).round(4)
-            hist[f"{'hs300' if hs else 'allA'}_{size}_{lab}"] = {"n": tot, "pct": dens.tolist()}
-lift = pd.read_csv("logs/runs/vwap_filter_rhythm_table.csv"); sub = pd.read_csv("logs/runs/vwap_filter_subsec_table.csv")
+C = None  # 直方图改读 vwap_hist30.json (0–30 秒总量归一, 展示 0–10 秒)
+hist = json.load(open("logs/runs/vwap_hist30.json"))
+lift = pd.read_csv("logs/runs/vwap_lift30_table.csv"); sub = lift[lift.距离.isin(["≤0.3%", "≥4%"])].copy()
 sem = pd.read_parquet("logs/runs/vwap_dist_semantics_sample.parquet"); far = sem[sem.d.abs() >= 0.04]; lim = far[far.order_type.isin(["0", "A", "2"])]
 g = lim.gap.abs(); s_ = lim.s.abs()
 semantics = {"n_all": int(len(sem)), "n_far": int(len(far)), "far_share": round(len(far) / len(sem), 4),

@@ -10,6 +10,7 @@ ch1 = old[i1:i2]
 header = old[old.find("<h1>"):i1]
 ch1_data = (R / "fp_ch1_data.js").read_text()
 ch1_js = (R / "fp_ch1_render.js").read_text(); ch1_js = ch1_js[:ch1_js.find("// ── 第二章 / 第三章 占位")]
+ch1_js = ch1_js.replace("倍数 = 该格笔数 ÷ 前后各 5 格的中位数。", "倍数 = 该格笔数 ÷ 0–30 秒内全部 10 ms 格的均值 (全局本底), 只列节拍点 (¼ 秒的整数倍)。")
 D2 = json.load(open(R / "factor_report_data.json")); DOM = json.load(open(R / "domain_report_data.json"))
 D3 = json.load(open(R / "vwap_report_data.json")); D4 = json.load(open(R / "timing_report_data.json"))
 for k, h in D3["hist"].items():  # 计数表是 1 ms 索引 (10 ms 分辨率), 图按 10 ms 格取样 → 1001 点
@@ -65,30 +66,30 @@ CH2 = '''
 <p><b>逻辑上的一处瑕疵与解释</b>: 直觉上大票是机构的战场, 既然能分清哪些订单是机构行为, 为什么没有反映在大票因子上? 两点: ① 小单里虽然有明显的机构痕迹且订单足够多, 但参与者身份众多, 单纯的"订单额 + 撤单行为"拆不出对大票足够的定价权; ② 纯粹的机构行为更多集中在 &gt;100 万的单笔大单上, 而这类订单稀薄 (覆盖率 9–27%), 做不成稳定的因子 —— 但可以做成<b>择时指标</b> (第四章)。</p>
 </div>
 
-<h3><span class="k">2.3</span>正式因子</h3>
+<h3><span class="k">2.3</span>正式因子 (无 VWAP 增强)</h3>
 <div class="prose">
-<p>筛选规则 (用户给定): 在全市场与中证1000 两个域上同时满足 年化超额 &gt;15%、单调性 &gt;0.95、IC &gt;0.10、多头回撤小; 选 2–3 个, 两两截面秩相关不高于 0.6; 选不够时按 <b>IC &gt; 回撤 &gt; 单调性 &gt; 年化</b> 的优先级放松 (先放年化, 再单调性, 再回撤, IC 最后)。
-  两域可评且方向一致的候选 491 个, 没有一个满足全部原条件 (年化超额全市场最高只有 14.8%); 放松年化到 8% 后 4 个通过, 它们两两相关 0.77–0.90, 只能取一个; 第二个在 IC≥0.09 的一档找到; 第三个要把回撤与年化全部放开才出现, 故标为<b>备选</b>。</p>
+<p>本章的正式因子只从<b>不含 VWAP 距离条件</b>的口径里选 (第三章口径因子 161 个: 时段 × 体量 × 节拍 / 存活时长 / 集合竞价 / 前 100 ms 等), 两域 (全市场 + 中证1000) 同口径回测。
+  筛选规则 (用户给定): 年化超额 &gt;15%、单调性 &gt;0.95、IC &gt;0.10、多头回撤小; 每章选 2 个, 两者截面秩相关不高于 0.5; 选不够时按 <b>IC &gt; 回撤 &gt; 单调性 &gt; 年化</b> 的优先级放松。</p>
 </div>
-<div class="tablewrap"><table id="t22"><thead></thead><tbody></tbody></table></div>
-<div class="labels" id="factor-cards"></div>
+<div class="tablewrap"><table id="f2-t"><thead></thead><tbody></tbody></table></div>
+<div class="labels" id="f2-cards"></div>
 <figure>
   <figcaption><span class="fig">图 09</span><span class="t">十组相对基准净值 (扇形)</span><span class="src">月末调仓 · 等权 · T+1 收盘 · 千 1.5 · 组净值 ÷ 基准净值</span></figcaption>
-  <div class="toolbar"><span>因子</span><select id="c23-f"></select>
-    <button class="tg" id="c23-d1" aria-pressed="true">全市场</button><button class="tg" id="c23-d2" aria-pressed="false">中证1000</button></div>
-  <div class="sub" id="c23-sub"></div>
-  <div class="chart tall" id="c23"></div>
+  <div class="toolbar"><span>因子</span><select id="f2-f"></select>
+    <button class="tg" id="f2-d1" aria-pressed="true">全市场</button><button class="tg" id="f2-d2" aria-pressed="false">中证1000</button></div>
+  <div class="sub" id="f2-sub"></div>
+  <div class="chart tall" id="f2-c1"></div>
 </figure>
 <figure>
-  <figcaption><span class="fig">图 10</span><span class="t">多头端 · 基准 · 多空</span><span class="src">多头端 = 因子值最低的一组 (远离 VWAP 撤单占比最低); 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
-  <div class="chart" id="c24"></div>
+  <figcaption><span class="fig">图 10</span><span class="t">多头端 · 基准 · 多空</span><span class="src">多头端 = 单调性为负时因子值最低的一组; 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
+  <div class="chart" id="f2-c2"></div>
 </figure>
 <figure>
   <figcaption><span class="fig">图 11</span><span class="t">累计 IC</span><span class="src">21 日 IC, 按多头方向取号 (向上 = 方向正确)</span></figcaption>
-  <div class="chart" id="c25"></div>
+  <div class="chart" id="f2-c3"></div>
 </figure>
-<div class="tablewrap"><table id="t23"><thead></thead><tbody></tbody></table></div>
-<div class="prose" id="p23"></div>
+<div class="tablewrap"><table id="f2-y"><thead></thead><tbody></tbody></table></div>
+<div class="prose" id="f2-p"></div>
 </section>'''
 
 CH3 = '''
@@ -115,7 +116,7 @@ CH3 = '''
 
 <h3><span class="k">3.2</span>VWAP 过滤掉了谁: 所有对标 VWAP/TWAP 的切片算法</h3>
 <figure>
-  <figcaption><span class="fig">图 13</span><span class="t">撤单时长直方图 · 近 VWAP vs 远 VWAP</span><span class="src">六个交易日 1.07 亿笔 ≤10 秒撤单 · 连续竞价 · 10 ms 分辨率</span></figcaption>
+  <figcaption><span class="fig">图 13</span><span class="t">撤单时长直方图 · 近 VWAP vs 远 VWAP</span><span class="src">六个交易日 · 连续竞价 · 存活 ≤30 秒 · 10 ms 分辨率 · 各自按 0–30 秒总量归一, 展示 0–10 秒</span></figcaption>
   <div class="toolbar">
     <span>池</span><button class="tg" id="c32-p1" aria-pressed="true">全 A</button><button class="tg" id="c32-p2" aria-pressed="false">沪深300 成分</button>
     <span>体量</span><button class="tg" id="c32-s1" aria-pressed="true">大单 ≥100 万</button><button class="tg" id="c32-s2" aria-pressed="false">小单 &lt;4 万</button>
@@ -127,15 +128,13 @@ CH3 = '''
   <div class="chart tall" id="c32"></div>
 </figure>
 <figure>
-  <figcaption><span class="fig">图 14</span><span class="t">3/6/9 秒整撤单的抬升倍数随 VWAP 距离单调下降</span><span class="src">抬升倍数 = 该格笔数 ÷ 前后各 10 格本底; 样本 &lt;1000 的格不画</span></figcaption>
+  <figcaption><span class="fig">图 14</span><span class="t">3/6/9 秒整撤单的抬升倍数随 VWAP 距离单调下降</span><span class="src">抬升倍数 = 该 10 ms 格笔数 ÷ 0–30 秒内全部 10 ms 格的均值 (全局本底); 样本 &lt;1000 的格不画</span></figcaption>
   <div class="toolbar"><span>池</span><button class="tg" id="c33-p1" aria-pressed="true">全 A</button><button class="tg" id="c33-p2" aria-pressed="false">沪深300 成分</button></div>
   <div class="chart" id="c33"></div>
 </figure>
 <div class="tablewrap"><table id="t34"><thead></thead><tbody></tbody></table></div>
 <div class="prose">
-<p><b>按节拍看</b>: 六个池 × 体量组合无一例外, 3/6/9 秒尖峰随距离档单调走弱。大单最说明问题 —— 近 VWAP 的大单里 5 秒整撤单是本底的 15–21 倍 (TWAP 切片的指纹), 远离 VWAP 后只剩 2 倍, 整数秒撤单占比降到三分之一。</p>
-<p><b>按量看, 被滤掉最多的其实是 1 秒内的高频撤单</b> (用户观察): 100 ms–3 s 的算法切片区被掏空 (小单 100–500 ms 占比 ×0.78, 沪深300 大单 500 ms–1 s ×0.42、1–3 s ×0.57), 而 <b>&lt;100 ms 的闪撤暴涨</b> (全A 大单 9%→28%, 沪深300 大单 4%→20%)。沪深300 大单的亚秒节拍掉得比 3/6/9 更狠: 四分之一秒 ×0.10、半秒 ×0.30、1 秒 ×0.28, 3/6/9 ×0.59。</p>
-<p>读法: VWAP 远档滤掉的是<b class="hl">所有对标 VWAP/TWAP 的切片算法</b> —— 机构的 3/6/9、5 秒, 和高频私募的 250/500 ms、1 秒, 后者在大票上被滤得更彻底; 留下来的是不对标基准的东西: &lt;100 ms 的追涨闪撤, 加无节拍的长命单。近涨停 (≥8%) 格里 &lt;100 ms 占 46%、1 秒整抬升 50 倍, 是抢板软件"挂单一秒整撤单重挂"的指纹。</p>
+<div id="p32"></div>
 </div>
 
 <h3><span class="k">3.3</span>过滤之后因子变强了多少</h3>
@@ -151,6 +150,29 @@ CH3 = '''
 <p><b>alpha 来源的逆向推演</b> (用户): 一个可能是这个条件<b>剔除了围绕 VWAP 下单的群体</b>, 并且选出了实际价格大幅偏离 VWAP 的标的 —— 相当于剔除了机构玩家之后, 非机构的大额订单主导了宽基指数的方向。3.2 的节拍证据支持前半句 (被滤掉的是对标 VWAP 的算法执行, 不分机构还是高频私募); 3.1 的拆解支持后半句 (留下的是强势股上贴市的大单追涨闪撤)。
   尚未闭合的一环: 截面上"远档占比高的个股后续跑输"与日内过热 / 反转效应同向, 撤单信息比纯价格版 (个股当日偏离 VWAP ≥4% 的持续度) 多出多少, 需要一次增量对照 —— 这是收尾后第一件要补的事。</p>
 </div>
+
+<h3><span class="k">3.4</span>正式因子 (VWAP 增强)</h3>
+<div class="prose"><p>同一套规则, 从带 VWAP 距离条件的三轮网格 (1264 个) 里选两个, 两者相关不高于 0.5。与第二章的两个并列, 报告最终给出 <b>4 个正式因子</b>。</p></div>
+<div class="tablewrap"><table id="f3-t"><thead></thead><tbody></tbody></table></div>
+<div class="labels" id="f3-cards"></div>
+<figure>
+  <figcaption><span class="fig">图 16</span><span class="t">十组相对基准净值 (扇形)</span><span class="src">月末调仓 · 等权 · T+1 收盘 · 千 1.5 · 组净值 ÷ 基准净值</span></figcaption>
+  <div class="toolbar"><span>因子</span><select id="f3-f"></select>
+    <button class="tg" id="f3-d1" aria-pressed="true">全市场</button><button class="tg" id="f3-d2" aria-pressed="false">中证1000</button></div>
+  <div class="sub" id="f3-sub"></div>
+  <div class="chart tall" id="f3-c1"></div>
+</figure>
+<figure>
+  <figcaption><span class="fig">图 17</span><span class="t">多头端 · 基准 · 多空</span><span class="src">多头端 = 单调性为负时因子值最低的一组; 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
+  <div class="chart" id="f3-c2"></div>
+</figure>
+<figure>
+  <figcaption><span class="fig">图 18</span><span class="t">累计 IC</span><span class="src">21 日 IC, 按多头方向取号 (向上 = 方向正确)</span></figcaption>
+  <div class="chart" id="f3-c3"></div>
+</figure>
+<div class="tablewrap"><table id="f3-y"><thead></thead><tbody></tbody></table></div>
+<div class="prose" id="f3-p"></div>
+
 </section>'''
 
 CH4 = '''
@@ -169,16 +191,16 @@ CH4 = '''
 </div>
 <h3><span class="k">4.2</span>指数与信号</h3>
 <figure>
-  <figcaption><span class="fig">图 16</span><span class="t">沪深300 与信号分位</span><span class="src">上: 指数收盘; 下: 信号相对过去 120 日的分位, 颜色 = 档位</span></figcaption>
+  <figcaption><span class="fig">图 19</span><span class="t">沪深300 与信号分位</span><span class="src">上: 指数收盘; 下: 信号相对过去 120 日的分位, 颜色 = 档位</span></figcaption>
   <div class="chart tall" id="c41"></div>
 </figure>
 <h3><span class="k">4.3</span>分档检验: 逐年单调性与各档净值</h3>
 <figure>
-  <figcaption><span class="fig">图 17</span><span class="t">各档触发后持有 5 根的均值收益 · 逐年</span><span class="src">120 日分位 5 档 · 非重叠; 图例里的 ρ 是该年五档均值收益与档位的 Spearman 相关</span></figcaption>
+  <figcaption><span class="fig">图 20</span><span class="t">各档触发后持有 5 根的均值收益 · 逐年</span><span class="src">120 日分位 5 档 · 非重叠; 图例里的 ρ 是该年五档均值收益与档位的 Spearman 相关</span></figcaption>
   <div class="chart" id="c43"></div>
 </figure>
 <figure>
-  <figcaption><span class="fig">图 18</span><span class="t">各档触发后持有 5 根的累计净值</span><span class="src">仅持仓期复利 (各档一年只持约 50–70 天), 虚线 = 同机制无条件持有</span></figcaption>
+  <figcaption><span class="fig">图 21</span><span class="t">各档触发后持有 5 根的累计净值</span><span class="src">仅持仓期复利 (各档一年只持约 50–70 天), 虚线 = 同机制无条件持有</span></figcaption>
   <div class="chart tall" id="c42"></div>
 </figure>
 <div class="prose" id="p43"></div>
@@ -201,6 +223,27 @@ APPX = '''
 <h3>研究过程报告 (附录, 不再维护)</h3>
 <div class="note" id="appendix-links"></div>
 </section>'''
+
+OVERRIDE_JS = r'''
+// ── 尖峰倍数口径统一改为「全局本底」: 该格笔数 ÷ 0–30 秒内全部 10 ms 格的均值 (用户 2026-09-21 指定; 原口径为邻格中位数, 3 秒峰周围也厚故被低估)
+{
+  const meanOf = a => a.reduce((x,y)=>x+y,0)/a.length;
+  const gl = (a, ms, cell=DATA.binA) => { const m = meanOf(a); const v = a[Math.round(ms/cell)]; return m>0 && v!=null ? v/m : null; };
+  const avg = xs => { const v = xs.filter(x=>x!=null); return v.length? v.reduce((a,b)=>a+b,0)/v.length : null; };
+  const rhythmCells = []; for (let ms=250; ms<=30000; ms+=250) rhythmCells.push(ms);
+  const topPeaks = a => rhythmCells.map(ms=>({ms, n:a[Math.round(ms/DATA.binA)]||0, ratio:+((gl(a,ms)||0).toFixed(2))})).sort((x,y)=>y.ratio-x.ratio).slice(0,12);
+  for (const y of DATA.years) {
+    DATA.peaksA[y] = topPeaks(DATA.A[y]);
+    for (const sz of DATA.sizes) DATA.peaksD[y][sz] = topPeaks(DATA.D[y][sz]);
+    for (let i=0;i<DATA.sizes.length;i++) { const a = DATA.D[y][DATA.sizes[i]], R = DATA.facts.size_year[y][DATA.short[i]];
+      R.lift1=gl(a,1000); R.lift2=gl(a,2000); R.lift3=gl(a,3000); R.lift5=gl(a,5000); R.lift6=gl(a,6000); R.lift9=gl(a,9000);
+      R.lift_half = avg(Array.from({length:30},(_,j)=>gl(a,500+1000*j))); R.lift_quarter = avg(Array.from({length:60},(_,j)=>gl(a,250+500*j))); }
+    for (const b of DATA.bands) for (const s of DATA.sessions) { const h = DATA.hist[y][b][s]; if(!h||!h.length) continue; const P = DATA.peaks[y][b][s]; const cell = 10000/h.length;
+      P.sec = Array.from({length:9},(_,k)=>gl(h,(k+1)*1000,cell)); P["整数秒"]=avg(P.sec); P["3/6/9 秒"]=avg([P.sec[2],P.sec[5],P.sec[8]]);
+      P["半秒"]=avg(Array.from({length:10},(_,j)=>gl(h,500+1000*j,cell))); P["1/4 秒"]=avg(Array.from({length:20},(_,j)=>gl(h,250+500*j,cell))); }
+  }
+}
+'''
 
 NEW_JS = r'''
 // ═════════════════ 第二章 ═════════════════
@@ -227,50 +270,55 @@ $("#lede").innerHTML = `本报告汇总 <b class="hl">${D8(M.start)} ~ ${D8(M.en
     series:[{name:`中证1000 (秩相关 ${NS(DOM.rank_corr["全市场-中证1000"],2)})`,type:"scatter",symbolSize:5,data:DOM.scatter,itemStyle:{color:t.accent,opacity:.5}},
             {name:`沪深300 (秩相关 ${NS(DOM.rank_corr["全市场-沪深300"],2)})`,type:"scatter",symbolSize:5,data:DOM.scatter_hs,itemStyle:{color:t.neg,opacity:.55}}]}));
 }
-{
-  const F = D2.factors, role = c => D2.roles[c] || ""; let fi = 0, dom = "全市场";
-  const DEF = {"L2C4_ALL_DAY_VS_F5_S1":"小单 (≤4 万) 全天撤单里, 委托价偏离当日 VWAP 2–4% 的笔数 ÷ 全天小单撤单笔数, 10 日均值",
-               "L2C5_G3_VS_F7_N10":"小单 (≤4 万) 存活 5–30 分钟的撤单里, 撤单时刻偏离 VWAP ≥8% 的笔数 ÷ 全天小单撤单笔数, 10 日均值",
-               "L2C5_K1_VX_F6_N5":"大单 (>100 万) 存活 10 秒–1 分的撤单里, 下单时刻偏离 VWAP 4–8% 的笔数 ÷ 全天大单撤单笔数, 5 日均值"};
-  $("#t22").innerHTML = `<thead><tr><th>角色</th><th class="tw">定义</th><th>域</th><th class="num">IC</th><th class="num">IC 胜率</th><th class="num">单调性</th><th class="num">多头年化超额</th><th class="num">多空年化</th><th class="num">多头最大回撤</th><th class="num">覆盖率</th><th class="num">相关 (与 A)</th></tr></thead><tbody>`
-    + F.map((f,i)=>["全市场","中证1000","沪深300"].map((d,j)=>{const m=f.metrics[d], s=(f.domains[d]||{}).stats;
-      return `<tr${i<2&&j===0?' class="hl"':""}>${j===0?`<td rowspan="3"><b>${role(f.code)}</b><br><span class="small mono">${f.code}</span></td><td rowspan="3" class="tw">${DEF[f.code]||f.meta.description}<br><span class="small">选出层级: ${f.level}</span></td>`:""}
-        <td>${d}</td><td class="num">${NS(m.ic,3)}</td><td class="num">${s?PC(s.ic_win,0):"—"}</td><td class="num">${NS(m.mono,2)}</td><td class="num ${m.ann_rel>0?"pos":"neg"}">${PC(m.ann_rel)}</td><td class="num">${PC(m.ls)}</td><td class="num neg">${PC(m.mdd_abs)}</td><td class="num">${PC(m.cov,0)}</td><td class="num">${j===0?["1.00","0.59","0.47"][i]:""}</td></tr>`;}).join("")).join("") + `</tbody>`;
-  $("#factor-cards").innerHTML = F.map(f=>{const a=f.domains["全市场"].stats, b=f.domains["中证1000"].stats;
-    return `<div class="label"><div class="who">${role(f.code)} · ${f.code}</div><div class="what">${DEF[f.code]||""}</div>
-      <div class="ev">全市场 IC ${NS(a.ic_mean,3)} 胜率 ${PC(a.ic_win,0)} · 多头超额 ${NS(a.long_ann_rel,1)}% · 多空 ${NS(a.ls_ann,1)}%<br>中证1000 IC ${NS(b.ic_mean,3)} 胜率 ${PC(b.ic_win,0)} · 多头超额 ${NS(b.long_ann_rel,1)}% · 多空 ${NS(b.ls_ann,1)}%</div></div>`;}).join("");
+
+function factorBlock(pfx, F, corrs, intro){
+  const role = c => D2.roles[c] || ""; let fi = 0, dom = "全市场";
+  const DEF = c => (F.find(f=>f.code===c)||{}).meta?.description || "";
+  $("#"+pfx+"-t").innerHTML = `<thead><tr><th>角色</th><th class="tw">定义</th><th>域</th><th class="num">IC</th><th class="num">IC 胜率</th><th class="num">单调性</th><th class="num">多头年化超额</th><th class="num">多空年化</th><th class="num">多头最大回撤</th><th class="num">覆盖率</th><th class="num">两者相关</th></tr></thead><tbody>`
+    + F.map((f,i)=>["全市场","中证1000"].map((d,j)=>{const m=f.metrics[d], s=f.domains[d].stats;
+      return `<tr${j===0?' class="hl"':""}>${j===0?`<td rowspan="2"><b>${role(f.code)}</b><br><span class="small mono">${f.code}</span></td><td rowspan="2" class="tw">${f.meta.factor_name}<br><span class="small">${DEF(f.code)}</span><br><span class="small">选出层级: ${f.level}</span></td>`:""}
+        <td>${d}</td><td class="num">${NS(Math.abs(m.ic),3)}</td><td class="num">${PC(s.ic_win,0)}</td><td class="num">${NS(Math.abs(m.mono),2)}</td><td class="num ${m.ann_rel>0?"pos":"neg"}">${PC(m.ann_rel)}</td><td class="num">${PC(m.ls)}</td><td class="num neg">${PC(m.mdd_abs)}</td><td class="num">${PC(m.cov,0)}</td><td class="num">${j===0?(i===0?"—":NS(corrs,2)):""}</td></tr>`;}).join("")).join("") + `</tbody>`;
+  $("#"+pfx+"-cards").innerHTML = F.map(f=>{const a=f.domains["全市场"].stats, b=f.domains["中证1000"].stats;
+    return `<div class="label"><div class="who">${role(f.code)} · ${f.code}</div><div class="what">${f.meta.factor_name}</div>
+      <div class="ev">全市场 IC ${NS(a.ic_mean,3)} 胜率 ${PC(a.ic_win,0)} · 多头超额 ${NS(a.long_ann_rel,1)}% · 多空 ${NS(a.ls_ann,1)}% · 回撤 ${NS(a.long_mdd_abs,1)}%<br>中证1000 IC ${NS(b.ic_mean,3)} 胜率 ${PC(b.ic_win,0)} · 多头超额 ${NS(b.long_ann_rel,1)}% · 多空 ${NS(b.ls_ann,1)}% · 回撤 ${NS(b.long_mdd_abs,1)}%</div></div>`;}).join("");
   const yfmt = (dates) => (v,i)=> (i===0 || dates[i-1].slice(0,4)!==v.slice(0,4))? v.slice(0,4) : "";
   const draw = () => {
     const f = F[fi], d = f.domains[dom], G = Object.keys(d.groups_rel);
-    $("#c23-sub").innerHTML = `<b>${role(f.code)}</b> · ${dom} · 多头端 = 第 ${d.long_group+1} 组 (因子值最低)。十组相对年化: ${d.group_ann_rel.map(v=>NS(v,1)+"%").join(" / ")}`;
-    reg("c23", t=>({grid:{...grid(),right:26},tooltip:{...tip(t),valueFormatter:v=>NS(v,3)},legend:{data:G,top:0,type:"scroll",textStyle:{color:t.ink2,fontSize:11}},
+    $("#"+pfx+"-sub").innerHTML = `<b>${role(f.code)}</b> · ${dom} · 多头端 = 第 ${d.long_group+1} 组。十组相对年化: ${d.group_ann_rel.map(v=>NS(v,1)+"%").join(" / ")}`;
+    reg(pfx+"-c1", t=>({grid:{...grid(),right:26},tooltip:{...tip(t),valueFormatter:v=>NS(v,3)},legend:{data:G,top:0,type:"scroll",textStyle:{color:t.ink2,fontSize:11}},
       dataZoom:[{type:"inside"},{type:"slider",height:15,bottom:6,borderColor:t.line,textStyle:{color:t.ink3,fontSize:10}}],
       xAxis:{type:"category",data:d.dates,...ax(t),axisLabel:{color:t.ink3,fontSize:10,formatter:yfmt(d.dates)}},
       yAxis:{type:"log",...ax(t),name:"相对基准净值",min:"dataMin",max:"dataMax",axisLabel:{color:t.ink3,fontSize:11,formatter:v=>NS(v,2)}},
       series:G.map((g,i)=>({name:g,type:"line",showSymbol:false,data:d.groups_rel[g],lineStyle:{width:i===d.long_group?2.4:1.2,color:lerp(t.pos,t.neg,i/(G.length-1))},itemStyle:{color:lerp(t.pos,t.neg,i/(G.length-1))}}))}));
-    reg("c24", t=>({grid:{...grid(),right:26},tooltip:{...tip(t),valueFormatter:v=>NS(v,3)},legend:{data:["多头端 (绝对)","基准","多头相对基准","多空"],top:0,textStyle:{color:t.ink2,fontSize:11}},
+    reg(pfx+"-c2", t=>({grid:{...grid(),right:26},tooltip:{...tip(t),valueFormatter:v=>NS(v,3)},legend:{data:["多头端 (绝对)","基准","多头相对基准","多空"],top:0,textStyle:{color:t.ink2,fontSize:11}},
       dataZoom:[{type:"inside"}],xAxis:{type:"category",data:d.dates,...ax(t),axisLabel:{color:t.ink3,fontSize:10,formatter:yfmt(d.dates)}},
       yAxis:{type:"log",...ax(t),name:"净值 (log)",min:"dataMin",max:"dataMax",axisLabel:{color:t.ink3,fontSize:11,formatter:v=>NS(v,2)}},
       series:[{name:"多头端 (绝对)",type:"line",showSymbol:false,data:d.long_abs,lineStyle:{width:2,color:t.accent},itemStyle:{color:t.accent}},
               {name:"基准",type:"line",showSymbol:false,data:d.bench_abs,lineStyle:{width:1.2,color:t.ink3,type:"dashed"},itemStyle:{color:t.ink3}},
               {name:"多头相对基准",type:"line",showSymbol:false,data:d.long_rel,lineStyle:{width:1.6,color:t.pos},itemStyle:{color:t.pos}},
               {name:"多空",type:"line",showSymbol:false,data:d.ls,lineStyle:{width:1.6,color:t.mark},itemStyle:{color:t.mark}}]}));
-    reg("c25", t=>({grid:{...grid(),right:26},tooltip:{...tip(t),valueFormatter:v=>NS(v,2)},xAxis:{type:"category",data:d.dates,...ax(t),axisLabel:{color:t.ink3,fontSize:10,formatter:yfmt(d.dates)}},
+    reg(pfx+"-c3", t=>({grid:{...grid(),right:26},tooltip:{...tip(t),valueFormatter:v=>NS(v,2)},xAxis:{type:"category",data:d.dates,...ax(t),axisLabel:{color:t.ink3,fontSize:10,formatter:yfmt(d.dates)}},
       yAxis:{type:"value",...ax(t),name:"累计 IC"},series:[{type:"line",showSymbol:false,data:d.cum_ic,areaStyle:{opacity:.12,color:t.accent},lineStyle:{width:1.8,color:t.accent},itemStyle:{color:t.accent}}]}));
     const Y = Object.keys(d.yearly);
-    $("#t23").innerHTML = `<thead><tr><th>${role(f.code)} · ${dom} · 年份</th>`+Y.map(y=>`<th class="num">${y}</th>`).join("")+`<th class="num">全期</th></tr></thead><tbody>`
+    $("#"+pfx+"-y").innerHTML = `<thead><tr><th>${role(f.code)} · ${dom} · 年份</th>`+Y.map(y=>`<th class="num">${y}</th>`).join("")+`<th class="num">全期</th></tr></thead><tbody>`
       + [["IC 均值", y=>NS(d.yearly[y].ic,3), NS(d.stats.ic_mean,3)],["IC 胜率", y=>PC(d.yearly[y].ic_win,0), PC(d.stats.ic_win,0)],["多头相对基准收益", y=>PC(d.yearly[y].long_rel), NS(d.stats.long_ann_rel,1)+"% 年化"],["多头绝对收益", y=>PC(d.yearly[y].long_abs), NS(d.stats.long_ann_abs,1)+"% 年化"],["多空收益", y=>PC(d.yearly[y].ls), NS(d.stats.ls_ann,1)+"% 年化"]]
         .map(([n,fn,tot])=>`<tr><td>${n}</td>`+Y.map(y=>`<td class="num">${fn(y)}</td>`).join("")+`<td class="num"><b>${tot}</b></td></tr>`).join("") + `</tbody>`;
   };
-  sel("c23-f", F.map(f=>`${role(f.code)} · ${f.code}`), `${role(F[0].code)} · ${F[0].code}`, v=>{fi=F.findIndex(f=>v.endsWith(f.code));draw();});
-  const setD = d=>{dom=d;$("#c23-d1").setAttribute("aria-pressed",d==="全市场");$("#c23-d2").setAttribute("aria-pressed",d==="中证1000");draw();};
-  $("#c23-d1").onclick=()=>setD("全市场"); $("#c23-d2").onclick=()=>setD("中证1000");
-  draw();
-  const A=F[0].domains, B=F[1].domains;
-  $("#p23").innerHTML = `<p><b>正式因子 A</b> (小单 · 偏离 2–4% · 占全天撤单比 · 10 日) 是三轮网格里两域最稳的一格: 全市场 IC ${NS(A["全市场"].stats.ic_mean,3)} (胜率 ${PC(A["全市场"].stats.ic_win,0)}), 十组相对年化从 ${NS(A["全市场"].group_ann_rel[0],1)}% 单调下到 ${NS(A["全市场"].group_ann_rel[9],1)}%, 多头端超额 ${NS(A["全市场"].stats.long_ann_rel,1)}%、回撤 ${NS(A["全市场"].stats.long_mdd_abs,1)}%; 中证1000 IC ${NS(A["中证1000"].stats.ic_mean,3)}, 超额 ${NS(A["中证1000"].stats.long_ann_rel,1)}%。
-    <b>正式因子 B</b> (小单 · 5–30 分存活 · 偏离 ≥8%) 与 A 的相关 0.59, 用的是长命的、更远的那一批撤单: 全市场 IC ${NS(B["全市场"].stats.ic_mean,3)}, 多空 ${NS(B["全市场"].stats.ls_ann,1)}%。</p>
-    <p><b>备选</b> (大单 · 10 秒–1 分 · 4–8%) IC 与 ICIR 最高 (${NS(F[2].domains["全市场"].stats.ic_mean,3)} / ${NS(F[2].domains["全市场"].stats.icir,2)}), 但 alpha 全在空头端 (多头超额只有 ${NS(F[2].domains["全市场"].stats.long_ann_rel,1)}%, 多空 ${NS(F[2].domains["全市场"].stats.ls_ann,1)}%), 覆盖率 25% —— 大单远档撤单多的个股会跌, 但"没有大单远档撤单"不构成买入理由。它更适合作为第四章择时信号的截面镜像, 不作正式因子。</p>
-    <p>三个因子的方向一致: <b>远离 VWAP 的撤单占比越高, 后续收益越低</b>。第三章会解释这个"远离 VWAP"到底是什么。</p>`;
+  sel(pfx+"-f", F.map(f=>`${role(f.code)} · ${f.code}`), `${role(F[0].code)} · ${F[0].code}`, v=>{fi=F.findIndex(f=>v.endsWith(f.code));draw();});
+  const setD = d=>{dom=d;$("#"+pfx+"-d1").setAttribute("aria-pressed",d==="全市场");$("#"+pfx+"-d2").setAttribute("aria-pressed",d==="中证1000");draw();};
+  $("#"+pfx+"-d1").onclick=()=>setD("全市场"); $("#"+pfx+"-d2").onclick=()=>setD("中证1000");
+  draw(); $("#"+pfx+"-p").innerHTML = intro(F);
+}
+{
+  const F2 = D2.factors.filter(f=>f.chapter==="ch2"), F3 = D2.factors.filter(f=>f.chapter==="ch3");
+  const S = (f,d)=>f.domains[d].stats;
+  factorBlock("f2", F2, D2.corr_ch2, F=>`<p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}%, 多空 ${NS(S(F[0],"全市场").ls_ann,1)}%; 中证1000 IC ${NS(S(F[0],"中证1000").ic_mean,3)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。
+    <b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} (两者相关 ${NS(D2.corr_ch2,2)}): 全市场 IC ${NS(S(F[1],"全市场").ic_mean,3)}, 多头超额 ${NS(S(F[1],"全市场").long_ann_rel,1)}%, 多空 ${NS(S(F[1],"全市场").ls_ann,1)}%。</p>
+    <p><b>为什么不是 IC 更高的那两个</b>: 纯按阶梯 (IC 优先) 在 161 个里选出的是 ${D2.alt_ch2.map(a=>`${a.name} (全市场 IC ${NS(Math.abs(a["全市场|ic"]),3)}, 多头超额 ${PC(a["全市场|ann_rel"])}, 回撤 ${PC(a["全市场|mdd_abs"])})`).join(" 与 ")} —— 都是<b>水平量</b>口径 (委托金额 / 单笔委托额)。2.1 已经裁决过: 水平量与市值、流动性的秩相关在 0.5 上下, 买的是小微盘, 是 beta 不是 alpha。所以第二章的正式因子只在比例 / 差值 / 比值型里选; 两个水平量因子的数字保留在这里作对照。</p>
+    <p>这两个是不借助 VWAP 距离能做到的上限; 第三章 3.4 会给出加上 VWAP 条件后的两个, 并排比较。</p>`);
+  factorBlock("f3", F3, D2.corr_ch3, F=>`<p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 十组相对年化从 ${NS(F[0].domains["全市场"].group_ann_rel[0],1)}% 单调到 ${NS(F[0].domains["全市场"].group_ann_rel[9],1)}%, 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}%、回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%; 中证1000 IC ${NS(S(F[0],"中证1000").ic_mean,3)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。
+    <b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} (两者相关 ${NS(D2.corr_ch3,2)}): 全市场 IC ${NS(S(F[1],"全市场").ic_mean,3)} / ICIR ${NS(S(F[1],"全市场").icir,2)}, 多空 ${NS(S(F[1],"全市场").ls_ann,1)}%, 但多头超额只有 ${NS(S(F[1],"全市场").long_ann_rel,1)}%、覆盖率 ${PC(F[1].metrics["全市场"].cov,0)} —— alpha 在空头端 (大单远档撤单多的个股会跌), 它是第四章择时信号的截面镜像。</p>
+    <p>与第二章并排: VWAP 条件把最强因子的 IC 从 ${NS(Math.abs(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ic),3)} 提到 ${NS(Math.abs(F[0].metrics["全市场"].ic),3)}, 多空从 ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ls)} 提到 ${PC(F[0].metrics["全市场"].ls)}; 方向一致: 远离 VWAP 的撤单占比越高, 后续收益越低。</p>`);
 }
 // ═════════════════ 第三章 ═════════════════
 {
@@ -311,11 +359,23 @@ $("#lede").innerHTML = `本报告汇总 <b class="hl">${D8(M.start)} ~ ${D8(M.en
       .concat([{type:"line",silent:true,showSymbol:false,data:DL.map(()=>1),lineStyle:{color:t.ink3,type:"dashed",width:1},tooltip:{show:false}}])}));
   $("#c33-p1").onclick=()=>{lp="全A";press("c33-p1","c33-p2",true);drawL();}; $("#c33-p2").onclick=()=>{lp="沪深300";press("c33-p1","c33-p2",false);drawL();};
   drawL();
-  const cols=[["占比_lt100ms","<100 ms 占比","p"],["占比_100_500","100–500 ms","p"],["占比_500_1000","0.5–1 s","p"],["占比_1_3s","1–3 s","p"],["占比_3_10s","3–10 s","p"],["抬升_四分秒250_750","¼ 秒抬升","x"],["抬升_半秒500","半秒抬升","x"],["抬升_1秒","1 秒","x"],["抬升_2秒","2 秒","x"],["抬升_369","3/6/9","x"],["抬升_5秒","5 秒","x"]];
+  const cols=[["lt100ms占比","<100 ms 占比","p"],["占比_100_500","100–500 ms","p"],["占比_500_1000","0.5–1 s","p"],["占比_1_3s","1–3 s","p"],["占比_3_10s","3–10 s","p"],["占比_10_30s","10–30 s","p"],["抬升_四分秒","¼ 秒抬升","x"],["抬升_半秒","半秒","x"],["抬升1","1 秒","x"],["抬升2","2 秒","x"],["抬升3","3 秒","x"],["抬升5","5 秒","x"],["抬升6","6 秒","x"],["抬升9","9 秒","x"]];
   $("#t34").innerHTML = `<thead><tr><th>池 · 体量</th><th>距离</th>`+cols.map(c=>`<th class="num">${c[1]}</th>`).join("")+`</tr></thead><tbody>`
-    + [["全A","小单"],["全A","大单"],["沪深300","小单"],["沪深300","大单"]].map(([p,s])=>{const nr=D3.subsec.find(x=>x.池===p&&x.体量===s&&x.距离==="≤0.3%"), fr=D3.subsec.find(x=>x.池===p&&x.体量===s&&x.距离==="≥4%");
+    + [["全A","小单<4万"],["全A","大单≥100万"],["沪深300","小单<4万"],["沪深300","大单≥100万"]].map(([p,s])=>{const nr=D3.subsec.find(x=>x.池===p&&x.体量===s&&x.距离==="≤0.3%"), fr=D3.subsec.find(x=>x.池===p&&x.体量===s&&x.距离==="≥4%"); if(!nr||!fr) return "";
       const row=(r,lab)=>`<tr><td>${p} · ${s}</td><td>${lab}</td>`+cols.map(c=>`<td class="num">${c[2]==="p"?PC(r[c[0]]):NS(r[c[0]],2)}</td>`).join("")+`</tr>`;
       return row(nr,"近 ≤0.3%")+row(fr,"远 ≥4%")+`<tr class="hl"><td></td><td>远 ÷ 近</td>`+cols.map(c=>{const k=fr[c[0]]/nr[c[0]];return `<td class="num ${k<0.7?"pos":k>1.5?"neg":""}">×${NS(k,2)}</td>`;}).join("")+`</tr>`;}).join("") + `</tbody>`;
+
+{
+  const L = D3.lift; const g = (p,z,d)=>L.find(x=>x.池===p&&x.体量===z&&x.距离===d);
+  const r = (p,z,k)=>{const a=g(p,z,"≤0.3%"), b=g(p,z,"≥4%"); return a&&b&&a[k]>0? b[k]/a[k] : null;};
+  const AB=g("全A","大单≥100万","≤0.3%"), AF=g("全A","大单≥100万","≥4%"), HB=g("沪深300","大单≥100万","≤0.3%"), HF=g("沪深300","大单≥100万","≥4%"), SB=g("全A","小单<4万","≤0.3%"), SF=g("全A","小单<4万","≥4%");
+  $("#p32").innerHTML = `
+    <p><b>按节拍看</b> (倍数 = 该格 ÷ 0–30 秒全部格均值): 六个池 × 体量组合无一例外, 3/6/9 秒尖峰随距离档单调走弱 —— 小单 3 秒峰从 ${NS(SB.抬升3,1)} 倍降到 ${NS(SF.抬升3,1)} 倍 (×${NS(r("全A","小单<4万","抬升3"),2)}), 3/6/9 合计 ×${NS(r("全A","小单<4万","抬升369"),2)}。
+      大单最说明问题: 近 VWAP 的大单里 <b>5 秒整撤单是本底的 ${NS(Math.min(AB.抬升5,HB.抬升5),0)}–${NS(Math.max(AB.抬升5,HB.抬升5),0)} 倍</b> (TWAP 切片的指纹), 远离 VWAP 后只剩 ${NS(Math.min(AF.抬升5,HF.抬升5),1)}–${NS(Math.max(AF.抬升5,HF.抬升5),1)} 倍; 整数秒撤单占比从 ${PC(AB.整数秒占比)} / ${PC(HB.整数秒占比)} 降到 ${PC(AF.整数秒占比)} / ${PC(HF.整数秒占比)} (全A / 沪深300)。</p>
+    <p><b>按量看, 被滤掉最多的其实是 1 秒内的高频撤单</b> (用户观察): 100 ms–3 s 的算法切片区被掏空 —— 全A 小单 100–500 ms 占比 ×${NS(r("全A","小单<4万","占比_100_500"),2)}、1–3 s ×${NS(r("全A","小单<4万","占比_1_3s"),2)}; 沪深300 大单 0.5–1 s ×${NS(r("沪深300","大单≥100万","占比_500_1000"),2)}、1–3 s ×${NS(r("沪深300","大单≥100万","占比_1_3s"),2)}; 而 <b>&lt;100 ms 的闪撤反而暴涨</b>: 全A 大单 ${PC(AB.lt100ms占比,0)} → ${PC(AF.lt100ms占比,0)}, 沪深300 大单 ${PC(HB.lt100ms占比,0)} → ${PC(HF.lt100ms占比,0)}。
+      沪深300 大单的亚秒节拍掉得比 3/6/9 更狠: 四分之一秒 ×${NS(r("沪深300","大单≥100万","抬升_四分秒"),2)}、半秒 ×${NS(r("沪深300","大单≥100万","抬升_半秒"),2)}、1 秒 ×${NS(r("沪深300","大单≥100万","抬升1"),2)}, 3/6/9 ×${NS(r("沪深300","大单≥100万","抬升369"),2)}; 5 秒 ×${NS(r("沪深300","大单≥100万","抬升5"),2)}。</p>
+    <p>读法: VWAP 远档滤掉的是<b class="hl">所有对标 VWAP/TWAP 的切片算法</b> —— 机构的 3/6/9、5 秒, 和高频私募的 250/500 ms、1 秒, 后者在大票上被滤得更彻底; 留下来的是不对标基准的东西: &lt;100 ms 的追涨闪撤, 加无节拍的长命单。近涨停 (≥8%) 格里 &lt;100 ms 占比最高、1 秒整与 2 秒整反而冲高 (${NS(g("沪深300","小单<4万","≥8%").抬升1,0)} 倍 / ${NS(g("沪深300","小单<4万","≥8%").抬升2,0)} 倍), 是抢板软件"挂单一秒整撤单重挂"的指纹。</p>`;
+}
   // 因子距离梯度
   const GD=["≤0.1%","0.1–0.3%","0.3–0.5%","0.5–1%","1–2%","2–4%","4–8%","≥8%"]; let gs="ALL", gv="VS";
   const drawG = () => reg("c35", t=>({grid:{...grid(),left:56,bottom:44},tooltip:{...tip(t),valueFormatter:v=>PC(v)},legend:{data:["全市场","中证1000","沪深300"],top:0,textStyle:{color:t.ink2,fontSize:11}},
@@ -403,7 +463,7 @@ html = ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta
         "<script src=\"https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js\"></script>\n" + style + "\n</head><body>\n" + NAV + "\n<div class=\"wrap\">\n"
         + header.replace("从撤单的时间节拍、体量与时段, 辨认 level2 数据里的市场参与者 —— 总报告", "从 TWAP 撤单的节拍指纹, 到小微盘撤单因子, 再到 VWAP 约束与沪深300 择时 —— 最终结论报告")
         + ch1 + CH2 + CH3 + CH4 + APPX + "\n<footer id=\"foot\"></footer>\n</div>\n<script>\n" + ch1_data + "\nconst D2=" + J(D2) + ";\nconst DOM=" + J(DOM) + ";\nconst D3=" + J(D3) + ";\nconst D4=" + J(D4) + ";\nconst GEN=" + J(gen) + ";\n"
-        + ch1_js + "\n" + NEW_JS + "\n</script></body></html>")
+        + OVERRIDE_JS + ch1_js + "\n" + NEW_JS + "\n</script></body></html>")
 assert "</script>" not in J(D2) + J(DOM) + J(D3) + J(D4)
 out = R / "fingerprint_report.html"; out.write_text(html)
 print("写出", out, f"{len(html)/1e6:.2f} MB")
