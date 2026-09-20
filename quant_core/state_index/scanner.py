@@ -184,33 +184,37 @@ def _iter_active_standard_factor_files(standard_root: Path) -> list[Path]:
     registry, so scanning every historical version can let an older vN overwrite
     the active package depending on filesystem traversal order. Prefer the
     latest symlink; if absent, use the highest numeric vN directory.
+
+    Layout since 2026-09-18 is flat: ``{paths.factor.code}/<factor_code>/v{N}/``
+    (the barra category level was removed).
     """
     files: list[Path] = []
-    for category_dir in sorted(p for p in standard_root.iterdir() if p.is_dir()):
-        for factor_dir in sorted(p for p in category_dir.iterdir() if p.is_dir()):
-            active_dir: Path | None = None
-            latest = factor_dir / "latest"
-            if latest.exists() or latest.is_symlink():
+    for factor_dir in sorted(p for p in standard_root.iterdir() if p.is_dir()):
+        if factor_dir.name.startswith("_"):
+            continue
+        active_dir: Path | None = None
+        latest = factor_dir / "latest"
+        if latest.exists() or latest.is_symlink():
+            try:
+                active_dir = latest.resolve()
+            except OSError:
+                active_dir = None
+        if active_dir is None:
+            versions = []
+            for child in factor_dir.iterdir():
+                if not child.is_dir() or not child.name.startswith("v"):
+                    continue
                 try:
-                    active_dir = latest.resolve()
-                except OSError:
-                    active_dir = None
-            if active_dir is None:
-                versions = []
-                for child in factor_dir.iterdir():
-                    if not child.is_dir() or not child.name.startswith("v"):
-                        continue
-                    try:
-                        versions.append((int(child.name[1:]), child))
-                    except ValueError:
-                        continue
-                if versions:
-                    active_dir = sorted(versions)[-1][1]
-            if active_dir is None:
-                continue
-            factor_py = active_dir / "factor.py"
-            if factor_py.exists():
-                files.append(factor_py)
+                    versions.append((int(child.name[1:]), child))
+                except ValueError:
+                    continue
+            if versions:
+                active_dir = sorted(versions)[-1][1]
+        if active_dir is None:
+            continue
+        factor_py = active_dir / "factor.py"
+        if factor_py.exists():
+            files.append(factor_py)
     return files
 
 
@@ -514,17 +518,14 @@ def scan_cache() -> int:
     now = _NOW()
 
     try:
-        for category_dir in cache_root.iterdir():
-            if not category_dir.is_dir() or category_dir.name == "research":
+        for factor_dir in cache_root.iterdir():
+            if not factor_dir.is_dir() or factor_dir.name == "research":
                 continue  # research/ 是探索期临时结果保留字, 不属于 standard 实体
-            for factor_dir in category_dir.iterdir():
-                if not factor_dir.is_dir():
-                    continue
-                try:
-                    _scan_single_cache(session, factor_dir, now)
-                    count += 1
-                except Exception:
-                    logger.exception("scan cache %s failed", factor_dir)
+            try:
+                _scan_single_cache(session, factor_dir, now)
+                count += 1
+            except Exception:
+                logger.exception("scan cache %s failed", factor_dir)
         session.commit()
     except Exception:
         session.rollback()
@@ -538,9 +539,9 @@ def scan_cache() -> int:
 def _scan_single_cache(session: Session, factor_dir: Path, now: str) -> None:
     """扫描单个因子的 cache 目录, 更新 entity 运行时状态 + cache_snapshot."""
     # try to find matching entity by directory structure
-    # result path: {paths.factor.result}/<category>/<name>/
+    # result path: {paths.factor.result}/<factor_code>/
     parts = factor_dir.relative_to(factor_result_root()).parts
-    if len(parts) < 2:
+    if not parts:
         return
 
     factor_name = parts[-1].upper()
@@ -551,7 +552,7 @@ def _scan_single_cache(session: Session, factor_dir: Path, now: str) -> None:
         Entity.entity_code == factor_name,
     ).first()
 
-    # try finding by category + name directory match
+    # fall back to a case-insensitive directory-name match
     if entity is None:
         entities = session.query(Entity).filter_by(entity_type="factor_standard").all()
         for e in entities:

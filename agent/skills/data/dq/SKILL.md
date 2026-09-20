@@ -16,7 +16,7 @@ produces: ["logs/dq_reports/dq/{mode}_{source}_{timestamp}.md"]
 
 路径口径（事实源）：
 - **DQ 报告不落 `.data/`（避免污染数据源 / 被 OSS 同步），统一落项目根 `logs/dq_reports/<type>/<report_name>.md`**（`logs/` 为 gitignore 非持久化目录）。`<type>` 按报告族分组：`dq/`（full/incremental 数据质检）、`provenance/`（派生数据 SPV 溯源）。
-- standard factor code/result：`.data/factor/code/<cat>/<name>/v{N}/` / `.data/factor/result/<cat>/<name>/`
+- standard factor code/result：`.data/factor/code/<factor_code>/v{N}/` / `.data/factor/result/<factor_code>/`
 - standard strategy code/result：`.data/strategy/code/<cat>/<name>/v{N}/` / `.data/strategy/result/<cat>/<name>/`
 - 杂项临时 cache 才使用 `.data/cache/<user>_<module>_<name>/`；本 skill 不指向旧 raw cache 根目录。
 

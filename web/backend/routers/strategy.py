@@ -52,7 +52,7 @@ STANDARD_DIR = strategy_code_root()    # settings paths.strategy.code 派生
 RESEARCH_DIR = PROJECT_ROOT / "strategy"  # 一级目录即 research (author 直隔离)
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources" / "strategy_standard"
 CACHE_DIR = strategy_result_root()     # settings paths.strategy.result 派生
-TAGS_SCHEMA_PATH = PROJECT_ROOT / "config" / "strategy_tags_schema.yaml"
+TAGS_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "strategy_tags_schema.yaml"
 
 FUND_BASIC_PARQUET = data_root() / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"

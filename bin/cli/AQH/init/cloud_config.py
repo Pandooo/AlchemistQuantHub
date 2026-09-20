@@ -1,6 +1,6 @@
 """cloud_config — 云端引导配置获取 + 三重门校验 (sha256 sidecar / schema_version / min_cli_version)。
 
-云盘布局 (示例见 config/examples/cloud/):
+云盘布局 (示例见同级 examples/):
     <cloud_root>/aqh/bootstrap/init_config.yaml (+.sha256)
     <cloud_root>/aqh/config/project_config.yaml (+.sha256)
 

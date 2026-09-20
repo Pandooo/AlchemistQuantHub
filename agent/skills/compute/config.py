@@ -7,11 +7,6 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 AUTO_COMPUTE_CONFIG = ROOT / "config" / "auto_compute.yaml"
-LEGACY_CONFIGS = {
-    "featurize": ROOT / "config" / "featurize.yaml",
-    "autodl": ROOT / "config" / "autodl.yaml",
-}
-LEGACY_FEATURIZE_SSH = ROOT / "config" / "featurize_ssh.yaml"
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -32,37 +27,9 @@ def _dump_yaml(path: Path, data: dict[str, Any]) -> None:
         yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
 
 
-def _legacy_featurize_ssh() -> dict[str, Any]:
-    data = _load_yaml(LEGACY_FEATURIZE_SSH)
-    if not data:
-        return {}
-    return {
-        "ssh": {
-            "host": data.get("host", ""),
-            "port": data.get("port", 22),
-            "user": data.get("user", "root"),
-            "password": data.get("password", ""),
-        }
-    }
-
-
 def load_auto_compute_config() -> dict[str, Any]:
-    """Load unified config and merge legacy per-platform files as read-only fallback."""
-    config = _load_yaml(AUTO_COMPUTE_CONFIG)
-
-    for platform, legacy_path in LEGACY_CONFIGS.items():
-        if config.get(platform):
-            continue
-        legacy = _load_yaml(legacy_path)
-        if legacy:
-            config[platform] = legacy
-
-    if not config.get("featurize"):
-        legacy_ssh = _legacy_featurize_ssh()
-        if legacy_ssh:
-            config["featurize"] = legacy_ssh
-
-    return config
+    """Load the unified auto_compute config (the single source; no per-platform fallbacks)."""
+    return _load_yaml(AUTO_COMPUTE_CONFIG)
 
 
 def get_platform_config(platform: str) -> dict[str, Any]:

@@ -4,7 +4,7 @@
 外加一张按标的的日频委托汇总表 (撤单率的分母)。
 
 ```
-.data/raw/ugreen_level2/<YYYY>/<月>/<YYYYMMDD>.7z        ← 输入 (7z, 2.6–6.3 GB/日)
+.data/raw/level2_xianyu/<YYYY>/<月>/<YYYYMMDD>.7z        ← 输入 (7z, 2.6–6.3 GB/日)
         │  单流流式解压, 不落本地磁盘
         ▼
   逐笔委托.csv + 逐笔成交.csv  (按标的成组)
@@ -14,6 +14,23 @@
 .data/raw/ugreen/cn_eq_stock_l2_unknow_order_daily/<YYYYMMDD>.parquet   ← 日频委托汇总
 .data/raw/ugreen/cn_eq_stock_l2_unknow_cancel_pair/<YYYYMMDD>.qc.json   ← 质检
 ```
+
+## 订单对 (每笔委托一行) — 撤单对的超集
+
+同一套管线加 `--orders` 即产出**订单对**: 每笔委托一行, 带成交量/成交额/成交笔数/
+立即成交量/两个时点的盘口档距/下单时刻参考价。撤单对是它筛 `cancel_quantity > 0`
+的子集 —— 单日全市场 5,276 万行**双向 EXCEPT 为 0**, 逐行一致。
+
+设计、地基实测与验证门见 [`ORDER_PAIR_DESIGN.md`](ORDER_PAIR_DESIGN.md)。
+两个交易所的**恒等式不同**, 消费前必读该文档:
+
+```
+深市  order_quantity = filled_quantity + cancel_quantity
+沪市  order_quantity = (filled_quantity - immediate_filled_quantity) + cancel_quantity
+```
+
+沪市 `order_quantity` 是**进簿量**不是原单量 (主动单先吃单、剩余才进簿),
+且 2021-07-23 之前沪市没有逐笔委托数据。
 
 ## 命令
 
@@ -26,6 +43,9 @@ set -o pipefail   # ★ 必须: range 失败时靠非零退出码告警, 而 | t
 .venv/bin/python3 -m $M range 20220104 20221230        # 区间批量 (跳过已有)
 .venv/bin/python3 -m $M verify 20220104 --n 40          # 盘口质量校验
 .venv/bin/python3 -m $M status                         # 水位
+
+.venv/bin/python3 -m $M build 20250605 --orders        # 订单对 (单日, 落 order_pair)
+.venv/bin/python3 -m $M range 20210723 20260930 --orders
 ```
 
 `--workers` 控制解析进程数 (默认 4); `--universe` 控制标的范围

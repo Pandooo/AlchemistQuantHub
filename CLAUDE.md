@@ -36,7 +36,7 @@
 | # | 模块 | 路径 | 你的工作落点 |
 |---|------|------|------------|
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
-| ② | 因子 | `factor/<author>/<name>/` (一级即 research) → standard 入池 `.data/factor/code/<cat>/<name>/v{N}/`; 个人算子 `ops/<author>/` (P8) | 因子 SPEC + 探索 (factor.py 双形态: class `BaseFactor` / function `@factor_def` 装饰器, 等价单执行路径) + IC 测试 / 标准化打包 |
+| ② | 因子 | `factor/<author>/<name>/` (一级即 research) → standard 入池 `.data/factor/code/<factor_code>/v{N}/`; 个人算子 `ops/<author>/` (P8) | 因子 SPEC + 探索 (factor.py 双形态: class `BaseFactor` / function `@factor_def` 装饰器, 等价单执行路径) + IC 测试 / 标准化打包 |
 | ③ | 策略 **(beta)** | `strategy/<author>/<cat>/<name>/` (一级即 research) → standard 入池 `.data/strategy/code/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/plugins/{common,public,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 三层 / skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
@@ -53,7 +53,7 @@
 |----|------|------|---------|-------|
 | raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
 | matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制, 由类属性生成) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.matrix.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **构建 = class-base**: `matrix/<source>/<dataset>.py` 写 `BaseMatrix` 类 (事实源, 见 `matrix/README.md` harness) → `-m quant_core.matrix build <name>` (class-first 分派) 落 matrix + .md; **`MatrixUpdater`** (增量/全量更新); `matrix_contract` 表由 class 自动投影 (回放能力载体, plan/registry-export 时刷新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
-| factor/strategy 两域 | `paths.factor|strategy.code` → `.data/<mod>/code/<cat>/<name>/v{N}/` (standard 包, 代码事实源); `paths.factor|strategy.result` → `.data/<mod>/result/<cat>/<name>/` (raw score / nav 等原始结果, meta 锚定 code 版本) + `result/research/<author>/<name>/` (探索期临时) | code 包版本化, result 子目录式 | code 由 standardize 写入; result 自由读 / 由 factor_standard pipeline 或 CacheWriter 写 | **`quant_core.runtime.paths`** 唯一路径解析入口 + **`FactorRunner`**/**`RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写路径管理 |
+| factor/strategy 两域 | `paths.factor.code` → `.data/factor/code/<factor_code>/v{N}/` (**factor 自 2026-09-18 起扁平**, 无 barra 分类层); `paths.strategy.code` → `.data/strategy/code/<cat>/<name>/v{N}/` (strategy 仍分类); result 域同构 (`.data/factor/result/<factor_code>/` · `.data/strategy/result/<cat>/<name>/`, raw score / nav 等原始结果, meta 锚定 code 版本) + `result/research/<author>/<name>/` (探索期临时) | code 包版本化, result 子目录式 | code 由 standardize 写入; result 自由读 / 由 factor_standard pipeline 或 CacheWriter 写 | **`quant_core.runtime.paths`** 唯一路径解析入口 + **`FactorRunner`**/**`RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写路径管理 |
 | cache (杂项) | `paths.cache` → `.data/cache/<user>_<module>_<name>/` (factor/strategy 之外的临时) | 子目录式, 多指标 | 自由读写 | CacheWriter; 不承载 factor/strategy 域产物 |
 
 > **★ 反模式 (脱离 skill/plugin 自造轮子, 一律禁止)**:
@@ -293,6 +293,43 @@ research 项目必须显式声明流水线方法:
 4. **确认后先改 SPEC** — 先更新 SPEC (含版本记录), 再动代码
 
 禁止: 以"实现细节"绕过检查 / 自行解释歧义 / 先改代码后补 SPEC。
+
+### ★ 变更既有产物前必须先算账 + 增量优先 (硬约束, 用户 2026-09-18 裁定)
+
+**时间永远是最值钱的要素。** 任何会改动、覆盖、重算、删除**已经产出的产物**的计划 —— raw 数据集、matrix、
+score、回测轮次、缓存 —— 动手前必须先把账算清楚并写给用户看, 四个角度缺一不可:
+
+| 角度 | 要回答的问题 |
+|---|---|
+| **存储空间** | 峰值占用多少? 剩余空间够不够? 是否需要边建边删? |
+| **计算资源** | 要跑多久? 与当前在跑的作业抢不抢 CPU / 内存 / I/O? |
+| **已有产物的历史产出时长** | 这份产物当初花了多久建出来? 推倒重来等于烧掉多少机时? |
+| **破坏性** | 是否会让既有产物进入不可用/半新半旧状态? 失败了能不能回退? 下游会不会读到坏数据? |
+
+#### 增量优先级 (从上到下依次尝试, 不到万不得已不降级)
+
+| 优先级 | 做法 | 适用 | 要求 |
+|---|---|---|---|
+| **1. 行 append** | 在原产物追加新分区 (新日期 / 新标的) | 时间或标的范围扩展 | 历史分区**一个字节都不动**; 永不为了扩范围重建历史 |
+| **2. 列 append** | 在原产物**原地扩列**: 逐分区 读现有 + 只算新增列 + 横向拼 + `.tmp` 原子替换 | 同一键值 (如 date × symbol) 上增加字段 / 指标 | 必须**幂等可续跑** (已含新列的分区跳过); 旧列原样保留, 下游照常可读; 中途停机只是部分分区有新列, 不是数据损坏 |
+| **3. 另起新产物** | 建新数据集 | **仅当键值或粒度不同** (主键不同 / 频率不同 / 实体不同) | 同键值另起新表 = 制造重复键值数据, **禁止**; 本地维护太多同键表会让血缘、同步、质检成本翻倍 |
+| **4. 推倒重建** | `--force` 全量重算 | **仅当既有产物本身是错的** | **必须先问用户**, 不得自行决定 |
+
+**判据**: 新数据的主键与既有某张表相同 (例如都是 `date × symbol` 日频面板) → 走第 2 档原地扩列,
+不要建第二张表。只有主键/粒度真的不同 (例如分钟粒度 vs 日频, 或实体从股票换成基金) 才走第 3 档。
+
+**必须停下来问用户的情形** (不得自行决定):
+- 任何 `--force` / 覆盖式重算, 且目标产物的建成耗时超过 10 分钟
+- 同键值下要新建一张表 (先说明为什么不能原地扩列)
+- 峰值占用超过剩余磁盘 70% 的重建
+- 与正在跑的长作业抢同一资源, 可能拖慢或拖垮它
+
+**历史教训 (2026-09-18)**: 给撤单网格表加「撤单金额」指标时, agent 直接 `--force` 全量重建 1511 天,
+抹掉刚建好一小时的产物, 中途表处于 602 列 / 402 列混合状态 (停不得、只能跑完)。
+正确做法是**原地扩列**: 逐日读现有 402 列 + 从上游只算新增的 200 列 + 横向拼 + 原子替换 ——
+幂等、可续跑、失败不污染、下游不受影响。
+而"另起一张小表"同样是错的 —— 那是在同一个 `date × symbol` 键上多养一张表。
+**有更省的做法却选了推倒重来, 等同于烧用户的时间。**
 
 ### 数据问题不得绕道改策略参数 (硬约束, 与 SPEC 强制对齐同级)
 

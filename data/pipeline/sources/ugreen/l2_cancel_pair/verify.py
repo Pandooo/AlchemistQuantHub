@@ -28,6 +28,7 @@ import numpy as np
 import py7zr
 
 from . import book as B
+from .daily import archive_layout, entry_parts
 from . import events as E
 from .events import _as_int, _read_csv, hhmmssmmm_to_ms
 from .universe import exchange_of, make_filter, normalize_symbol
@@ -48,13 +49,16 @@ def sample_symbols(archive: Path, n: int, universe: str) -> list[str]:
     """按逐笔委托文件大小分层抽 n 个标的 (覆盖活跃到清淡)。"""
     keep = make_filter(universe)
     sizes: dict[str, int] = {}
+    prefix = ""
     with py7zr.SevenZipFile(archive, "r") as z:
         for e in z.list():
             if e.is_directory:
                 continue
-            parts = e.filename.split("/")
-            if len(parts) == 3 and parts[2] == E_ORDER and keep(parts[1]):
-                sizes[parts[1]] = e.uncompressed or 0
+            got = entry_parts(e.filename)
+            if got and got[1] == E_ORDER and keep(got[0]):
+                sizes[got[0]] = e.uncompressed or 0
+                if not prefix and e.filename.count("/") == 2:
+                    prefix = e.filename.split("/")[0] + "/"
     if not sizes:
         return []
     ranked = [s for s, _ in sorted(sizes.items(), key=lambda kv: -kv[1])]
@@ -68,7 +72,8 @@ E_TRADE = "逐笔成交.csv"
 
 def verify_symbols(archive: Path, date: str, symbols: list[str]) -> list[dict]:
     """抽取样本标的的三个文件, 重建盘口并与快照逐帧比对。"""
-    targets = [f"{date}/{s}/{f}" for s in symbols for f in (E_ORDER, E_TRADE, QUOTE_FILE)]
+    prefix = archive_layout(archive)[1]
+    targets = [f"{prefix}{s}/{f}" for s in symbols for f in (E_ORDER, E_TRADE, QUOTE_FILE)]
     rows: list[dict] = []
     with tempfile.TemporaryDirectory() as td:
         out = Path(td)

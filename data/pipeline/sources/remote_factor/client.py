@@ -1,6 +1,6 @@
 """远程三方因子池客户端 — 统一连接管理 + 因子数据拉取。
 
-支持 GF / ZXJT / HY / DF / FZ 五家券商, 通过 config.yaml 驱动。
+支持 GF / ZXJT / HY / DF / FZ 五家券商, 由 config/settings.yaml#data_sources.remote_factor 驱动。
 GF/ZXJT/HY/DF 走 MySQL (pymysql), FZ 走 factor_reader SDK。
 """
 
@@ -15,11 +15,32 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
-_CONFIG_PATH = Path(__file__).parent / "config.yaml"
+_SETTINGS_DIR = Path(__file__).resolve().parents[4] / "config"
 
 
 def _load_config() -> dict[str, Any]:
-    return yaml.safe_load(_CONFIG_PATH.read_text(encoding="utf-8"))
+    """券商连接配置唯一事实源: config/settings.yaml#data_sources.remote_factor。
+
+    与 quant_core.runtime.paths 同一口径: settings.example.yaml 先读 (脱敏模板),
+    settings.yaml 后读并按 broker 整体覆盖。本源不再自带 config.yaml。
+    """
+    cfg: dict[str, Any] = {}
+    for fname in ("settings.example.yaml", "settings.yaml"):
+        path = _SETTINGS_DIR / fname
+        if not path.exists():
+            continue
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        section = (data.get("data_sources") or {}).get("remote_factor") or {}
+        for key, value in section.items():
+            if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+                cfg[key] = {**cfg[key], **value}
+            else:
+                cfg[key] = value
+    if not cfg.get("brokers"):
+        raise RuntimeError(
+            "缺少券商因子库配置 — 在 config/settings.yaml 的 data_sources.remote_factor.brokers 下填写"
+        )
+    return cfg
 
 
 def _normalize_stock_code(code: str, fmt: str) -> str | None:
@@ -288,6 +309,23 @@ class RemoteFactorClient:
 
     # ── Internal helpers ────────────────────────────────────────────
 
+    def _probe_gf_table(self, factor_code: str) -> str | None:
+        """元表外的广发因子表探测 — 返回实际表名, 探不到返回 None。"""
+        conn = self.connect()
+        candidates = [factor_code, f"gf_factor_{factor_code}"]
+        sql = (
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = %s AND table_name IN (%s)"
+            % ("%s", ", ".join(["%s"] * len(candidates)))
+        )
+        with conn.cursor() as cur:
+            cur.execute(sql, [self.cfg["db"], *candidates])
+            hits = [r[0] for r in cur.fetchall()]
+        for c in candidates:
+            if c in hits:
+                return c
+        return None
+
     def _resolve_factor(self, factor_code: str) -> tuple[str, str | None, dict]:
         """解析因子代码 → (table_name, db_name, data_schema)。"""
         schema = self.cfg["data_schema"]
@@ -296,7 +334,16 @@ class RemoteFactorClient:
             factors = self.list_factors()
             match = factors[factors["factor_code"].str.upper() == factor_code.upper()]
             if match.empty:
-                raise ValueError(f"GF 因子 {factor_code} 不存在")
+                # 元表 gf_factor_info 不全 (实测 130 张因子表里 6 张缺说明, 含 4 张撤单表),
+                # 元表 miss 时按 gf_factor_<code> 探测实表, 探到即可拉值 (只是没有 instruction)。
+                table = self._probe_gf_table(factor_code)
+                if table is None:
+                    raise ValueError(f"GF 因子 {factor_code} 不存在 (元表与实表均未命中)")
+                logger.warning(
+                    "GF 因子 %s 不在元表 gf_factor_info 中, 按实表 %s 拉取 —— 无公式/方向说明",
+                    factor_code, table,
+                )
+                return table, self.cfg["db"], schema
             row = match.iloc[0]
             return row["table_name"], row["db_name"], schema
 

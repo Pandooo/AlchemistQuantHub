@@ -99,23 +99,33 @@ echo "  数据池 : $(df -h /volume2 2>/dev/null | tail -1)"
 
 
 def _minimal_settings() -> str:
-    """只抽米筐段 —— 不把 gild/fmp/gogoal/wrds 的凭据带到 NAS 上。"""
+    """★ 合并式写入 —— 只增改 ricequant 段, 保留 NAS 上已有的其他源。
+
+    工作区 aqh_worker 由多个源共用 (2026-09-18 起天软也在此), 整体覆盖会抹掉别人的凭据,
+    表现为对方的每日拉取静默失败。所以读现有内容再合并, 不整体重写。
+    仍然只带委托 NAS 拉取的源, gild/fmp/gogoal/wrds 等不外放。
+    """
     import yaml
 
     full = yaml.safe_load((PROJECT_ROOT / "config" / "settings.yaml").read_text(encoding="utf-8"))
     rq = (full.get("data_sources") or {}).get("ricequant")
     if not rq:
         raise RuntimeError("settings.yaml 里没有 data_sources.ricequant")
-    slim = {
-        "project": {"name": "AlchemistQuantHub-NASWorker", "user": full.get("project", {}).get("user", "panyue")},
-        "paths": {"data_root": ".data"},
-        "data_sources": {"ricequant": rq},
-    }
+
+    remote = WORK_LOCAL / "config" / "settings.yaml"
+    cur = {}
+    if remote.exists():
+        cur = yaml.safe_load(remote.read_text(encoding="utf-8")) or {}
+    cur.setdefault("project", {"name": "AlchemistQuantHub-NASWorker",
+                               "user": full.get("project", {}).get("user", "panyue")})
+    cur.setdefault("paths", {"data_root": ".data"})
+    cur.setdefault("data_sources", {})["ricequant"] = rq      # 只动自己这一段
     header = (
-        "# NAS worker 精简配置 — 由 deploy_to_nas.py 生成, 勿手改\n"
-        "# ★ 只含米筐段: 其他数据源的凭据不外放到 NAS\n"
+        "# NAS worker 精简配置 — 由各 source 的 deploy_to_nas.py **合并式**写入, 勿手改\n"
+        "# ★ 只含委托 NAS 拉取的数据源凭据, 其他源不外放\n"
+        "# ★ 合并式 = 每个 deploy 脚本只增改自己那一段, 不覆盖别人的段\n"
     )
-    return header + yaml.safe_dump(slim, allow_unicode=True, sort_keys=False)
+    return header + yaml.safe_dump(cur, allow_unicode=True, sort_keys=False)
 
 
 def cmd_deploy(args: argparse.Namespace) -> int:

@@ -37,10 +37,10 @@
 /volume2/market/aqh_worker/                        ← PROJECT_ROOT (parents[5] 推断得到)
 ├── agent/skills/data/ricequant/scripts/{rq_fetcher,rq_quota,update_all}.py
 ├── data/pipeline/base/config.py                   ← ★ 必带, 见 §5 坑②
-├── config/settings.yaml                           ← 只含米筐段, 不含其他源凭据
+├── config/settings.yaml                           ← ★ 合并式, 现含 ricequant + tinysoft 两段
 ├── .data/raw/ricequant → /volume2/market/ricequant  ← symlink, 输出直落数据池
 ├── logs/ricequant/{.quota,.progress,update_YYYYMM.log}
-├── ops/daily_update.sh                            ← cron/timer 的调用入口
+├── ops/ricequant_update.sh                        ← timer 入口 (★ 按源命名, 2026-09-18 从 daily_update.sh 改名)
 └── .venv/                                         ← Python 3.11.2
 ```
 
@@ -125,7 +125,7 @@ unit 落 `/home/panyue10/.config/systemd/user/`:
 
 | 文件 | 作用 |
 |---|---|
-| `aqh-ricequant-update.service` | oneshot, 调 `/volume2/market/aqh_worker/ops/daily_update.sh`; 带 `ConditionPathIsDirectory=/volume2/market/ricequant` 防数据池未挂载时空跑 |
+| `aqh-ricequant-update.service` | oneshot, 调 `/volume2/market/aqh_worker/ops/ricequant_update.sh`; 带 `ConditionPathIsDirectory=/volume2/market/ricequant` 防数据池未挂载时空跑 |
 | `aqh-ricequant-update.timer` | `OnCalendar=Mon-Fri 22:30`, `Persistent=true` (关机错过开机补跑), `RandomizedDelaySec=300` |
 
 ```bash
@@ -151,6 +151,16 @@ sudo loginctl enable-linger panyue10          # 在 NAS 上执行, 需要密码
 
 **决策: 本机停止拉米筐, 全部委托 NAS**, 本机只做 `ugreen pull` 取回。
 落实: 检查本机 crontab 与 `bin/factor_daily_maintenance.sh` 是否含米筐拉取步骤。
+
+## 8b. ★ 工作区自 2026-09-18 起由多源共用
+
+天软也部署在同一个 `aqh_worker` 下 (池内只允许一个工作区, 见 NAS 的
+`/volume2/market/README.md` §4)。两条配套约束:
+
+- `_minimal_settings()` 已改为**合并式** —— 读现有 settings.yaml, 只增改 `ricequant` 段,
+  不整体覆盖 (否则会抹掉天软凭据)
+- 入口脚本改名 `ops/ricequant_update.sh` (原 `daily_update.sh`), unit 的 ExecStart 同步更新;
+  通用名在多源共存时会被覆盖
 
 ## 9. 日常运维
 

@@ -497,14 +497,8 @@ def _scan_research_factors() -> list[dict]:
                 round_count = len(round_dirs)
                 latest_round = max((int(rd.name[1:]) for rd in round_dirs), default=0)
 
-            # has_standard: 扫 code 域看是否有同名因子目录 (任何 category 下)
-            has_standard = False
-            standard_dir = STANDARD_DIR
-            if standard_dir.exists():
-                for cat_dir in standard_dir.iterdir():
-                    if cat_dir.is_dir() and (cat_dir / name).is_dir():
-                        has_standard = True
-                        break
+            # has_standard: code 域扁平 (2026-09-18 起无 barra 分类层), 直接看同名目录
+            has_standard = (STANDARD_DIR / name).is_dir()
 
             # align_kind: 对齐报告基于 rounds (r{N}) 还是 spec-only
             align_kind = ""
@@ -965,20 +959,12 @@ def _drawdown_frame_from_nav(df, columns: list[str | int]):
 def _standard_cache_dir_for(factor_code: str) -> tuple[Path, dict]:
     meta = _standard_entity_for(factor_code)
     name = str(meta.get("name") or factor_code.lower())
-    category = str(meta.get("category") or meta.get("style") or "other")
-    cache_dir = CACHE_ROOT / category / name
+    cache_dir = CACHE_ROOT / name   # result 域自 2026-09-18 起扁平 (无 barra 分类层)
     if not ((cache_dir / "score.parquet").exists() or any(cache_dir.glob("*/score.parquet"))):
-        candidates = [
-            p for p in CACHE_ROOT.glob(f"*/{name}")
-            if (p / "score.parquet").exists() or any(p.glob("*/score.parquet"))
-        ]
-        if candidates:
-            cache_dir = candidates[0]
-        else:
-            raise HTTPException(
-                status_code=404,
-                detail=f"{factor_code} 缺少标准缓存 score.parquet: {_rel_display(cache_dir)}",
-            )
+        raise HTTPException(
+            status_code=404,
+            detail=f"{factor_code} 缺少标准缓存 score.parquet: {_rel_display(cache_dir)}",
+        )
     return cache_dir, meta
 
 
@@ -1039,10 +1025,10 @@ def _analysis_cells_for_cache(cache_dir: Path) -> list[dict]:
     return cells
 
 
-def _grid_cells_for_factor(category: str, name: str) -> list[dict]:
+def _grid_cells_for_factor(name: str) -> list[dict]:
     """扫描 analysis 域参数网格 cell (扁平命名, 见 quant_core.factor.analysis_store)."""
     cells: list[dict] = []
-    grid_dir = factor_analysis_dir(category, name)
+    grid_dir = factor_analysis_dir(name)
     if not grid_dir.exists():
         return cells
     for cell_dir in sorted(p for p in grid_dir.iterdir() if p.is_dir() and is_cell_name(p.name)):
@@ -1077,7 +1063,7 @@ def _all_cells_for_factor(meta: dict, cache_dir: Path | None) -> list[dict]:
     """合并 analysis 域 grid cells (优先) 与 result 域旧布局 cells."""
     category = str(meta.get("category") or meta.get("style") or "other").lower()
     name = str(meta.get("name") or str(meta.get("factor_code", "")).lower())
-    cells = _grid_cells_for_factor(category, name)
+    cells = _grid_cells_for_factor(name)
     if cache_dir is not None:
         cells.extend(_analysis_cells_for_cache(cache_dir))
     return cells
@@ -1239,9 +1225,8 @@ def _build_cell_on_demand(
     from quant_core.factor.analysis_build import build_factor_cell, should_skip_cell
     from quant_core.factor.backtest import _load_frame, _normalize_frame
 
-    category = str(meta.get("category") or meta.get("style") or "other").lower()
     name = str(meta.get("name") or factor_code.lower())
-    cell_dir = factor_analysis_dir(category, name) / cell.name
+    cell_dir = factor_analysis_dir(name) / cell.name
     score_path = cache_dir / "score.parquet"
     if not score_path.exists():
         raise FileNotFoundError(f"score 缺失: {score_path}")

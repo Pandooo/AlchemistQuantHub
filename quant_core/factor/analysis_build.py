@@ -80,6 +80,18 @@ UNIVERSE_SPECS: dict[str, dict] = {
         "benchmark_field": "ricequant_cn_eq_index_quote_1d_close",
         "benchmark_col": "000852.XSHG",
     },
+    "csi2000": {
+        # 中证2000 (932000) 2023-08-11 发布。本地两个成分源 (gild / 米筐) 都**只从发布日起**有
+        # 成分, 发布前全空 —— 不是回放错位, 是源头没回溯。用该域回测时 backtest.start
+        # 必须 >= 2023-08-11, 否则前段池为空。成分用 gild 现成矩阵 (米筐只有 raw 未建矩阵)。
+        "member_matrices": (
+            "gild_cn_eq_stock_universe_1d_csi2000_member",
+        ),
+        "benchmark": "932000.CSI",
+        "benchmark_field": "ricequant_cn_eq_index_quote_1d_close",
+        "benchmark_col": "932000.INDX",
+        "min_start": "2023-08-11",
+    },
 }
 
 

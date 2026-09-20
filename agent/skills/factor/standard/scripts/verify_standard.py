@@ -48,9 +48,9 @@ def factor_cache_root() -> Path:
 
 
 def cache_dir_for_registry_entry(entry: dict) -> Path:
-    category = entry.get("style") or entry.get("category") or "other"
+    """result 域自 2026-09-18 起扁平: {paths.factor.result}/<factor_code>/"""
     name = str(entry.get("factor_code") or entry.get("name") or "").lower()
-    return factor_cache_root() / category / name
+    return factor_cache_root() / name
 
 
 def _extract_factor_code(std_dir: Path) -> str:
@@ -187,9 +187,8 @@ def check_model_artifacts(std_dir: Path) -> tuple[bool, str]:
     if rel_root_path.is_absolute() or registry_path.is_absolute():
         return False, "model_artifacts 路径必须为 package/cache 内相对路径, 禁止绝对路径"
     if storage == "cache":
-        style = std_dir.parent.parent.name
-        name = std_dir.parent.name
-        artifact_base = factor_cache_root() / style / name
+        name = std_dir.parent.name          # <factor_code>/v{N} → <factor_code>
+        artifact_base = factor_cache_root() / name
     else:
         artifact_base = std_dir
     root = artifact_base / rel_root_path
@@ -515,8 +514,7 @@ def check_cache_path_consistency(std_dir: Path) -> tuple[bool, str]:
     fc = _extract_factor_code(std_dir)
     if not fc:
         return True, "无 factor_code, 跳过"
-    style = std_dir.parent.parent.name
-    expected_cache = factor_cache_root() / style / fc.lower()
+    expected_cache = factor_cache_root() / fc.lower()
     if expected_cache.exists():
         if not str(expected_cache).startswith(str(factor_cache_root())):
             return False, (

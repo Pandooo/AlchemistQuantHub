@@ -142,7 +142,7 @@ analysis/
 默认扩容网格:
 - pool: `all_market / 000985.XSHG / 932000.INDX / 000852.XSHG / 000906.XSHG / 000905.XSHG / 000300.XSHG / 000016.XSHG / 000510.XSHG`
 - universe matrix: 调用侧仍使用 RiceQuant 指数代码作为 key，默认解析到 GILD `gild_cn_eq_stock_universe_1d_*_member`
-- pool benchmark: `all_market` 默认使用 `wind_cn_eq_index_wanda_1d_s_dq_close`，指数池默认使用 `ricequant_cn_eq_index_quote_1d_close` 对应指数列计算相对收益
+- pool benchmark: `all_market` 默认使用 `wind_cn_eq_index_1d_s_dq_close`，指数池默认使用 `ricequant_cn_eq_index_quote_1d_close` 对应指数列计算相对收益
 - 评价口径: `raw / market_neutralized / industry_neutralized / neutralized`；`market_neutralized` 只做 size OLS, `industry_neutralized` 只做行业 `sw`, `neutralized` 做行业 `sw` + size OLS
 - 多头定义: `group_top / top50 / top100`
 - 调仓频率: `5D / 10D / 20D`，可用 `--backtest-periods` 扩展

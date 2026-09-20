@@ -13,7 +13,7 @@ produces:
   - ".data/raw/mac/<table>/{history/year=YYYY,recent/date=YYYY-MM-DD,undated}/data.parquet"
   - ".data/raw/mkt/manifest_<datasets>.json (manifest 溯源)"
   - ".data/cache/<user>_corpus_<name>/{article,report,report_replay_index,ppt_replay_audit,chart,image,static_asset_inventory,documents,blocks,edges,audit}.parquet (MAC组装语料)"
-  - ".data/static/{software,http,inline,base64,mac_static_asset_index.parquet,manifests/{manifest,asset_records}快照} (MAC静态图片)"
+  - ".data/static/{software,http,inline,base64,mac_static_asset_index.parquet,manifests/{manifest,asset_records}快照} (MAC静态图片; ★ 2026-09-18 起 .data/static 是 symlink → 绿联 NAS market:shennan/static, 本地无副本 — 写入过 SMB 较慢, 且必须先 /auto-data:ugreen connect 挂上池才能读写)"
 ---
 
 # /auto-data:mkt — MKT 内部 Oracle 库数据运维

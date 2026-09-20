@@ -95,7 +95,43 @@ class CancelPairs:
         return int(self.order_id.shape[0])
 
 
-def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None):
+@dataclass
+class OrderPairs:
+    """一个标的一天的**订单对** (每笔委托一行) + 日频汇总。
+
+    是 `CancelPairs` 的超集: 筛 ``cancel_qty > 0`` 即还原撤单对。
+
+    恒等式**分市场**成立 (实测 7 日期 × 4 板块):
+        深市  order_qty = filled_qty + cancel_qty
+        沪市  order_qty = (filled_qty - immediate_qty) + cancel_qty
+    沪市 ``order_qty`` 记的是**进簿量**, 原单量 = 进簿量 + 立即成交量; 深市则本就是原单量。
+    """
+
+    order_id: np.ndarray
+    side: np.ndarray
+    otype: np.ndarray
+    order_time_ms: np.ndarray
+    cancel_time_ms: np.ndarray        # 未撤为 -1
+    order_price: np.ndarray
+    order_qty: np.ndarray
+    cancel_qty: np.ndarray            # 未撤为 0
+    dist_at_order: np.ndarray
+    dist_at_cancel: np.ndarray        # 未撤为 NO_BOOK
+    ref_price_at_order: np.ndarray    # 下单时刻最新成交价, 开盘前为 0
+    filled_qty: np.ndarray
+    filled_amount: np.ndarray         # 价*量 累计, 0.0001 元
+    fill_count: np.ndarray
+    first_fill_ms: np.ndarray         # 无成交为 -1
+    last_fill_ms: np.ndarray          # 无成交为 -1
+    immediate_qty: np.ndarray         # 作为主动方在进簿毫秒内的成交量
+    daily: dict
+
+    def __len__(self) -> int:
+        return int(self.order_id.shape[0])
+
+
+def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None,
+           full_orders: bool = False):
     """重放一个标的一天的事件流, 产出撤单对与日频汇总。
 
     ``probe_ms`` 给定时额外返回各时点的 (最优买价, 最优卖价), 用于与十档行情
@@ -113,7 +149,24 @@ def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None):
     rs_l = ev.ref_sell.tolist()
     is_sz = ev.exchange == "SZ"
 
-    cancelled = set(ev.order_id[ev.kind == KIND_CANCEL].tolist())
+    if full_orders:
+        # 订单对模式: 每笔委托都要档距, 故把"需算档距"的集合放大到全部 ADD。
+        # 档距计算实测增量 +19%(沪) / +38%(深) —— 深市更高是因为撤单率低。
+        cancelled = set(ev.order_id[ev.kind == KIND_ADD].tolist())
+        cancelled |= set(ev.order_id[ev.kind == KIND_CANCEL].tolist())
+    else:
+        cancelled = set(ev.order_id[ev.kind == KIND_CANCEL].tolist())
+
+    # 订单对模式的额外状态 (full_orders=False 时全程不碰)
+    row_of: dict[int, int] = {}      # 委托号 -> out_* 行号
+    f_qty: dict[int, int] = {}       # 累计成交量
+    f_amt: dict[int, int] = {}       # 累计成交额 (价*量, 0.0001 元)
+    f_cnt: dict[int, int] = {}       # 成交笔数
+    f_fst: dict[int, int] = {}       # 首笔成交时刻
+    f_lst: dict[int, int] = {}       # 末笔成交时刻
+    f_imm: dict[int, int] = {}       # 立即成交量 (作为主动方在进簿毫秒内成交)
+    out_ref: list[int] = []          # 下单时刻最新成交价
+    last_px = 0                      # 最新成交价, 开盘前为 0
 
     bid: dict[int, int] = {}
     ask: dict[int, int] = {}
@@ -202,6 +255,13 @@ def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None):
                 orders[oid] = (t_now, sd, 0, q, oty)
                 if oid in cancelled:
                     dist_add[oid] = NO_BOOK
+                if full_orders:
+                    row_of[oid] = len(out_oid)
+                    out_oid.append(oid); out_side.append(sd); out_oty.append(oty)
+                    out_ot.append(t_now); out_ct.append(-1); out_px.append(0)
+                    out_oq.append(q); out_cq.append(0)
+                    out_da.append(NO_BOOK); out_dc.append(NO_BOOK)
+                    out_ref.append(last_px)
                 continue
             if oid in cancelled:
                 # 档距必须在本单入簿前算, 否则会把自己算进去
@@ -227,6 +287,13 @@ def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None):
                                 d += 1
                 dist_add[oid] = d
             orders[oid] = (t_now, sd, px, q, oty)
+            if full_orders:
+                row_of[oid] = len(out_oid)
+                out_oid.append(oid); out_side.append(sd); out_oty.append(oty)
+                out_ot.append(t_now); out_ct.append(-1); out_px.append(px)
+                out_oq.append(q); out_cq.append(0)
+                out_da.append(dist_add.get(oid, NO_BOOK)); out_dc.append(NO_BOOK)
+                out_ref.append(last_px)
 
             crossing = ((sd == BUY and best_ask and px >= best_ask)
                         or (sd == SELL and best_bid and px <= best_bid))
@@ -251,6 +318,30 @@ def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None):
             px = px_l[i]
             stat["trade_qty"] += q
             stat["trade_amount"] += px * q
+            if full_orders:
+                last_px = px
+                rb, rs = rb_l[i], rs_l[i]
+                # 主动方判定分市场: 深市委托号全市场统一自增, 后下单者号更大;
+                # 沪市买卖号段各自独立不可比大小, 但 TRADE 行的 side 存**被动方**
+                # 方向, 取反即主动方。被动方必先进簿, 故这两个判据等价。
+                if is_sz:
+                    act = rb if rb > rs else rs
+                else:
+                    act = rb if side_l[i] == SELL else rs
+                for ref in (rb, rs):
+                    if ref == 0:
+                        continue
+                    r = row_of.get(ref)
+                    if r is None:
+                        continue
+                    f_qty[ref] = f_qty.get(ref, 0) + q
+                    f_amt[ref] = f_amt.get(ref, 0) + px * q
+                    f_cnt[ref] = f_cnt.get(ref, 0) + 1
+                    if ref not in f_fst:
+                        f_fst[ref] = t_now
+                    f_lst[ref] = t_now
+                    if ref == act and out_ot[r] == t_now:
+                        f_imm[ref] = f_imm.get(ref, 0) + q
             # 市场硬不变量: 成交价 px 一旦出现, 本不该还存在优于 px 的对手挂单
             # (真有的话早就撮合掉了)。留下来的是不参与撮合的陈旧价位 —— 实测存在
             # 全天挂在簿上、只在 15:00 收盘时点成交的委托, 交易所自己的十档快照里
@@ -372,16 +463,25 @@ def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None):
                         if p < rpx:
                             d += 1
 
-            out_oid.append(oid)
-            out_side.append(sd)
-            out_oty.append(oty)
-            out_ot.append(ot)
-            out_ct.append(t_now)
-            out_px.append(rpx)
-            out_oq.append(oq)
-            out_cq.append(cq)
-            out_da.append(dist_add.get(oid, NO_BOOK))
-            out_dc.append(d)
+            if full_orders:
+                r = row_of.get(oid)
+                if r is None:      # 撤单指向的委托不在本日委托流 (归档丢包)
+                    stat["cancel_unmatched"] += 1
+                else:
+                    out_ct[r] = t_now
+                    out_cq[r] = cq
+                    out_dc[r] = d
+            else:
+                out_oid.append(oid)
+                out_side.append(sd)
+                out_oty.append(oty)
+                out_ot.append(ot)
+                out_ct.append(t_now)
+                out_px.append(rpx)
+                out_oq.append(oq)
+                out_cq.append(cq)
+                out_da.append(dist_add.get(oid, NO_BOOK))
+                out_dc.append(d)
             orders[oid] = (-1, osd, rpx, oq, oty)   # 标记已撤, 防重复配对
 
             if rpx > 0:
@@ -410,6 +510,25 @@ def replay(ev: SymbolEvents, probe_ms: np.ndarray | None = None):
     daily = dict(ev.stats)
     daily.update(stat)
     daily["matched"] = len(out_oid)
+    if full_orders:
+        ids = out_oid
+        op = OrderPairs(
+            np.asarray(out_oid, np.int64), np.asarray(out_side, np.int8),
+            np.asarray(out_oty, "U1"),
+            np.asarray(out_ot, np.int64), np.asarray(out_ct, np.int64),
+            np.asarray(out_px, np.int64), np.asarray(out_oq, np.int64),
+            np.asarray(out_cq, np.int64), np.asarray(out_da, np.int32),
+            np.asarray(out_dc, np.int32), np.asarray(out_ref, np.int64),
+            np.asarray([f_qty.get(o, 0) for o in ids], np.int64),
+            np.asarray([f_amt.get(o, 0) for o in ids], np.int64),
+            np.asarray([f_cnt.get(o, 0) for o in ids], np.int32),
+            np.asarray([f_fst.get(o, -1) for o in ids], np.int64),
+            np.asarray([f_lst.get(o, -1) for o in ids], np.int64),
+            np.asarray([f_imm.get(o, 0) for o in ids], np.int64),
+            daily)
+        if probe_ms is None:
+            return op
+        return op, np.asarray(probe_out, np.int64).reshape(-1, 2)
     cp = CancelPairs(
         np.asarray(out_oid, np.int64), np.asarray(out_side, np.int8),
         np.asarray(out_oty, "U1"),

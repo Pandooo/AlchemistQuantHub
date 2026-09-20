@@ -3,8 +3,8 @@
   "domain": "factor",
   "author": "panyue",
   "name": "l2_cancel_rhythm",
-  "factor_code": "L2CR_M3_RATIO_N5",
-  "factor_name": "撤单节奏·三倍数秒占比·5日",
+  "factor_code": "L2CRD_M3_TOT_N5",
+  "factor_name": "撤单节奏·3倍数秒·总撤单·5日",
   "path": "factor/panyue/l2_cancel_rhythm",
   "spec_path": "factor/panyue/l2_cancel_rhythm/SPEC.md",
   "pipeline_method": {

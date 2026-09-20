@@ -250,14 +250,29 @@ PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources"
 _RESULT_SKIP_DIRS = {"research"}
 
 
-def _result_category_dirs() -> list[Path]:
-    """factor result 域下的 category 目录 (排除 research 保留目录)."""
+def _result_factor_dirs() -> list[Path]:
+    """factor result 域下的因子目录 (排除 research 保留目录).
+
+    2026-09-18 起 result 域扁平: {paths.factor.result}/<factor_code>/, 无 barra 分类层。
+    """
     if not FACTOR_RESULT_DIR.exists():
         return []
     return sorted(
         d for d in FACTOR_RESULT_DIR.iterdir()
         if d.is_dir() and not d.name.startswith(".") and d.name not in _RESULT_SKIP_DIRS
     )
+
+
+def _standard_category_map() -> dict[str, str]:
+    """factor_code(lower) → category 标注. category 已降级为纯元数据, 只能从 StateIndex 取."""
+    from quant_core.state_index import query
+
+    out: dict[str, str] = {}
+    for e in query.list_entities("factor_standard", active_only=True):
+        code = str(e.get("entity_code") or "").lower()
+        if code:
+            out[code] = str(e.get("category") or "")
+    return out
 
 
 def _matrix_adapter() -> MatrixAdapter:
@@ -545,12 +560,16 @@ async def overview():
                 sub_count = sum(1 for d in src.iterdir() if d.is_dir() and not d.name.startswith("."))
                 raw_sources[src.name] = sub_count
 
-    cache_factor_count = 0
+    factor_dirs = _result_factor_dirs()
+    cache_factor_count = len(factor_dirs)
     cache_styles: dict[str, int] = {}
-    for style_dir in _result_category_dirs():
-        factors = [d for d in style_dir.iterdir() if d.is_dir()]
-        cache_styles[style_dir.name] = len(factors)
-        cache_factor_count += len(factors)
+    try:
+        cat_map = _standard_category_map()
+    except Exception:
+        cat_map = {}
+    for d in factor_dirs:
+        style = cat_map.get(d.name.lower()) or "unclassified"
+        cache_styles[style] = cache_styles.get(style, 0) + 1
 
     pipeline_sources = []
     if PIPELINE_DIR.exists():
@@ -756,60 +775,60 @@ async def cache_factors():
     research_map = _get_research_map()
 
     items = []
-    for style_dir in _result_category_dirs():
-        style = style_dir.name
-        for factor_dir in sorted(style_dir.iterdir()):
-            if not factor_dir.is_dir():
-                continue
+    try:
+        cat_map = _standard_category_map()
+    except Exception:
+        cat_map = {}
+    for factor_dir in _result_factor_dirs():
+        style = cat_map.get(factor_dir.name.lower(), "")
+        meta_path = factor_dir / "meta.md"
+        meta = _parse_cache_meta(meta_path)
 
-            meta_path = factor_dir / "meta.md"
-            meta = _parse_cache_meta(meta_path)
+        parquets = list(factor_dir.glob("*.parquet"))
+        total_size = sum(p.stat().st_size for p in parquets)
+        latest_mtime = max((p.stat().st_mtime for p in parquets), default=0)
+        last_update = datetime.fromtimestamp(latest_mtime).strftime("%Y-%m-%d") if latest_mtime else ""
 
-            parquets = list(factor_dir.glob("*.parquet"))
-            total_size = sum(p.stat().st_size for p in parquets)
-            latest_mtime = max((p.stat().st_mtime for p in parquets), default=0)
-            last_update = datetime.fromtimestamp(latest_mtime).strftime("%Y-%m-%d") if latest_mtime else ""
-
-            today = datetime.now().strftime("%Y-%m-%d")
-            last_date = meta.get("last_date", "")[:10]
-            if last_date and last_update:
-                from datetime import date as dt_date
-                try:
-                    ld = dt_date.fromisoformat(last_date)
-                    td = dt_date.fromisoformat(today)
-                    gap_days = (td - ld).days
-                except ValueError:
-                    gap_days = -1
-            else:
+        today = datetime.now().strftime("%Y-%m-%d")
+        last_date = meta.get("last_date", "")[:10]
+        if last_date and last_update:
+            from datetime import date as dt_date
+            try:
+                ld = dt_date.fromisoformat(last_date)
+                td = dt_date.fromisoformat(today)
+                gap_days = (td - ld).days
+            except ValueError:
                 gap_days = -1
+        else:
+            gap_days = -1
 
-            if gap_days < 0:
-                status = "missing"
-            elif gap_days <= 2:
-                status = "ok"
-            elif gap_days <= 7:
-                status = "stale"
-            else:
-                status = "stale"
+        if gap_days < 0:
+            status = "missing"
+        elif gap_days <= 2:
+            status = "ok"
+        elif gap_days <= 7:
+            status = "stale"
+        else:
+            status = "stale"
 
-            fc = meta.get("factor_code", factor_dir.name.upper())
-            items.append({
-                "factor_name": factor_dir.name,
-                "style": style,
-                "factor_code": fc,
-                "display_name": meta.get("factor_name", ""),
-                "origin": meta.get("origin", ""),
-                "research_project": research_map.get(fc, ""),
-                "status": status,
-                "last_update": last_update,
-                "last_date": last_date,
-                "first_date": meta.get("first_date", "")[:10],
-                "shape": meta.get("shape", ""),
-                "gap_days": gap_days,
-                "deps": meta.get("deps", []),
-                "parquet_count": len(parquets),
-                "size_mb": round(total_size / 1024**2, 1),
-            })
+        fc = meta.get("factor_code", factor_dir.name.upper())
+        items.append({
+            "factor_name": factor_dir.name,
+            "style": style,
+            "factor_code": fc,
+            "display_name": meta.get("factor_name", ""),
+            "origin": meta.get("origin", ""),
+            "research_project": research_map.get(fc, ""),
+            "status": status,
+            "last_update": last_update,
+            "last_date": last_date,
+            "first_date": meta.get("first_date", "")[:10],
+            "shape": meta.get("shape", ""),
+            "gap_days": gap_days,
+            "deps": meta.get("deps", []),
+            "parquet_count": len(parquets),
+            "size_mb": round(total_size / 1024**2, 1),
+        })
 
     return {"items": items, "total": len(items)}
 
@@ -1289,13 +1308,7 @@ async def factor_data_status():
             standard_updated_at = _latest_mtime_iso([package_dir / "factor.py"]) or _mtime_iso(package_dir)
         name_lower = fc.lower()
         if FACTOR_RESULT_DIR.exists():
-            cache_path = FACTOR_RESULT_DIR / style / name_lower
-            if not cache_path.exists():
-                for s_dir in _result_category_dirs():
-                    candidate = s_dir / name_lower
-                    if candidate.exists():
-                        cache_path = candidate
-                        break
+            cache_path = FACTOR_RESULT_DIR / name_lower
             if cache_path.exists():
                 cache_dirs = [cache_path]
                 child_dir = cache_path / fc.upper()

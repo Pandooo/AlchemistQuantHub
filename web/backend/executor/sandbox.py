@@ -110,9 +110,8 @@ def _resolve_factor_cache(match: dict, factor_code: str) -> Path:
     """Resolve standard score from the result domain; never starts calculation from Web sandbox."""
     from quant_core.runtime.paths import factor_result_root
 
-    style = match.get("style", match.get("category", "other"))
     name = match.get("name", factor_code.lower())
-    root = factor_result_root() / style / name
+    root = factor_result_root() / name   # result 域自 2026-09-18 起扁平 (无 barra 分类层)
     if (root / "score.parquet").exists():
         return root
     candidate = root / factor_code.upper()

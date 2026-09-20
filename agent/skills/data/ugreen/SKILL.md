@@ -11,7 +11,8 @@ depends-on:
 produces:
   - ".data/raw/derived (本地实体目录, rsync 自 <挂载点>/derived; level2 衍生因子 parquet, 正式 raw 源)"
   - ".data/raw/ugreen → <挂载点>/derived (symlink, 2026-09-16 起仅为过渡保留; 新代码用 .data/raw/derived)"
-  - ".data/raw/ugreen_level2 → <挂载点>/cn_eq_stock_level2_unkonw (symlink; 7z 原始归档, 不直接转 matrix)"
+  - ".data/raw/level2_xianyu → <挂载点>/level2_xianyu (symlink; 7z 原始归档, 不直接转 matrix)"
+  - ".data/static → <挂载点>/shennan/static (symlink; MAC 静态图片资源, 2026-09-18 起本地不留副本)"
   - "logs/ugreen_autolink.log (launchd 自动复链日志)"
 ---
 
@@ -25,7 +26,7 @@ produces:
 ```
 level2 归档/*.7z  (6GB/日)  ──[就近加工作业]──→  NAS derived/*.parquet (100MB/日)
      ↑ 不进 matrix                                          │ rsync sync
-     └ .data/raw/ugreen_level2 (symlink, 留 NAS)            ↓
+     └ .data/raw/level2_xianyu (symlink, 留 NAS)            ↓
                                              .data/raw/derived (本地实体, 正式 raw 源)
                                                    └→ BaseMatrix 类 → .data/matrix/
 ```
@@ -42,15 +43,20 @@ level2 归档/*.7z  (6GB/日)  ──[就近加工作业]──→  NAS derived/
 `.data/raw/ugreen` 这个 symlink **暂时保留**, 让老消费端不必立刻改路径;
 **新代码一律用 `.data/raw/derived`**。以后所有 NAS 衍生数据都按同样方式落本地。
 
+**第三类: 静态资源 `shennan/static/` 也走 symlink** (2026-09-18 用户裁定) — 44.4 GB / 9.1 万文件,
+Web 回放按需单文件读, 不做批量随机读, 故整体留 NAS, 本地不留副本。写入 (mkt importer 安装新图)
+也因此变成过 SMB 写, 明显慢于本地盘, 这是已接受的代价。
+
 ## 池结构 (2026-09-09 实测)
 
 SMB 共享 `market` (12TB, 已用 4.4TB):
 
 | 池内路径 | 形态 | 单日体积 | 用途 |
 |---|---|---|---|
-| `cn_eq_stock_level2_unkonw/<YYYY>/<月目录>/<YYYYMMDD>.7z` | 7z 归档 | **5.4–6.2 GB** | level2 逐笔原始, 2017–2026 |
+| `level2_xianyu/<YYYY>/<月目录>/<YYYYMMDD>.7z` | 7z 归档 | **5.4–6.2 GB** | level2 逐笔原始, 2017–2026 |
 | `derived/<factor_name>/<YYYYMMDD>.parquet` | parquet | **87–111 MB** | level2 衍生因子 |
 | `derived/<factor_name>/<YYYYMMDD>.qc.json` | JSON | KB | 每日加工质检 (行数/配对率/耗时) |
+| `shennan/static/{software,http,inline,base64,manifests}/` | 图片/二进制 | 44.4 GB 全量 | MAC 静态图片资源 (9.1 万文件), 生产端见 `/auto-data:mkt` |
 
 **池内实况 (2026-09-16 实测)** — `derived/` 共 4 个数据集 / 7,567 文件 / **636 GB**:
 
@@ -170,7 +176,7 @@ if not ok:
 池内月目录有**两套命名**, 任何遍历脚本都必须同时支持 —— 已封装, **不要自己拼路径**:
 
 ```
-cn_eq_stock_level2_unkonw/<YYYY>/<月目录>/<YYYYMMDD>.7z
+level2_xianyu/<YYYY>/<月目录>/<YYYYMMDD>.7z
                     ↑ 2017–2021 两位 "01".."12"  |  2022– 六位 "202201"..
 ```
 
@@ -181,7 +187,7 @@ p = level2_archive_path("20220104")   # 两套命名 + 错名目录 (如 2026/26
 ```
 
 **NFD 陷阱**: SMB 上中文目录名是 NFD 分解形式, zsh glob 匹配不到中文目录名 (历史上叫 `股票level2`)
-(`no matches found`)。经 `.data/raw/ugreen_level2` symlink (路径纯 ASCII) 或 Python pathlib
+(`no matches found`)。经 `.data/raw/level2_xianyu` symlink (路径纯 ASCII) 或 Python pathlib
 访问则无碍 —— 这也是这个 symlink 的实用价值之一。
 
 ## raw 层文档 (已落地, 池内)
@@ -190,7 +196,7 @@ p = level2_archive_path("20220104")   # 两套命名 + 错名目录 (如 2026/26
 |---|---|
 | `.data/raw/derived/README.md` | 源级导航 + **衍生产物落地契约** (加工作业须遵守) |
 | `.data/raw/derived/FIELD_INDEX.md` | 字段索引 + **本池没有的字段**清单 |
-| `.data/raw/ugreen_level2/README.md` | 归档层说明 + 池状态表 + 待修清单 |
+| `.data/raw/level2_xianyu/README.md` | 归档层说明 + 池状态表 + 待修清单 |
 
 derived 的两份文档在 NAS 与本地各有一份**内容相同**的副本 (`sync` 会把 NAS 的覆盖下来),
 所以**要改就改 NAS 那份**, 只改本地会在下次 sync 时被冲掉。
@@ -251,7 +257,7 @@ SMB 挂载点模式下远端只是个文件系统、没有 rsync 进程, 这套�
 
 ## 消费纪律
 
-- **level2 原始 (`.data/raw/ugreen_level2`) 不进 matrix** — 7z 归档, `BaseMatrix` 读不了,
+- **level2 原始 (`.data/raw/level2_xianyu`) 不进 matrix** — 7z 归档, `BaseMatrix` 读不了,
   且 6GB/日 过网不可行。它只是给加工作业的寻址锚点, 加工应**在 NAS 上就近跑**。
 - **derived 才是 raw 源** — parquet 按日分区, 走正常 `matrix/<source>/<dataset>.py` 的
   `BaseMatrix` 类转 matrix (P3)。matrix 产物落本地 `.data/matrix/`, 故**建完 matrix 后断网不影响消费**。

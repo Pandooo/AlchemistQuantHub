@@ -292,7 +292,7 @@ cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
 | `/auto-data:mysteel` | 钢联商品 (现货/基差/利润/库存) | `.data/raw/mysteel/` |
 | `/auto-data:gogoal` | 朝阳永续 (高财经一致预测) | `.data/raw/gogoal/` |
 | `/auto-data:mkt` | 内部 MKT Oracle 库 (Barra/一致预期等) | `.data/raw/mkt/` |
-| `/auto-data:ugreen` | 绿联 NAS 内网私有数据池 (level2 归档 + 其衍生因子 parquet); SMB 挂载 + symlink 接入, 含内网可达性诊断与自动复链 | `.data/raw/ugreen/` (derived, 正式 raw 源) + `.data/raw/ugreen_level2/` (7z 归档, 不转 matrix) |
+| `/auto-data:ugreen` | 绿联 NAS 内网私有数据池 (level2 归档 + 其衍生因子 parquet); SMB 挂载 + symlink 接入, 含内网可达性诊断与自动复链 | `.data/raw/ugreen/` (derived, 正式 raw 源) + `.data/raw/level2_xianyu/` (7z 归档, 不转 matrix) |
 | `/auto-data:tinysoft` | 天软 TinySoft — pyTSL 历史取数 (2014 起 L2 逐笔/快照/最优价50) + NATS 盘中推送; L2 撤单指标已封装 (撤单率分子分母直接给) | `.data/raw/tinysoft/` |
 
 ### 4.2 核心数据 skill (forward + align + backward 链路)

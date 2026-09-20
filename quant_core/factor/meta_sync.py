@@ -7,7 +7,7 @@
 支持场景:
   - 仅修改 description/author/origin/factor_name → 不动目录, 改 factor.py + scan
   - factor_code 变化 → 跨 source 唯一性校验, leaf 目录 rename, cache 目录 rename
-  - category 变化 → 因子目录整体搬到新 category 下, cache 目录同步搬迁
+  - category 变化 → 只改元数据 (2026-09-18 起 category 是纯标注, 不再触发目录搬迁)
 
 入口:
   - extract_meta(factor_py) — 双形态 (class Factor 类体 / @factor_def keyword)
@@ -270,16 +270,15 @@ def _slug_from_code(factor_code: str) -> str:
 @dataclass
 class RelocationPlan:
     rename_dir: bool
-    move_category: bool
-    old_standard_dir: Path        # {paths.factor.code}/<old_cat>/<old_name>/
-    new_standard_dir: Path        # {paths.factor.code}/<new_cat>/<new_name>/
-    old_cache_dir: Path           # {paths.factor.result}/<old_cat>/<old_name>/
+    old_standard_dir: Path        # {paths.factor.code}/<old_name>/
+    new_standard_dir: Path        # {paths.factor.code}/<new_name>/
+    old_cache_dir: Path           # {paths.factor.result}/<old_name>/
     new_cache_dir: Path
     old_standard_path: Path       # .../v{N}
     new_standard_path: Path
 
     def is_noop(self) -> bool:
-        return not (self.rename_dir or self.move_category)
+        return not self.rename_dir
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -296,11 +295,13 @@ def plan_relocation(
     *,
     current_standard_path: Path | str,
     current_factor_code: str,
-    current_category: str,
     new_factor_code: str,
-    new_category: str,
 ) -> RelocationPlan:
-    """根据当前/目标元字段计算搬迁计划. caller 自行判断 is_noop."""
+    """根据 factor_code 改名计算搬迁计划. caller 自行判断 is_noop.
+
+    2026-09-18 起 code/result 两域都是扁平结构 (<factor_code>/v{N}/), category
+    降级为纯标注, 不再是搬迁维度 —— 唯一的搬迁理由是 factor_code 改名。
+    """
     cur = Path(current_standard_path)
     if not cur.is_absolute():
         cur = REPO_ROOT / cur
@@ -309,30 +310,25 @@ def plan_relocation(
         rel_parts = cur.resolve().relative_to(code_root.resolve()).parts
     except ValueError:
         rel_parts = ()
-    if len(rel_parts) < 3:
+    if len(rel_parts) < 2:
         raise ValueError(
-            f"路径不符合 {{paths.factor.code}}/<cat>/<name>/v{{N}} 结构: {current_standard_path}"
+            f"路径不符合 {{paths.factor.code}}/<factor_code>/v{{N}} 结构: {current_standard_path}"
         )
-    old_cat = rel_parts[-3]
     old_name = rel_parts[-2]
     vdir = rel_parts[-1]
 
-    new_cat_lc = new_category.strip().lower()
     new_name = _slug_from_code(new_factor_code)
-
     rename_dir = new_name != old_name
-    move_category = new_cat_lc != old_cat.lower()
 
     cache_root = _factor_cache_root()
     return RelocationPlan(
         rename_dir=rename_dir,
-        move_category=move_category,
-        old_standard_dir=code_root / old_cat / old_name,
-        new_standard_dir=code_root / new_cat_lc / new_name,
-        old_cache_dir=cache_root / old_cat / old_name,
-        new_cache_dir=cache_root / new_cat_lc / new_name,
+        old_standard_dir=code_root / old_name,
+        new_standard_dir=code_root / new_name,
+        old_cache_dir=cache_root / old_name,
+        new_cache_dir=cache_root / new_name,
         old_standard_path=cur,
-        new_standard_path=code_root / new_cat_lc / new_name / vdir,
+        new_standard_path=code_root / new_name / vdir,
     )
 
 
@@ -409,15 +405,13 @@ def detect_relocation(
 
     可在前端 "保存预览" 阶段调用以决定是否需要二次确认.
     """
-    factor_py, standard_path_rel, current_category = _resolve_standard_factor(
+    factor_py, standard_path_rel, _current_category = _resolve_standard_factor(
         current_factor_code
     )
     plan = plan_relocation(
         current_standard_path=standard_path_rel,
         current_factor_code=current_factor_code,
-        current_category=current_category,
         new_factor_code=new_meta["factor_code"],
-        new_category=new_meta["category"],
     )
     return None if plan.is_noop() else plan
 
@@ -432,7 +426,7 @@ def sync_meta(
     """高层入口 — 元字段同步到 factor.py + StateIndex, 必要时执行目录搬迁.
 
     1. 定位 standard factor
-    2. 探测是否需 relocate (factor_code 改名 / category 变更)
+    2. 探测是否需 relocate (仅 factor_code 改名; category 变更只改元数据)
     3. 若需 relocate 但 allow_relocate=False → 返回 {ok:False, needs_confirmation:True, plan}
     4. 改名 → factor_code 唯一性校验 (排除自身)
     5. 重写 factor.py (rewrite_factor_py=True)
@@ -447,15 +441,14 @@ def sync_meta(
     )
 
     rename = new_meta["factor_code"].strip().upper() != current_factor_code.upper()
+    # category 是纯标注: 变了只重写 factor.py 元字段, 不搬目录
     category_change = new_meta["category"].strip().lower() != current_category
-    needs_relocate = rename or category_change
+    needs_relocate = rename
 
     plan = plan_relocation(
         current_standard_path=standard_path_rel,
         current_factor_code=current_factor_code,
-        current_category=current_category,
         new_factor_code=new_meta["factor_code"],
-        new_category=new_meta["category"],
     )
 
     if needs_relocate and not allow_relocate:

@@ -113,20 +113,16 @@ def _list_factor_tasks(start: str, end: str, *, only: set[str] | None, limit: in
         code = e.get("entity_code", "")
         if only and code.upper() not in only:
             continue
-        category = (e.get("category") or "other").lower()
+        category = (e.get("category") or "").lower()   # 纯标注, 不参与路径
         name = code.lower()
-        score_path = factor_result_root() / category / name / "score.parquet"
+        score_path = factor_result_root() / name / "score.parquet"
         if not score_path.exists():
-            candidates = sorted(factor_result_root().glob(f"*/{name}/score.parquet"))
-            if not candidates:
-                continue
-            score_path = candidates[0]
-            category = score_path.parent.parent.name
+            continue
         tasks.append({
             "factor_code": code,
             "category": category,
             "score_path": str(score_path),
-            "analysis_dir": str(factor_analysis_dir(category, name)),
+            "analysis_dir": str(factor_analysis_dir(name)),
             "start": start,
             "end": end,
             "force": force,

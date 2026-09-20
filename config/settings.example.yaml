@@ -140,7 +140,10 @@ data_sources:
         data_path: ".data/raw/ugreen"
       level2:                        # level2 原始 7z 归档 — 不直接转 matrix, 仅供加工作业寻址
         pool_subpath: "股票level2"
-        data_path: ".data/raw/ugreen_level2"
+        data_path: ".data/raw/level2_xianyu"
+      static:                        # MAC/深南静态图片资源 — Web 回放按需单文件读, 不批量随机读
+        pool_subpath: "shennan/static"
+        data_path: ".data/static"
 
   # 天软 TinySoft — 两条独立通道, 凭据体系分开, 向天软市场部分别申请
   #   history  : pyTSL 历史取数 (pip install tspytsl; 支持 Linux/macOS/Windows, 不依赖天软客户端)
@@ -149,7 +152,7 @@ data_sources:
   tinysoft:
     enabled: false
     history:
-      server: "tsl.tinysoft.com"   # 以销售给的为准
+      server: "tsl.tinysoft.com.cn"  # ★ 官方深圳集群, 必须带 .cn (写成 tsl.tinysoft.com 会静默登录失败)
       port: 443
       username: ""
       password: ""
@@ -171,6 +174,27 @@ data_sources:
       release_cache_per_symbol: true
       max_workers: 2
     entitlements: []
+
+  # 三方券商因子库 (远程 MySQL / factor_reader SDK, 只读) — data/pipeline/sources/remote_factor 消费
+  # 支持 gf 广发 / zxjt 中信建投 / hy 华源 / df 东方 / fz 方正; 真实凭据只写 settings.yaml
+  remote_factor:
+    brokers:
+      gf:
+        name: 广发证券
+        host: ""
+        port: 3306
+        user: ""
+        passwd: ""
+        db: ""
+        charset: utf8
+        meta_table: ""             # 因子元表; 留空则按 <db>_<code> 规则探测实表
+        data_schema:
+          date_col: trade_dt
+          stock_col: stock_code
+          value_col: factor_value
+          date_format: "%Y%m%d"
+          stock_format: wind       # wind / mixed
+        min_date: 20070104
 
 # quant_core 配置
 quant_core:

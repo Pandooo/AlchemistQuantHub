@@ -3165,3 +3165,4877 @@ class L2CancelVGSDayVxAllQ(_Base):
     transform_desc = "网格表 40 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单金额 (元, 分母, 含无 VWAP)。 按 date x symbol pivot"
     dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
                                      fields=("date", "symbol", "s_auc_big_d0_q", "s_auc_big_d1_q", "s_auc_big_d2_q", "s_auc_big_d3_q", "s_auc_big_nv_q", "s_auc_huge_d0_q", "s_auc_huge_d1_q", "s_auc_huge_d2_q", "s_auc_huge_d3_q", "s_auc_huge_nv_q", "s_open_big_d0_q", "s_open_big_d1_q", "s_open_big_d2_q", "s_open_big_d3_q", "s_open_big_nv_q", "s_open_huge_d0_q", "s_open_huge_d1_q", "s_open_huge_d2_q", "s_open_huge_d3_q", "s_open_huge_nv_q", "s_mid_big_d0_q", "s_mid_big_d1_q", "s_mid_big_d2_q", "s_mid_big_d3_q", "s_mid_big_nv_q", "s_mid_huge_d0_q", "s_mid_huge_d1_q", "s_mid_huge_d2_q", "s_mid_huge_d3_q", "s_mid_huge_nv_q", "s_close_big_d0_q", "s_close_big_d1_q", "s_close_big_d2_q", "s_close_big_d3_q", "s_close_big_nv_q", "s_close_huge_d0_q", "s_close_huge_d1_q", "s_close_huge_d2_q", "s_close_huge_d3_q", "s_close_huge_nv_q")),)
+
+
+# ── 细分距离档 (vgf) 与 十秒内高频撤单 (vgh) 两族, 2026-09-19 生成 ─────────────
+# 与上面的 vg_* 四档族并存: 四档族已被 848 个因子消费, 不能改其含义。
+# ★ 两族末档命名不对称: 细分族是 `fnv`, 高频族是 `h8` —— raw 侧 FINE 显式写了 'fnv',
+#   而 HF 由 f"h{i}" 批量生成所以是 h0..h8。消费端按 raw 实际列名走, 勿想当然写 hnv。
+# 体量只出 消费端要用的两档 (小单 / 大单 >100 万); 距离九档中 fall/hall 是全距离合计 (含无 VWAP),
+# 作为「占全天…比」的分母 —— 与四档族同约定, 八个距离档相加**小于**它。
+
+class L2CancelVGFBDayVSF0C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f0_c"
+    cols = ("b_auc_tiny_f0_c", "b_open_tiny_f0_c", "b_mid_tiny_f0_c", "b_close_tiny_f0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f0_c", "b_open_tiny_f0_c", "b_mid_tiny_f0_c", "b_close_tiny_f0_c",)),)
+
+class L2CancelVGFBDayVSF0A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f0_a"
+    cols = ("b_auc_tiny_f0_a", "b_open_tiny_f0_a", "b_mid_tiny_f0_a", "b_close_tiny_f0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f0_a", "b_open_tiny_f0_a", "b_mid_tiny_f0_a", "b_close_tiny_f0_a",)),)
+
+class L2CancelVGFBDayVSF1C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f1_c"
+    cols = ("b_auc_tiny_f1_c", "b_open_tiny_f1_c", "b_mid_tiny_f1_c", "b_close_tiny_f1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f1_c", "b_open_tiny_f1_c", "b_mid_tiny_f1_c", "b_close_tiny_f1_c",)),)
+
+class L2CancelVGFBDayVSF1A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f1_a"
+    cols = ("b_auc_tiny_f1_a", "b_open_tiny_f1_a", "b_mid_tiny_f1_a", "b_close_tiny_f1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f1_a", "b_open_tiny_f1_a", "b_mid_tiny_f1_a", "b_close_tiny_f1_a",)),)
+
+class L2CancelVGFBDayVSF2C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f2_c"
+    cols = ("b_auc_tiny_f2_c", "b_open_tiny_f2_c", "b_mid_tiny_f2_c", "b_close_tiny_f2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f2_c", "b_open_tiny_f2_c", "b_mid_tiny_f2_c", "b_close_tiny_f2_c",)),)
+
+class L2CancelVGFBDayVSF2A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f2_a"
+    cols = ("b_auc_tiny_f2_a", "b_open_tiny_f2_a", "b_mid_tiny_f2_a", "b_close_tiny_f2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f2_a", "b_open_tiny_f2_a", "b_mid_tiny_f2_a", "b_close_tiny_f2_a",)),)
+
+class L2CancelVGFBDayVSF3C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f3_c"
+    cols = ("b_auc_tiny_f3_c", "b_open_tiny_f3_c", "b_mid_tiny_f3_c", "b_close_tiny_f3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f3_c", "b_open_tiny_f3_c", "b_mid_tiny_f3_c", "b_close_tiny_f3_c",)),)
+
+class L2CancelVGFBDayVSF3A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f3_a"
+    cols = ("b_auc_tiny_f3_a", "b_open_tiny_f3_a", "b_mid_tiny_f3_a", "b_close_tiny_f3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f3_a", "b_open_tiny_f3_a", "b_mid_tiny_f3_a", "b_close_tiny_f3_a",)),)
+
+class L2CancelVGFBDayVSF4C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f4_c"
+    cols = ("b_auc_tiny_f4_c", "b_open_tiny_f4_c", "b_mid_tiny_f4_c", "b_close_tiny_f4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f4_c", "b_open_tiny_f4_c", "b_mid_tiny_f4_c", "b_close_tiny_f4_c",)),)
+
+class L2CancelVGFBDayVSF4A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f4_a"
+    cols = ("b_auc_tiny_f4_a", "b_open_tiny_f4_a", "b_mid_tiny_f4_a", "b_close_tiny_f4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f4_a", "b_open_tiny_f4_a", "b_mid_tiny_f4_a", "b_close_tiny_f4_a",)),)
+
+class L2CancelVGFBDayVSF5C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f5_c"
+    cols = ("b_auc_tiny_f5_c", "b_open_tiny_f5_c", "b_mid_tiny_f5_c", "b_close_tiny_f5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f5_c", "b_open_tiny_f5_c", "b_mid_tiny_f5_c", "b_close_tiny_f5_c",)),)
+
+class L2CancelVGFBDayVSF5A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f5_a"
+    cols = ("b_auc_tiny_f5_a", "b_open_tiny_f5_a", "b_mid_tiny_f5_a", "b_close_tiny_f5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f5_a", "b_open_tiny_f5_a", "b_mid_tiny_f5_a", "b_close_tiny_f5_a",)),)
+
+class L2CancelVGFBDayVSF6C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f6_c"
+    cols = ("b_auc_tiny_f6_c", "b_open_tiny_f6_c", "b_mid_tiny_f6_c", "b_close_tiny_f6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f6_c", "b_open_tiny_f6_c", "b_mid_tiny_f6_c", "b_close_tiny_f6_c",)),)
+
+class L2CancelVGFBDayVSF6A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f6_a"
+    cols = ("b_auc_tiny_f6_a", "b_open_tiny_f6_a", "b_mid_tiny_f6_a", "b_close_tiny_f6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f6_a", "b_open_tiny_f6_a", "b_mid_tiny_f6_a", "b_close_tiny_f6_a",)),)
+
+class L2CancelVGFBDayVSF7C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f7_c"
+    cols = ("b_auc_tiny_f7_c", "b_open_tiny_f7_c", "b_mid_tiny_f7_c", "b_close_tiny_f7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f7_c", "b_open_tiny_f7_c", "b_mid_tiny_f7_c", "b_close_tiny_f7_c",)),)
+
+class L2CancelVGFBDayVSF7A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_f7_a"
+    cols = ("b_auc_tiny_f7_a", "b_open_tiny_f7_a", "b_mid_tiny_f7_a", "b_close_tiny_f7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f7_a", "b_open_tiny_f7_a", "b_mid_tiny_f7_a", "b_close_tiny_f7_a",)),)
+
+class L2CancelVGFBDayVSFALLC(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_fall_c"
+    cols = ("b_auc_tiny_f0_c", "b_auc_tiny_f1_c", "b_auc_tiny_f2_c", "b_auc_tiny_f3_c", "b_auc_tiny_f4_c", "b_auc_tiny_f5_c", "b_auc_tiny_f6_c", "b_auc_tiny_f7_c", "b_auc_tiny_fnv_c", "b_open_tiny_f0_c", "b_open_tiny_f1_c", "b_open_tiny_f2_c", "b_open_tiny_f3_c", "b_open_tiny_f4_c", "b_open_tiny_f5_c", "b_open_tiny_f6_c", "b_open_tiny_f7_c", "b_open_tiny_fnv_c", "b_mid_tiny_f0_c", "b_mid_tiny_f1_c", "b_mid_tiny_f2_c", "b_mid_tiny_f3_c", "b_mid_tiny_f4_c", "b_mid_tiny_f5_c", "b_mid_tiny_f6_c", "b_mid_tiny_f7_c", "b_mid_tiny_fnv_c", "b_close_tiny_f0_c", "b_close_tiny_f1_c", "b_close_tiny_f2_c", "b_close_tiny_f3_c", "b_close_tiny_f4_c", "b_close_tiny_f5_c", "b_close_tiny_f6_c", "b_close_tiny_f7_c", "b_close_tiny_fnv_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f0_c", "b_auc_tiny_f1_c", "b_auc_tiny_f2_c", "b_auc_tiny_f3_c", "b_auc_tiny_f4_c", "b_auc_tiny_f5_c", "b_auc_tiny_f6_c", "b_auc_tiny_f7_c", "b_auc_tiny_fnv_c", "b_open_tiny_f0_c", "b_open_tiny_f1_c", "b_open_tiny_f2_c", "b_open_tiny_f3_c", "b_open_tiny_f4_c", "b_open_tiny_f5_c", "b_open_tiny_f6_c", "b_open_tiny_f7_c", "b_open_tiny_fnv_c", "b_mid_tiny_f0_c", "b_mid_tiny_f1_c", "b_mid_tiny_f2_c", "b_mid_tiny_f3_c", "b_mid_tiny_f4_c", "b_mid_tiny_f5_c", "b_mid_tiny_f6_c", "b_mid_tiny_f7_c", "b_mid_tiny_fnv_c", "b_close_tiny_f0_c", "b_close_tiny_f1_c", "b_close_tiny_f2_c", "b_close_tiny_f3_c", "b_close_tiny_f4_c", "b_close_tiny_f5_c", "b_close_tiny_f6_c", "b_close_tiny_f7_c", "b_close_tiny_fnv_c",)),)
+
+class L2CancelVGFBDayVSFALLA(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vs_fall_a"
+    cols = ("b_auc_tiny_f0_a", "b_auc_tiny_f1_a", "b_auc_tiny_f2_a", "b_auc_tiny_f3_a", "b_auc_tiny_f4_a", "b_auc_tiny_f5_a", "b_auc_tiny_f6_a", "b_auc_tiny_f7_a", "b_auc_tiny_fnv_a", "b_open_tiny_f0_a", "b_open_tiny_f1_a", "b_open_tiny_f2_a", "b_open_tiny_f3_a", "b_open_tiny_f4_a", "b_open_tiny_f5_a", "b_open_tiny_f6_a", "b_open_tiny_f7_a", "b_open_tiny_fnv_a", "b_mid_tiny_f0_a", "b_mid_tiny_f1_a", "b_mid_tiny_f2_a", "b_mid_tiny_f3_a", "b_mid_tiny_f4_a", "b_mid_tiny_f5_a", "b_mid_tiny_f6_a", "b_mid_tiny_f7_a", "b_mid_tiny_fnv_a", "b_close_tiny_f0_a", "b_close_tiny_f1_a", "b_close_tiny_f2_a", "b_close_tiny_f3_a", "b_close_tiny_f4_a", "b_close_tiny_f5_a", "b_close_tiny_f6_a", "b_close_tiny_f7_a", "b_close_tiny_fnv_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_f0_a", "b_auc_tiny_f1_a", "b_auc_tiny_f2_a", "b_auc_tiny_f3_a", "b_auc_tiny_f4_a", "b_auc_tiny_f5_a", "b_auc_tiny_f6_a", "b_auc_tiny_f7_a", "b_auc_tiny_fnv_a", "b_open_tiny_f0_a", "b_open_tiny_f1_a", "b_open_tiny_f2_a", "b_open_tiny_f3_a", "b_open_tiny_f4_a", "b_open_tiny_f5_a", "b_open_tiny_f6_a", "b_open_tiny_f7_a", "b_open_tiny_fnv_a", "b_mid_tiny_f0_a", "b_mid_tiny_f1_a", "b_mid_tiny_f2_a", "b_mid_tiny_f3_a", "b_mid_tiny_f4_a", "b_mid_tiny_f5_a", "b_mid_tiny_f6_a", "b_mid_tiny_f7_a", "b_mid_tiny_fnv_a", "b_close_tiny_f0_a", "b_close_tiny_f1_a", "b_close_tiny_f2_a", "b_close_tiny_f3_a", "b_close_tiny_f4_a", "b_close_tiny_f5_a", "b_close_tiny_f6_a", "b_close_tiny_f7_a", "b_close_tiny_fnv_a",)),)
+
+class L2CancelVGFBDayVXF0C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f0_c"
+    cols = ("b_auc_vx_f0_c", "b_open_vx_f0_c", "b_mid_vx_f0_c", "b_close_vx_f0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f0_c", "b_open_vx_f0_c", "b_mid_vx_f0_c", "b_close_vx_f0_c",)),)
+
+class L2CancelVGFBDayVXF0A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f0_a"
+    cols = ("b_auc_vx_f0_a", "b_open_vx_f0_a", "b_mid_vx_f0_a", "b_close_vx_f0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f0_a", "b_open_vx_f0_a", "b_mid_vx_f0_a", "b_close_vx_f0_a",)),)
+
+class L2CancelVGFBDayVXF1C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f1_c"
+    cols = ("b_auc_vx_f1_c", "b_open_vx_f1_c", "b_mid_vx_f1_c", "b_close_vx_f1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f1_c", "b_open_vx_f1_c", "b_mid_vx_f1_c", "b_close_vx_f1_c",)),)
+
+class L2CancelVGFBDayVXF1A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f1_a"
+    cols = ("b_auc_vx_f1_a", "b_open_vx_f1_a", "b_mid_vx_f1_a", "b_close_vx_f1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f1_a", "b_open_vx_f1_a", "b_mid_vx_f1_a", "b_close_vx_f1_a",)),)
+
+class L2CancelVGFBDayVXF2C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f2_c"
+    cols = ("b_auc_vx_f2_c", "b_open_vx_f2_c", "b_mid_vx_f2_c", "b_close_vx_f2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f2_c", "b_open_vx_f2_c", "b_mid_vx_f2_c", "b_close_vx_f2_c",)),)
+
+class L2CancelVGFBDayVXF2A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f2_a"
+    cols = ("b_auc_vx_f2_a", "b_open_vx_f2_a", "b_mid_vx_f2_a", "b_close_vx_f2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f2_a", "b_open_vx_f2_a", "b_mid_vx_f2_a", "b_close_vx_f2_a",)),)
+
+class L2CancelVGFBDayVXF3C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f3_c"
+    cols = ("b_auc_vx_f3_c", "b_open_vx_f3_c", "b_mid_vx_f3_c", "b_close_vx_f3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f3_c", "b_open_vx_f3_c", "b_mid_vx_f3_c", "b_close_vx_f3_c",)),)
+
+class L2CancelVGFBDayVXF3A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f3_a"
+    cols = ("b_auc_vx_f3_a", "b_open_vx_f3_a", "b_mid_vx_f3_a", "b_close_vx_f3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f3_a", "b_open_vx_f3_a", "b_mid_vx_f3_a", "b_close_vx_f3_a",)),)
+
+class L2CancelVGFBDayVXF4C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f4_c"
+    cols = ("b_auc_vx_f4_c", "b_open_vx_f4_c", "b_mid_vx_f4_c", "b_close_vx_f4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f4_c", "b_open_vx_f4_c", "b_mid_vx_f4_c", "b_close_vx_f4_c",)),)
+
+class L2CancelVGFBDayVXF4A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f4_a"
+    cols = ("b_auc_vx_f4_a", "b_open_vx_f4_a", "b_mid_vx_f4_a", "b_close_vx_f4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f4_a", "b_open_vx_f4_a", "b_mid_vx_f4_a", "b_close_vx_f4_a",)),)
+
+class L2CancelVGFBDayVXF5C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f5_c"
+    cols = ("b_auc_vx_f5_c", "b_open_vx_f5_c", "b_mid_vx_f5_c", "b_close_vx_f5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f5_c", "b_open_vx_f5_c", "b_mid_vx_f5_c", "b_close_vx_f5_c",)),)
+
+class L2CancelVGFBDayVXF5A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f5_a"
+    cols = ("b_auc_vx_f5_a", "b_open_vx_f5_a", "b_mid_vx_f5_a", "b_close_vx_f5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f5_a", "b_open_vx_f5_a", "b_mid_vx_f5_a", "b_close_vx_f5_a",)),)
+
+class L2CancelVGFBDayVXF6C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f6_c"
+    cols = ("b_auc_vx_f6_c", "b_open_vx_f6_c", "b_mid_vx_f6_c", "b_close_vx_f6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f6_c", "b_open_vx_f6_c", "b_mid_vx_f6_c", "b_close_vx_f6_c",)),)
+
+class L2CancelVGFBDayVXF6A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f6_a"
+    cols = ("b_auc_vx_f6_a", "b_open_vx_f6_a", "b_mid_vx_f6_a", "b_close_vx_f6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f6_a", "b_open_vx_f6_a", "b_mid_vx_f6_a", "b_close_vx_f6_a",)),)
+
+class L2CancelVGFBDayVXF7C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f7_c"
+    cols = ("b_auc_vx_f7_c", "b_open_vx_f7_c", "b_mid_vx_f7_c", "b_close_vx_f7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f7_c", "b_open_vx_f7_c", "b_mid_vx_f7_c", "b_close_vx_f7_c",)),)
+
+class L2CancelVGFBDayVXF7A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_f7_a"
+    cols = ("b_auc_vx_f7_a", "b_open_vx_f7_a", "b_mid_vx_f7_a", "b_close_vx_f7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f7_a", "b_open_vx_f7_a", "b_mid_vx_f7_a", "b_close_vx_f7_a",)),)
+
+class L2CancelVGFBDayVXFALLC(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_fall_c"
+    cols = ("b_auc_vx_f0_c", "b_auc_vx_f1_c", "b_auc_vx_f2_c", "b_auc_vx_f3_c", "b_auc_vx_f4_c", "b_auc_vx_f5_c", "b_auc_vx_f6_c", "b_auc_vx_f7_c", "b_auc_vx_fnv_c", "b_open_vx_f0_c", "b_open_vx_f1_c", "b_open_vx_f2_c", "b_open_vx_f3_c", "b_open_vx_f4_c", "b_open_vx_f5_c", "b_open_vx_f6_c", "b_open_vx_f7_c", "b_open_vx_fnv_c", "b_mid_vx_f0_c", "b_mid_vx_f1_c", "b_mid_vx_f2_c", "b_mid_vx_f3_c", "b_mid_vx_f4_c", "b_mid_vx_f5_c", "b_mid_vx_f6_c", "b_mid_vx_f7_c", "b_mid_vx_fnv_c", "b_close_vx_f0_c", "b_close_vx_f1_c", "b_close_vx_f2_c", "b_close_vx_f3_c", "b_close_vx_f4_c", "b_close_vx_f5_c", "b_close_vx_f6_c", "b_close_vx_f7_c", "b_close_vx_fnv_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f0_c", "b_auc_vx_f1_c", "b_auc_vx_f2_c", "b_auc_vx_f3_c", "b_auc_vx_f4_c", "b_auc_vx_f5_c", "b_auc_vx_f6_c", "b_auc_vx_f7_c", "b_auc_vx_fnv_c", "b_open_vx_f0_c", "b_open_vx_f1_c", "b_open_vx_f2_c", "b_open_vx_f3_c", "b_open_vx_f4_c", "b_open_vx_f5_c", "b_open_vx_f6_c", "b_open_vx_f7_c", "b_open_vx_fnv_c", "b_mid_vx_f0_c", "b_mid_vx_f1_c", "b_mid_vx_f2_c", "b_mid_vx_f3_c", "b_mid_vx_f4_c", "b_mid_vx_f5_c", "b_mid_vx_f6_c", "b_mid_vx_f7_c", "b_mid_vx_fnv_c", "b_close_vx_f0_c", "b_close_vx_f1_c", "b_close_vx_f2_c", "b_close_vx_f3_c", "b_close_vx_f4_c", "b_close_vx_f5_c", "b_close_vx_f6_c", "b_close_vx_f7_c", "b_close_vx_fnv_c",)),)
+
+class L2CancelVGFBDayVXFALLA(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_day_vx_fall_a"
+    cols = ("b_auc_vx_f0_a", "b_auc_vx_f1_a", "b_auc_vx_f2_a", "b_auc_vx_f3_a", "b_auc_vx_f4_a", "b_auc_vx_f5_a", "b_auc_vx_f6_a", "b_auc_vx_f7_a", "b_auc_vx_fnv_a", "b_open_vx_f0_a", "b_open_vx_f1_a", "b_open_vx_f2_a", "b_open_vx_f3_a", "b_open_vx_f4_a", "b_open_vx_f5_a", "b_open_vx_f6_a", "b_open_vx_f7_a", "b_open_vx_fnv_a", "b_mid_vx_f0_a", "b_mid_vx_f1_a", "b_mid_vx_f2_a", "b_mid_vx_f3_a", "b_mid_vx_f4_a", "b_mid_vx_f5_a", "b_mid_vx_f6_a", "b_mid_vx_f7_a", "b_mid_vx_fnv_a", "b_close_vx_f0_a", "b_close_vx_f1_a", "b_close_vx_f2_a", "b_close_vx_f3_a", "b_close_vx_f4_a", "b_close_vx_f5_a", "b_close_vx_f6_a", "b_close_vx_f7_a", "b_close_vx_fnv_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_f0_a", "b_auc_vx_f1_a", "b_auc_vx_f2_a", "b_auc_vx_f3_a", "b_auc_vx_f4_a", "b_auc_vx_f5_a", "b_auc_vx_f6_a", "b_auc_vx_f7_a", "b_auc_vx_fnv_a", "b_open_vx_f0_a", "b_open_vx_f1_a", "b_open_vx_f2_a", "b_open_vx_f3_a", "b_open_vx_f4_a", "b_open_vx_f5_a", "b_open_vx_f6_a", "b_open_vx_f7_a", "b_open_vx_fnv_a", "b_mid_vx_f0_a", "b_mid_vx_f1_a", "b_mid_vx_f2_a", "b_mid_vx_f3_a", "b_mid_vx_f4_a", "b_mid_vx_f5_a", "b_mid_vx_f6_a", "b_mid_vx_f7_a", "b_mid_vx_fnv_a", "b_close_vx_f0_a", "b_close_vx_f1_a", "b_close_vx_f2_a", "b_close_vx_f3_a", "b_close_vx_f4_a", "b_close_vx_f5_a", "b_close_vx_f6_a", "b_close_vx_f7_a", "b_close_vx_fnv_a",)),)
+
+class L2CancelVGFBOpenVSF0C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f0_c"
+    cols = ("b_open_tiny_f0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f0_c",)),)
+
+class L2CancelVGFBOpenVSF0A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f0_a"
+    cols = ("b_open_tiny_f0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f0_a",)),)
+
+class L2CancelVGFBOpenVSF1C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f1_c"
+    cols = ("b_open_tiny_f1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f1_c",)),)
+
+class L2CancelVGFBOpenVSF1A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f1_a"
+    cols = ("b_open_tiny_f1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f1_a",)),)
+
+class L2CancelVGFBOpenVSF2C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f2_c"
+    cols = ("b_open_tiny_f2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f2_c",)),)
+
+class L2CancelVGFBOpenVSF2A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f2_a"
+    cols = ("b_open_tiny_f2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f2_a",)),)
+
+class L2CancelVGFBOpenVSF3C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f3_c"
+    cols = ("b_open_tiny_f3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f3_c",)),)
+
+class L2CancelVGFBOpenVSF3A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f3_a"
+    cols = ("b_open_tiny_f3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f3_a",)),)
+
+class L2CancelVGFBOpenVSF4C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f4_c"
+    cols = ("b_open_tiny_f4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f4_c",)),)
+
+class L2CancelVGFBOpenVSF4A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f4_a"
+    cols = ("b_open_tiny_f4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f4_a",)),)
+
+class L2CancelVGFBOpenVSF5C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f5_c"
+    cols = ("b_open_tiny_f5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f5_c",)),)
+
+class L2CancelVGFBOpenVSF5A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f5_a"
+    cols = ("b_open_tiny_f5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f5_a",)),)
+
+class L2CancelVGFBOpenVSF6C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f6_c"
+    cols = ("b_open_tiny_f6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f6_c",)),)
+
+class L2CancelVGFBOpenVSF6A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f6_a"
+    cols = ("b_open_tiny_f6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f6_a",)),)
+
+class L2CancelVGFBOpenVSF7C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f7_c"
+    cols = ("b_open_tiny_f7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f7_c",)),)
+
+class L2CancelVGFBOpenVSF7A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_f7_a"
+    cols = ("b_open_tiny_f7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f7_a",)),)
+
+class L2CancelVGFBOpenVSFALLC(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_fall_c"
+    cols = ("b_open_tiny_f0_c", "b_open_tiny_f1_c", "b_open_tiny_f2_c", "b_open_tiny_f3_c", "b_open_tiny_f4_c", "b_open_tiny_f5_c", "b_open_tiny_f6_c", "b_open_tiny_f7_c", "b_open_tiny_fnv_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f0_c", "b_open_tiny_f1_c", "b_open_tiny_f2_c", "b_open_tiny_f3_c", "b_open_tiny_f4_c", "b_open_tiny_f5_c", "b_open_tiny_f6_c", "b_open_tiny_f7_c", "b_open_tiny_fnv_c",)),)
+
+class L2CancelVGFBOpenVSFALLA(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vs_fall_a"
+    cols = ("b_open_tiny_f0_a", "b_open_tiny_f1_a", "b_open_tiny_f2_a", "b_open_tiny_f3_a", "b_open_tiny_f4_a", "b_open_tiny_f5_a", "b_open_tiny_f6_a", "b_open_tiny_f7_a", "b_open_tiny_fnv_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_f0_a", "b_open_tiny_f1_a", "b_open_tiny_f2_a", "b_open_tiny_f3_a", "b_open_tiny_f4_a", "b_open_tiny_f5_a", "b_open_tiny_f6_a", "b_open_tiny_f7_a", "b_open_tiny_fnv_a",)),)
+
+class L2CancelVGFBOpenVXF0C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f0_c"
+    cols = ("b_open_vx_f0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f0_c",)),)
+
+class L2CancelVGFBOpenVXF0A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f0_a"
+    cols = ("b_open_vx_f0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f0_a",)),)
+
+class L2CancelVGFBOpenVXF1C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f1_c"
+    cols = ("b_open_vx_f1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f1_c",)),)
+
+class L2CancelVGFBOpenVXF1A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f1_a"
+    cols = ("b_open_vx_f1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f1_a",)),)
+
+class L2CancelVGFBOpenVXF2C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f2_c"
+    cols = ("b_open_vx_f2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f2_c",)),)
+
+class L2CancelVGFBOpenVXF2A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f2_a"
+    cols = ("b_open_vx_f2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f2_a",)),)
+
+class L2CancelVGFBOpenVXF3C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f3_c"
+    cols = ("b_open_vx_f3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f3_c",)),)
+
+class L2CancelVGFBOpenVXF3A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f3_a"
+    cols = ("b_open_vx_f3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f3_a",)),)
+
+class L2CancelVGFBOpenVXF4C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f4_c"
+    cols = ("b_open_vx_f4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f4_c",)),)
+
+class L2CancelVGFBOpenVXF4A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f4_a"
+    cols = ("b_open_vx_f4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f4_a",)),)
+
+class L2CancelVGFBOpenVXF5C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f5_c"
+    cols = ("b_open_vx_f5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f5_c",)),)
+
+class L2CancelVGFBOpenVXF5A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f5_a"
+    cols = ("b_open_vx_f5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f5_a",)),)
+
+class L2CancelVGFBOpenVXF6C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f6_c"
+    cols = ("b_open_vx_f6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f6_c",)),)
+
+class L2CancelVGFBOpenVXF6A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f6_a"
+    cols = ("b_open_vx_f6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f6_a",)),)
+
+class L2CancelVGFBOpenVXF7C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f7_c"
+    cols = ("b_open_vx_f7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f7_c",)),)
+
+class L2CancelVGFBOpenVXF7A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_f7_a"
+    cols = ("b_open_vx_f7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f7_a",)),)
+
+class L2CancelVGFBOpenVXFALLC(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_fall_c"
+    cols = ("b_open_vx_f0_c", "b_open_vx_f1_c", "b_open_vx_f2_c", "b_open_vx_f3_c", "b_open_vx_f4_c", "b_open_vx_f5_c", "b_open_vx_f6_c", "b_open_vx_f7_c", "b_open_vx_fnv_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 买单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f0_c", "b_open_vx_f1_c", "b_open_vx_f2_c", "b_open_vx_f3_c", "b_open_vx_f4_c", "b_open_vx_f5_c", "b_open_vx_f6_c", "b_open_vx_f7_c", "b_open_vx_fnv_c",)),)
+
+class L2CancelVGFBOpenVXFALLA(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_b_open_vx_fall_a"
+    cols = ("b_open_vx_f0_a", "b_open_vx_f1_a", "b_open_vx_f2_a", "b_open_vx_f3_a", "b_open_vx_f4_a", "b_open_vx_f5_a", "b_open_vx_f6_a", "b_open_vx_f7_a", "b_open_vx_fnv_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 买单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_f0_a", "b_open_vx_f1_a", "b_open_vx_f2_a", "b_open_vx_f3_a", "b_open_vx_f4_a", "b_open_vx_f5_a", "b_open_vx_f6_a", "b_open_vx_f7_a", "b_open_vx_fnv_a",)),)
+
+class L2CancelVGFSDayVSF0C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f0_c"
+    cols = ("s_auc_tiny_f0_c", "s_open_tiny_f0_c", "s_mid_tiny_f0_c", "s_close_tiny_f0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f0_c", "s_open_tiny_f0_c", "s_mid_tiny_f0_c", "s_close_tiny_f0_c",)),)
+
+class L2CancelVGFSDayVSF0A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f0_a"
+    cols = ("s_auc_tiny_f0_a", "s_open_tiny_f0_a", "s_mid_tiny_f0_a", "s_close_tiny_f0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f0_a", "s_open_tiny_f0_a", "s_mid_tiny_f0_a", "s_close_tiny_f0_a",)),)
+
+class L2CancelVGFSDayVSF1C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f1_c"
+    cols = ("s_auc_tiny_f1_c", "s_open_tiny_f1_c", "s_mid_tiny_f1_c", "s_close_tiny_f1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f1_c", "s_open_tiny_f1_c", "s_mid_tiny_f1_c", "s_close_tiny_f1_c",)),)
+
+class L2CancelVGFSDayVSF1A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f1_a"
+    cols = ("s_auc_tiny_f1_a", "s_open_tiny_f1_a", "s_mid_tiny_f1_a", "s_close_tiny_f1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f1_a", "s_open_tiny_f1_a", "s_mid_tiny_f1_a", "s_close_tiny_f1_a",)),)
+
+class L2CancelVGFSDayVSF2C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f2_c"
+    cols = ("s_auc_tiny_f2_c", "s_open_tiny_f2_c", "s_mid_tiny_f2_c", "s_close_tiny_f2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f2_c", "s_open_tiny_f2_c", "s_mid_tiny_f2_c", "s_close_tiny_f2_c",)),)
+
+class L2CancelVGFSDayVSF2A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f2_a"
+    cols = ("s_auc_tiny_f2_a", "s_open_tiny_f2_a", "s_mid_tiny_f2_a", "s_close_tiny_f2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f2_a", "s_open_tiny_f2_a", "s_mid_tiny_f2_a", "s_close_tiny_f2_a",)),)
+
+class L2CancelVGFSDayVSF3C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f3_c"
+    cols = ("s_auc_tiny_f3_c", "s_open_tiny_f3_c", "s_mid_tiny_f3_c", "s_close_tiny_f3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f3_c", "s_open_tiny_f3_c", "s_mid_tiny_f3_c", "s_close_tiny_f3_c",)),)
+
+class L2CancelVGFSDayVSF3A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f3_a"
+    cols = ("s_auc_tiny_f3_a", "s_open_tiny_f3_a", "s_mid_tiny_f3_a", "s_close_tiny_f3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f3_a", "s_open_tiny_f3_a", "s_mid_tiny_f3_a", "s_close_tiny_f3_a",)),)
+
+class L2CancelVGFSDayVSF4C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f4_c"
+    cols = ("s_auc_tiny_f4_c", "s_open_tiny_f4_c", "s_mid_tiny_f4_c", "s_close_tiny_f4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f4_c", "s_open_tiny_f4_c", "s_mid_tiny_f4_c", "s_close_tiny_f4_c",)),)
+
+class L2CancelVGFSDayVSF4A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f4_a"
+    cols = ("s_auc_tiny_f4_a", "s_open_tiny_f4_a", "s_mid_tiny_f4_a", "s_close_tiny_f4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f4_a", "s_open_tiny_f4_a", "s_mid_tiny_f4_a", "s_close_tiny_f4_a",)),)
+
+class L2CancelVGFSDayVSF5C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f5_c"
+    cols = ("s_auc_tiny_f5_c", "s_open_tiny_f5_c", "s_mid_tiny_f5_c", "s_close_tiny_f5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f5_c", "s_open_tiny_f5_c", "s_mid_tiny_f5_c", "s_close_tiny_f5_c",)),)
+
+class L2CancelVGFSDayVSF5A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f5_a"
+    cols = ("s_auc_tiny_f5_a", "s_open_tiny_f5_a", "s_mid_tiny_f5_a", "s_close_tiny_f5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f5_a", "s_open_tiny_f5_a", "s_mid_tiny_f5_a", "s_close_tiny_f5_a",)),)
+
+class L2CancelVGFSDayVSF6C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f6_c"
+    cols = ("s_auc_tiny_f6_c", "s_open_tiny_f6_c", "s_mid_tiny_f6_c", "s_close_tiny_f6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f6_c", "s_open_tiny_f6_c", "s_mid_tiny_f6_c", "s_close_tiny_f6_c",)),)
+
+class L2CancelVGFSDayVSF6A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f6_a"
+    cols = ("s_auc_tiny_f6_a", "s_open_tiny_f6_a", "s_mid_tiny_f6_a", "s_close_tiny_f6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f6_a", "s_open_tiny_f6_a", "s_mid_tiny_f6_a", "s_close_tiny_f6_a",)),)
+
+class L2CancelVGFSDayVSF7C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f7_c"
+    cols = ("s_auc_tiny_f7_c", "s_open_tiny_f7_c", "s_mid_tiny_f7_c", "s_close_tiny_f7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f7_c", "s_open_tiny_f7_c", "s_mid_tiny_f7_c", "s_close_tiny_f7_c",)),)
+
+class L2CancelVGFSDayVSF7A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_f7_a"
+    cols = ("s_auc_tiny_f7_a", "s_open_tiny_f7_a", "s_mid_tiny_f7_a", "s_close_tiny_f7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f7_a", "s_open_tiny_f7_a", "s_mid_tiny_f7_a", "s_close_tiny_f7_a",)),)
+
+class L2CancelVGFSDayVSFALLC(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_fall_c"
+    cols = ("s_auc_tiny_f0_c", "s_auc_tiny_f1_c", "s_auc_tiny_f2_c", "s_auc_tiny_f3_c", "s_auc_tiny_f4_c", "s_auc_tiny_f5_c", "s_auc_tiny_f6_c", "s_auc_tiny_f7_c", "s_auc_tiny_fnv_c", "s_open_tiny_f0_c", "s_open_tiny_f1_c", "s_open_tiny_f2_c", "s_open_tiny_f3_c", "s_open_tiny_f4_c", "s_open_tiny_f5_c", "s_open_tiny_f6_c", "s_open_tiny_f7_c", "s_open_tiny_fnv_c", "s_mid_tiny_f0_c", "s_mid_tiny_f1_c", "s_mid_tiny_f2_c", "s_mid_tiny_f3_c", "s_mid_tiny_f4_c", "s_mid_tiny_f5_c", "s_mid_tiny_f6_c", "s_mid_tiny_f7_c", "s_mid_tiny_fnv_c", "s_close_tiny_f0_c", "s_close_tiny_f1_c", "s_close_tiny_f2_c", "s_close_tiny_f3_c", "s_close_tiny_f4_c", "s_close_tiny_f5_c", "s_close_tiny_f6_c", "s_close_tiny_f7_c", "s_close_tiny_fnv_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f0_c", "s_auc_tiny_f1_c", "s_auc_tiny_f2_c", "s_auc_tiny_f3_c", "s_auc_tiny_f4_c", "s_auc_tiny_f5_c", "s_auc_tiny_f6_c", "s_auc_tiny_f7_c", "s_auc_tiny_fnv_c", "s_open_tiny_f0_c", "s_open_tiny_f1_c", "s_open_tiny_f2_c", "s_open_tiny_f3_c", "s_open_tiny_f4_c", "s_open_tiny_f5_c", "s_open_tiny_f6_c", "s_open_tiny_f7_c", "s_open_tiny_fnv_c", "s_mid_tiny_f0_c", "s_mid_tiny_f1_c", "s_mid_tiny_f2_c", "s_mid_tiny_f3_c", "s_mid_tiny_f4_c", "s_mid_tiny_f5_c", "s_mid_tiny_f6_c", "s_mid_tiny_f7_c", "s_mid_tiny_fnv_c", "s_close_tiny_f0_c", "s_close_tiny_f1_c", "s_close_tiny_f2_c", "s_close_tiny_f3_c", "s_close_tiny_f4_c", "s_close_tiny_f5_c", "s_close_tiny_f6_c", "s_close_tiny_f7_c", "s_close_tiny_fnv_c",)),)
+
+class L2CancelVGFSDayVSFALLA(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vs_fall_a"
+    cols = ("s_auc_tiny_f0_a", "s_auc_tiny_f1_a", "s_auc_tiny_f2_a", "s_auc_tiny_f3_a", "s_auc_tiny_f4_a", "s_auc_tiny_f5_a", "s_auc_tiny_f6_a", "s_auc_tiny_f7_a", "s_auc_tiny_fnv_a", "s_open_tiny_f0_a", "s_open_tiny_f1_a", "s_open_tiny_f2_a", "s_open_tiny_f3_a", "s_open_tiny_f4_a", "s_open_tiny_f5_a", "s_open_tiny_f6_a", "s_open_tiny_f7_a", "s_open_tiny_fnv_a", "s_mid_tiny_f0_a", "s_mid_tiny_f1_a", "s_mid_tiny_f2_a", "s_mid_tiny_f3_a", "s_mid_tiny_f4_a", "s_mid_tiny_f5_a", "s_mid_tiny_f6_a", "s_mid_tiny_f7_a", "s_mid_tiny_fnv_a", "s_close_tiny_f0_a", "s_close_tiny_f1_a", "s_close_tiny_f2_a", "s_close_tiny_f3_a", "s_close_tiny_f4_a", "s_close_tiny_f5_a", "s_close_tiny_f6_a", "s_close_tiny_f7_a", "s_close_tiny_fnv_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_f0_a", "s_auc_tiny_f1_a", "s_auc_tiny_f2_a", "s_auc_tiny_f3_a", "s_auc_tiny_f4_a", "s_auc_tiny_f5_a", "s_auc_tiny_f6_a", "s_auc_tiny_f7_a", "s_auc_tiny_fnv_a", "s_open_tiny_f0_a", "s_open_tiny_f1_a", "s_open_tiny_f2_a", "s_open_tiny_f3_a", "s_open_tiny_f4_a", "s_open_tiny_f5_a", "s_open_tiny_f6_a", "s_open_tiny_f7_a", "s_open_tiny_fnv_a", "s_mid_tiny_f0_a", "s_mid_tiny_f1_a", "s_mid_tiny_f2_a", "s_mid_tiny_f3_a", "s_mid_tiny_f4_a", "s_mid_tiny_f5_a", "s_mid_tiny_f6_a", "s_mid_tiny_f7_a", "s_mid_tiny_fnv_a", "s_close_tiny_f0_a", "s_close_tiny_f1_a", "s_close_tiny_f2_a", "s_close_tiny_f3_a", "s_close_tiny_f4_a", "s_close_tiny_f5_a", "s_close_tiny_f6_a", "s_close_tiny_f7_a", "s_close_tiny_fnv_a",)),)
+
+class L2CancelVGFSDayVXF0C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f0_c"
+    cols = ("s_auc_vx_f0_c", "s_open_vx_f0_c", "s_mid_vx_f0_c", "s_close_vx_f0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f0_c", "s_open_vx_f0_c", "s_mid_vx_f0_c", "s_close_vx_f0_c",)),)
+
+class L2CancelVGFSDayVXF0A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f0_a"
+    cols = ("s_auc_vx_f0_a", "s_open_vx_f0_a", "s_mid_vx_f0_a", "s_close_vx_f0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f0_a", "s_open_vx_f0_a", "s_mid_vx_f0_a", "s_close_vx_f0_a",)),)
+
+class L2CancelVGFSDayVXF1C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f1_c"
+    cols = ("s_auc_vx_f1_c", "s_open_vx_f1_c", "s_mid_vx_f1_c", "s_close_vx_f1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f1_c", "s_open_vx_f1_c", "s_mid_vx_f1_c", "s_close_vx_f1_c",)),)
+
+class L2CancelVGFSDayVXF1A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f1_a"
+    cols = ("s_auc_vx_f1_a", "s_open_vx_f1_a", "s_mid_vx_f1_a", "s_close_vx_f1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f1_a", "s_open_vx_f1_a", "s_mid_vx_f1_a", "s_close_vx_f1_a",)),)
+
+class L2CancelVGFSDayVXF2C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f2_c"
+    cols = ("s_auc_vx_f2_c", "s_open_vx_f2_c", "s_mid_vx_f2_c", "s_close_vx_f2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f2_c", "s_open_vx_f2_c", "s_mid_vx_f2_c", "s_close_vx_f2_c",)),)
+
+class L2CancelVGFSDayVXF2A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f2_a"
+    cols = ("s_auc_vx_f2_a", "s_open_vx_f2_a", "s_mid_vx_f2_a", "s_close_vx_f2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f2_a", "s_open_vx_f2_a", "s_mid_vx_f2_a", "s_close_vx_f2_a",)),)
+
+class L2CancelVGFSDayVXF3C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f3_c"
+    cols = ("s_auc_vx_f3_c", "s_open_vx_f3_c", "s_mid_vx_f3_c", "s_close_vx_f3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f3_c", "s_open_vx_f3_c", "s_mid_vx_f3_c", "s_close_vx_f3_c",)),)
+
+class L2CancelVGFSDayVXF3A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f3_a"
+    cols = ("s_auc_vx_f3_a", "s_open_vx_f3_a", "s_mid_vx_f3_a", "s_close_vx_f3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f3_a", "s_open_vx_f3_a", "s_mid_vx_f3_a", "s_close_vx_f3_a",)),)
+
+class L2CancelVGFSDayVXF4C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f4_c"
+    cols = ("s_auc_vx_f4_c", "s_open_vx_f4_c", "s_mid_vx_f4_c", "s_close_vx_f4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f4_c", "s_open_vx_f4_c", "s_mid_vx_f4_c", "s_close_vx_f4_c",)),)
+
+class L2CancelVGFSDayVXF4A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f4_a"
+    cols = ("s_auc_vx_f4_a", "s_open_vx_f4_a", "s_mid_vx_f4_a", "s_close_vx_f4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f4_a", "s_open_vx_f4_a", "s_mid_vx_f4_a", "s_close_vx_f4_a",)),)
+
+class L2CancelVGFSDayVXF5C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f5_c"
+    cols = ("s_auc_vx_f5_c", "s_open_vx_f5_c", "s_mid_vx_f5_c", "s_close_vx_f5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f5_c", "s_open_vx_f5_c", "s_mid_vx_f5_c", "s_close_vx_f5_c",)),)
+
+class L2CancelVGFSDayVXF5A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f5_a"
+    cols = ("s_auc_vx_f5_a", "s_open_vx_f5_a", "s_mid_vx_f5_a", "s_close_vx_f5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f5_a", "s_open_vx_f5_a", "s_mid_vx_f5_a", "s_close_vx_f5_a",)),)
+
+class L2CancelVGFSDayVXF6C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f6_c"
+    cols = ("s_auc_vx_f6_c", "s_open_vx_f6_c", "s_mid_vx_f6_c", "s_close_vx_f6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f6_c", "s_open_vx_f6_c", "s_mid_vx_f6_c", "s_close_vx_f6_c",)),)
+
+class L2CancelVGFSDayVXF6A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f6_a"
+    cols = ("s_auc_vx_f6_a", "s_open_vx_f6_a", "s_mid_vx_f6_a", "s_close_vx_f6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f6_a", "s_open_vx_f6_a", "s_mid_vx_f6_a", "s_close_vx_f6_a",)),)
+
+class L2CancelVGFSDayVXF7C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f7_c"
+    cols = ("s_auc_vx_f7_c", "s_open_vx_f7_c", "s_mid_vx_f7_c", "s_close_vx_f7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f7_c", "s_open_vx_f7_c", "s_mid_vx_f7_c", "s_close_vx_f7_c",)),)
+
+class L2CancelVGFSDayVXF7A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_f7_a"
+    cols = ("s_auc_vx_f7_a", "s_open_vx_f7_a", "s_mid_vx_f7_a", "s_close_vx_f7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f7_a", "s_open_vx_f7_a", "s_mid_vx_f7_a", "s_close_vx_f7_a",)),)
+
+class L2CancelVGFSDayVXFALLC(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_fall_c"
+    cols = ("s_auc_vx_f0_c", "s_auc_vx_f1_c", "s_auc_vx_f2_c", "s_auc_vx_f3_c", "s_auc_vx_f4_c", "s_auc_vx_f5_c", "s_auc_vx_f6_c", "s_auc_vx_f7_c", "s_auc_vx_fnv_c", "s_open_vx_f0_c", "s_open_vx_f1_c", "s_open_vx_f2_c", "s_open_vx_f3_c", "s_open_vx_f4_c", "s_open_vx_f5_c", "s_open_vx_f6_c", "s_open_vx_f7_c", "s_open_vx_fnv_c", "s_mid_vx_f0_c", "s_mid_vx_f1_c", "s_mid_vx_f2_c", "s_mid_vx_f3_c", "s_mid_vx_f4_c", "s_mid_vx_f5_c", "s_mid_vx_f6_c", "s_mid_vx_f7_c", "s_mid_vx_fnv_c", "s_close_vx_f0_c", "s_close_vx_f1_c", "s_close_vx_f2_c", "s_close_vx_f3_c", "s_close_vx_f4_c", "s_close_vx_f5_c", "s_close_vx_f6_c", "s_close_vx_f7_c", "s_close_vx_fnv_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f0_c", "s_auc_vx_f1_c", "s_auc_vx_f2_c", "s_auc_vx_f3_c", "s_auc_vx_f4_c", "s_auc_vx_f5_c", "s_auc_vx_f6_c", "s_auc_vx_f7_c", "s_auc_vx_fnv_c", "s_open_vx_f0_c", "s_open_vx_f1_c", "s_open_vx_f2_c", "s_open_vx_f3_c", "s_open_vx_f4_c", "s_open_vx_f5_c", "s_open_vx_f6_c", "s_open_vx_f7_c", "s_open_vx_fnv_c", "s_mid_vx_f0_c", "s_mid_vx_f1_c", "s_mid_vx_f2_c", "s_mid_vx_f3_c", "s_mid_vx_f4_c", "s_mid_vx_f5_c", "s_mid_vx_f6_c", "s_mid_vx_f7_c", "s_mid_vx_fnv_c", "s_close_vx_f0_c", "s_close_vx_f1_c", "s_close_vx_f2_c", "s_close_vx_f3_c", "s_close_vx_f4_c", "s_close_vx_f5_c", "s_close_vx_f6_c", "s_close_vx_f7_c", "s_close_vx_fnv_c",)),)
+
+class L2CancelVGFSDayVXFALLA(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_day_vx_fall_a"
+    cols = ("s_auc_vx_f0_a", "s_auc_vx_f1_a", "s_auc_vx_f2_a", "s_auc_vx_f3_a", "s_auc_vx_f4_a", "s_auc_vx_f5_a", "s_auc_vx_f6_a", "s_auc_vx_f7_a", "s_auc_vx_fnv_a", "s_open_vx_f0_a", "s_open_vx_f1_a", "s_open_vx_f2_a", "s_open_vx_f3_a", "s_open_vx_f4_a", "s_open_vx_f5_a", "s_open_vx_f6_a", "s_open_vx_f7_a", "s_open_vx_fnv_a", "s_mid_vx_f0_a", "s_mid_vx_f1_a", "s_mid_vx_f2_a", "s_mid_vx_f3_a", "s_mid_vx_f4_a", "s_mid_vx_f5_a", "s_mid_vx_f6_a", "s_mid_vx_f7_a", "s_mid_vx_fnv_a", "s_close_vx_f0_a", "s_close_vx_f1_a", "s_close_vx_f2_a", "s_close_vx_f3_a", "s_close_vx_f4_a", "s_close_vx_f5_a", "s_close_vx_f6_a", "s_close_vx_f7_a", "s_close_vx_fnv_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_f0_a", "s_auc_vx_f1_a", "s_auc_vx_f2_a", "s_auc_vx_f3_a", "s_auc_vx_f4_a", "s_auc_vx_f5_a", "s_auc_vx_f6_a", "s_auc_vx_f7_a", "s_auc_vx_fnv_a", "s_open_vx_f0_a", "s_open_vx_f1_a", "s_open_vx_f2_a", "s_open_vx_f3_a", "s_open_vx_f4_a", "s_open_vx_f5_a", "s_open_vx_f6_a", "s_open_vx_f7_a", "s_open_vx_fnv_a", "s_mid_vx_f0_a", "s_mid_vx_f1_a", "s_mid_vx_f2_a", "s_mid_vx_f3_a", "s_mid_vx_f4_a", "s_mid_vx_f5_a", "s_mid_vx_f6_a", "s_mid_vx_f7_a", "s_mid_vx_fnv_a", "s_close_vx_f0_a", "s_close_vx_f1_a", "s_close_vx_f2_a", "s_close_vx_f3_a", "s_close_vx_f4_a", "s_close_vx_f5_a", "s_close_vx_f6_a", "s_close_vx_f7_a", "s_close_vx_fnv_a",)),)
+
+class L2CancelVGFSOpenVSF0C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f0_c"
+    cols = ("s_open_tiny_f0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f0_c",)),)
+
+class L2CancelVGFSOpenVSF0A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f0_a"
+    cols = ("s_open_tiny_f0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f0_a",)),)
+
+class L2CancelVGFSOpenVSF1C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f1_c"
+    cols = ("s_open_tiny_f1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f1_c",)),)
+
+class L2CancelVGFSOpenVSF1A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f1_a"
+    cols = ("s_open_tiny_f1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f1_a",)),)
+
+class L2CancelVGFSOpenVSF2C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f2_c"
+    cols = ("s_open_tiny_f2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f2_c",)),)
+
+class L2CancelVGFSOpenVSF2A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f2_a"
+    cols = ("s_open_tiny_f2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f2_a",)),)
+
+class L2CancelVGFSOpenVSF3C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f3_c"
+    cols = ("s_open_tiny_f3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f3_c",)),)
+
+class L2CancelVGFSOpenVSF3A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f3_a"
+    cols = ("s_open_tiny_f3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f3_a",)),)
+
+class L2CancelVGFSOpenVSF4C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f4_c"
+    cols = ("s_open_tiny_f4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f4_c",)),)
+
+class L2CancelVGFSOpenVSF4A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f4_a"
+    cols = ("s_open_tiny_f4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f4_a",)),)
+
+class L2CancelVGFSOpenVSF5C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f5_c"
+    cols = ("s_open_tiny_f5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f5_c",)),)
+
+class L2CancelVGFSOpenVSF5A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f5_a"
+    cols = ("s_open_tiny_f5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f5_a",)),)
+
+class L2CancelVGFSOpenVSF6C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f6_c"
+    cols = ("s_open_tiny_f6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f6_c",)),)
+
+class L2CancelVGFSOpenVSF6A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f6_a"
+    cols = ("s_open_tiny_f6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f6_a",)),)
+
+class L2CancelVGFSOpenVSF7C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f7_c"
+    cols = ("s_open_tiny_f7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f7_c",)),)
+
+class L2CancelVGFSOpenVSF7A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_f7_a"
+    cols = ("s_open_tiny_f7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f7_a",)),)
+
+class L2CancelVGFSOpenVSFALLC(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_fall_c"
+    cols = ("s_open_tiny_f0_c", "s_open_tiny_f1_c", "s_open_tiny_f2_c", "s_open_tiny_f3_c", "s_open_tiny_f4_c", "s_open_tiny_f5_c", "s_open_tiny_f6_c", "s_open_tiny_f7_c", "s_open_tiny_fnv_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f0_c", "s_open_tiny_f1_c", "s_open_tiny_f2_c", "s_open_tiny_f3_c", "s_open_tiny_f4_c", "s_open_tiny_f5_c", "s_open_tiny_f6_c", "s_open_tiny_f7_c", "s_open_tiny_fnv_c",)),)
+
+class L2CancelVGFSOpenVSFALLA(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vs_fall_a"
+    cols = ("s_open_tiny_f0_a", "s_open_tiny_f1_a", "s_open_tiny_f2_a", "s_open_tiny_f3_a", "s_open_tiny_f4_a", "s_open_tiny_f5_a", "s_open_tiny_f6_a", "s_open_tiny_f7_a", "s_open_tiny_fnv_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_f0_a", "s_open_tiny_f1_a", "s_open_tiny_f2_a", "s_open_tiny_f3_a", "s_open_tiny_f4_a", "s_open_tiny_f5_a", "s_open_tiny_f6_a", "s_open_tiny_f7_a", "s_open_tiny_fnv_a",)),)
+
+class L2CancelVGFSOpenVXF0C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f0_c"
+    cols = ("s_open_vx_f0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f0_c",)),)
+
+class L2CancelVGFSOpenVXF0A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f0_a"
+    cols = ("s_open_vx_f0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f0_a",)),)
+
+class L2CancelVGFSOpenVXF1C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f1_c"
+    cols = ("s_open_vx_f1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f1_c",)),)
+
+class L2CancelVGFSOpenVXF1A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f1_a"
+    cols = ("s_open_vx_f1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f1_a",)),)
+
+class L2CancelVGFSOpenVXF2C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f2_c"
+    cols = ("s_open_vx_f2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f2_c",)),)
+
+class L2CancelVGFSOpenVXF2A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f2_a"
+    cols = ("s_open_vx_f2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f2_a",)),)
+
+class L2CancelVGFSOpenVXF3C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f3_c"
+    cols = ("s_open_vx_f3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f3_c",)),)
+
+class L2CancelVGFSOpenVXF3A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f3_a"
+    cols = ("s_open_vx_f3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f3_a",)),)
+
+class L2CancelVGFSOpenVXF4C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f4_c"
+    cols = ("s_open_vx_f4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f4_c",)),)
+
+class L2CancelVGFSOpenVXF4A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f4_a"
+    cols = ("s_open_vx_f4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f4_a",)),)
+
+class L2CancelVGFSOpenVXF5C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f5_c"
+    cols = ("s_open_vx_f5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f5_c",)),)
+
+class L2CancelVGFSOpenVXF5A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f5_a"
+    cols = ("s_open_vx_f5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f5_a",)),)
+
+class L2CancelVGFSOpenVXF6C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f6_c"
+    cols = ("s_open_vx_f6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f6_c",)),)
+
+class L2CancelVGFSOpenVXF6A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f6_a"
+    cols = ("s_open_vx_f6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f6_a",)),)
+
+class L2CancelVGFSOpenVXF7C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f7_c"
+    cols = ("s_open_vx_f7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f7_c",)),)
+
+class L2CancelVGFSOpenVXF7A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_f7_a"
+    cols = ("s_open_vx_f7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f7_a",)),)
+
+class L2CancelVGFSOpenVXFALLC(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_fall_c"
+    cols = ("s_open_vx_f0_c", "s_open_vx_f1_c", "s_open_vx_f2_c", "s_open_vx_f3_c", "s_open_vx_f4_c", "s_open_vx_f5_c", "s_open_vx_f6_c", "s_open_vx_f7_c", "s_open_vx_fnv_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f0_c", "s_open_vx_f1_c", "s_open_vx_f2_c", "s_open_vx_f3_c", "s_open_vx_f4_c", "s_open_vx_f5_c", "s_open_vx_f6_c", "s_open_vx_f7_c", "s_open_vx_fnv_c",)),)
+
+class L2CancelVGFSOpenVXFALLA(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgf_s_open_vx_fall_a"
+    cols = ("s_open_vx_f0_a", "s_open_vx_f1_a", "s_open_vx_f2_a", "s_open_vx_f3_a", "s_open_vx_f4_a", "s_open_vx_f5_a", "s_open_vx_f6_a", "s_open_vx_f7_a", "s_open_vx_fnv_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_f0_a", "s_open_vx_f1_a", "s_open_vx_f2_a", "s_open_vx_f3_a", "s_open_vx_f4_a", "s_open_vx_f5_a", "s_open_vx_f6_a", "s_open_vx_f7_a", "s_open_vx_fnv_a",)),)
+
+class L2CancelVGHBDayVSH0C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h0_c"
+    cols = ("b_auc_tiny_h0_c", "b_open_tiny_h0_c", "b_mid_tiny_h0_c", "b_close_tiny_h0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h0_c", "b_open_tiny_h0_c", "b_mid_tiny_h0_c", "b_close_tiny_h0_c",)),)
+
+class L2CancelVGHBDayVSH0A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h0_a"
+    cols = ("b_auc_tiny_h0_a", "b_open_tiny_h0_a", "b_mid_tiny_h0_a", "b_close_tiny_h0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h0_a", "b_open_tiny_h0_a", "b_mid_tiny_h0_a", "b_close_tiny_h0_a",)),)
+
+class L2CancelVGHBDayVSH1C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h1_c"
+    cols = ("b_auc_tiny_h1_c", "b_open_tiny_h1_c", "b_mid_tiny_h1_c", "b_close_tiny_h1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h1_c", "b_open_tiny_h1_c", "b_mid_tiny_h1_c", "b_close_tiny_h1_c",)),)
+
+class L2CancelVGHBDayVSH1A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h1_a"
+    cols = ("b_auc_tiny_h1_a", "b_open_tiny_h1_a", "b_mid_tiny_h1_a", "b_close_tiny_h1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h1_a", "b_open_tiny_h1_a", "b_mid_tiny_h1_a", "b_close_tiny_h1_a",)),)
+
+class L2CancelVGHBDayVSH2C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h2_c"
+    cols = ("b_auc_tiny_h2_c", "b_open_tiny_h2_c", "b_mid_tiny_h2_c", "b_close_tiny_h2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h2_c", "b_open_tiny_h2_c", "b_mid_tiny_h2_c", "b_close_tiny_h2_c",)),)
+
+class L2CancelVGHBDayVSH2A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h2_a"
+    cols = ("b_auc_tiny_h2_a", "b_open_tiny_h2_a", "b_mid_tiny_h2_a", "b_close_tiny_h2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h2_a", "b_open_tiny_h2_a", "b_mid_tiny_h2_a", "b_close_tiny_h2_a",)),)
+
+class L2CancelVGHBDayVSH3C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h3_c"
+    cols = ("b_auc_tiny_h3_c", "b_open_tiny_h3_c", "b_mid_tiny_h3_c", "b_close_tiny_h3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h3_c", "b_open_tiny_h3_c", "b_mid_tiny_h3_c", "b_close_tiny_h3_c",)),)
+
+class L2CancelVGHBDayVSH3A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h3_a"
+    cols = ("b_auc_tiny_h3_a", "b_open_tiny_h3_a", "b_mid_tiny_h3_a", "b_close_tiny_h3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h3_a", "b_open_tiny_h3_a", "b_mid_tiny_h3_a", "b_close_tiny_h3_a",)),)
+
+class L2CancelVGHBDayVSH4C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h4_c"
+    cols = ("b_auc_tiny_h4_c", "b_open_tiny_h4_c", "b_mid_tiny_h4_c", "b_close_tiny_h4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h4_c", "b_open_tiny_h4_c", "b_mid_tiny_h4_c", "b_close_tiny_h4_c",)),)
+
+class L2CancelVGHBDayVSH4A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h4_a"
+    cols = ("b_auc_tiny_h4_a", "b_open_tiny_h4_a", "b_mid_tiny_h4_a", "b_close_tiny_h4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h4_a", "b_open_tiny_h4_a", "b_mid_tiny_h4_a", "b_close_tiny_h4_a",)),)
+
+class L2CancelVGHBDayVSH5C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h5_c"
+    cols = ("b_auc_tiny_h5_c", "b_open_tiny_h5_c", "b_mid_tiny_h5_c", "b_close_tiny_h5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h5_c", "b_open_tiny_h5_c", "b_mid_tiny_h5_c", "b_close_tiny_h5_c",)),)
+
+class L2CancelVGHBDayVSH5A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h5_a"
+    cols = ("b_auc_tiny_h5_a", "b_open_tiny_h5_a", "b_mid_tiny_h5_a", "b_close_tiny_h5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h5_a", "b_open_tiny_h5_a", "b_mid_tiny_h5_a", "b_close_tiny_h5_a",)),)
+
+class L2CancelVGHBDayVSH6C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h6_c"
+    cols = ("b_auc_tiny_h6_c", "b_open_tiny_h6_c", "b_mid_tiny_h6_c", "b_close_tiny_h6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h6_c", "b_open_tiny_h6_c", "b_mid_tiny_h6_c", "b_close_tiny_h6_c",)),)
+
+class L2CancelVGHBDayVSH6A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h6_a"
+    cols = ("b_auc_tiny_h6_a", "b_open_tiny_h6_a", "b_mid_tiny_h6_a", "b_close_tiny_h6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h6_a", "b_open_tiny_h6_a", "b_mid_tiny_h6_a", "b_close_tiny_h6_a",)),)
+
+class L2CancelVGHBDayVSH7C(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h7_c"
+    cols = ("b_auc_tiny_h7_c", "b_open_tiny_h7_c", "b_mid_tiny_h7_c", "b_close_tiny_h7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h7_c", "b_open_tiny_h7_c", "b_mid_tiny_h7_c", "b_close_tiny_h7_c",)),)
+
+class L2CancelVGHBDayVSH7A(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_h7_a"
+    cols = ("b_auc_tiny_h7_a", "b_open_tiny_h7_a", "b_mid_tiny_h7_a", "b_close_tiny_h7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h7_a", "b_open_tiny_h7_a", "b_mid_tiny_h7_a", "b_close_tiny_h7_a",)),)
+
+class L2CancelVGHBDayVSHALLC(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_hall_c"
+    cols = ("b_auc_tiny_h0_c", "b_auc_tiny_h1_c", "b_auc_tiny_h2_c", "b_auc_tiny_h3_c", "b_auc_tiny_h4_c", "b_auc_tiny_h5_c", "b_auc_tiny_h6_c", "b_auc_tiny_h7_c", "b_auc_tiny_h8_c", "b_open_tiny_h0_c", "b_open_tiny_h1_c", "b_open_tiny_h2_c", "b_open_tiny_h3_c", "b_open_tiny_h4_c", "b_open_tiny_h5_c", "b_open_tiny_h6_c", "b_open_tiny_h7_c", "b_open_tiny_h8_c", "b_mid_tiny_h0_c", "b_mid_tiny_h1_c", "b_mid_tiny_h2_c", "b_mid_tiny_h3_c", "b_mid_tiny_h4_c", "b_mid_tiny_h5_c", "b_mid_tiny_h6_c", "b_mid_tiny_h7_c", "b_mid_tiny_h8_c", "b_close_tiny_h0_c", "b_close_tiny_h1_c", "b_close_tiny_h2_c", "b_close_tiny_h3_c", "b_close_tiny_h4_c", "b_close_tiny_h5_c", "b_close_tiny_h6_c", "b_close_tiny_h7_c", "b_close_tiny_h8_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h0_c", "b_auc_tiny_h1_c", "b_auc_tiny_h2_c", "b_auc_tiny_h3_c", "b_auc_tiny_h4_c", "b_auc_tiny_h5_c", "b_auc_tiny_h6_c", "b_auc_tiny_h7_c", "b_auc_tiny_h8_c", "b_open_tiny_h0_c", "b_open_tiny_h1_c", "b_open_tiny_h2_c", "b_open_tiny_h3_c", "b_open_tiny_h4_c", "b_open_tiny_h5_c", "b_open_tiny_h6_c", "b_open_tiny_h7_c", "b_open_tiny_h8_c", "b_mid_tiny_h0_c", "b_mid_tiny_h1_c", "b_mid_tiny_h2_c", "b_mid_tiny_h3_c", "b_mid_tiny_h4_c", "b_mid_tiny_h5_c", "b_mid_tiny_h6_c", "b_mid_tiny_h7_c", "b_mid_tiny_h8_c", "b_close_tiny_h0_c", "b_close_tiny_h1_c", "b_close_tiny_h2_c", "b_close_tiny_h3_c", "b_close_tiny_h4_c", "b_close_tiny_h5_c", "b_close_tiny_h6_c", "b_close_tiny_h7_c", "b_close_tiny_h8_c",)),)
+
+class L2CancelVGHBDayVSHALLA(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vs_hall_a"
+    cols = ("b_auc_tiny_h0_a", "b_auc_tiny_h1_a", "b_auc_tiny_h2_a", "b_auc_tiny_h3_a", "b_auc_tiny_h4_a", "b_auc_tiny_h5_a", "b_auc_tiny_h6_a", "b_auc_tiny_h7_a", "b_auc_tiny_h8_a", "b_open_tiny_h0_a", "b_open_tiny_h1_a", "b_open_tiny_h2_a", "b_open_tiny_h3_a", "b_open_tiny_h4_a", "b_open_tiny_h5_a", "b_open_tiny_h6_a", "b_open_tiny_h7_a", "b_open_tiny_h8_a", "b_mid_tiny_h0_a", "b_mid_tiny_h1_a", "b_mid_tiny_h2_a", "b_mid_tiny_h3_a", "b_mid_tiny_h4_a", "b_mid_tiny_h5_a", "b_mid_tiny_h6_a", "b_mid_tiny_h7_a", "b_mid_tiny_h8_a", "b_close_tiny_h0_a", "b_close_tiny_h1_a", "b_close_tiny_h2_a", "b_close_tiny_h3_a", "b_close_tiny_h4_a", "b_close_tiny_h5_a", "b_close_tiny_h6_a", "b_close_tiny_h7_a", "b_close_tiny_h8_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_h0_a", "b_auc_tiny_h1_a", "b_auc_tiny_h2_a", "b_auc_tiny_h3_a", "b_auc_tiny_h4_a", "b_auc_tiny_h5_a", "b_auc_tiny_h6_a", "b_auc_tiny_h7_a", "b_auc_tiny_h8_a", "b_open_tiny_h0_a", "b_open_tiny_h1_a", "b_open_tiny_h2_a", "b_open_tiny_h3_a", "b_open_tiny_h4_a", "b_open_tiny_h5_a", "b_open_tiny_h6_a", "b_open_tiny_h7_a", "b_open_tiny_h8_a", "b_mid_tiny_h0_a", "b_mid_tiny_h1_a", "b_mid_tiny_h2_a", "b_mid_tiny_h3_a", "b_mid_tiny_h4_a", "b_mid_tiny_h5_a", "b_mid_tiny_h6_a", "b_mid_tiny_h7_a", "b_mid_tiny_h8_a", "b_close_tiny_h0_a", "b_close_tiny_h1_a", "b_close_tiny_h2_a", "b_close_tiny_h3_a", "b_close_tiny_h4_a", "b_close_tiny_h5_a", "b_close_tiny_h6_a", "b_close_tiny_h7_a", "b_close_tiny_h8_a",)),)
+
+class L2CancelVGHBDayVXH0C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h0_c"
+    cols = ("b_auc_vx_h0_c", "b_open_vx_h0_c", "b_mid_vx_h0_c", "b_close_vx_h0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h0_c", "b_open_vx_h0_c", "b_mid_vx_h0_c", "b_close_vx_h0_c",)),)
+
+class L2CancelVGHBDayVXH0A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h0_a"
+    cols = ("b_auc_vx_h0_a", "b_open_vx_h0_a", "b_mid_vx_h0_a", "b_close_vx_h0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h0_a", "b_open_vx_h0_a", "b_mid_vx_h0_a", "b_close_vx_h0_a",)),)
+
+class L2CancelVGHBDayVXH1C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h1_c"
+    cols = ("b_auc_vx_h1_c", "b_open_vx_h1_c", "b_mid_vx_h1_c", "b_close_vx_h1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h1_c", "b_open_vx_h1_c", "b_mid_vx_h1_c", "b_close_vx_h1_c",)),)
+
+class L2CancelVGHBDayVXH1A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h1_a"
+    cols = ("b_auc_vx_h1_a", "b_open_vx_h1_a", "b_mid_vx_h1_a", "b_close_vx_h1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h1_a", "b_open_vx_h1_a", "b_mid_vx_h1_a", "b_close_vx_h1_a",)),)
+
+class L2CancelVGHBDayVXH2C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h2_c"
+    cols = ("b_auc_vx_h2_c", "b_open_vx_h2_c", "b_mid_vx_h2_c", "b_close_vx_h2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h2_c", "b_open_vx_h2_c", "b_mid_vx_h2_c", "b_close_vx_h2_c",)),)
+
+class L2CancelVGHBDayVXH2A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h2_a"
+    cols = ("b_auc_vx_h2_a", "b_open_vx_h2_a", "b_mid_vx_h2_a", "b_close_vx_h2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h2_a", "b_open_vx_h2_a", "b_mid_vx_h2_a", "b_close_vx_h2_a",)),)
+
+class L2CancelVGHBDayVXH3C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h3_c"
+    cols = ("b_auc_vx_h3_c", "b_open_vx_h3_c", "b_mid_vx_h3_c", "b_close_vx_h3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h3_c", "b_open_vx_h3_c", "b_mid_vx_h3_c", "b_close_vx_h3_c",)),)
+
+class L2CancelVGHBDayVXH3A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h3_a"
+    cols = ("b_auc_vx_h3_a", "b_open_vx_h3_a", "b_mid_vx_h3_a", "b_close_vx_h3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h3_a", "b_open_vx_h3_a", "b_mid_vx_h3_a", "b_close_vx_h3_a",)),)
+
+class L2CancelVGHBDayVXH4C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h4_c"
+    cols = ("b_auc_vx_h4_c", "b_open_vx_h4_c", "b_mid_vx_h4_c", "b_close_vx_h4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h4_c", "b_open_vx_h4_c", "b_mid_vx_h4_c", "b_close_vx_h4_c",)),)
+
+class L2CancelVGHBDayVXH4A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h4_a"
+    cols = ("b_auc_vx_h4_a", "b_open_vx_h4_a", "b_mid_vx_h4_a", "b_close_vx_h4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h4_a", "b_open_vx_h4_a", "b_mid_vx_h4_a", "b_close_vx_h4_a",)),)
+
+class L2CancelVGHBDayVXH5C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h5_c"
+    cols = ("b_auc_vx_h5_c", "b_open_vx_h5_c", "b_mid_vx_h5_c", "b_close_vx_h5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h5_c", "b_open_vx_h5_c", "b_mid_vx_h5_c", "b_close_vx_h5_c",)),)
+
+class L2CancelVGHBDayVXH5A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h5_a"
+    cols = ("b_auc_vx_h5_a", "b_open_vx_h5_a", "b_mid_vx_h5_a", "b_close_vx_h5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h5_a", "b_open_vx_h5_a", "b_mid_vx_h5_a", "b_close_vx_h5_a",)),)
+
+class L2CancelVGHBDayVXH6C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h6_c"
+    cols = ("b_auc_vx_h6_c", "b_open_vx_h6_c", "b_mid_vx_h6_c", "b_close_vx_h6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h6_c", "b_open_vx_h6_c", "b_mid_vx_h6_c", "b_close_vx_h6_c",)),)
+
+class L2CancelVGHBDayVXH6A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h6_a"
+    cols = ("b_auc_vx_h6_a", "b_open_vx_h6_a", "b_mid_vx_h6_a", "b_close_vx_h6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h6_a", "b_open_vx_h6_a", "b_mid_vx_h6_a", "b_close_vx_h6_a",)),)
+
+class L2CancelVGHBDayVXH7C(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h7_c"
+    cols = ("b_auc_vx_h7_c", "b_open_vx_h7_c", "b_mid_vx_h7_c", "b_close_vx_h7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h7_c", "b_open_vx_h7_c", "b_mid_vx_h7_c", "b_close_vx_h7_c",)),)
+
+class L2CancelVGHBDayVXH7A(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_h7_a"
+    cols = ("b_auc_vx_h7_a", "b_open_vx_h7_a", "b_mid_vx_h7_a", "b_close_vx_h7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h7_a", "b_open_vx_h7_a", "b_mid_vx_h7_a", "b_close_vx_h7_a",)),)
+
+class L2CancelVGHBDayVXHALLC(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_hall_c"
+    cols = ("b_auc_vx_h0_c", "b_auc_vx_h1_c", "b_auc_vx_h2_c", "b_auc_vx_h3_c", "b_auc_vx_h4_c", "b_auc_vx_h5_c", "b_auc_vx_h6_c", "b_auc_vx_h7_c", "b_auc_vx_h8_c", "b_open_vx_h0_c", "b_open_vx_h1_c", "b_open_vx_h2_c", "b_open_vx_h3_c", "b_open_vx_h4_c", "b_open_vx_h5_c", "b_open_vx_h6_c", "b_open_vx_h7_c", "b_open_vx_h8_c", "b_mid_vx_h0_c", "b_mid_vx_h1_c", "b_mid_vx_h2_c", "b_mid_vx_h3_c", "b_mid_vx_h4_c", "b_mid_vx_h5_c", "b_mid_vx_h6_c", "b_mid_vx_h7_c", "b_mid_vx_h8_c", "b_close_vx_h0_c", "b_close_vx_h1_c", "b_close_vx_h2_c", "b_close_vx_h3_c", "b_close_vx_h4_c", "b_close_vx_h5_c", "b_close_vx_h6_c", "b_close_vx_h7_c", "b_close_vx_h8_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h0_c", "b_auc_vx_h1_c", "b_auc_vx_h2_c", "b_auc_vx_h3_c", "b_auc_vx_h4_c", "b_auc_vx_h5_c", "b_auc_vx_h6_c", "b_auc_vx_h7_c", "b_auc_vx_h8_c", "b_open_vx_h0_c", "b_open_vx_h1_c", "b_open_vx_h2_c", "b_open_vx_h3_c", "b_open_vx_h4_c", "b_open_vx_h5_c", "b_open_vx_h6_c", "b_open_vx_h7_c", "b_open_vx_h8_c", "b_mid_vx_h0_c", "b_mid_vx_h1_c", "b_mid_vx_h2_c", "b_mid_vx_h3_c", "b_mid_vx_h4_c", "b_mid_vx_h5_c", "b_mid_vx_h6_c", "b_mid_vx_h7_c", "b_mid_vx_h8_c", "b_close_vx_h0_c", "b_close_vx_h1_c", "b_close_vx_h2_c", "b_close_vx_h3_c", "b_close_vx_h4_c", "b_close_vx_h5_c", "b_close_vx_h6_c", "b_close_vx_h7_c", "b_close_vx_h8_c",)),)
+
+class L2CancelVGHBDayVXHALLA(_Base):
+    """全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_day_vx_hall_a"
+    cols = ("b_auc_vx_h0_a", "b_auc_vx_h1_a", "b_auc_vx_h2_a", "b_auc_vx_h3_a", "b_auc_vx_h4_a", "b_auc_vx_h5_a", "b_auc_vx_h6_a", "b_auc_vx_h7_a", "b_auc_vx_h8_a", "b_open_vx_h0_a", "b_open_vx_h1_a", "b_open_vx_h2_a", "b_open_vx_h3_a", "b_open_vx_h4_a", "b_open_vx_h5_a", "b_open_vx_h6_a", "b_open_vx_h7_a", "b_open_vx_h8_a", "b_mid_vx_h0_a", "b_mid_vx_h1_a", "b_mid_vx_h2_a", "b_mid_vx_h3_a", "b_mid_vx_h4_a", "b_mid_vx_h5_a", "b_mid_vx_h6_a", "b_mid_vx_h7_a", "b_mid_vx_h8_a", "b_close_vx_h0_a", "b_close_vx_h1_a", "b_close_vx_h2_a", "b_close_vx_h3_a", "b_close_vx_h4_a", "b_close_vx_h5_a", "b_close_vx_h6_a", "b_close_vx_h7_a", "b_close_vx_h8_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_h0_a", "b_auc_vx_h1_a", "b_auc_vx_h2_a", "b_auc_vx_h3_a", "b_auc_vx_h4_a", "b_auc_vx_h5_a", "b_auc_vx_h6_a", "b_auc_vx_h7_a", "b_auc_vx_h8_a", "b_open_vx_h0_a", "b_open_vx_h1_a", "b_open_vx_h2_a", "b_open_vx_h3_a", "b_open_vx_h4_a", "b_open_vx_h5_a", "b_open_vx_h6_a", "b_open_vx_h7_a", "b_open_vx_h8_a", "b_mid_vx_h0_a", "b_mid_vx_h1_a", "b_mid_vx_h2_a", "b_mid_vx_h3_a", "b_mid_vx_h4_a", "b_mid_vx_h5_a", "b_mid_vx_h6_a", "b_mid_vx_h7_a", "b_mid_vx_h8_a", "b_close_vx_h0_a", "b_close_vx_h1_a", "b_close_vx_h2_a", "b_close_vx_h3_a", "b_close_vx_h4_a", "b_close_vx_h5_a", "b_close_vx_h6_a", "b_close_vx_h7_a", "b_close_vx_h8_a",)),)
+
+class L2CancelVGHBOpenVSH0C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h0_c"
+    cols = ("b_open_tiny_h0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h0_c",)),)
+
+class L2CancelVGHBOpenVSH0A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h0_a"
+    cols = ("b_open_tiny_h0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h0_a",)),)
+
+class L2CancelVGHBOpenVSH1C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h1_c"
+    cols = ("b_open_tiny_h1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h1_c",)),)
+
+class L2CancelVGHBOpenVSH1A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h1_a"
+    cols = ("b_open_tiny_h1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h1_a",)),)
+
+class L2CancelVGHBOpenVSH2C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h2_c"
+    cols = ("b_open_tiny_h2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h2_c",)),)
+
+class L2CancelVGHBOpenVSH2A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h2_a"
+    cols = ("b_open_tiny_h2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h2_a",)),)
+
+class L2CancelVGHBOpenVSH3C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h3_c"
+    cols = ("b_open_tiny_h3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h3_c",)),)
+
+class L2CancelVGHBOpenVSH3A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h3_a"
+    cols = ("b_open_tiny_h3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h3_a",)),)
+
+class L2CancelVGHBOpenVSH4C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h4_c"
+    cols = ("b_open_tiny_h4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h4_c",)),)
+
+class L2CancelVGHBOpenVSH4A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h4_a"
+    cols = ("b_open_tiny_h4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h4_a",)),)
+
+class L2CancelVGHBOpenVSH5C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h5_c"
+    cols = ("b_open_tiny_h5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h5_c",)),)
+
+class L2CancelVGHBOpenVSH5A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h5_a"
+    cols = ("b_open_tiny_h5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h5_a",)),)
+
+class L2CancelVGHBOpenVSH6C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h6_c"
+    cols = ("b_open_tiny_h6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h6_c",)),)
+
+class L2CancelVGHBOpenVSH6A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h6_a"
+    cols = ("b_open_tiny_h6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h6_a",)),)
+
+class L2CancelVGHBOpenVSH7C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h7_c"
+    cols = ("b_open_tiny_h7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h7_c",)),)
+
+class L2CancelVGHBOpenVSH7A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_h7_a"
+    cols = ("b_open_tiny_h7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h7_a",)),)
+
+class L2CancelVGHBOpenVSHALLC(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_hall_c"
+    cols = ("b_open_tiny_h0_c", "b_open_tiny_h1_c", "b_open_tiny_h2_c", "b_open_tiny_h3_c", "b_open_tiny_h4_c", "b_open_tiny_h5_c", "b_open_tiny_h6_c", "b_open_tiny_h7_c", "b_open_tiny_h8_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h0_c", "b_open_tiny_h1_c", "b_open_tiny_h2_c", "b_open_tiny_h3_c", "b_open_tiny_h4_c", "b_open_tiny_h5_c", "b_open_tiny_h6_c", "b_open_tiny_h7_c", "b_open_tiny_h8_c",)),)
+
+class L2CancelVGHBOpenVSHALLA(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vs_hall_a"
+    cols = ("b_open_tiny_h0_a", "b_open_tiny_h1_a", "b_open_tiny_h2_a", "b_open_tiny_h3_a", "b_open_tiny_h4_a", "b_open_tiny_h5_a", "b_open_tiny_h6_a", "b_open_tiny_h7_a", "b_open_tiny_h8_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_tiny_h0_a", "b_open_tiny_h1_a", "b_open_tiny_h2_a", "b_open_tiny_h3_a", "b_open_tiny_h4_a", "b_open_tiny_h5_a", "b_open_tiny_h6_a", "b_open_tiny_h7_a", "b_open_tiny_h8_a",)),)
+
+class L2CancelVGHBOpenVXH0C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h0_c"
+    cols = ("b_open_vx_h0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h0_c",)),)
+
+class L2CancelVGHBOpenVXH0A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h0_a"
+    cols = ("b_open_vx_h0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h0_a",)),)
+
+class L2CancelVGHBOpenVXH1C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h1_c"
+    cols = ("b_open_vx_h1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h1_c",)),)
+
+class L2CancelVGHBOpenVXH1A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h1_a"
+    cols = ("b_open_vx_h1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h1_a",)),)
+
+class L2CancelVGHBOpenVXH2C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h2_c"
+    cols = ("b_open_vx_h2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h2_c",)),)
+
+class L2CancelVGHBOpenVXH2A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h2_a"
+    cols = ("b_open_vx_h2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h2_a",)),)
+
+class L2CancelVGHBOpenVXH3C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h3_c"
+    cols = ("b_open_vx_h3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h3_c",)),)
+
+class L2CancelVGHBOpenVXH3A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h3_a"
+    cols = ("b_open_vx_h3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h3_a",)),)
+
+class L2CancelVGHBOpenVXH4C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h4_c"
+    cols = ("b_open_vx_h4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h4_c",)),)
+
+class L2CancelVGHBOpenVXH4A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h4_a"
+    cols = ("b_open_vx_h4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h4_a",)),)
+
+class L2CancelVGHBOpenVXH5C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h5_c"
+    cols = ("b_open_vx_h5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h5_c",)),)
+
+class L2CancelVGHBOpenVXH5A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h5_a"
+    cols = ("b_open_vx_h5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h5_a",)),)
+
+class L2CancelVGHBOpenVXH6C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h6_c"
+    cols = ("b_open_vx_h6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h6_c",)),)
+
+class L2CancelVGHBOpenVXH6A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h6_a"
+    cols = ("b_open_vx_h6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h6_a",)),)
+
+class L2CancelVGHBOpenVXH7C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h7_c"
+    cols = ("b_open_vx_h7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h7_c",)),)
+
+class L2CancelVGHBOpenVXH7A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_h7_a"
+    cols = ("b_open_vx_h7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h7_a",)),)
+
+class L2CancelVGHBOpenVXHALLC(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_hall_c"
+    cols = ("b_open_vx_h0_c", "b_open_vx_h1_c", "b_open_vx_h2_c", "b_open_vx_h3_c", "b_open_vx_h4_c", "b_open_vx_h5_c", "b_open_vx_h6_c", "b_open_vx_h7_c", "b_open_vx_h8_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h0_c", "b_open_vx_h1_c", "b_open_vx_h2_c", "b_open_vx_h3_c", "b_open_vx_h4_c", "b_open_vx_h5_c", "b_open_vx_h6_c", "b_open_vx_h7_c", "b_open_vx_h8_c",)),)
+
+class L2CancelVGHBOpenVXHALLA(_Base):
+    """开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_b_open_vx_hall_a"
+    cols = ("b_open_vx_h0_a", "b_open_vx_h1_a", "b_open_vx_h2_a", "b_open_vx_h3_a", "b_open_vx_h4_a", "b_open_vx_h5_a", "b_open_vx_h6_a", "b_open_vx_h7_a", "b_open_vx_h8_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 买单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_open_vx_h0_a", "b_open_vx_h1_a", "b_open_vx_h2_a", "b_open_vx_h3_a", "b_open_vx_h4_a", "b_open_vx_h5_a", "b_open_vx_h6_a", "b_open_vx_h7_a", "b_open_vx_h8_a",)),)
+
+class L2CancelVGHSDayVSH0C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h0_c"
+    cols = ("s_auc_tiny_h0_c", "s_open_tiny_h0_c", "s_mid_tiny_h0_c", "s_close_tiny_h0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h0_c", "s_open_tiny_h0_c", "s_mid_tiny_h0_c", "s_close_tiny_h0_c",)),)
+
+class L2CancelVGHSDayVSH0A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h0_a"
+    cols = ("s_auc_tiny_h0_a", "s_open_tiny_h0_a", "s_mid_tiny_h0_a", "s_close_tiny_h0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h0_a", "s_open_tiny_h0_a", "s_mid_tiny_h0_a", "s_close_tiny_h0_a",)),)
+
+class L2CancelVGHSDayVSH1C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h1_c"
+    cols = ("s_auc_tiny_h1_c", "s_open_tiny_h1_c", "s_mid_tiny_h1_c", "s_close_tiny_h1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h1_c", "s_open_tiny_h1_c", "s_mid_tiny_h1_c", "s_close_tiny_h1_c",)),)
+
+class L2CancelVGHSDayVSH1A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h1_a"
+    cols = ("s_auc_tiny_h1_a", "s_open_tiny_h1_a", "s_mid_tiny_h1_a", "s_close_tiny_h1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h1_a", "s_open_tiny_h1_a", "s_mid_tiny_h1_a", "s_close_tiny_h1_a",)),)
+
+class L2CancelVGHSDayVSH2C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h2_c"
+    cols = ("s_auc_tiny_h2_c", "s_open_tiny_h2_c", "s_mid_tiny_h2_c", "s_close_tiny_h2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h2_c", "s_open_tiny_h2_c", "s_mid_tiny_h2_c", "s_close_tiny_h2_c",)),)
+
+class L2CancelVGHSDayVSH2A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h2_a"
+    cols = ("s_auc_tiny_h2_a", "s_open_tiny_h2_a", "s_mid_tiny_h2_a", "s_close_tiny_h2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h2_a", "s_open_tiny_h2_a", "s_mid_tiny_h2_a", "s_close_tiny_h2_a",)),)
+
+class L2CancelVGHSDayVSH3C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h3_c"
+    cols = ("s_auc_tiny_h3_c", "s_open_tiny_h3_c", "s_mid_tiny_h3_c", "s_close_tiny_h3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h3_c", "s_open_tiny_h3_c", "s_mid_tiny_h3_c", "s_close_tiny_h3_c",)),)
+
+class L2CancelVGHSDayVSH3A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h3_a"
+    cols = ("s_auc_tiny_h3_a", "s_open_tiny_h3_a", "s_mid_tiny_h3_a", "s_close_tiny_h3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h3_a", "s_open_tiny_h3_a", "s_mid_tiny_h3_a", "s_close_tiny_h3_a",)),)
+
+class L2CancelVGHSDayVSH4C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h4_c"
+    cols = ("s_auc_tiny_h4_c", "s_open_tiny_h4_c", "s_mid_tiny_h4_c", "s_close_tiny_h4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h4_c", "s_open_tiny_h4_c", "s_mid_tiny_h4_c", "s_close_tiny_h4_c",)),)
+
+class L2CancelVGHSDayVSH4A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h4_a"
+    cols = ("s_auc_tiny_h4_a", "s_open_tiny_h4_a", "s_mid_tiny_h4_a", "s_close_tiny_h4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h4_a", "s_open_tiny_h4_a", "s_mid_tiny_h4_a", "s_close_tiny_h4_a",)),)
+
+class L2CancelVGHSDayVSH5C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h5_c"
+    cols = ("s_auc_tiny_h5_c", "s_open_tiny_h5_c", "s_mid_tiny_h5_c", "s_close_tiny_h5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h5_c", "s_open_tiny_h5_c", "s_mid_tiny_h5_c", "s_close_tiny_h5_c",)),)
+
+class L2CancelVGHSDayVSH5A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h5_a"
+    cols = ("s_auc_tiny_h5_a", "s_open_tiny_h5_a", "s_mid_tiny_h5_a", "s_close_tiny_h5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h5_a", "s_open_tiny_h5_a", "s_mid_tiny_h5_a", "s_close_tiny_h5_a",)),)
+
+class L2CancelVGHSDayVSH6C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h6_c"
+    cols = ("s_auc_tiny_h6_c", "s_open_tiny_h6_c", "s_mid_tiny_h6_c", "s_close_tiny_h6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h6_c", "s_open_tiny_h6_c", "s_mid_tiny_h6_c", "s_close_tiny_h6_c",)),)
+
+class L2CancelVGHSDayVSH6A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h6_a"
+    cols = ("s_auc_tiny_h6_a", "s_open_tiny_h6_a", "s_mid_tiny_h6_a", "s_close_tiny_h6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h6_a", "s_open_tiny_h6_a", "s_mid_tiny_h6_a", "s_close_tiny_h6_a",)),)
+
+class L2CancelVGHSDayVSH7C(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h7_c"
+    cols = ("s_auc_tiny_h7_c", "s_open_tiny_h7_c", "s_mid_tiny_h7_c", "s_close_tiny_h7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h7_c", "s_open_tiny_h7_c", "s_mid_tiny_h7_c", "s_close_tiny_h7_c",)),)
+
+class L2CancelVGHSDayVSH7A(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_h7_a"
+    cols = ("s_auc_tiny_h7_a", "s_open_tiny_h7_a", "s_mid_tiny_h7_a", "s_close_tiny_h7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h7_a", "s_open_tiny_h7_a", "s_mid_tiny_h7_a", "s_close_tiny_h7_a",)),)
+
+class L2CancelVGHSDayVSHALLC(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_hall_c"
+    cols = ("s_auc_tiny_h0_c", "s_auc_tiny_h1_c", "s_auc_tiny_h2_c", "s_auc_tiny_h3_c", "s_auc_tiny_h4_c", "s_auc_tiny_h5_c", "s_auc_tiny_h6_c", "s_auc_tiny_h7_c", "s_auc_tiny_h8_c", "s_open_tiny_h0_c", "s_open_tiny_h1_c", "s_open_tiny_h2_c", "s_open_tiny_h3_c", "s_open_tiny_h4_c", "s_open_tiny_h5_c", "s_open_tiny_h6_c", "s_open_tiny_h7_c", "s_open_tiny_h8_c", "s_mid_tiny_h0_c", "s_mid_tiny_h1_c", "s_mid_tiny_h2_c", "s_mid_tiny_h3_c", "s_mid_tiny_h4_c", "s_mid_tiny_h5_c", "s_mid_tiny_h6_c", "s_mid_tiny_h7_c", "s_mid_tiny_h8_c", "s_close_tiny_h0_c", "s_close_tiny_h1_c", "s_close_tiny_h2_c", "s_close_tiny_h3_c", "s_close_tiny_h4_c", "s_close_tiny_h5_c", "s_close_tiny_h6_c", "s_close_tiny_h7_c", "s_close_tiny_h8_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h0_c", "s_auc_tiny_h1_c", "s_auc_tiny_h2_c", "s_auc_tiny_h3_c", "s_auc_tiny_h4_c", "s_auc_tiny_h5_c", "s_auc_tiny_h6_c", "s_auc_tiny_h7_c", "s_auc_tiny_h8_c", "s_open_tiny_h0_c", "s_open_tiny_h1_c", "s_open_tiny_h2_c", "s_open_tiny_h3_c", "s_open_tiny_h4_c", "s_open_tiny_h5_c", "s_open_tiny_h6_c", "s_open_tiny_h7_c", "s_open_tiny_h8_c", "s_mid_tiny_h0_c", "s_mid_tiny_h1_c", "s_mid_tiny_h2_c", "s_mid_tiny_h3_c", "s_mid_tiny_h4_c", "s_mid_tiny_h5_c", "s_mid_tiny_h6_c", "s_mid_tiny_h7_c", "s_mid_tiny_h8_c", "s_close_tiny_h0_c", "s_close_tiny_h1_c", "s_close_tiny_h2_c", "s_close_tiny_h3_c", "s_close_tiny_h4_c", "s_close_tiny_h5_c", "s_close_tiny_h6_c", "s_close_tiny_h7_c", "s_close_tiny_h8_c",)),)
+
+class L2CancelVGHSDayVSHALLA(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vs_hall_a"
+    cols = ("s_auc_tiny_h0_a", "s_auc_tiny_h1_a", "s_auc_tiny_h2_a", "s_auc_tiny_h3_a", "s_auc_tiny_h4_a", "s_auc_tiny_h5_a", "s_auc_tiny_h6_a", "s_auc_tiny_h7_a", "s_auc_tiny_h8_a", "s_open_tiny_h0_a", "s_open_tiny_h1_a", "s_open_tiny_h2_a", "s_open_tiny_h3_a", "s_open_tiny_h4_a", "s_open_tiny_h5_a", "s_open_tiny_h6_a", "s_open_tiny_h7_a", "s_open_tiny_h8_a", "s_mid_tiny_h0_a", "s_mid_tiny_h1_a", "s_mid_tiny_h2_a", "s_mid_tiny_h3_a", "s_mid_tiny_h4_a", "s_mid_tiny_h5_a", "s_mid_tiny_h6_a", "s_mid_tiny_h7_a", "s_mid_tiny_h8_a", "s_close_tiny_h0_a", "s_close_tiny_h1_a", "s_close_tiny_h2_a", "s_close_tiny_h3_a", "s_close_tiny_h4_a", "s_close_tiny_h5_a", "s_close_tiny_h6_a", "s_close_tiny_h7_a", "s_close_tiny_h8_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_h0_a", "s_auc_tiny_h1_a", "s_auc_tiny_h2_a", "s_auc_tiny_h3_a", "s_auc_tiny_h4_a", "s_auc_tiny_h5_a", "s_auc_tiny_h6_a", "s_auc_tiny_h7_a", "s_auc_tiny_h8_a", "s_open_tiny_h0_a", "s_open_tiny_h1_a", "s_open_tiny_h2_a", "s_open_tiny_h3_a", "s_open_tiny_h4_a", "s_open_tiny_h5_a", "s_open_tiny_h6_a", "s_open_tiny_h7_a", "s_open_tiny_h8_a", "s_mid_tiny_h0_a", "s_mid_tiny_h1_a", "s_mid_tiny_h2_a", "s_mid_tiny_h3_a", "s_mid_tiny_h4_a", "s_mid_tiny_h5_a", "s_mid_tiny_h6_a", "s_mid_tiny_h7_a", "s_mid_tiny_h8_a", "s_close_tiny_h0_a", "s_close_tiny_h1_a", "s_close_tiny_h2_a", "s_close_tiny_h3_a", "s_close_tiny_h4_a", "s_close_tiny_h5_a", "s_close_tiny_h6_a", "s_close_tiny_h7_a", "s_close_tiny_h8_a",)),)
+
+class L2CancelVGHSDayVXH0C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h0_c"
+    cols = ("s_auc_vx_h0_c", "s_open_vx_h0_c", "s_mid_vx_h0_c", "s_close_vx_h0_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h0_c", "s_open_vx_h0_c", "s_mid_vx_h0_c", "s_close_vx_h0_c",)),)
+
+class L2CancelVGHSDayVXH0A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h0_a"
+    cols = ("s_auc_vx_h0_a", "s_open_vx_h0_a", "s_mid_vx_h0_a", "s_close_vx_h0_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h0_a", "s_open_vx_h0_a", "s_mid_vx_h0_a", "s_close_vx_h0_a",)),)
+
+class L2CancelVGHSDayVXH1C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h1_c"
+    cols = ("s_auc_vx_h1_c", "s_open_vx_h1_c", "s_mid_vx_h1_c", "s_close_vx_h1_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h1_c", "s_open_vx_h1_c", "s_mid_vx_h1_c", "s_close_vx_h1_c",)),)
+
+class L2CancelVGHSDayVXH1A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h1_a"
+    cols = ("s_auc_vx_h1_a", "s_open_vx_h1_a", "s_mid_vx_h1_a", "s_close_vx_h1_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h1_a", "s_open_vx_h1_a", "s_mid_vx_h1_a", "s_close_vx_h1_a",)),)
+
+class L2CancelVGHSDayVXH2C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h2_c"
+    cols = ("s_auc_vx_h2_c", "s_open_vx_h2_c", "s_mid_vx_h2_c", "s_close_vx_h2_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h2_c", "s_open_vx_h2_c", "s_mid_vx_h2_c", "s_close_vx_h2_c",)),)
+
+class L2CancelVGHSDayVXH2A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h2_a"
+    cols = ("s_auc_vx_h2_a", "s_open_vx_h2_a", "s_mid_vx_h2_a", "s_close_vx_h2_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h2_a", "s_open_vx_h2_a", "s_mid_vx_h2_a", "s_close_vx_h2_a",)),)
+
+class L2CancelVGHSDayVXH3C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h3_c"
+    cols = ("s_auc_vx_h3_c", "s_open_vx_h3_c", "s_mid_vx_h3_c", "s_close_vx_h3_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h3_c", "s_open_vx_h3_c", "s_mid_vx_h3_c", "s_close_vx_h3_c",)),)
+
+class L2CancelVGHSDayVXH3A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h3_a"
+    cols = ("s_auc_vx_h3_a", "s_open_vx_h3_a", "s_mid_vx_h3_a", "s_close_vx_h3_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h3_a", "s_open_vx_h3_a", "s_mid_vx_h3_a", "s_close_vx_h3_a",)),)
+
+class L2CancelVGHSDayVXH4C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h4_c"
+    cols = ("s_auc_vx_h4_c", "s_open_vx_h4_c", "s_mid_vx_h4_c", "s_close_vx_h4_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h4_c", "s_open_vx_h4_c", "s_mid_vx_h4_c", "s_close_vx_h4_c",)),)
+
+class L2CancelVGHSDayVXH4A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h4_a"
+    cols = ("s_auc_vx_h4_a", "s_open_vx_h4_a", "s_mid_vx_h4_a", "s_close_vx_h4_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h4_a", "s_open_vx_h4_a", "s_mid_vx_h4_a", "s_close_vx_h4_a",)),)
+
+class L2CancelVGHSDayVXH5C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h5_c"
+    cols = ("s_auc_vx_h5_c", "s_open_vx_h5_c", "s_mid_vx_h5_c", "s_close_vx_h5_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h5_c", "s_open_vx_h5_c", "s_mid_vx_h5_c", "s_close_vx_h5_c",)),)
+
+class L2CancelVGHSDayVXH5A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h5_a"
+    cols = ("s_auc_vx_h5_a", "s_open_vx_h5_a", "s_mid_vx_h5_a", "s_close_vx_h5_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h5_a", "s_open_vx_h5_a", "s_mid_vx_h5_a", "s_close_vx_h5_a",)),)
+
+class L2CancelVGHSDayVXH6C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h6_c"
+    cols = ("s_auc_vx_h6_c", "s_open_vx_h6_c", "s_mid_vx_h6_c", "s_close_vx_h6_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h6_c", "s_open_vx_h6_c", "s_mid_vx_h6_c", "s_close_vx_h6_c",)),)
+
+class L2CancelVGHSDayVXH6A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h6_a"
+    cols = ("s_auc_vx_h6_a", "s_open_vx_h6_a", "s_mid_vx_h6_a", "s_close_vx_h6_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h6_a", "s_open_vx_h6_a", "s_mid_vx_h6_a", "s_close_vx_h6_a",)),)
+
+class L2CancelVGHSDayVXH7C(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h7_c"
+    cols = ("s_auc_vx_h7_c", "s_open_vx_h7_c", "s_mid_vx_h7_c", "s_close_vx_h7_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h7_c", "s_open_vx_h7_c", "s_mid_vx_h7_c", "s_close_vx_h7_c",)),)
+
+class L2CancelVGHSDayVXH7A(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_h7_a"
+    cols = ("s_auc_vx_h7_a", "s_open_vx_h7_a", "s_mid_vx_h7_a", "s_close_vx_h7_a",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h7_a", "s_open_vx_h7_a", "s_mid_vx_h7_a", "s_close_vx_h7_a",)),)
+
+class L2CancelVGHSDayVXHALLC(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_hall_c"
+    cols = ("s_auc_vx_h0_c", "s_auc_vx_h1_c", "s_auc_vx_h2_c", "s_auc_vx_h3_c", "s_auc_vx_h4_c", "s_auc_vx_h5_c", "s_auc_vx_h6_c", "s_auc_vx_h7_c", "s_auc_vx_h8_c", "s_open_vx_h0_c", "s_open_vx_h1_c", "s_open_vx_h2_c", "s_open_vx_h3_c", "s_open_vx_h4_c", "s_open_vx_h5_c", "s_open_vx_h6_c", "s_open_vx_h7_c", "s_open_vx_h8_c", "s_mid_vx_h0_c", "s_mid_vx_h1_c", "s_mid_vx_h2_c", "s_mid_vx_h3_c", "s_mid_vx_h4_c", "s_mid_vx_h5_c", "s_mid_vx_h6_c", "s_mid_vx_h7_c", "s_mid_vx_h8_c", "s_close_vx_h0_c", "s_close_vx_h1_c", "s_close_vx_h2_c", "s_close_vx_h3_c", "s_close_vx_h4_c", "s_close_vx_h5_c", "s_close_vx_h6_c", "s_close_vx_h7_c", "s_close_vx_h8_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h0_c", "s_auc_vx_h1_c", "s_auc_vx_h2_c", "s_auc_vx_h3_c", "s_auc_vx_h4_c", "s_auc_vx_h5_c", "s_auc_vx_h6_c", "s_auc_vx_h7_c", "s_auc_vx_h8_c", "s_open_vx_h0_c", "s_open_vx_h1_c", "s_open_vx_h2_c", "s_open_vx_h3_c", "s_open_vx_h4_c", "s_open_vx_h5_c", "s_open_vx_h6_c", "s_open_vx_h7_c", "s_open_vx_h8_c", "s_mid_vx_h0_c", "s_mid_vx_h1_c", "s_mid_vx_h2_c", "s_mid_vx_h3_c", "s_mid_vx_h4_c", "s_mid_vx_h5_c", "s_mid_vx_h6_c", "s_mid_vx_h7_c", "s_mid_vx_h8_c", "s_close_vx_h0_c", "s_close_vx_h1_c", "s_close_vx_h2_c", "s_close_vx_h3_c", "s_close_vx_h4_c", "s_close_vx_h5_c", "s_close_vx_h6_c", "s_close_vx_h7_c", "s_close_vx_h8_c",)),)
+
+class L2CancelVGHSDayVXHALLA(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_day_vx_hall_a"
+    cols = ("s_auc_vx_h0_a", "s_auc_vx_h1_a", "s_auc_vx_h2_a", "s_auc_vx_h3_a", "s_auc_vx_h4_a", "s_auc_vx_h5_a", "s_auc_vx_h6_a", "s_auc_vx_h7_a", "s_auc_vx_h8_a", "s_open_vx_h0_a", "s_open_vx_h1_a", "s_open_vx_h2_a", "s_open_vx_h3_a", "s_open_vx_h4_a", "s_open_vx_h5_a", "s_open_vx_h6_a", "s_open_vx_h7_a", "s_open_vx_h8_a", "s_mid_vx_h0_a", "s_mid_vx_h1_a", "s_mid_vx_h2_a", "s_mid_vx_h3_a", "s_mid_vx_h4_a", "s_mid_vx_h5_a", "s_mid_vx_h6_a", "s_mid_vx_h7_a", "s_mid_vx_h8_a", "s_close_vx_h0_a", "s_close_vx_h1_a", "s_close_vx_h2_a", "s_close_vx_h3_a", "s_close_vx_h4_a", "s_close_vx_h5_a", "s_close_vx_h6_a", "s_close_vx_h7_a", "s_close_vx_h8_a",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_h0_a", "s_auc_vx_h1_a", "s_auc_vx_h2_a", "s_auc_vx_h3_a", "s_auc_vx_h4_a", "s_auc_vx_h5_a", "s_auc_vx_h6_a", "s_auc_vx_h7_a", "s_auc_vx_h8_a", "s_open_vx_h0_a", "s_open_vx_h1_a", "s_open_vx_h2_a", "s_open_vx_h3_a", "s_open_vx_h4_a", "s_open_vx_h5_a", "s_open_vx_h6_a", "s_open_vx_h7_a", "s_open_vx_h8_a", "s_mid_vx_h0_a", "s_mid_vx_h1_a", "s_mid_vx_h2_a", "s_mid_vx_h3_a", "s_mid_vx_h4_a", "s_mid_vx_h5_a", "s_mid_vx_h6_a", "s_mid_vx_h7_a", "s_mid_vx_h8_a", "s_close_vx_h0_a", "s_close_vx_h1_a", "s_close_vx_h2_a", "s_close_vx_h3_a", "s_close_vx_h4_a", "s_close_vx_h5_a", "s_close_vx_h6_a", "s_close_vx_h7_a", "s_close_vx_h8_a",)),)
+
+class L2CancelVGHSOpenVSH0C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h0_c"
+    cols = ("s_open_tiny_h0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h0_c",)),)
+
+class L2CancelVGHSOpenVSH0A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h0_a"
+    cols = ("s_open_tiny_h0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h0_a",)),)
+
+class L2CancelVGHSOpenVSH1C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h1_c"
+    cols = ("s_open_tiny_h1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h1_c",)),)
+
+class L2CancelVGHSOpenVSH1A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h1_a"
+    cols = ("s_open_tiny_h1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h1_a",)),)
+
+class L2CancelVGHSOpenVSH2C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h2_c"
+    cols = ("s_open_tiny_h2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h2_c",)),)
+
+class L2CancelVGHSOpenVSH2A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h2_a"
+    cols = ("s_open_tiny_h2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h2_a",)),)
+
+class L2CancelVGHSOpenVSH3C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h3_c"
+    cols = ("s_open_tiny_h3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h3_c",)),)
+
+class L2CancelVGHSOpenVSH3A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h3_a"
+    cols = ("s_open_tiny_h3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h3_a",)),)
+
+class L2CancelVGHSOpenVSH4C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h4_c"
+    cols = ("s_open_tiny_h4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h4_c",)),)
+
+class L2CancelVGHSOpenVSH4A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h4_a"
+    cols = ("s_open_tiny_h4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h4_a",)),)
+
+class L2CancelVGHSOpenVSH5C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h5_c"
+    cols = ("s_open_tiny_h5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h5_c",)),)
+
+class L2CancelVGHSOpenVSH5A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h5_a"
+    cols = ("s_open_tiny_h5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h5_a",)),)
+
+class L2CancelVGHSOpenVSH6C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h6_c"
+    cols = ("s_open_tiny_h6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h6_c",)),)
+
+class L2CancelVGHSOpenVSH6A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h6_a"
+    cols = ("s_open_tiny_h6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h6_a",)),)
+
+class L2CancelVGHSOpenVSH7C(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h7_c"
+    cols = ("s_open_tiny_h7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h7_c",)),)
+
+class L2CancelVGHSOpenVSH7A(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_h7_a"
+    cols = ("s_open_tiny_h7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h7_a",)),)
+
+class L2CancelVGHSOpenVSHALLC(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_hall_c"
+    cols = ("s_open_tiny_h0_c", "s_open_tiny_h1_c", "s_open_tiny_h2_c", "s_open_tiny_h3_c", "s_open_tiny_h4_c", "s_open_tiny_h5_c", "s_open_tiny_h6_c", "s_open_tiny_h7_c", "s_open_tiny_h8_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h0_c", "s_open_tiny_h1_c", "s_open_tiny_h2_c", "s_open_tiny_h3_c", "s_open_tiny_h4_c", "s_open_tiny_h5_c", "s_open_tiny_h6_c", "s_open_tiny_h7_c", "s_open_tiny_h8_c",)),)
+
+class L2CancelVGHSOpenVSHALLA(_Base):
+    """开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vs_hall_a"
+    cols = ("s_open_tiny_h0_a", "s_open_tiny_h1_a", "s_open_tiny_h2_a", "s_open_tiny_h3_a", "s_open_tiny_h4_a", "s_open_tiny_h5_a", "s_open_tiny_h6_a", "s_open_tiny_h7_a", "s_open_tiny_h8_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 小单 ≤4 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_tiny_h0_a", "s_open_tiny_h1_a", "s_open_tiny_h2_a", "s_open_tiny_h3_a", "s_open_tiny_h4_a", "s_open_tiny_h5_a", "s_open_tiny_h6_a", "s_open_tiny_h7_a", "s_open_tiny_h8_a",)),)
+
+class L2CancelVGHSOpenVXH0C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h0_c"
+    cols = ("s_open_vx_h0_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h0_c",)),)
+
+class L2CancelVGHSOpenVXH0A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h0_a"
+    cols = ("s_open_vx_h0_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的VWAP ±0.1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h0_a",)),)
+
+class L2CancelVGHSOpenVXH1C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h1_c"
+    cols = ("s_open_vx_h1_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h1_c",)),)
+
+class L2CancelVGHSOpenVXH1A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h1_a"
+    cols = ("s_open_vx_h1_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.1–0.3% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h1_a",)),)
+
+class L2CancelVGHSOpenVXH2C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h2_c"
+    cols = ("s_open_vx_h2_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h2_c",)),)
+
+class L2CancelVGHSOpenVXH2A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h2_a"
+    cols = ("s_open_vx_h2_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.3–0.5% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h2_a",)),)
+
+class L2CancelVGHSOpenVXH3C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h3_c"
+    cols = ("s_open_vx_h3_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h3_c",)),)
+
+class L2CancelVGHSOpenVXH3A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h3_a"
+    cols = ("s_open_vx_h3_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 0.5–1% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h3_a",)),)
+
+class L2CancelVGHSOpenVXH4C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h4_c"
+    cols = ("s_open_vx_h4_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h4_c",)),)
+
+class L2CancelVGHSOpenVXH4A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h4_a"
+    cols = ("s_open_vx_h4_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 1–2% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h4_a",)),)
+
+class L2CancelVGHSOpenVXH5C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h5_c"
+    cols = ("s_open_vx_h5_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h5_c",)),)
+
+class L2CancelVGHSOpenVXH5A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h5_a"
+    cols = ("s_open_vx_h5_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 2–4% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h5_a",)),)
+
+class L2CancelVGHSOpenVXH6C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h6_c"
+    cols = ("s_open_vx_h6_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h6_c",)),)
+
+class L2CancelVGHSOpenVXH6A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h6_a"
+    cols = ("s_open_vx_h6_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 4–8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h6_a",)),)
+
+class L2CancelVGHSOpenVXH7C(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h7_c"
+    cols = ("s_open_vx_h7_c",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h7_c",)),)
+
+class L2CancelVGHSOpenVXH7A(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_h7_a"
+    cols = ("s_open_vx_h7_a",)
+    transform_desc = "网格表 1 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的偏离 >8% 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h7_a",)),)
+
+class L2CancelVGHSOpenVXHALLC(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_hall_c"
+    cols = ("s_open_vx_h0_c", "s_open_vx_h1_c", "s_open_vx_h2_c", "s_open_vx_h3_c", "s_open_vx_h4_c", "s_open_vx_h5_c", "s_open_vx_h6_c", "s_open_vx_h7_c", "s_open_vx_h8_c",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h0_c", "s_open_vx_h1_c", "s_open_vx_h2_c", "s_open_vx_h3_c", "s_open_vx_h4_c", "s_open_vx_h5_c", "s_open_vx_h6_c", "s_open_vx_h7_c", "s_open_vx_h8_c",)),)
+
+class L2CancelVGHSOpenVXHALLA(_Base):
+    """开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vgh_s_open_vx_hall_a"
+    cols = ("s_open_vx_h0_a", "s_open_vx_h1_a", "s_open_vx_h2_a", "s_open_vx_h3_a", "s_open_vx_h4_a", "s_open_vx_h5_a", "s_open_vx_h6_a", "s_open_vx_h7_a", "s_open_vx_h8_a",)
+    transform_desc = "网格表 9 列求和: 开盘 09:30–10:00 大单 >100 万 卖单 存活 ≤10 秒的全距离合计 (含无 VWAP) 的委托金额。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_open_vx_h0_a", "s_open_vx_h1_a", "s_open_vx_h2_a", "s_open_vx_h3_a", "s_open_vx_h4_a", "s_open_vx_h5_a", "s_open_vx_h6_a", "s_open_vx_h7_a", "s_open_vx_h8_a",)),)
+
+
+# ── 第五轮: 存活档 × 距离时点 (vg5, 2026-09-19) ──────────────────────────────
+# 只出消费端要用的切面: 时段固定全天 (四时段求和), 指标固定撤单笔数 —— 这一轮是围绕
+# 用户挑中的「全天 · 小单 · 占全天撤单比」做受控对照, 只让 口径/时点/平滑 变。
+# 距离 9 档中 *all 是全距离合计 (含无 VWAP 档), 作占比分母。
+
+class L2CancelVG5BVSG10(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g10_c"
+    cols = ("b_auc_tiny_g10_c", "b_open_tiny_g10_c", "b_mid_tiny_g10_c", "b_close_tiny_g10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g10_c", "b_open_tiny_g10_c", "b_mid_tiny_g10_c", "b_close_tiny_g10_c",)),)
+
+class L2CancelVG5BVSG11(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g11_c"
+    cols = ("b_auc_tiny_g11_c", "b_open_tiny_g11_c", "b_mid_tiny_g11_c", "b_close_tiny_g11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g11_c", "b_open_tiny_g11_c", "b_mid_tiny_g11_c", "b_close_tiny_g11_c",)),)
+
+class L2CancelVG5BVSG12(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g12_c"
+    cols = ("b_auc_tiny_g12_c", "b_open_tiny_g12_c", "b_mid_tiny_g12_c", "b_close_tiny_g12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g12_c", "b_open_tiny_g12_c", "b_mid_tiny_g12_c", "b_close_tiny_g12_c",)),)
+
+class L2CancelVG5BVSG13(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g13_c"
+    cols = ("b_auc_tiny_g13_c", "b_open_tiny_g13_c", "b_mid_tiny_g13_c", "b_close_tiny_g13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g13_c", "b_open_tiny_g13_c", "b_mid_tiny_g13_c", "b_close_tiny_g13_c",)),)
+
+class L2CancelVG5BVSG14(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g14_c"
+    cols = ("b_auc_tiny_g14_c", "b_open_tiny_g14_c", "b_mid_tiny_g14_c", "b_close_tiny_g14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g14_c", "b_open_tiny_g14_c", "b_mid_tiny_g14_c", "b_close_tiny_g14_c",)),)
+
+class L2CancelVG5BVSG15(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g15_c"
+    cols = ("b_auc_tiny_g15_c", "b_open_tiny_g15_c", "b_mid_tiny_g15_c", "b_close_tiny_g15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g15_c", "b_open_tiny_g15_c", "b_mid_tiny_g15_c", "b_close_tiny_g15_c",)),)
+
+class L2CancelVG5BVSG16(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g16_c"
+    cols = ("b_auc_tiny_g16_c", "b_open_tiny_g16_c", "b_mid_tiny_g16_c", "b_close_tiny_g16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g16_c", "b_open_tiny_g16_c", "b_mid_tiny_g16_c", "b_close_tiny_g16_c",)),)
+
+class L2CancelVG5BVSG17(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g17_c"
+    cols = ("b_auc_tiny_g17_c", "b_open_tiny_g17_c", "b_mid_tiny_g17_c", "b_close_tiny_g17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g17_c", "b_open_tiny_g17_c", "b_mid_tiny_g17_c", "b_close_tiny_g17_c",)),)
+
+class L2CancelVG5BVSG1ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g1all_c"
+    cols = ("b_auc_tiny_g10_c", "b_auc_tiny_g11_c", "b_auc_tiny_g12_c", "b_auc_tiny_g13_c", "b_auc_tiny_g14_c", "b_auc_tiny_g15_c", "b_auc_tiny_g16_c", "b_auc_tiny_g17_c", "b_auc_tiny_g18_c", "b_open_tiny_g10_c", "b_open_tiny_g11_c", "b_open_tiny_g12_c", "b_open_tiny_g13_c", "b_open_tiny_g14_c", "b_open_tiny_g15_c", "b_open_tiny_g16_c", "b_open_tiny_g17_c", "b_open_tiny_g18_c", "b_mid_tiny_g10_c", "b_mid_tiny_g11_c", "b_mid_tiny_g12_c", "b_mid_tiny_g13_c", "b_mid_tiny_g14_c", "b_mid_tiny_g15_c", "b_mid_tiny_g16_c", "b_mid_tiny_g17_c", "b_mid_tiny_g18_c", "b_close_tiny_g10_c", "b_close_tiny_g11_c", "b_close_tiny_g12_c", "b_close_tiny_g13_c", "b_close_tiny_g14_c", "b_close_tiny_g15_c", "b_close_tiny_g16_c", "b_close_tiny_g17_c", "b_close_tiny_g18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g10_c", "b_auc_tiny_g11_c", "b_auc_tiny_g12_c", "b_auc_tiny_g13_c", "b_auc_tiny_g14_c", "b_auc_tiny_g15_c", "b_auc_tiny_g16_c", "b_auc_tiny_g17_c", "b_auc_tiny_g18_c", "b_open_tiny_g10_c", "b_open_tiny_g11_c", "b_open_tiny_g12_c", "b_open_tiny_g13_c", "b_open_tiny_g14_c", "b_open_tiny_g15_c", "b_open_tiny_g16_c", "b_open_tiny_g17_c", "b_open_tiny_g18_c", "b_mid_tiny_g10_c", "b_mid_tiny_g11_c", "b_mid_tiny_g12_c", "b_mid_tiny_g13_c", "b_mid_tiny_g14_c", "b_mid_tiny_g15_c", "b_mid_tiny_g16_c", "b_mid_tiny_g17_c", "b_mid_tiny_g18_c", "b_close_tiny_g10_c", "b_close_tiny_g11_c", "b_close_tiny_g12_c", "b_close_tiny_g13_c", "b_close_tiny_g14_c", "b_close_tiny_g15_c", "b_close_tiny_g16_c", "b_close_tiny_g17_c", "b_close_tiny_g18_c",)),)
+
+class L2CancelVG5BVXG10(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g10_c"
+    cols = ("b_auc_vx_g10_c", "b_open_vx_g10_c", "b_mid_vx_g10_c", "b_close_vx_g10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g10_c", "b_open_vx_g10_c", "b_mid_vx_g10_c", "b_close_vx_g10_c",)),)
+
+class L2CancelVG5BVXG11(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g11_c"
+    cols = ("b_auc_vx_g11_c", "b_open_vx_g11_c", "b_mid_vx_g11_c", "b_close_vx_g11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g11_c", "b_open_vx_g11_c", "b_mid_vx_g11_c", "b_close_vx_g11_c",)),)
+
+class L2CancelVG5BVXG12(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g12_c"
+    cols = ("b_auc_vx_g12_c", "b_open_vx_g12_c", "b_mid_vx_g12_c", "b_close_vx_g12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g12_c", "b_open_vx_g12_c", "b_mid_vx_g12_c", "b_close_vx_g12_c",)),)
+
+class L2CancelVG5BVXG13(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g13_c"
+    cols = ("b_auc_vx_g13_c", "b_open_vx_g13_c", "b_mid_vx_g13_c", "b_close_vx_g13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g13_c", "b_open_vx_g13_c", "b_mid_vx_g13_c", "b_close_vx_g13_c",)),)
+
+class L2CancelVG5BVXG14(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g14_c"
+    cols = ("b_auc_vx_g14_c", "b_open_vx_g14_c", "b_mid_vx_g14_c", "b_close_vx_g14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g14_c", "b_open_vx_g14_c", "b_mid_vx_g14_c", "b_close_vx_g14_c",)),)
+
+class L2CancelVG5BVXG15(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g15_c"
+    cols = ("b_auc_vx_g15_c", "b_open_vx_g15_c", "b_mid_vx_g15_c", "b_close_vx_g15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g15_c", "b_open_vx_g15_c", "b_mid_vx_g15_c", "b_close_vx_g15_c",)),)
+
+class L2CancelVG5BVXG16(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g16_c"
+    cols = ("b_auc_vx_g16_c", "b_open_vx_g16_c", "b_mid_vx_g16_c", "b_close_vx_g16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g16_c", "b_open_vx_g16_c", "b_mid_vx_g16_c", "b_close_vx_g16_c",)),)
+
+class L2CancelVG5BVXG17(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g17_c"
+    cols = ("b_auc_vx_g17_c", "b_open_vx_g17_c", "b_mid_vx_g17_c", "b_close_vx_g17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g17_c", "b_open_vx_g17_c", "b_mid_vx_g17_c", "b_close_vx_g17_c",)),)
+
+class L2CancelVG5BVXG1ALL(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g1all_c"
+    cols = ("b_auc_vx_g10_c", "b_auc_vx_g11_c", "b_auc_vx_g12_c", "b_auc_vx_g13_c", "b_auc_vx_g14_c", "b_auc_vx_g15_c", "b_auc_vx_g16_c", "b_auc_vx_g17_c", "b_auc_vx_g18_c", "b_open_vx_g10_c", "b_open_vx_g11_c", "b_open_vx_g12_c", "b_open_vx_g13_c", "b_open_vx_g14_c", "b_open_vx_g15_c", "b_open_vx_g16_c", "b_open_vx_g17_c", "b_open_vx_g18_c", "b_mid_vx_g10_c", "b_mid_vx_g11_c", "b_mid_vx_g12_c", "b_mid_vx_g13_c", "b_mid_vx_g14_c", "b_mid_vx_g15_c", "b_mid_vx_g16_c", "b_mid_vx_g17_c", "b_mid_vx_g18_c", "b_close_vx_g10_c", "b_close_vx_g11_c", "b_close_vx_g12_c", "b_close_vx_g13_c", "b_close_vx_g14_c", "b_close_vx_g15_c", "b_close_vx_g16_c", "b_close_vx_g17_c", "b_close_vx_g18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g10_c", "b_auc_vx_g11_c", "b_auc_vx_g12_c", "b_auc_vx_g13_c", "b_auc_vx_g14_c", "b_auc_vx_g15_c", "b_auc_vx_g16_c", "b_auc_vx_g17_c", "b_auc_vx_g18_c", "b_open_vx_g10_c", "b_open_vx_g11_c", "b_open_vx_g12_c", "b_open_vx_g13_c", "b_open_vx_g14_c", "b_open_vx_g15_c", "b_open_vx_g16_c", "b_open_vx_g17_c", "b_open_vx_g18_c", "b_mid_vx_g10_c", "b_mid_vx_g11_c", "b_mid_vx_g12_c", "b_mid_vx_g13_c", "b_mid_vx_g14_c", "b_mid_vx_g15_c", "b_mid_vx_g16_c", "b_mid_vx_g17_c", "b_mid_vx_g18_c", "b_close_vx_g10_c", "b_close_vx_g11_c", "b_close_vx_g12_c", "b_close_vx_g13_c", "b_close_vx_g14_c", "b_close_vx_g15_c", "b_close_vx_g16_c", "b_close_vx_g17_c", "b_close_vx_g18_c",)),)
+
+class L2CancelVG5SVSG10(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g10_c"
+    cols = ("s_auc_tiny_g10_c", "s_open_tiny_g10_c", "s_mid_tiny_g10_c", "s_close_tiny_g10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g10_c", "s_open_tiny_g10_c", "s_mid_tiny_g10_c", "s_close_tiny_g10_c",)),)
+
+class L2CancelVG5SVSG11(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g11_c"
+    cols = ("s_auc_tiny_g11_c", "s_open_tiny_g11_c", "s_mid_tiny_g11_c", "s_close_tiny_g11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g11_c", "s_open_tiny_g11_c", "s_mid_tiny_g11_c", "s_close_tiny_g11_c",)),)
+
+class L2CancelVG5SVSG12(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g12_c"
+    cols = ("s_auc_tiny_g12_c", "s_open_tiny_g12_c", "s_mid_tiny_g12_c", "s_close_tiny_g12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g12_c", "s_open_tiny_g12_c", "s_mid_tiny_g12_c", "s_close_tiny_g12_c",)),)
+
+class L2CancelVG5SVSG13(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g13_c"
+    cols = ("s_auc_tiny_g13_c", "s_open_tiny_g13_c", "s_mid_tiny_g13_c", "s_close_tiny_g13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g13_c", "s_open_tiny_g13_c", "s_mid_tiny_g13_c", "s_close_tiny_g13_c",)),)
+
+class L2CancelVG5SVSG14(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g14_c"
+    cols = ("s_auc_tiny_g14_c", "s_open_tiny_g14_c", "s_mid_tiny_g14_c", "s_close_tiny_g14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g14_c", "s_open_tiny_g14_c", "s_mid_tiny_g14_c", "s_close_tiny_g14_c",)),)
+
+class L2CancelVG5SVSG15(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g15_c"
+    cols = ("s_auc_tiny_g15_c", "s_open_tiny_g15_c", "s_mid_tiny_g15_c", "s_close_tiny_g15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g15_c", "s_open_tiny_g15_c", "s_mid_tiny_g15_c", "s_close_tiny_g15_c",)),)
+
+class L2CancelVG5SVSG16(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g16_c"
+    cols = ("s_auc_tiny_g16_c", "s_open_tiny_g16_c", "s_mid_tiny_g16_c", "s_close_tiny_g16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g16_c", "s_open_tiny_g16_c", "s_mid_tiny_g16_c", "s_close_tiny_g16_c",)),)
+
+class L2CancelVG5SVSG17(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g17_c"
+    cols = ("s_auc_tiny_g17_c", "s_open_tiny_g17_c", "s_mid_tiny_g17_c", "s_close_tiny_g17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g17_c", "s_open_tiny_g17_c", "s_mid_tiny_g17_c", "s_close_tiny_g17_c",)),)
+
+class L2CancelVG5SVSG1ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g1all_c"
+    cols = ("s_auc_tiny_g10_c", "s_auc_tiny_g11_c", "s_auc_tiny_g12_c", "s_auc_tiny_g13_c", "s_auc_tiny_g14_c", "s_auc_tiny_g15_c", "s_auc_tiny_g16_c", "s_auc_tiny_g17_c", "s_auc_tiny_g18_c", "s_open_tiny_g10_c", "s_open_tiny_g11_c", "s_open_tiny_g12_c", "s_open_tiny_g13_c", "s_open_tiny_g14_c", "s_open_tiny_g15_c", "s_open_tiny_g16_c", "s_open_tiny_g17_c", "s_open_tiny_g18_c", "s_mid_tiny_g10_c", "s_mid_tiny_g11_c", "s_mid_tiny_g12_c", "s_mid_tiny_g13_c", "s_mid_tiny_g14_c", "s_mid_tiny_g15_c", "s_mid_tiny_g16_c", "s_mid_tiny_g17_c", "s_mid_tiny_g18_c", "s_close_tiny_g10_c", "s_close_tiny_g11_c", "s_close_tiny_g12_c", "s_close_tiny_g13_c", "s_close_tiny_g14_c", "s_close_tiny_g15_c", "s_close_tiny_g16_c", "s_close_tiny_g17_c", "s_close_tiny_g18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g10_c", "s_auc_tiny_g11_c", "s_auc_tiny_g12_c", "s_auc_tiny_g13_c", "s_auc_tiny_g14_c", "s_auc_tiny_g15_c", "s_auc_tiny_g16_c", "s_auc_tiny_g17_c", "s_auc_tiny_g18_c", "s_open_tiny_g10_c", "s_open_tiny_g11_c", "s_open_tiny_g12_c", "s_open_tiny_g13_c", "s_open_tiny_g14_c", "s_open_tiny_g15_c", "s_open_tiny_g16_c", "s_open_tiny_g17_c", "s_open_tiny_g18_c", "s_mid_tiny_g10_c", "s_mid_tiny_g11_c", "s_mid_tiny_g12_c", "s_mid_tiny_g13_c", "s_mid_tiny_g14_c", "s_mid_tiny_g15_c", "s_mid_tiny_g16_c", "s_mid_tiny_g17_c", "s_mid_tiny_g18_c", "s_close_tiny_g10_c", "s_close_tiny_g11_c", "s_close_tiny_g12_c", "s_close_tiny_g13_c", "s_close_tiny_g14_c", "s_close_tiny_g15_c", "s_close_tiny_g16_c", "s_close_tiny_g17_c", "s_close_tiny_g18_c",)),)
+
+class L2CancelVG5SVXG10(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g10_c"
+    cols = ("s_auc_vx_g10_c", "s_open_vx_g10_c", "s_mid_vx_g10_c", "s_close_vx_g10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g10_c", "s_open_vx_g10_c", "s_mid_vx_g10_c", "s_close_vx_g10_c",)),)
+
+class L2CancelVG5SVXG11(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g11_c"
+    cols = ("s_auc_vx_g11_c", "s_open_vx_g11_c", "s_mid_vx_g11_c", "s_close_vx_g11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g11_c", "s_open_vx_g11_c", "s_mid_vx_g11_c", "s_close_vx_g11_c",)),)
+
+class L2CancelVG5SVXG12(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g12_c"
+    cols = ("s_auc_vx_g12_c", "s_open_vx_g12_c", "s_mid_vx_g12_c", "s_close_vx_g12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g12_c", "s_open_vx_g12_c", "s_mid_vx_g12_c", "s_close_vx_g12_c",)),)
+
+class L2CancelVG5SVXG13(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g13_c"
+    cols = ("s_auc_vx_g13_c", "s_open_vx_g13_c", "s_mid_vx_g13_c", "s_close_vx_g13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g13_c", "s_open_vx_g13_c", "s_mid_vx_g13_c", "s_close_vx_g13_c",)),)
+
+class L2CancelVG5SVXG14(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g14_c"
+    cols = ("s_auc_vx_g14_c", "s_open_vx_g14_c", "s_mid_vx_g14_c", "s_close_vx_g14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g14_c", "s_open_vx_g14_c", "s_mid_vx_g14_c", "s_close_vx_g14_c",)),)
+
+class L2CancelVG5SVXG15(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g15_c"
+    cols = ("s_auc_vx_g15_c", "s_open_vx_g15_c", "s_mid_vx_g15_c", "s_close_vx_g15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g15_c", "s_open_vx_g15_c", "s_mid_vx_g15_c", "s_close_vx_g15_c",)),)
+
+class L2CancelVG5SVXG16(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g16_c"
+    cols = ("s_auc_vx_g16_c", "s_open_vx_g16_c", "s_mid_vx_g16_c", "s_close_vx_g16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g16_c", "s_open_vx_g16_c", "s_mid_vx_g16_c", "s_close_vx_g16_c",)),)
+
+class L2CancelVG5SVXG17(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g17_c"
+    cols = ("s_auc_vx_g17_c", "s_open_vx_g17_c", "s_mid_vx_g17_c", "s_close_vx_g17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g17_c", "s_open_vx_g17_c", "s_mid_vx_g17_c", "s_close_vx_g17_c",)),)
+
+class L2CancelVG5SVXG1ALL(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g1all_c"
+    cols = ("s_auc_vx_g10_c", "s_auc_vx_g11_c", "s_auc_vx_g12_c", "s_auc_vx_g13_c", "s_auc_vx_g14_c", "s_auc_vx_g15_c", "s_auc_vx_g16_c", "s_auc_vx_g17_c", "s_auc_vx_g18_c", "s_open_vx_g10_c", "s_open_vx_g11_c", "s_open_vx_g12_c", "s_open_vx_g13_c", "s_open_vx_g14_c", "s_open_vx_g15_c", "s_open_vx_g16_c", "s_open_vx_g17_c", "s_open_vx_g18_c", "s_mid_vx_g10_c", "s_mid_vx_g11_c", "s_mid_vx_g12_c", "s_mid_vx_g13_c", "s_mid_vx_g14_c", "s_mid_vx_g15_c", "s_mid_vx_g16_c", "s_mid_vx_g17_c", "s_mid_vx_g18_c", "s_close_vx_g10_c", "s_close_vx_g11_c", "s_close_vx_g12_c", "s_close_vx_g13_c", "s_close_vx_g14_c", "s_close_vx_g15_c", "s_close_vx_g16_c", "s_close_vx_g17_c", "s_close_vx_g18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g10_c", "s_auc_vx_g11_c", "s_auc_vx_g12_c", "s_auc_vx_g13_c", "s_auc_vx_g14_c", "s_auc_vx_g15_c", "s_auc_vx_g16_c", "s_auc_vx_g17_c", "s_auc_vx_g18_c", "s_open_vx_g10_c", "s_open_vx_g11_c", "s_open_vx_g12_c", "s_open_vx_g13_c", "s_open_vx_g14_c", "s_open_vx_g15_c", "s_open_vx_g16_c", "s_open_vx_g17_c", "s_open_vx_g18_c", "s_mid_vx_g10_c", "s_mid_vx_g11_c", "s_mid_vx_g12_c", "s_mid_vx_g13_c", "s_mid_vx_g14_c", "s_mid_vx_g15_c", "s_mid_vx_g16_c", "s_mid_vx_g17_c", "s_mid_vx_g18_c", "s_close_vx_g10_c", "s_close_vx_g11_c", "s_close_vx_g12_c", "s_close_vx_g13_c", "s_close_vx_g14_c", "s_close_vx_g15_c", "s_close_vx_g16_c", "s_close_vx_g17_c", "s_close_vx_g18_c",)),)
+
+class L2CancelVG5BVSG20(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g20_c"
+    cols = ("b_auc_tiny_g20_c", "b_open_tiny_g20_c", "b_mid_tiny_g20_c", "b_close_tiny_g20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g20_c", "b_open_tiny_g20_c", "b_mid_tiny_g20_c", "b_close_tiny_g20_c",)),)
+
+class L2CancelVG5BVSG21(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g21_c"
+    cols = ("b_auc_tiny_g21_c", "b_open_tiny_g21_c", "b_mid_tiny_g21_c", "b_close_tiny_g21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g21_c", "b_open_tiny_g21_c", "b_mid_tiny_g21_c", "b_close_tiny_g21_c",)),)
+
+class L2CancelVG5BVSG22(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g22_c"
+    cols = ("b_auc_tiny_g22_c", "b_open_tiny_g22_c", "b_mid_tiny_g22_c", "b_close_tiny_g22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g22_c", "b_open_tiny_g22_c", "b_mid_tiny_g22_c", "b_close_tiny_g22_c",)),)
+
+class L2CancelVG5BVSG23(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g23_c"
+    cols = ("b_auc_tiny_g23_c", "b_open_tiny_g23_c", "b_mid_tiny_g23_c", "b_close_tiny_g23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g23_c", "b_open_tiny_g23_c", "b_mid_tiny_g23_c", "b_close_tiny_g23_c",)),)
+
+class L2CancelVG5BVSG24(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g24_c"
+    cols = ("b_auc_tiny_g24_c", "b_open_tiny_g24_c", "b_mid_tiny_g24_c", "b_close_tiny_g24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g24_c", "b_open_tiny_g24_c", "b_mid_tiny_g24_c", "b_close_tiny_g24_c",)),)
+
+class L2CancelVG5BVSG25(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g25_c"
+    cols = ("b_auc_tiny_g25_c", "b_open_tiny_g25_c", "b_mid_tiny_g25_c", "b_close_tiny_g25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g25_c", "b_open_tiny_g25_c", "b_mid_tiny_g25_c", "b_close_tiny_g25_c",)),)
+
+class L2CancelVG5BVSG26(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g26_c"
+    cols = ("b_auc_tiny_g26_c", "b_open_tiny_g26_c", "b_mid_tiny_g26_c", "b_close_tiny_g26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g26_c", "b_open_tiny_g26_c", "b_mid_tiny_g26_c", "b_close_tiny_g26_c",)),)
+
+class L2CancelVG5BVSG27(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g27_c"
+    cols = ("b_auc_tiny_g27_c", "b_open_tiny_g27_c", "b_mid_tiny_g27_c", "b_close_tiny_g27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g27_c", "b_open_tiny_g27_c", "b_mid_tiny_g27_c", "b_close_tiny_g27_c",)),)
+
+class L2CancelVG5BVSG2ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g2all_c"
+    cols = ("b_auc_tiny_g20_c", "b_auc_tiny_g21_c", "b_auc_tiny_g22_c", "b_auc_tiny_g23_c", "b_auc_tiny_g24_c", "b_auc_tiny_g25_c", "b_auc_tiny_g26_c", "b_auc_tiny_g27_c", "b_auc_tiny_g28_c", "b_open_tiny_g20_c", "b_open_tiny_g21_c", "b_open_tiny_g22_c", "b_open_tiny_g23_c", "b_open_tiny_g24_c", "b_open_tiny_g25_c", "b_open_tiny_g26_c", "b_open_tiny_g27_c", "b_open_tiny_g28_c", "b_mid_tiny_g20_c", "b_mid_tiny_g21_c", "b_mid_tiny_g22_c", "b_mid_tiny_g23_c", "b_mid_tiny_g24_c", "b_mid_tiny_g25_c", "b_mid_tiny_g26_c", "b_mid_tiny_g27_c", "b_mid_tiny_g28_c", "b_close_tiny_g20_c", "b_close_tiny_g21_c", "b_close_tiny_g22_c", "b_close_tiny_g23_c", "b_close_tiny_g24_c", "b_close_tiny_g25_c", "b_close_tiny_g26_c", "b_close_tiny_g27_c", "b_close_tiny_g28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g20_c", "b_auc_tiny_g21_c", "b_auc_tiny_g22_c", "b_auc_tiny_g23_c", "b_auc_tiny_g24_c", "b_auc_tiny_g25_c", "b_auc_tiny_g26_c", "b_auc_tiny_g27_c", "b_auc_tiny_g28_c", "b_open_tiny_g20_c", "b_open_tiny_g21_c", "b_open_tiny_g22_c", "b_open_tiny_g23_c", "b_open_tiny_g24_c", "b_open_tiny_g25_c", "b_open_tiny_g26_c", "b_open_tiny_g27_c", "b_open_tiny_g28_c", "b_mid_tiny_g20_c", "b_mid_tiny_g21_c", "b_mid_tiny_g22_c", "b_mid_tiny_g23_c", "b_mid_tiny_g24_c", "b_mid_tiny_g25_c", "b_mid_tiny_g26_c", "b_mid_tiny_g27_c", "b_mid_tiny_g28_c", "b_close_tiny_g20_c", "b_close_tiny_g21_c", "b_close_tiny_g22_c", "b_close_tiny_g23_c", "b_close_tiny_g24_c", "b_close_tiny_g25_c", "b_close_tiny_g26_c", "b_close_tiny_g27_c", "b_close_tiny_g28_c",)),)
+
+class L2CancelVG5BVXG20(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g20_c"
+    cols = ("b_auc_vx_g20_c", "b_open_vx_g20_c", "b_mid_vx_g20_c", "b_close_vx_g20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g20_c", "b_open_vx_g20_c", "b_mid_vx_g20_c", "b_close_vx_g20_c",)),)
+
+class L2CancelVG5BVXG21(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g21_c"
+    cols = ("b_auc_vx_g21_c", "b_open_vx_g21_c", "b_mid_vx_g21_c", "b_close_vx_g21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g21_c", "b_open_vx_g21_c", "b_mid_vx_g21_c", "b_close_vx_g21_c",)),)
+
+class L2CancelVG5BVXG22(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g22_c"
+    cols = ("b_auc_vx_g22_c", "b_open_vx_g22_c", "b_mid_vx_g22_c", "b_close_vx_g22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g22_c", "b_open_vx_g22_c", "b_mid_vx_g22_c", "b_close_vx_g22_c",)),)
+
+class L2CancelVG5BVXG23(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g23_c"
+    cols = ("b_auc_vx_g23_c", "b_open_vx_g23_c", "b_mid_vx_g23_c", "b_close_vx_g23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g23_c", "b_open_vx_g23_c", "b_mid_vx_g23_c", "b_close_vx_g23_c",)),)
+
+class L2CancelVG5BVXG24(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g24_c"
+    cols = ("b_auc_vx_g24_c", "b_open_vx_g24_c", "b_mid_vx_g24_c", "b_close_vx_g24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g24_c", "b_open_vx_g24_c", "b_mid_vx_g24_c", "b_close_vx_g24_c",)),)
+
+class L2CancelVG5BVXG25(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g25_c"
+    cols = ("b_auc_vx_g25_c", "b_open_vx_g25_c", "b_mid_vx_g25_c", "b_close_vx_g25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g25_c", "b_open_vx_g25_c", "b_mid_vx_g25_c", "b_close_vx_g25_c",)),)
+
+class L2CancelVG5BVXG26(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g26_c"
+    cols = ("b_auc_vx_g26_c", "b_open_vx_g26_c", "b_mid_vx_g26_c", "b_close_vx_g26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g26_c", "b_open_vx_g26_c", "b_mid_vx_g26_c", "b_close_vx_g26_c",)),)
+
+class L2CancelVG5BVXG27(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g27_c"
+    cols = ("b_auc_vx_g27_c", "b_open_vx_g27_c", "b_mid_vx_g27_c", "b_close_vx_g27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g27_c", "b_open_vx_g27_c", "b_mid_vx_g27_c", "b_close_vx_g27_c",)),)
+
+class L2CancelVG5BVXG2ALL(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g2all_c"
+    cols = ("b_auc_vx_g20_c", "b_auc_vx_g21_c", "b_auc_vx_g22_c", "b_auc_vx_g23_c", "b_auc_vx_g24_c", "b_auc_vx_g25_c", "b_auc_vx_g26_c", "b_auc_vx_g27_c", "b_auc_vx_g28_c", "b_open_vx_g20_c", "b_open_vx_g21_c", "b_open_vx_g22_c", "b_open_vx_g23_c", "b_open_vx_g24_c", "b_open_vx_g25_c", "b_open_vx_g26_c", "b_open_vx_g27_c", "b_open_vx_g28_c", "b_mid_vx_g20_c", "b_mid_vx_g21_c", "b_mid_vx_g22_c", "b_mid_vx_g23_c", "b_mid_vx_g24_c", "b_mid_vx_g25_c", "b_mid_vx_g26_c", "b_mid_vx_g27_c", "b_mid_vx_g28_c", "b_close_vx_g20_c", "b_close_vx_g21_c", "b_close_vx_g22_c", "b_close_vx_g23_c", "b_close_vx_g24_c", "b_close_vx_g25_c", "b_close_vx_g26_c", "b_close_vx_g27_c", "b_close_vx_g28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g20_c", "b_auc_vx_g21_c", "b_auc_vx_g22_c", "b_auc_vx_g23_c", "b_auc_vx_g24_c", "b_auc_vx_g25_c", "b_auc_vx_g26_c", "b_auc_vx_g27_c", "b_auc_vx_g28_c", "b_open_vx_g20_c", "b_open_vx_g21_c", "b_open_vx_g22_c", "b_open_vx_g23_c", "b_open_vx_g24_c", "b_open_vx_g25_c", "b_open_vx_g26_c", "b_open_vx_g27_c", "b_open_vx_g28_c", "b_mid_vx_g20_c", "b_mid_vx_g21_c", "b_mid_vx_g22_c", "b_mid_vx_g23_c", "b_mid_vx_g24_c", "b_mid_vx_g25_c", "b_mid_vx_g26_c", "b_mid_vx_g27_c", "b_mid_vx_g28_c", "b_close_vx_g20_c", "b_close_vx_g21_c", "b_close_vx_g22_c", "b_close_vx_g23_c", "b_close_vx_g24_c", "b_close_vx_g25_c", "b_close_vx_g26_c", "b_close_vx_g27_c", "b_close_vx_g28_c",)),)
+
+class L2CancelVG5SVSG20(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g20_c"
+    cols = ("s_auc_tiny_g20_c", "s_open_tiny_g20_c", "s_mid_tiny_g20_c", "s_close_tiny_g20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g20_c", "s_open_tiny_g20_c", "s_mid_tiny_g20_c", "s_close_tiny_g20_c",)),)
+
+class L2CancelVG5SVSG21(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g21_c"
+    cols = ("s_auc_tiny_g21_c", "s_open_tiny_g21_c", "s_mid_tiny_g21_c", "s_close_tiny_g21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g21_c", "s_open_tiny_g21_c", "s_mid_tiny_g21_c", "s_close_tiny_g21_c",)),)
+
+class L2CancelVG5SVSG22(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g22_c"
+    cols = ("s_auc_tiny_g22_c", "s_open_tiny_g22_c", "s_mid_tiny_g22_c", "s_close_tiny_g22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g22_c", "s_open_tiny_g22_c", "s_mid_tiny_g22_c", "s_close_tiny_g22_c",)),)
+
+class L2CancelVG5SVSG23(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g23_c"
+    cols = ("s_auc_tiny_g23_c", "s_open_tiny_g23_c", "s_mid_tiny_g23_c", "s_close_tiny_g23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g23_c", "s_open_tiny_g23_c", "s_mid_tiny_g23_c", "s_close_tiny_g23_c",)),)
+
+class L2CancelVG5SVSG24(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g24_c"
+    cols = ("s_auc_tiny_g24_c", "s_open_tiny_g24_c", "s_mid_tiny_g24_c", "s_close_tiny_g24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g24_c", "s_open_tiny_g24_c", "s_mid_tiny_g24_c", "s_close_tiny_g24_c",)),)
+
+class L2CancelVG5SVSG25(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g25_c"
+    cols = ("s_auc_tiny_g25_c", "s_open_tiny_g25_c", "s_mid_tiny_g25_c", "s_close_tiny_g25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g25_c", "s_open_tiny_g25_c", "s_mid_tiny_g25_c", "s_close_tiny_g25_c",)),)
+
+class L2CancelVG5SVSG26(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g26_c"
+    cols = ("s_auc_tiny_g26_c", "s_open_tiny_g26_c", "s_mid_tiny_g26_c", "s_close_tiny_g26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g26_c", "s_open_tiny_g26_c", "s_mid_tiny_g26_c", "s_close_tiny_g26_c",)),)
+
+class L2CancelVG5SVSG27(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g27_c"
+    cols = ("s_auc_tiny_g27_c", "s_open_tiny_g27_c", "s_mid_tiny_g27_c", "s_close_tiny_g27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g27_c", "s_open_tiny_g27_c", "s_mid_tiny_g27_c", "s_close_tiny_g27_c",)),)
+
+class L2CancelVG5SVSG2ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g2all_c"
+    cols = ("s_auc_tiny_g20_c", "s_auc_tiny_g21_c", "s_auc_tiny_g22_c", "s_auc_tiny_g23_c", "s_auc_tiny_g24_c", "s_auc_tiny_g25_c", "s_auc_tiny_g26_c", "s_auc_tiny_g27_c", "s_auc_tiny_g28_c", "s_open_tiny_g20_c", "s_open_tiny_g21_c", "s_open_tiny_g22_c", "s_open_tiny_g23_c", "s_open_tiny_g24_c", "s_open_tiny_g25_c", "s_open_tiny_g26_c", "s_open_tiny_g27_c", "s_open_tiny_g28_c", "s_mid_tiny_g20_c", "s_mid_tiny_g21_c", "s_mid_tiny_g22_c", "s_mid_tiny_g23_c", "s_mid_tiny_g24_c", "s_mid_tiny_g25_c", "s_mid_tiny_g26_c", "s_mid_tiny_g27_c", "s_mid_tiny_g28_c", "s_close_tiny_g20_c", "s_close_tiny_g21_c", "s_close_tiny_g22_c", "s_close_tiny_g23_c", "s_close_tiny_g24_c", "s_close_tiny_g25_c", "s_close_tiny_g26_c", "s_close_tiny_g27_c", "s_close_tiny_g28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g20_c", "s_auc_tiny_g21_c", "s_auc_tiny_g22_c", "s_auc_tiny_g23_c", "s_auc_tiny_g24_c", "s_auc_tiny_g25_c", "s_auc_tiny_g26_c", "s_auc_tiny_g27_c", "s_auc_tiny_g28_c", "s_open_tiny_g20_c", "s_open_tiny_g21_c", "s_open_tiny_g22_c", "s_open_tiny_g23_c", "s_open_tiny_g24_c", "s_open_tiny_g25_c", "s_open_tiny_g26_c", "s_open_tiny_g27_c", "s_open_tiny_g28_c", "s_mid_tiny_g20_c", "s_mid_tiny_g21_c", "s_mid_tiny_g22_c", "s_mid_tiny_g23_c", "s_mid_tiny_g24_c", "s_mid_tiny_g25_c", "s_mid_tiny_g26_c", "s_mid_tiny_g27_c", "s_mid_tiny_g28_c", "s_close_tiny_g20_c", "s_close_tiny_g21_c", "s_close_tiny_g22_c", "s_close_tiny_g23_c", "s_close_tiny_g24_c", "s_close_tiny_g25_c", "s_close_tiny_g26_c", "s_close_tiny_g27_c", "s_close_tiny_g28_c",)),)
+
+class L2CancelVG5SVXG20(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g20_c"
+    cols = ("s_auc_vx_g20_c", "s_open_vx_g20_c", "s_mid_vx_g20_c", "s_close_vx_g20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g20_c", "s_open_vx_g20_c", "s_mid_vx_g20_c", "s_close_vx_g20_c",)),)
+
+class L2CancelVG5SVXG21(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g21_c"
+    cols = ("s_auc_vx_g21_c", "s_open_vx_g21_c", "s_mid_vx_g21_c", "s_close_vx_g21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g21_c", "s_open_vx_g21_c", "s_mid_vx_g21_c", "s_close_vx_g21_c",)),)
+
+class L2CancelVG5SVXG22(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g22_c"
+    cols = ("s_auc_vx_g22_c", "s_open_vx_g22_c", "s_mid_vx_g22_c", "s_close_vx_g22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g22_c", "s_open_vx_g22_c", "s_mid_vx_g22_c", "s_close_vx_g22_c",)),)
+
+class L2CancelVG5SVXG23(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g23_c"
+    cols = ("s_auc_vx_g23_c", "s_open_vx_g23_c", "s_mid_vx_g23_c", "s_close_vx_g23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g23_c", "s_open_vx_g23_c", "s_mid_vx_g23_c", "s_close_vx_g23_c",)),)
+
+class L2CancelVG5SVXG24(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g24_c"
+    cols = ("s_auc_vx_g24_c", "s_open_vx_g24_c", "s_mid_vx_g24_c", "s_close_vx_g24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g24_c", "s_open_vx_g24_c", "s_mid_vx_g24_c", "s_close_vx_g24_c",)),)
+
+class L2CancelVG5SVXG25(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g25_c"
+    cols = ("s_auc_vx_g25_c", "s_open_vx_g25_c", "s_mid_vx_g25_c", "s_close_vx_g25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g25_c", "s_open_vx_g25_c", "s_mid_vx_g25_c", "s_close_vx_g25_c",)),)
+
+class L2CancelVG5SVXG26(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g26_c"
+    cols = ("s_auc_vx_g26_c", "s_open_vx_g26_c", "s_mid_vx_g26_c", "s_close_vx_g26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g26_c", "s_open_vx_g26_c", "s_mid_vx_g26_c", "s_close_vx_g26_c",)),)
+
+class L2CancelVG5SVXG27(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g27_c"
+    cols = ("s_auc_vx_g27_c", "s_open_vx_g27_c", "s_mid_vx_g27_c", "s_close_vx_g27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g27_c", "s_open_vx_g27_c", "s_mid_vx_g27_c", "s_close_vx_g27_c",)),)
+
+class L2CancelVG5SVXG2ALL(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g2all_c"
+    cols = ("s_auc_vx_g20_c", "s_auc_vx_g21_c", "s_auc_vx_g22_c", "s_auc_vx_g23_c", "s_auc_vx_g24_c", "s_auc_vx_g25_c", "s_auc_vx_g26_c", "s_auc_vx_g27_c", "s_auc_vx_g28_c", "s_open_vx_g20_c", "s_open_vx_g21_c", "s_open_vx_g22_c", "s_open_vx_g23_c", "s_open_vx_g24_c", "s_open_vx_g25_c", "s_open_vx_g26_c", "s_open_vx_g27_c", "s_open_vx_g28_c", "s_mid_vx_g20_c", "s_mid_vx_g21_c", "s_mid_vx_g22_c", "s_mid_vx_g23_c", "s_mid_vx_g24_c", "s_mid_vx_g25_c", "s_mid_vx_g26_c", "s_mid_vx_g27_c", "s_mid_vx_g28_c", "s_close_vx_g20_c", "s_close_vx_g21_c", "s_close_vx_g22_c", "s_close_vx_g23_c", "s_close_vx_g24_c", "s_close_vx_g25_c", "s_close_vx_g26_c", "s_close_vx_g27_c", "s_close_vx_g28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g20_c", "s_auc_vx_g21_c", "s_auc_vx_g22_c", "s_auc_vx_g23_c", "s_auc_vx_g24_c", "s_auc_vx_g25_c", "s_auc_vx_g26_c", "s_auc_vx_g27_c", "s_auc_vx_g28_c", "s_open_vx_g20_c", "s_open_vx_g21_c", "s_open_vx_g22_c", "s_open_vx_g23_c", "s_open_vx_g24_c", "s_open_vx_g25_c", "s_open_vx_g26_c", "s_open_vx_g27_c", "s_open_vx_g28_c", "s_mid_vx_g20_c", "s_mid_vx_g21_c", "s_mid_vx_g22_c", "s_mid_vx_g23_c", "s_mid_vx_g24_c", "s_mid_vx_g25_c", "s_mid_vx_g26_c", "s_mid_vx_g27_c", "s_mid_vx_g28_c", "s_close_vx_g20_c", "s_close_vx_g21_c", "s_close_vx_g22_c", "s_close_vx_g23_c", "s_close_vx_g24_c", "s_close_vx_g25_c", "s_close_vx_g26_c", "s_close_vx_g27_c", "s_close_vx_g28_c",)),)
+
+class L2CancelVG5BVSG30(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g30_c"
+    cols = ("b_auc_tiny_g30_c", "b_open_tiny_g30_c", "b_mid_tiny_g30_c", "b_close_tiny_g30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g30_c", "b_open_tiny_g30_c", "b_mid_tiny_g30_c", "b_close_tiny_g30_c",)),)
+
+class L2CancelVG5BVSG31(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g31_c"
+    cols = ("b_auc_tiny_g31_c", "b_open_tiny_g31_c", "b_mid_tiny_g31_c", "b_close_tiny_g31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g31_c", "b_open_tiny_g31_c", "b_mid_tiny_g31_c", "b_close_tiny_g31_c",)),)
+
+class L2CancelVG5BVSG32(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g32_c"
+    cols = ("b_auc_tiny_g32_c", "b_open_tiny_g32_c", "b_mid_tiny_g32_c", "b_close_tiny_g32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g32_c", "b_open_tiny_g32_c", "b_mid_tiny_g32_c", "b_close_tiny_g32_c",)),)
+
+class L2CancelVG5BVSG33(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g33_c"
+    cols = ("b_auc_tiny_g33_c", "b_open_tiny_g33_c", "b_mid_tiny_g33_c", "b_close_tiny_g33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g33_c", "b_open_tiny_g33_c", "b_mid_tiny_g33_c", "b_close_tiny_g33_c",)),)
+
+class L2CancelVG5BVSG34(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g34_c"
+    cols = ("b_auc_tiny_g34_c", "b_open_tiny_g34_c", "b_mid_tiny_g34_c", "b_close_tiny_g34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g34_c", "b_open_tiny_g34_c", "b_mid_tiny_g34_c", "b_close_tiny_g34_c",)),)
+
+class L2CancelVG5BVSG35(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g35_c"
+    cols = ("b_auc_tiny_g35_c", "b_open_tiny_g35_c", "b_mid_tiny_g35_c", "b_close_tiny_g35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g35_c", "b_open_tiny_g35_c", "b_mid_tiny_g35_c", "b_close_tiny_g35_c",)),)
+
+class L2CancelVG5BVSG36(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g36_c"
+    cols = ("b_auc_tiny_g36_c", "b_open_tiny_g36_c", "b_mid_tiny_g36_c", "b_close_tiny_g36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g36_c", "b_open_tiny_g36_c", "b_mid_tiny_g36_c", "b_close_tiny_g36_c",)),)
+
+class L2CancelVG5BVSG37(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g37_c"
+    cols = ("b_auc_tiny_g37_c", "b_open_tiny_g37_c", "b_mid_tiny_g37_c", "b_close_tiny_g37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g37_c", "b_open_tiny_g37_c", "b_mid_tiny_g37_c", "b_close_tiny_g37_c",)),)
+
+class L2CancelVG5BVSG3ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_g3all_c"
+    cols = ("b_auc_tiny_g30_c", "b_auc_tiny_g31_c", "b_auc_tiny_g32_c", "b_auc_tiny_g33_c", "b_auc_tiny_g34_c", "b_auc_tiny_g35_c", "b_auc_tiny_g36_c", "b_auc_tiny_g37_c", "b_auc_tiny_g38_c", "b_open_tiny_g30_c", "b_open_tiny_g31_c", "b_open_tiny_g32_c", "b_open_tiny_g33_c", "b_open_tiny_g34_c", "b_open_tiny_g35_c", "b_open_tiny_g36_c", "b_open_tiny_g37_c", "b_open_tiny_g38_c", "b_mid_tiny_g30_c", "b_mid_tiny_g31_c", "b_mid_tiny_g32_c", "b_mid_tiny_g33_c", "b_mid_tiny_g34_c", "b_mid_tiny_g35_c", "b_mid_tiny_g36_c", "b_mid_tiny_g37_c", "b_mid_tiny_g38_c", "b_close_tiny_g30_c", "b_close_tiny_g31_c", "b_close_tiny_g32_c", "b_close_tiny_g33_c", "b_close_tiny_g34_c", "b_close_tiny_g35_c", "b_close_tiny_g36_c", "b_close_tiny_g37_c", "b_close_tiny_g38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_g30_c", "b_auc_tiny_g31_c", "b_auc_tiny_g32_c", "b_auc_tiny_g33_c", "b_auc_tiny_g34_c", "b_auc_tiny_g35_c", "b_auc_tiny_g36_c", "b_auc_tiny_g37_c", "b_auc_tiny_g38_c", "b_open_tiny_g30_c", "b_open_tiny_g31_c", "b_open_tiny_g32_c", "b_open_tiny_g33_c", "b_open_tiny_g34_c", "b_open_tiny_g35_c", "b_open_tiny_g36_c", "b_open_tiny_g37_c", "b_open_tiny_g38_c", "b_mid_tiny_g30_c", "b_mid_tiny_g31_c", "b_mid_tiny_g32_c", "b_mid_tiny_g33_c", "b_mid_tiny_g34_c", "b_mid_tiny_g35_c", "b_mid_tiny_g36_c", "b_mid_tiny_g37_c", "b_mid_tiny_g38_c", "b_close_tiny_g30_c", "b_close_tiny_g31_c", "b_close_tiny_g32_c", "b_close_tiny_g33_c", "b_close_tiny_g34_c", "b_close_tiny_g35_c", "b_close_tiny_g36_c", "b_close_tiny_g37_c", "b_close_tiny_g38_c",)),)
+
+class L2CancelVG5BVXG30(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g30_c"
+    cols = ("b_auc_vx_g30_c", "b_open_vx_g30_c", "b_mid_vx_g30_c", "b_close_vx_g30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g30_c", "b_open_vx_g30_c", "b_mid_vx_g30_c", "b_close_vx_g30_c",)),)
+
+class L2CancelVG5BVXG31(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g31_c"
+    cols = ("b_auc_vx_g31_c", "b_open_vx_g31_c", "b_mid_vx_g31_c", "b_close_vx_g31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g31_c", "b_open_vx_g31_c", "b_mid_vx_g31_c", "b_close_vx_g31_c",)),)
+
+class L2CancelVG5BVXG32(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g32_c"
+    cols = ("b_auc_vx_g32_c", "b_open_vx_g32_c", "b_mid_vx_g32_c", "b_close_vx_g32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g32_c", "b_open_vx_g32_c", "b_mid_vx_g32_c", "b_close_vx_g32_c",)),)
+
+class L2CancelVG5BVXG33(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g33_c"
+    cols = ("b_auc_vx_g33_c", "b_open_vx_g33_c", "b_mid_vx_g33_c", "b_close_vx_g33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g33_c", "b_open_vx_g33_c", "b_mid_vx_g33_c", "b_close_vx_g33_c",)),)
+
+class L2CancelVG5BVXG34(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g34_c"
+    cols = ("b_auc_vx_g34_c", "b_open_vx_g34_c", "b_mid_vx_g34_c", "b_close_vx_g34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g34_c", "b_open_vx_g34_c", "b_mid_vx_g34_c", "b_close_vx_g34_c",)),)
+
+class L2CancelVG5BVXG35(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g35_c"
+    cols = ("b_auc_vx_g35_c", "b_open_vx_g35_c", "b_mid_vx_g35_c", "b_close_vx_g35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g35_c", "b_open_vx_g35_c", "b_mid_vx_g35_c", "b_close_vx_g35_c",)),)
+
+class L2CancelVG5BVXG36(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g36_c"
+    cols = ("b_auc_vx_g36_c", "b_open_vx_g36_c", "b_mid_vx_g36_c", "b_close_vx_g36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g36_c", "b_open_vx_g36_c", "b_mid_vx_g36_c", "b_close_vx_g36_c",)),)
+
+class L2CancelVG5BVXG37(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g37_c"
+    cols = ("b_auc_vx_g37_c", "b_open_vx_g37_c", "b_mid_vx_g37_c", "b_close_vx_g37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g37_c", "b_open_vx_g37_c", "b_mid_vx_g37_c", "b_close_vx_g37_c",)),)
+
+class L2CancelVG5BVXG3ALL(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_g3all_c"
+    cols = ("b_auc_vx_g30_c", "b_auc_vx_g31_c", "b_auc_vx_g32_c", "b_auc_vx_g33_c", "b_auc_vx_g34_c", "b_auc_vx_g35_c", "b_auc_vx_g36_c", "b_auc_vx_g37_c", "b_auc_vx_g38_c", "b_open_vx_g30_c", "b_open_vx_g31_c", "b_open_vx_g32_c", "b_open_vx_g33_c", "b_open_vx_g34_c", "b_open_vx_g35_c", "b_open_vx_g36_c", "b_open_vx_g37_c", "b_open_vx_g38_c", "b_mid_vx_g30_c", "b_mid_vx_g31_c", "b_mid_vx_g32_c", "b_mid_vx_g33_c", "b_mid_vx_g34_c", "b_mid_vx_g35_c", "b_mid_vx_g36_c", "b_mid_vx_g37_c", "b_mid_vx_g38_c", "b_close_vx_g30_c", "b_close_vx_g31_c", "b_close_vx_g32_c", "b_close_vx_g33_c", "b_close_vx_g34_c", "b_close_vx_g35_c", "b_close_vx_g36_c", "b_close_vx_g37_c", "b_close_vx_g38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_g30_c", "b_auc_vx_g31_c", "b_auc_vx_g32_c", "b_auc_vx_g33_c", "b_auc_vx_g34_c", "b_auc_vx_g35_c", "b_auc_vx_g36_c", "b_auc_vx_g37_c", "b_auc_vx_g38_c", "b_open_vx_g30_c", "b_open_vx_g31_c", "b_open_vx_g32_c", "b_open_vx_g33_c", "b_open_vx_g34_c", "b_open_vx_g35_c", "b_open_vx_g36_c", "b_open_vx_g37_c", "b_open_vx_g38_c", "b_mid_vx_g30_c", "b_mid_vx_g31_c", "b_mid_vx_g32_c", "b_mid_vx_g33_c", "b_mid_vx_g34_c", "b_mid_vx_g35_c", "b_mid_vx_g36_c", "b_mid_vx_g37_c", "b_mid_vx_g38_c", "b_close_vx_g30_c", "b_close_vx_g31_c", "b_close_vx_g32_c", "b_close_vx_g33_c", "b_close_vx_g34_c", "b_close_vx_g35_c", "b_close_vx_g36_c", "b_close_vx_g37_c", "b_close_vx_g38_c",)),)
+
+class L2CancelVG5SVSG30(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g30_c"
+    cols = ("s_auc_tiny_g30_c", "s_open_tiny_g30_c", "s_mid_tiny_g30_c", "s_close_tiny_g30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g30_c", "s_open_tiny_g30_c", "s_mid_tiny_g30_c", "s_close_tiny_g30_c",)),)
+
+class L2CancelVG5SVSG31(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g31_c"
+    cols = ("s_auc_tiny_g31_c", "s_open_tiny_g31_c", "s_mid_tiny_g31_c", "s_close_tiny_g31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g31_c", "s_open_tiny_g31_c", "s_mid_tiny_g31_c", "s_close_tiny_g31_c",)),)
+
+class L2CancelVG5SVSG32(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g32_c"
+    cols = ("s_auc_tiny_g32_c", "s_open_tiny_g32_c", "s_mid_tiny_g32_c", "s_close_tiny_g32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g32_c", "s_open_tiny_g32_c", "s_mid_tiny_g32_c", "s_close_tiny_g32_c",)),)
+
+class L2CancelVG5SVSG33(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g33_c"
+    cols = ("s_auc_tiny_g33_c", "s_open_tiny_g33_c", "s_mid_tiny_g33_c", "s_close_tiny_g33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g33_c", "s_open_tiny_g33_c", "s_mid_tiny_g33_c", "s_close_tiny_g33_c",)),)
+
+class L2CancelVG5SVSG34(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g34_c"
+    cols = ("s_auc_tiny_g34_c", "s_open_tiny_g34_c", "s_mid_tiny_g34_c", "s_close_tiny_g34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g34_c", "s_open_tiny_g34_c", "s_mid_tiny_g34_c", "s_close_tiny_g34_c",)),)
+
+class L2CancelVG5SVSG35(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g35_c"
+    cols = ("s_auc_tiny_g35_c", "s_open_tiny_g35_c", "s_mid_tiny_g35_c", "s_close_tiny_g35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g35_c", "s_open_tiny_g35_c", "s_mid_tiny_g35_c", "s_close_tiny_g35_c",)),)
+
+class L2CancelVG5SVSG36(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g36_c"
+    cols = ("s_auc_tiny_g36_c", "s_open_tiny_g36_c", "s_mid_tiny_g36_c", "s_close_tiny_g36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g36_c", "s_open_tiny_g36_c", "s_mid_tiny_g36_c", "s_close_tiny_g36_c",)),)
+
+class L2CancelVG5SVSG37(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g37_c"
+    cols = ("s_auc_tiny_g37_c", "s_open_tiny_g37_c", "s_mid_tiny_g37_c", "s_close_tiny_g37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g37_c", "s_open_tiny_g37_c", "s_mid_tiny_g37_c", "s_close_tiny_g37_c",)),)
+
+class L2CancelVG5SVSG3ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_g3all_c"
+    cols = ("s_auc_tiny_g30_c", "s_auc_tiny_g31_c", "s_auc_tiny_g32_c", "s_auc_tiny_g33_c", "s_auc_tiny_g34_c", "s_auc_tiny_g35_c", "s_auc_tiny_g36_c", "s_auc_tiny_g37_c", "s_auc_tiny_g38_c", "s_open_tiny_g30_c", "s_open_tiny_g31_c", "s_open_tiny_g32_c", "s_open_tiny_g33_c", "s_open_tiny_g34_c", "s_open_tiny_g35_c", "s_open_tiny_g36_c", "s_open_tiny_g37_c", "s_open_tiny_g38_c", "s_mid_tiny_g30_c", "s_mid_tiny_g31_c", "s_mid_tiny_g32_c", "s_mid_tiny_g33_c", "s_mid_tiny_g34_c", "s_mid_tiny_g35_c", "s_mid_tiny_g36_c", "s_mid_tiny_g37_c", "s_mid_tiny_g38_c", "s_close_tiny_g30_c", "s_close_tiny_g31_c", "s_close_tiny_g32_c", "s_close_tiny_g33_c", "s_close_tiny_g34_c", "s_close_tiny_g35_c", "s_close_tiny_g36_c", "s_close_tiny_g37_c", "s_close_tiny_g38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_g30_c", "s_auc_tiny_g31_c", "s_auc_tiny_g32_c", "s_auc_tiny_g33_c", "s_auc_tiny_g34_c", "s_auc_tiny_g35_c", "s_auc_tiny_g36_c", "s_auc_tiny_g37_c", "s_auc_tiny_g38_c", "s_open_tiny_g30_c", "s_open_tiny_g31_c", "s_open_tiny_g32_c", "s_open_tiny_g33_c", "s_open_tiny_g34_c", "s_open_tiny_g35_c", "s_open_tiny_g36_c", "s_open_tiny_g37_c", "s_open_tiny_g38_c", "s_mid_tiny_g30_c", "s_mid_tiny_g31_c", "s_mid_tiny_g32_c", "s_mid_tiny_g33_c", "s_mid_tiny_g34_c", "s_mid_tiny_g35_c", "s_mid_tiny_g36_c", "s_mid_tiny_g37_c", "s_mid_tiny_g38_c", "s_close_tiny_g30_c", "s_close_tiny_g31_c", "s_close_tiny_g32_c", "s_close_tiny_g33_c", "s_close_tiny_g34_c", "s_close_tiny_g35_c", "s_close_tiny_g36_c", "s_close_tiny_g37_c", "s_close_tiny_g38_c",)),)
+
+class L2CancelVG5SVXG30(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g30_c"
+    cols = ("s_auc_vx_g30_c", "s_open_vx_g30_c", "s_mid_vx_g30_c", "s_close_vx_g30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g30_c", "s_open_vx_g30_c", "s_mid_vx_g30_c", "s_close_vx_g30_c",)),)
+
+class L2CancelVG5SVXG31(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g31_c"
+    cols = ("s_auc_vx_g31_c", "s_open_vx_g31_c", "s_mid_vx_g31_c", "s_close_vx_g31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g31_c", "s_open_vx_g31_c", "s_mid_vx_g31_c", "s_close_vx_g31_c",)),)
+
+class L2CancelVG5SVXG32(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g32_c"
+    cols = ("s_auc_vx_g32_c", "s_open_vx_g32_c", "s_mid_vx_g32_c", "s_close_vx_g32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g32_c", "s_open_vx_g32_c", "s_mid_vx_g32_c", "s_close_vx_g32_c",)),)
+
+class L2CancelVG5SVXG33(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g33_c"
+    cols = ("s_auc_vx_g33_c", "s_open_vx_g33_c", "s_mid_vx_g33_c", "s_close_vx_g33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g33_c", "s_open_vx_g33_c", "s_mid_vx_g33_c", "s_close_vx_g33_c",)),)
+
+class L2CancelVG5SVXG34(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g34_c"
+    cols = ("s_auc_vx_g34_c", "s_open_vx_g34_c", "s_mid_vx_g34_c", "s_close_vx_g34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g34_c", "s_open_vx_g34_c", "s_mid_vx_g34_c", "s_close_vx_g34_c",)),)
+
+class L2CancelVG5SVXG35(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g35_c"
+    cols = ("s_auc_vx_g35_c", "s_open_vx_g35_c", "s_mid_vx_g35_c", "s_close_vx_g35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g35_c", "s_open_vx_g35_c", "s_mid_vx_g35_c", "s_close_vx_g35_c",)),)
+
+class L2CancelVG5SVXG36(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g36_c"
+    cols = ("s_auc_vx_g36_c", "s_open_vx_g36_c", "s_mid_vx_g36_c", "s_close_vx_g36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g36_c", "s_open_vx_g36_c", "s_mid_vx_g36_c", "s_close_vx_g36_c",)),)
+
+class L2CancelVG5SVXG37(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g37_c"
+    cols = ("s_auc_vx_g37_c", "s_open_vx_g37_c", "s_mid_vx_g37_c", "s_close_vx_g37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g37_c", "s_open_vx_g37_c", "s_mid_vx_g37_c", "s_close_vx_g37_c",)),)
+
+class L2CancelVG5SVXG3ALL(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_g3all_c"
+    cols = ("s_auc_vx_g30_c", "s_auc_vx_g31_c", "s_auc_vx_g32_c", "s_auc_vx_g33_c", "s_auc_vx_g34_c", "s_auc_vx_g35_c", "s_auc_vx_g36_c", "s_auc_vx_g37_c", "s_auc_vx_g38_c", "s_open_vx_g30_c", "s_open_vx_g31_c", "s_open_vx_g32_c", "s_open_vx_g33_c", "s_open_vx_g34_c", "s_open_vx_g35_c", "s_open_vx_g36_c", "s_open_vx_g37_c", "s_open_vx_g38_c", "s_mid_vx_g30_c", "s_mid_vx_g31_c", "s_mid_vx_g32_c", "s_mid_vx_g33_c", "s_mid_vx_g34_c", "s_mid_vx_g35_c", "s_mid_vx_g36_c", "s_mid_vx_g37_c", "s_mid_vx_g38_c", "s_close_vx_g30_c", "s_close_vx_g31_c", "s_close_vx_g32_c", "s_close_vx_g33_c", "s_close_vx_g34_c", "s_close_vx_g35_c", "s_close_vx_g36_c", "s_close_vx_g37_c", "s_close_vx_g38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 撤单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_g30_c", "s_auc_vx_g31_c", "s_auc_vx_g32_c", "s_auc_vx_g33_c", "s_auc_vx_g34_c", "s_auc_vx_g35_c", "s_auc_vx_g36_c", "s_auc_vx_g37_c", "s_auc_vx_g38_c", "s_open_vx_g30_c", "s_open_vx_g31_c", "s_open_vx_g32_c", "s_open_vx_g33_c", "s_open_vx_g34_c", "s_open_vx_g35_c", "s_open_vx_g36_c", "s_open_vx_g37_c", "s_open_vx_g38_c", "s_mid_vx_g30_c", "s_mid_vx_g31_c", "s_mid_vx_g32_c", "s_mid_vx_g33_c", "s_mid_vx_g34_c", "s_mid_vx_g35_c", "s_mid_vx_g36_c", "s_mid_vx_g37_c", "s_mid_vx_g38_c", "s_close_vx_g30_c", "s_close_vx_g31_c", "s_close_vx_g32_c", "s_close_vx_g33_c", "s_close_vx_g34_c", "s_close_vx_g35_c", "s_close_vx_g36_c", "s_close_vx_g37_c", "s_close_vx_g38_c",)),)
+
+class L2CancelVG5BVSK00(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k00_c"
+    cols = ("b_auc_tiny_k00_c", "b_open_tiny_k00_c", "b_mid_tiny_k00_c", "b_close_tiny_k00_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k00_c", "b_open_tiny_k00_c", "b_mid_tiny_k00_c", "b_close_tiny_k00_c",)),)
+
+class L2CancelVG5BVSK01(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k01_c"
+    cols = ("b_auc_tiny_k01_c", "b_open_tiny_k01_c", "b_mid_tiny_k01_c", "b_close_tiny_k01_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k01_c", "b_open_tiny_k01_c", "b_mid_tiny_k01_c", "b_close_tiny_k01_c",)),)
+
+class L2CancelVG5BVSK02(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k02_c"
+    cols = ("b_auc_tiny_k02_c", "b_open_tiny_k02_c", "b_mid_tiny_k02_c", "b_close_tiny_k02_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k02_c", "b_open_tiny_k02_c", "b_mid_tiny_k02_c", "b_close_tiny_k02_c",)),)
+
+class L2CancelVG5BVSK03(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k03_c"
+    cols = ("b_auc_tiny_k03_c", "b_open_tiny_k03_c", "b_mid_tiny_k03_c", "b_close_tiny_k03_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k03_c", "b_open_tiny_k03_c", "b_mid_tiny_k03_c", "b_close_tiny_k03_c",)),)
+
+class L2CancelVG5BVSK04(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k04_c"
+    cols = ("b_auc_tiny_k04_c", "b_open_tiny_k04_c", "b_mid_tiny_k04_c", "b_close_tiny_k04_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k04_c", "b_open_tiny_k04_c", "b_mid_tiny_k04_c", "b_close_tiny_k04_c",)),)
+
+class L2CancelVG5BVSK05(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k05_c"
+    cols = ("b_auc_tiny_k05_c", "b_open_tiny_k05_c", "b_mid_tiny_k05_c", "b_close_tiny_k05_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k05_c", "b_open_tiny_k05_c", "b_mid_tiny_k05_c", "b_close_tiny_k05_c",)),)
+
+class L2CancelVG5BVSK06(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k06_c"
+    cols = ("b_auc_tiny_k06_c", "b_open_tiny_k06_c", "b_mid_tiny_k06_c", "b_close_tiny_k06_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k06_c", "b_open_tiny_k06_c", "b_mid_tiny_k06_c", "b_close_tiny_k06_c",)),)
+
+class L2CancelVG5BVSK07(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k07_c"
+    cols = ("b_auc_tiny_k07_c", "b_open_tiny_k07_c", "b_mid_tiny_k07_c", "b_close_tiny_k07_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k07_c", "b_open_tiny_k07_c", "b_mid_tiny_k07_c", "b_close_tiny_k07_c",)),)
+
+class L2CancelVG5BVSK0ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k0all_c"
+    cols = ("b_auc_tiny_k00_c", "b_auc_tiny_k01_c", "b_auc_tiny_k02_c", "b_auc_tiny_k03_c", "b_auc_tiny_k04_c", "b_auc_tiny_k05_c", "b_auc_tiny_k06_c", "b_auc_tiny_k07_c", "b_auc_tiny_k08_c", "b_open_tiny_k00_c", "b_open_tiny_k01_c", "b_open_tiny_k02_c", "b_open_tiny_k03_c", "b_open_tiny_k04_c", "b_open_tiny_k05_c", "b_open_tiny_k06_c", "b_open_tiny_k07_c", "b_open_tiny_k08_c", "b_mid_tiny_k00_c", "b_mid_tiny_k01_c", "b_mid_tiny_k02_c", "b_mid_tiny_k03_c", "b_mid_tiny_k04_c", "b_mid_tiny_k05_c", "b_mid_tiny_k06_c", "b_mid_tiny_k07_c", "b_mid_tiny_k08_c", "b_close_tiny_k00_c", "b_close_tiny_k01_c", "b_close_tiny_k02_c", "b_close_tiny_k03_c", "b_close_tiny_k04_c", "b_close_tiny_k05_c", "b_close_tiny_k06_c", "b_close_tiny_k07_c", "b_close_tiny_k08_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k00_c", "b_auc_tiny_k01_c", "b_auc_tiny_k02_c", "b_auc_tiny_k03_c", "b_auc_tiny_k04_c", "b_auc_tiny_k05_c", "b_auc_tiny_k06_c", "b_auc_tiny_k07_c", "b_auc_tiny_k08_c", "b_open_tiny_k00_c", "b_open_tiny_k01_c", "b_open_tiny_k02_c", "b_open_tiny_k03_c", "b_open_tiny_k04_c", "b_open_tiny_k05_c", "b_open_tiny_k06_c", "b_open_tiny_k07_c", "b_open_tiny_k08_c", "b_mid_tiny_k00_c", "b_mid_tiny_k01_c", "b_mid_tiny_k02_c", "b_mid_tiny_k03_c", "b_mid_tiny_k04_c", "b_mid_tiny_k05_c", "b_mid_tiny_k06_c", "b_mid_tiny_k07_c", "b_mid_tiny_k08_c", "b_close_tiny_k00_c", "b_close_tiny_k01_c", "b_close_tiny_k02_c", "b_close_tiny_k03_c", "b_close_tiny_k04_c", "b_close_tiny_k05_c", "b_close_tiny_k06_c", "b_close_tiny_k07_c", "b_close_tiny_k08_c",)),)
+
+class L2CancelVG5BVXK00(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k00_c"
+    cols = ("b_auc_vx_k00_c", "b_open_vx_k00_c", "b_mid_vx_k00_c", "b_close_vx_k00_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k00_c", "b_open_vx_k00_c", "b_mid_vx_k00_c", "b_close_vx_k00_c",)),)
+
+class L2CancelVG5BVXK01(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k01_c"
+    cols = ("b_auc_vx_k01_c", "b_open_vx_k01_c", "b_mid_vx_k01_c", "b_close_vx_k01_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k01_c", "b_open_vx_k01_c", "b_mid_vx_k01_c", "b_close_vx_k01_c",)),)
+
+class L2CancelVG5BVXK02(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k02_c"
+    cols = ("b_auc_vx_k02_c", "b_open_vx_k02_c", "b_mid_vx_k02_c", "b_close_vx_k02_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k02_c", "b_open_vx_k02_c", "b_mid_vx_k02_c", "b_close_vx_k02_c",)),)
+
+class L2CancelVG5BVXK03(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k03_c"
+    cols = ("b_auc_vx_k03_c", "b_open_vx_k03_c", "b_mid_vx_k03_c", "b_close_vx_k03_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k03_c", "b_open_vx_k03_c", "b_mid_vx_k03_c", "b_close_vx_k03_c",)),)
+
+class L2CancelVG5BVXK04(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k04_c"
+    cols = ("b_auc_vx_k04_c", "b_open_vx_k04_c", "b_mid_vx_k04_c", "b_close_vx_k04_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k04_c", "b_open_vx_k04_c", "b_mid_vx_k04_c", "b_close_vx_k04_c",)),)
+
+class L2CancelVG5BVXK05(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k05_c"
+    cols = ("b_auc_vx_k05_c", "b_open_vx_k05_c", "b_mid_vx_k05_c", "b_close_vx_k05_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k05_c", "b_open_vx_k05_c", "b_mid_vx_k05_c", "b_close_vx_k05_c",)),)
+
+class L2CancelVG5BVXK06(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k06_c"
+    cols = ("b_auc_vx_k06_c", "b_open_vx_k06_c", "b_mid_vx_k06_c", "b_close_vx_k06_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k06_c", "b_open_vx_k06_c", "b_mid_vx_k06_c", "b_close_vx_k06_c",)),)
+
+class L2CancelVG5BVXK07(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k07_c"
+    cols = ("b_auc_vx_k07_c", "b_open_vx_k07_c", "b_mid_vx_k07_c", "b_close_vx_k07_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k07_c", "b_open_vx_k07_c", "b_mid_vx_k07_c", "b_close_vx_k07_c",)),)
+
+class L2CancelVG5BVXK0ALL(_Base):
+    """全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k0all_c"
+    cols = ("b_auc_vx_k00_c", "b_auc_vx_k01_c", "b_auc_vx_k02_c", "b_auc_vx_k03_c", "b_auc_vx_k04_c", "b_auc_vx_k05_c", "b_auc_vx_k06_c", "b_auc_vx_k07_c", "b_auc_vx_k08_c", "b_open_vx_k00_c", "b_open_vx_k01_c", "b_open_vx_k02_c", "b_open_vx_k03_c", "b_open_vx_k04_c", "b_open_vx_k05_c", "b_open_vx_k06_c", "b_open_vx_k07_c", "b_open_vx_k08_c", "b_mid_vx_k00_c", "b_mid_vx_k01_c", "b_mid_vx_k02_c", "b_mid_vx_k03_c", "b_mid_vx_k04_c", "b_mid_vx_k05_c", "b_mid_vx_k06_c", "b_mid_vx_k07_c", "b_mid_vx_k08_c", "b_close_vx_k00_c", "b_close_vx_k01_c", "b_close_vx_k02_c", "b_close_vx_k03_c", "b_close_vx_k04_c", "b_close_vx_k05_c", "b_close_vx_k06_c", "b_close_vx_k07_c", "b_close_vx_k08_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k00_c", "b_auc_vx_k01_c", "b_auc_vx_k02_c", "b_auc_vx_k03_c", "b_auc_vx_k04_c", "b_auc_vx_k05_c", "b_auc_vx_k06_c", "b_auc_vx_k07_c", "b_auc_vx_k08_c", "b_open_vx_k00_c", "b_open_vx_k01_c", "b_open_vx_k02_c", "b_open_vx_k03_c", "b_open_vx_k04_c", "b_open_vx_k05_c", "b_open_vx_k06_c", "b_open_vx_k07_c", "b_open_vx_k08_c", "b_mid_vx_k00_c", "b_mid_vx_k01_c", "b_mid_vx_k02_c", "b_mid_vx_k03_c", "b_mid_vx_k04_c", "b_mid_vx_k05_c", "b_mid_vx_k06_c", "b_mid_vx_k07_c", "b_mid_vx_k08_c", "b_close_vx_k00_c", "b_close_vx_k01_c", "b_close_vx_k02_c", "b_close_vx_k03_c", "b_close_vx_k04_c", "b_close_vx_k05_c", "b_close_vx_k06_c", "b_close_vx_k07_c", "b_close_vx_k08_c",)),)
+
+class L2CancelVG5SVSK00(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k00_c"
+    cols = ("s_auc_tiny_k00_c", "s_open_tiny_k00_c", "s_mid_tiny_k00_c", "s_close_tiny_k00_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k00_c", "s_open_tiny_k00_c", "s_mid_tiny_k00_c", "s_close_tiny_k00_c",)),)
+
+class L2CancelVG5SVSK01(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k01_c"
+    cols = ("s_auc_tiny_k01_c", "s_open_tiny_k01_c", "s_mid_tiny_k01_c", "s_close_tiny_k01_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k01_c", "s_open_tiny_k01_c", "s_mid_tiny_k01_c", "s_close_tiny_k01_c",)),)
+
+class L2CancelVG5SVSK02(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k02_c"
+    cols = ("s_auc_tiny_k02_c", "s_open_tiny_k02_c", "s_mid_tiny_k02_c", "s_close_tiny_k02_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k02_c", "s_open_tiny_k02_c", "s_mid_tiny_k02_c", "s_close_tiny_k02_c",)),)
+
+class L2CancelVG5SVSK03(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k03_c"
+    cols = ("s_auc_tiny_k03_c", "s_open_tiny_k03_c", "s_mid_tiny_k03_c", "s_close_tiny_k03_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k03_c", "s_open_tiny_k03_c", "s_mid_tiny_k03_c", "s_close_tiny_k03_c",)),)
+
+class L2CancelVG5SVSK04(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k04_c"
+    cols = ("s_auc_tiny_k04_c", "s_open_tiny_k04_c", "s_mid_tiny_k04_c", "s_close_tiny_k04_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k04_c", "s_open_tiny_k04_c", "s_mid_tiny_k04_c", "s_close_tiny_k04_c",)),)
+
+class L2CancelVG5SVSK05(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k05_c"
+    cols = ("s_auc_tiny_k05_c", "s_open_tiny_k05_c", "s_mid_tiny_k05_c", "s_close_tiny_k05_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k05_c", "s_open_tiny_k05_c", "s_mid_tiny_k05_c", "s_close_tiny_k05_c",)),)
+
+class L2CancelVG5SVSK06(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k06_c"
+    cols = ("s_auc_tiny_k06_c", "s_open_tiny_k06_c", "s_mid_tiny_k06_c", "s_close_tiny_k06_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k06_c", "s_open_tiny_k06_c", "s_mid_tiny_k06_c", "s_close_tiny_k06_c",)),)
+
+class L2CancelVG5SVSK07(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k07_c"
+    cols = ("s_auc_tiny_k07_c", "s_open_tiny_k07_c", "s_mid_tiny_k07_c", "s_close_tiny_k07_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k07_c", "s_open_tiny_k07_c", "s_mid_tiny_k07_c", "s_close_tiny_k07_c",)),)
+
+class L2CancelVG5SVSK0ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k0all_c"
+    cols = ("s_auc_tiny_k00_c", "s_auc_tiny_k01_c", "s_auc_tiny_k02_c", "s_auc_tiny_k03_c", "s_auc_tiny_k04_c", "s_auc_tiny_k05_c", "s_auc_tiny_k06_c", "s_auc_tiny_k07_c", "s_auc_tiny_k08_c", "s_open_tiny_k00_c", "s_open_tiny_k01_c", "s_open_tiny_k02_c", "s_open_tiny_k03_c", "s_open_tiny_k04_c", "s_open_tiny_k05_c", "s_open_tiny_k06_c", "s_open_tiny_k07_c", "s_open_tiny_k08_c", "s_mid_tiny_k00_c", "s_mid_tiny_k01_c", "s_mid_tiny_k02_c", "s_mid_tiny_k03_c", "s_mid_tiny_k04_c", "s_mid_tiny_k05_c", "s_mid_tiny_k06_c", "s_mid_tiny_k07_c", "s_mid_tiny_k08_c", "s_close_tiny_k00_c", "s_close_tiny_k01_c", "s_close_tiny_k02_c", "s_close_tiny_k03_c", "s_close_tiny_k04_c", "s_close_tiny_k05_c", "s_close_tiny_k06_c", "s_close_tiny_k07_c", "s_close_tiny_k08_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k00_c", "s_auc_tiny_k01_c", "s_auc_tiny_k02_c", "s_auc_tiny_k03_c", "s_auc_tiny_k04_c", "s_auc_tiny_k05_c", "s_auc_tiny_k06_c", "s_auc_tiny_k07_c", "s_auc_tiny_k08_c", "s_open_tiny_k00_c", "s_open_tiny_k01_c", "s_open_tiny_k02_c", "s_open_tiny_k03_c", "s_open_tiny_k04_c", "s_open_tiny_k05_c", "s_open_tiny_k06_c", "s_open_tiny_k07_c", "s_open_tiny_k08_c", "s_mid_tiny_k00_c", "s_mid_tiny_k01_c", "s_mid_tiny_k02_c", "s_mid_tiny_k03_c", "s_mid_tiny_k04_c", "s_mid_tiny_k05_c", "s_mid_tiny_k06_c", "s_mid_tiny_k07_c", "s_mid_tiny_k08_c", "s_close_tiny_k00_c", "s_close_tiny_k01_c", "s_close_tiny_k02_c", "s_close_tiny_k03_c", "s_close_tiny_k04_c", "s_close_tiny_k05_c", "s_close_tiny_k06_c", "s_close_tiny_k07_c", "s_close_tiny_k08_c",)),)
+
+class L2CancelVG5SVXK00(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k00_c"
+    cols = ("s_auc_vx_k00_c", "s_open_vx_k00_c", "s_mid_vx_k00_c", "s_close_vx_k00_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k00_c", "s_open_vx_k00_c", "s_mid_vx_k00_c", "s_close_vx_k00_c",)),)
+
+class L2CancelVG5SVXK01(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k01_c"
+    cols = ("s_auc_vx_k01_c", "s_open_vx_k01_c", "s_mid_vx_k01_c", "s_close_vx_k01_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k01_c", "s_open_vx_k01_c", "s_mid_vx_k01_c", "s_close_vx_k01_c",)),)
+
+class L2CancelVG5SVXK02(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k02_c"
+    cols = ("s_auc_vx_k02_c", "s_open_vx_k02_c", "s_mid_vx_k02_c", "s_close_vx_k02_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k02_c", "s_open_vx_k02_c", "s_mid_vx_k02_c", "s_close_vx_k02_c",)),)
+
+class L2CancelVG5SVXK03(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k03_c"
+    cols = ("s_auc_vx_k03_c", "s_open_vx_k03_c", "s_mid_vx_k03_c", "s_close_vx_k03_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k03_c", "s_open_vx_k03_c", "s_mid_vx_k03_c", "s_close_vx_k03_c",)),)
+
+class L2CancelVG5SVXK04(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k04_c"
+    cols = ("s_auc_vx_k04_c", "s_open_vx_k04_c", "s_mid_vx_k04_c", "s_close_vx_k04_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k04_c", "s_open_vx_k04_c", "s_mid_vx_k04_c", "s_close_vx_k04_c",)),)
+
+class L2CancelVG5SVXK05(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k05_c"
+    cols = ("s_auc_vx_k05_c", "s_open_vx_k05_c", "s_mid_vx_k05_c", "s_close_vx_k05_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k05_c", "s_open_vx_k05_c", "s_mid_vx_k05_c", "s_close_vx_k05_c",)),)
+
+class L2CancelVG5SVXK06(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k06_c"
+    cols = ("s_auc_vx_k06_c", "s_open_vx_k06_c", "s_mid_vx_k06_c", "s_close_vx_k06_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k06_c", "s_open_vx_k06_c", "s_mid_vx_k06_c", "s_close_vx_k06_c",)),)
+
+class L2CancelVG5SVXK07(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k07_c"
+    cols = ("s_auc_vx_k07_c", "s_open_vx_k07_c", "s_mid_vx_k07_c", "s_close_vx_k07_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k07_c", "s_open_vx_k07_c", "s_mid_vx_k07_c", "s_close_vx_k07_c",)),)
+
+class L2CancelVG5SVXK0ALL(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k0all_c"
+    cols = ("s_auc_vx_k00_c", "s_auc_vx_k01_c", "s_auc_vx_k02_c", "s_auc_vx_k03_c", "s_auc_vx_k04_c", "s_auc_vx_k05_c", "s_auc_vx_k06_c", "s_auc_vx_k07_c", "s_auc_vx_k08_c", "s_open_vx_k00_c", "s_open_vx_k01_c", "s_open_vx_k02_c", "s_open_vx_k03_c", "s_open_vx_k04_c", "s_open_vx_k05_c", "s_open_vx_k06_c", "s_open_vx_k07_c", "s_open_vx_k08_c", "s_mid_vx_k00_c", "s_mid_vx_k01_c", "s_mid_vx_k02_c", "s_mid_vx_k03_c", "s_mid_vx_k04_c", "s_mid_vx_k05_c", "s_mid_vx_k06_c", "s_mid_vx_k07_c", "s_mid_vx_k08_c", "s_close_vx_k00_c", "s_close_vx_k01_c", "s_close_vx_k02_c", "s_close_vx_k03_c", "s_close_vx_k04_c", "s_close_vx_k05_c", "s_close_vx_k06_c", "s_close_vx_k07_c", "s_close_vx_k08_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 全部撤单 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k00_c", "s_auc_vx_k01_c", "s_auc_vx_k02_c", "s_auc_vx_k03_c", "s_auc_vx_k04_c", "s_auc_vx_k05_c", "s_auc_vx_k06_c", "s_auc_vx_k07_c", "s_auc_vx_k08_c", "s_open_vx_k00_c", "s_open_vx_k01_c", "s_open_vx_k02_c", "s_open_vx_k03_c", "s_open_vx_k04_c", "s_open_vx_k05_c", "s_open_vx_k06_c", "s_open_vx_k07_c", "s_open_vx_k08_c", "s_mid_vx_k00_c", "s_mid_vx_k01_c", "s_mid_vx_k02_c", "s_mid_vx_k03_c", "s_mid_vx_k04_c", "s_mid_vx_k05_c", "s_mid_vx_k06_c", "s_mid_vx_k07_c", "s_mid_vx_k08_c", "s_close_vx_k00_c", "s_close_vx_k01_c", "s_close_vx_k02_c", "s_close_vx_k03_c", "s_close_vx_k04_c", "s_close_vx_k05_c", "s_close_vx_k06_c", "s_close_vx_k07_c", "s_close_vx_k08_c",)),)
+
+class L2CancelVG5BVSK10(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k10_c"
+    cols = ("b_auc_tiny_k10_c", "b_open_tiny_k10_c", "b_mid_tiny_k10_c", "b_close_tiny_k10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k10_c", "b_open_tiny_k10_c", "b_mid_tiny_k10_c", "b_close_tiny_k10_c",)),)
+
+class L2CancelVG5BVSK11(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k11_c"
+    cols = ("b_auc_tiny_k11_c", "b_open_tiny_k11_c", "b_mid_tiny_k11_c", "b_close_tiny_k11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k11_c", "b_open_tiny_k11_c", "b_mid_tiny_k11_c", "b_close_tiny_k11_c",)),)
+
+class L2CancelVG5BVSK12(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k12_c"
+    cols = ("b_auc_tiny_k12_c", "b_open_tiny_k12_c", "b_mid_tiny_k12_c", "b_close_tiny_k12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k12_c", "b_open_tiny_k12_c", "b_mid_tiny_k12_c", "b_close_tiny_k12_c",)),)
+
+class L2CancelVG5BVSK13(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k13_c"
+    cols = ("b_auc_tiny_k13_c", "b_open_tiny_k13_c", "b_mid_tiny_k13_c", "b_close_tiny_k13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k13_c", "b_open_tiny_k13_c", "b_mid_tiny_k13_c", "b_close_tiny_k13_c",)),)
+
+class L2CancelVG5BVSK14(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k14_c"
+    cols = ("b_auc_tiny_k14_c", "b_open_tiny_k14_c", "b_mid_tiny_k14_c", "b_close_tiny_k14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k14_c", "b_open_tiny_k14_c", "b_mid_tiny_k14_c", "b_close_tiny_k14_c",)),)
+
+class L2CancelVG5BVSK15(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k15_c"
+    cols = ("b_auc_tiny_k15_c", "b_open_tiny_k15_c", "b_mid_tiny_k15_c", "b_close_tiny_k15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k15_c", "b_open_tiny_k15_c", "b_mid_tiny_k15_c", "b_close_tiny_k15_c",)),)
+
+class L2CancelVG5BVSK16(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k16_c"
+    cols = ("b_auc_tiny_k16_c", "b_open_tiny_k16_c", "b_mid_tiny_k16_c", "b_close_tiny_k16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k16_c", "b_open_tiny_k16_c", "b_mid_tiny_k16_c", "b_close_tiny_k16_c",)),)
+
+class L2CancelVG5BVSK17(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k17_c"
+    cols = ("b_auc_tiny_k17_c", "b_open_tiny_k17_c", "b_mid_tiny_k17_c", "b_close_tiny_k17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k17_c", "b_open_tiny_k17_c", "b_mid_tiny_k17_c", "b_close_tiny_k17_c",)),)
+
+class L2CancelVG5BVSK1ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k1all_c"
+    cols = ("b_auc_tiny_k10_c", "b_auc_tiny_k11_c", "b_auc_tiny_k12_c", "b_auc_tiny_k13_c", "b_auc_tiny_k14_c", "b_auc_tiny_k15_c", "b_auc_tiny_k16_c", "b_auc_tiny_k17_c", "b_auc_tiny_k18_c", "b_open_tiny_k10_c", "b_open_tiny_k11_c", "b_open_tiny_k12_c", "b_open_tiny_k13_c", "b_open_tiny_k14_c", "b_open_tiny_k15_c", "b_open_tiny_k16_c", "b_open_tiny_k17_c", "b_open_tiny_k18_c", "b_mid_tiny_k10_c", "b_mid_tiny_k11_c", "b_mid_tiny_k12_c", "b_mid_tiny_k13_c", "b_mid_tiny_k14_c", "b_mid_tiny_k15_c", "b_mid_tiny_k16_c", "b_mid_tiny_k17_c", "b_mid_tiny_k18_c", "b_close_tiny_k10_c", "b_close_tiny_k11_c", "b_close_tiny_k12_c", "b_close_tiny_k13_c", "b_close_tiny_k14_c", "b_close_tiny_k15_c", "b_close_tiny_k16_c", "b_close_tiny_k17_c", "b_close_tiny_k18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k10_c", "b_auc_tiny_k11_c", "b_auc_tiny_k12_c", "b_auc_tiny_k13_c", "b_auc_tiny_k14_c", "b_auc_tiny_k15_c", "b_auc_tiny_k16_c", "b_auc_tiny_k17_c", "b_auc_tiny_k18_c", "b_open_tiny_k10_c", "b_open_tiny_k11_c", "b_open_tiny_k12_c", "b_open_tiny_k13_c", "b_open_tiny_k14_c", "b_open_tiny_k15_c", "b_open_tiny_k16_c", "b_open_tiny_k17_c", "b_open_tiny_k18_c", "b_mid_tiny_k10_c", "b_mid_tiny_k11_c", "b_mid_tiny_k12_c", "b_mid_tiny_k13_c", "b_mid_tiny_k14_c", "b_mid_tiny_k15_c", "b_mid_tiny_k16_c", "b_mid_tiny_k17_c", "b_mid_tiny_k18_c", "b_close_tiny_k10_c", "b_close_tiny_k11_c", "b_close_tiny_k12_c", "b_close_tiny_k13_c", "b_close_tiny_k14_c", "b_close_tiny_k15_c", "b_close_tiny_k16_c", "b_close_tiny_k17_c", "b_close_tiny_k18_c",)),)
+
+class L2CancelVG5BVXK10(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k10_c"
+    cols = ("b_auc_vx_k10_c", "b_open_vx_k10_c", "b_mid_vx_k10_c", "b_close_vx_k10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k10_c", "b_open_vx_k10_c", "b_mid_vx_k10_c", "b_close_vx_k10_c",)),)
+
+class L2CancelVG5BVXK11(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k11_c"
+    cols = ("b_auc_vx_k11_c", "b_open_vx_k11_c", "b_mid_vx_k11_c", "b_close_vx_k11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k11_c", "b_open_vx_k11_c", "b_mid_vx_k11_c", "b_close_vx_k11_c",)),)
+
+class L2CancelVG5BVXK12(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k12_c"
+    cols = ("b_auc_vx_k12_c", "b_open_vx_k12_c", "b_mid_vx_k12_c", "b_close_vx_k12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k12_c", "b_open_vx_k12_c", "b_mid_vx_k12_c", "b_close_vx_k12_c",)),)
+
+class L2CancelVG5BVXK13(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k13_c"
+    cols = ("b_auc_vx_k13_c", "b_open_vx_k13_c", "b_mid_vx_k13_c", "b_close_vx_k13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k13_c", "b_open_vx_k13_c", "b_mid_vx_k13_c", "b_close_vx_k13_c",)),)
+
+class L2CancelVG5BVXK14(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k14_c"
+    cols = ("b_auc_vx_k14_c", "b_open_vx_k14_c", "b_mid_vx_k14_c", "b_close_vx_k14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k14_c", "b_open_vx_k14_c", "b_mid_vx_k14_c", "b_close_vx_k14_c",)),)
+
+class L2CancelVG5BVXK15(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k15_c"
+    cols = ("b_auc_vx_k15_c", "b_open_vx_k15_c", "b_mid_vx_k15_c", "b_close_vx_k15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k15_c", "b_open_vx_k15_c", "b_mid_vx_k15_c", "b_close_vx_k15_c",)),)
+
+class L2CancelVG5BVXK16(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k16_c"
+    cols = ("b_auc_vx_k16_c", "b_open_vx_k16_c", "b_mid_vx_k16_c", "b_close_vx_k16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k16_c", "b_open_vx_k16_c", "b_mid_vx_k16_c", "b_close_vx_k16_c",)),)
+
+class L2CancelVG5BVXK17(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k17_c"
+    cols = ("b_auc_vx_k17_c", "b_open_vx_k17_c", "b_mid_vx_k17_c", "b_close_vx_k17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k17_c", "b_open_vx_k17_c", "b_mid_vx_k17_c", "b_close_vx_k17_c",)),)
+
+class L2CancelVG5BVXK1ALL(_Base):
+    """全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k1all_c"
+    cols = ("b_auc_vx_k10_c", "b_auc_vx_k11_c", "b_auc_vx_k12_c", "b_auc_vx_k13_c", "b_auc_vx_k14_c", "b_auc_vx_k15_c", "b_auc_vx_k16_c", "b_auc_vx_k17_c", "b_auc_vx_k18_c", "b_open_vx_k10_c", "b_open_vx_k11_c", "b_open_vx_k12_c", "b_open_vx_k13_c", "b_open_vx_k14_c", "b_open_vx_k15_c", "b_open_vx_k16_c", "b_open_vx_k17_c", "b_open_vx_k18_c", "b_mid_vx_k10_c", "b_mid_vx_k11_c", "b_mid_vx_k12_c", "b_mid_vx_k13_c", "b_mid_vx_k14_c", "b_mid_vx_k15_c", "b_mid_vx_k16_c", "b_mid_vx_k17_c", "b_mid_vx_k18_c", "b_close_vx_k10_c", "b_close_vx_k11_c", "b_close_vx_k12_c", "b_close_vx_k13_c", "b_close_vx_k14_c", "b_close_vx_k15_c", "b_close_vx_k16_c", "b_close_vx_k17_c", "b_close_vx_k18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k10_c", "b_auc_vx_k11_c", "b_auc_vx_k12_c", "b_auc_vx_k13_c", "b_auc_vx_k14_c", "b_auc_vx_k15_c", "b_auc_vx_k16_c", "b_auc_vx_k17_c", "b_auc_vx_k18_c", "b_open_vx_k10_c", "b_open_vx_k11_c", "b_open_vx_k12_c", "b_open_vx_k13_c", "b_open_vx_k14_c", "b_open_vx_k15_c", "b_open_vx_k16_c", "b_open_vx_k17_c", "b_open_vx_k18_c", "b_mid_vx_k10_c", "b_mid_vx_k11_c", "b_mid_vx_k12_c", "b_mid_vx_k13_c", "b_mid_vx_k14_c", "b_mid_vx_k15_c", "b_mid_vx_k16_c", "b_mid_vx_k17_c", "b_mid_vx_k18_c", "b_close_vx_k10_c", "b_close_vx_k11_c", "b_close_vx_k12_c", "b_close_vx_k13_c", "b_close_vx_k14_c", "b_close_vx_k15_c", "b_close_vx_k16_c", "b_close_vx_k17_c", "b_close_vx_k18_c",)),)
+
+class L2CancelVG5SVSK10(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k10_c"
+    cols = ("s_auc_tiny_k10_c", "s_open_tiny_k10_c", "s_mid_tiny_k10_c", "s_close_tiny_k10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k10_c", "s_open_tiny_k10_c", "s_mid_tiny_k10_c", "s_close_tiny_k10_c",)),)
+
+class L2CancelVG5SVSK11(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k11_c"
+    cols = ("s_auc_tiny_k11_c", "s_open_tiny_k11_c", "s_mid_tiny_k11_c", "s_close_tiny_k11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k11_c", "s_open_tiny_k11_c", "s_mid_tiny_k11_c", "s_close_tiny_k11_c",)),)
+
+class L2CancelVG5SVSK12(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k12_c"
+    cols = ("s_auc_tiny_k12_c", "s_open_tiny_k12_c", "s_mid_tiny_k12_c", "s_close_tiny_k12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k12_c", "s_open_tiny_k12_c", "s_mid_tiny_k12_c", "s_close_tiny_k12_c",)),)
+
+class L2CancelVG5SVSK13(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k13_c"
+    cols = ("s_auc_tiny_k13_c", "s_open_tiny_k13_c", "s_mid_tiny_k13_c", "s_close_tiny_k13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k13_c", "s_open_tiny_k13_c", "s_mid_tiny_k13_c", "s_close_tiny_k13_c",)),)
+
+class L2CancelVG5SVSK14(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k14_c"
+    cols = ("s_auc_tiny_k14_c", "s_open_tiny_k14_c", "s_mid_tiny_k14_c", "s_close_tiny_k14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k14_c", "s_open_tiny_k14_c", "s_mid_tiny_k14_c", "s_close_tiny_k14_c",)),)
+
+class L2CancelVG5SVSK15(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k15_c"
+    cols = ("s_auc_tiny_k15_c", "s_open_tiny_k15_c", "s_mid_tiny_k15_c", "s_close_tiny_k15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k15_c", "s_open_tiny_k15_c", "s_mid_tiny_k15_c", "s_close_tiny_k15_c",)),)
+
+class L2CancelVG5SVSK16(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k16_c"
+    cols = ("s_auc_tiny_k16_c", "s_open_tiny_k16_c", "s_mid_tiny_k16_c", "s_close_tiny_k16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k16_c", "s_open_tiny_k16_c", "s_mid_tiny_k16_c", "s_close_tiny_k16_c",)),)
+
+class L2CancelVG5SVSK17(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k17_c"
+    cols = ("s_auc_tiny_k17_c", "s_open_tiny_k17_c", "s_mid_tiny_k17_c", "s_close_tiny_k17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k17_c", "s_open_tiny_k17_c", "s_mid_tiny_k17_c", "s_close_tiny_k17_c",)),)
+
+class L2CancelVG5SVSK1ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k1all_c"
+    cols = ("s_auc_tiny_k10_c", "s_auc_tiny_k11_c", "s_auc_tiny_k12_c", "s_auc_tiny_k13_c", "s_auc_tiny_k14_c", "s_auc_tiny_k15_c", "s_auc_tiny_k16_c", "s_auc_tiny_k17_c", "s_auc_tiny_k18_c", "s_open_tiny_k10_c", "s_open_tiny_k11_c", "s_open_tiny_k12_c", "s_open_tiny_k13_c", "s_open_tiny_k14_c", "s_open_tiny_k15_c", "s_open_tiny_k16_c", "s_open_tiny_k17_c", "s_open_tiny_k18_c", "s_mid_tiny_k10_c", "s_mid_tiny_k11_c", "s_mid_tiny_k12_c", "s_mid_tiny_k13_c", "s_mid_tiny_k14_c", "s_mid_tiny_k15_c", "s_mid_tiny_k16_c", "s_mid_tiny_k17_c", "s_mid_tiny_k18_c", "s_close_tiny_k10_c", "s_close_tiny_k11_c", "s_close_tiny_k12_c", "s_close_tiny_k13_c", "s_close_tiny_k14_c", "s_close_tiny_k15_c", "s_close_tiny_k16_c", "s_close_tiny_k17_c", "s_close_tiny_k18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k10_c", "s_auc_tiny_k11_c", "s_auc_tiny_k12_c", "s_auc_tiny_k13_c", "s_auc_tiny_k14_c", "s_auc_tiny_k15_c", "s_auc_tiny_k16_c", "s_auc_tiny_k17_c", "s_auc_tiny_k18_c", "s_open_tiny_k10_c", "s_open_tiny_k11_c", "s_open_tiny_k12_c", "s_open_tiny_k13_c", "s_open_tiny_k14_c", "s_open_tiny_k15_c", "s_open_tiny_k16_c", "s_open_tiny_k17_c", "s_open_tiny_k18_c", "s_mid_tiny_k10_c", "s_mid_tiny_k11_c", "s_mid_tiny_k12_c", "s_mid_tiny_k13_c", "s_mid_tiny_k14_c", "s_mid_tiny_k15_c", "s_mid_tiny_k16_c", "s_mid_tiny_k17_c", "s_mid_tiny_k18_c", "s_close_tiny_k10_c", "s_close_tiny_k11_c", "s_close_tiny_k12_c", "s_close_tiny_k13_c", "s_close_tiny_k14_c", "s_close_tiny_k15_c", "s_close_tiny_k16_c", "s_close_tiny_k17_c", "s_close_tiny_k18_c",)),)
+
+class L2CancelVG5SVXK10(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k10_c"
+    cols = ("s_auc_vx_k10_c", "s_open_vx_k10_c", "s_mid_vx_k10_c", "s_close_vx_k10_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k10_c", "s_open_vx_k10_c", "s_mid_vx_k10_c", "s_close_vx_k10_c",)),)
+
+class L2CancelVG5SVXK11(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k11_c"
+    cols = ("s_auc_vx_k11_c", "s_open_vx_k11_c", "s_mid_vx_k11_c", "s_close_vx_k11_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k11_c", "s_open_vx_k11_c", "s_mid_vx_k11_c", "s_close_vx_k11_c",)),)
+
+class L2CancelVG5SVXK12(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k12_c"
+    cols = ("s_auc_vx_k12_c", "s_open_vx_k12_c", "s_mid_vx_k12_c", "s_close_vx_k12_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k12_c", "s_open_vx_k12_c", "s_mid_vx_k12_c", "s_close_vx_k12_c",)),)
+
+class L2CancelVG5SVXK13(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k13_c"
+    cols = ("s_auc_vx_k13_c", "s_open_vx_k13_c", "s_mid_vx_k13_c", "s_close_vx_k13_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k13_c", "s_open_vx_k13_c", "s_mid_vx_k13_c", "s_close_vx_k13_c",)),)
+
+class L2CancelVG5SVXK14(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k14_c"
+    cols = ("s_auc_vx_k14_c", "s_open_vx_k14_c", "s_mid_vx_k14_c", "s_close_vx_k14_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k14_c", "s_open_vx_k14_c", "s_mid_vx_k14_c", "s_close_vx_k14_c",)),)
+
+class L2CancelVG5SVXK15(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k15_c"
+    cols = ("s_auc_vx_k15_c", "s_open_vx_k15_c", "s_mid_vx_k15_c", "s_close_vx_k15_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k15_c", "s_open_vx_k15_c", "s_mid_vx_k15_c", "s_close_vx_k15_c",)),)
+
+class L2CancelVG5SVXK16(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k16_c"
+    cols = ("s_auc_vx_k16_c", "s_open_vx_k16_c", "s_mid_vx_k16_c", "s_close_vx_k16_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k16_c", "s_open_vx_k16_c", "s_mid_vx_k16_c", "s_close_vx_k16_c",)),)
+
+class L2CancelVG5SVXK17(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k17_c"
+    cols = ("s_auc_vx_k17_c", "s_open_vx_k17_c", "s_mid_vx_k17_c", "s_close_vx_k17_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k17_c", "s_open_vx_k17_c", "s_mid_vx_k17_c", "s_close_vx_k17_c",)),)
+
+class L2CancelVG5SVXK1ALL(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k1all_c"
+    cols = ("s_auc_vx_k10_c", "s_auc_vx_k11_c", "s_auc_vx_k12_c", "s_auc_vx_k13_c", "s_auc_vx_k14_c", "s_auc_vx_k15_c", "s_auc_vx_k16_c", "s_auc_vx_k17_c", "s_auc_vx_k18_c", "s_open_vx_k10_c", "s_open_vx_k11_c", "s_open_vx_k12_c", "s_open_vx_k13_c", "s_open_vx_k14_c", "s_open_vx_k15_c", "s_open_vx_k16_c", "s_open_vx_k17_c", "s_open_vx_k18_c", "s_mid_vx_k10_c", "s_mid_vx_k11_c", "s_mid_vx_k12_c", "s_mid_vx_k13_c", "s_mid_vx_k14_c", "s_mid_vx_k15_c", "s_mid_vx_k16_c", "s_mid_vx_k17_c", "s_mid_vx_k18_c", "s_close_vx_k10_c", "s_close_vx_k11_c", "s_close_vx_k12_c", "s_close_vx_k13_c", "s_close_vx_k14_c", "s_close_vx_k15_c", "s_close_vx_k16_c", "s_close_vx_k17_c", "s_close_vx_k18_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 10秒–1分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k10_c", "s_auc_vx_k11_c", "s_auc_vx_k12_c", "s_auc_vx_k13_c", "s_auc_vx_k14_c", "s_auc_vx_k15_c", "s_auc_vx_k16_c", "s_auc_vx_k17_c", "s_auc_vx_k18_c", "s_open_vx_k10_c", "s_open_vx_k11_c", "s_open_vx_k12_c", "s_open_vx_k13_c", "s_open_vx_k14_c", "s_open_vx_k15_c", "s_open_vx_k16_c", "s_open_vx_k17_c", "s_open_vx_k18_c", "s_mid_vx_k10_c", "s_mid_vx_k11_c", "s_mid_vx_k12_c", "s_mid_vx_k13_c", "s_mid_vx_k14_c", "s_mid_vx_k15_c", "s_mid_vx_k16_c", "s_mid_vx_k17_c", "s_mid_vx_k18_c", "s_close_vx_k10_c", "s_close_vx_k11_c", "s_close_vx_k12_c", "s_close_vx_k13_c", "s_close_vx_k14_c", "s_close_vx_k15_c", "s_close_vx_k16_c", "s_close_vx_k17_c", "s_close_vx_k18_c",)),)
+
+class L2CancelVG5BVSK20(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k20_c"
+    cols = ("b_auc_tiny_k20_c", "b_open_tiny_k20_c", "b_mid_tiny_k20_c", "b_close_tiny_k20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k20_c", "b_open_tiny_k20_c", "b_mid_tiny_k20_c", "b_close_tiny_k20_c",)),)
+
+class L2CancelVG5BVSK21(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k21_c"
+    cols = ("b_auc_tiny_k21_c", "b_open_tiny_k21_c", "b_mid_tiny_k21_c", "b_close_tiny_k21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k21_c", "b_open_tiny_k21_c", "b_mid_tiny_k21_c", "b_close_tiny_k21_c",)),)
+
+class L2CancelVG5BVSK22(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k22_c"
+    cols = ("b_auc_tiny_k22_c", "b_open_tiny_k22_c", "b_mid_tiny_k22_c", "b_close_tiny_k22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k22_c", "b_open_tiny_k22_c", "b_mid_tiny_k22_c", "b_close_tiny_k22_c",)),)
+
+class L2CancelVG5BVSK23(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k23_c"
+    cols = ("b_auc_tiny_k23_c", "b_open_tiny_k23_c", "b_mid_tiny_k23_c", "b_close_tiny_k23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k23_c", "b_open_tiny_k23_c", "b_mid_tiny_k23_c", "b_close_tiny_k23_c",)),)
+
+class L2CancelVG5BVSK24(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k24_c"
+    cols = ("b_auc_tiny_k24_c", "b_open_tiny_k24_c", "b_mid_tiny_k24_c", "b_close_tiny_k24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k24_c", "b_open_tiny_k24_c", "b_mid_tiny_k24_c", "b_close_tiny_k24_c",)),)
+
+class L2CancelVG5BVSK25(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k25_c"
+    cols = ("b_auc_tiny_k25_c", "b_open_tiny_k25_c", "b_mid_tiny_k25_c", "b_close_tiny_k25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k25_c", "b_open_tiny_k25_c", "b_mid_tiny_k25_c", "b_close_tiny_k25_c",)),)
+
+class L2CancelVG5BVSK26(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k26_c"
+    cols = ("b_auc_tiny_k26_c", "b_open_tiny_k26_c", "b_mid_tiny_k26_c", "b_close_tiny_k26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k26_c", "b_open_tiny_k26_c", "b_mid_tiny_k26_c", "b_close_tiny_k26_c",)),)
+
+class L2CancelVG5BVSK27(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k27_c"
+    cols = ("b_auc_tiny_k27_c", "b_open_tiny_k27_c", "b_mid_tiny_k27_c", "b_close_tiny_k27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k27_c", "b_open_tiny_k27_c", "b_mid_tiny_k27_c", "b_close_tiny_k27_c",)),)
+
+class L2CancelVG5BVSK2ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k2all_c"
+    cols = ("b_auc_tiny_k20_c", "b_auc_tiny_k21_c", "b_auc_tiny_k22_c", "b_auc_tiny_k23_c", "b_auc_tiny_k24_c", "b_auc_tiny_k25_c", "b_auc_tiny_k26_c", "b_auc_tiny_k27_c", "b_auc_tiny_k28_c", "b_open_tiny_k20_c", "b_open_tiny_k21_c", "b_open_tiny_k22_c", "b_open_tiny_k23_c", "b_open_tiny_k24_c", "b_open_tiny_k25_c", "b_open_tiny_k26_c", "b_open_tiny_k27_c", "b_open_tiny_k28_c", "b_mid_tiny_k20_c", "b_mid_tiny_k21_c", "b_mid_tiny_k22_c", "b_mid_tiny_k23_c", "b_mid_tiny_k24_c", "b_mid_tiny_k25_c", "b_mid_tiny_k26_c", "b_mid_tiny_k27_c", "b_mid_tiny_k28_c", "b_close_tiny_k20_c", "b_close_tiny_k21_c", "b_close_tiny_k22_c", "b_close_tiny_k23_c", "b_close_tiny_k24_c", "b_close_tiny_k25_c", "b_close_tiny_k26_c", "b_close_tiny_k27_c", "b_close_tiny_k28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k20_c", "b_auc_tiny_k21_c", "b_auc_tiny_k22_c", "b_auc_tiny_k23_c", "b_auc_tiny_k24_c", "b_auc_tiny_k25_c", "b_auc_tiny_k26_c", "b_auc_tiny_k27_c", "b_auc_tiny_k28_c", "b_open_tiny_k20_c", "b_open_tiny_k21_c", "b_open_tiny_k22_c", "b_open_tiny_k23_c", "b_open_tiny_k24_c", "b_open_tiny_k25_c", "b_open_tiny_k26_c", "b_open_tiny_k27_c", "b_open_tiny_k28_c", "b_mid_tiny_k20_c", "b_mid_tiny_k21_c", "b_mid_tiny_k22_c", "b_mid_tiny_k23_c", "b_mid_tiny_k24_c", "b_mid_tiny_k25_c", "b_mid_tiny_k26_c", "b_mid_tiny_k27_c", "b_mid_tiny_k28_c", "b_close_tiny_k20_c", "b_close_tiny_k21_c", "b_close_tiny_k22_c", "b_close_tiny_k23_c", "b_close_tiny_k24_c", "b_close_tiny_k25_c", "b_close_tiny_k26_c", "b_close_tiny_k27_c", "b_close_tiny_k28_c",)),)
+
+class L2CancelVG5BVXK20(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k20_c"
+    cols = ("b_auc_vx_k20_c", "b_open_vx_k20_c", "b_mid_vx_k20_c", "b_close_vx_k20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k20_c", "b_open_vx_k20_c", "b_mid_vx_k20_c", "b_close_vx_k20_c",)),)
+
+class L2CancelVG5BVXK21(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k21_c"
+    cols = ("b_auc_vx_k21_c", "b_open_vx_k21_c", "b_mid_vx_k21_c", "b_close_vx_k21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k21_c", "b_open_vx_k21_c", "b_mid_vx_k21_c", "b_close_vx_k21_c",)),)
+
+class L2CancelVG5BVXK22(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k22_c"
+    cols = ("b_auc_vx_k22_c", "b_open_vx_k22_c", "b_mid_vx_k22_c", "b_close_vx_k22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k22_c", "b_open_vx_k22_c", "b_mid_vx_k22_c", "b_close_vx_k22_c",)),)
+
+class L2CancelVG5BVXK23(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k23_c"
+    cols = ("b_auc_vx_k23_c", "b_open_vx_k23_c", "b_mid_vx_k23_c", "b_close_vx_k23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k23_c", "b_open_vx_k23_c", "b_mid_vx_k23_c", "b_close_vx_k23_c",)),)
+
+class L2CancelVG5BVXK24(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k24_c"
+    cols = ("b_auc_vx_k24_c", "b_open_vx_k24_c", "b_mid_vx_k24_c", "b_close_vx_k24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k24_c", "b_open_vx_k24_c", "b_mid_vx_k24_c", "b_close_vx_k24_c",)),)
+
+class L2CancelVG5BVXK25(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k25_c"
+    cols = ("b_auc_vx_k25_c", "b_open_vx_k25_c", "b_mid_vx_k25_c", "b_close_vx_k25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k25_c", "b_open_vx_k25_c", "b_mid_vx_k25_c", "b_close_vx_k25_c",)),)
+
+class L2CancelVG5BVXK26(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k26_c"
+    cols = ("b_auc_vx_k26_c", "b_open_vx_k26_c", "b_mid_vx_k26_c", "b_close_vx_k26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k26_c", "b_open_vx_k26_c", "b_mid_vx_k26_c", "b_close_vx_k26_c",)),)
+
+class L2CancelVG5BVXK27(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k27_c"
+    cols = ("b_auc_vx_k27_c", "b_open_vx_k27_c", "b_mid_vx_k27_c", "b_close_vx_k27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k27_c", "b_open_vx_k27_c", "b_mid_vx_k27_c", "b_close_vx_k27_c",)),)
+
+class L2CancelVG5BVXK2ALL(_Base):
+    """全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k2all_c"
+    cols = ("b_auc_vx_k20_c", "b_auc_vx_k21_c", "b_auc_vx_k22_c", "b_auc_vx_k23_c", "b_auc_vx_k24_c", "b_auc_vx_k25_c", "b_auc_vx_k26_c", "b_auc_vx_k27_c", "b_auc_vx_k28_c", "b_open_vx_k20_c", "b_open_vx_k21_c", "b_open_vx_k22_c", "b_open_vx_k23_c", "b_open_vx_k24_c", "b_open_vx_k25_c", "b_open_vx_k26_c", "b_open_vx_k27_c", "b_open_vx_k28_c", "b_mid_vx_k20_c", "b_mid_vx_k21_c", "b_mid_vx_k22_c", "b_mid_vx_k23_c", "b_mid_vx_k24_c", "b_mid_vx_k25_c", "b_mid_vx_k26_c", "b_mid_vx_k27_c", "b_mid_vx_k28_c", "b_close_vx_k20_c", "b_close_vx_k21_c", "b_close_vx_k22_c", "b_close_vx_k23_c", "b_close_vx_k24_c", "b_close_vx_k25_c", "b_close_vx_k26_c", "b_close_vx_k27_c", "b_close_vx_k28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k20_c", "b_auc_vx_k21_c", "b_auc_vx_k22_c", "b_auc_vx_k23_c", "b_auc_vx_k24_c", "b_auc_vx_k25_c", "b_auc_vx_k26_c", "b_auc_vx_k27_c", "b_auc_vx_k28_c", "b_open_vx_k20_c", "b_open_vx_k21_c", "b_open_vx_k22_c", "b_open_vx_k23_c", "b_open_vx_k24_c", "b_open_vx_k25_c", "b_open_vx_k26_c", "b_open_vx_k27_c", "b_open_vx_k28_c", "b_mid_vx_k20_c", "b_mid_vx_k21_c", "b_mid_vx_k22_c", "b_mid_vx_k23_c", "b_mid_vx_k24_c", "b_mid_vx_k25_c", "b_mid_vx_k26_c", "b_mid_vx_k27_c", "b_mid_vx_k28_c", "b_close_vx_k20_c", "b_close_vx_k21_c", "b_close_vx_k22_c", "b_close_vx_k23_c", "b_close_vx_k24_c", "b_close_vx_k25_c", "b_close_vx_k26_c", "b_close_vx_k27_c", "b_close_vx_k28_c",)),)
+
+class L2CancelVG5SVSK20(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k20_c"
+    cols = ("s_auc_tiny_k20_c", "s_open_tiny_k20_c", "s_mid_tiny_k20_c", "s_close_tiny_k20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k20_c", "s_open_tiny_k20_c", "s_mid_tiny_k20_c", "s_close_tiny_k20_c",)),)
+
+class L2CancelVG5SVSK21(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k21_c"
+    cols = ("s_auc_tiny_k21_c", "s_open_tiny_k21_c", "s_mid_tiny_k21_c", "s_close_tiny_k21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k21_c", "s_open_tiny_k21_c", "s_mid_tiny_k21_c", "s_close_tiny_k21_c",)),)
+
+class L2CancelVG5SVSK22(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k22_c"
+    cols = ("s_auc_tiny_k22_c", "s_open_tiny_k22_c", "s_mid_tiny_k22_c", "s_close_tiny_k22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k22_c", "s_open_tiny_k22_c", "s_mid_tiny_k22_c", "s_close_tiny_k22_c",)),)
+
+class L2CancelVG5SVSK23(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k23_c"
+    cols = ("s_auc_tiny_k23_c", "s_open_tiny_k23_c", "s_mid_tiny_k23_c", "s_close_tiny_k23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k23_c", "s_open_tiny_k23_c", "s_mid_tiny_k23_c", "s_close_tiny_k23_c",)),)
+
+class L2CancelVG5SVSK24(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k24_c"
+    cols = ("s_auc_tiny_k24_c", "s_open_tiny_k24_c", "s_mid_tiny_k24_c", "s_close_tiny_k24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k24_c", "s_open_tiny_k24_c", "s_mid_tiny_k24_c", "s_close_tiny_k24_c",)),)
+
+class L2CancelVG5SVSK25(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k25_c"
+    cols = ("s_auc_tiny_k25_c", "s_open_tiny_k25_c", "s_mid_tiny_k25_c", "s_close_tiny_k25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k25_c", "s_open_tiny_k25_c", "s_mid_tiny_k25_c", "s_close_tiny_k25_c",)),)
+
+class L2CancelVG5SVSK26(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k26_c"
+    cols = ("s_auc_tiny_k26_c", "s_open_tiny_k26_c", "s_mid_tiny_k26_c", "s_close_tiny_k26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k26_c", "s_open_tiny_k26_c", "s_mid_tiny_k26_c", "s_close_tiny_k26_c",)),)
+
+class L2CancelVG5SVSK27(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k27_c"
+    cols = ("s_auc_tiny_k27_c", "s_open_tiny_k27_c", "s_mid_tiny_k27_c", "s_close_tiny_k27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k27_c", "s_open_tiny_k27_c", "s_mid_tiny_k27_c", "s_close_tiny_k27_c",)),)
+
+class L2CancelVG5SVSK2ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k2all_c"
+    cols = ("s_auc_tiny_k20_c", "s_auc_tiny_k21_c", "s_auc_tiny_k22_c", "s_auc_tiny_k23_c", "s_auc_tiny_k24_c", "s_auc_tiny_k25_c", "s_auc_tiny_k26_c", "s_auc_tiny_k27_c", "s_auc_tiny_k28_c", "s_open_tiny_k20_c", "s_open_tiny_k21_c", "s_open_tiny_k22_c", "s_open_tiny_k23_c", "s_open_tiny_k24_c", "s_open_tiny_k25_c", "s_open_tiny_k26_c", "s_open_tiny_k27_c", "s_open_tiny_k28_c", "s_mid_tiny_k20_c", "s_mid_tiny_k21_c", "s_mid_tiny_k22_c", "s_mid_tiny_k23_c", "s_mid_tiny_k24_c", "s_mid_tiny_k25_c", "s_mid_tiny_k26_c", "s_mid_tiny_k27_c", "s_mid_tiny_k28_c", "s_close_tiny_k20_c", "s_close_tiny_k21_c", "s_close_tiny_k22_c", "s_close_tiny_k23_c", "s_close_tiny_k24_c", "s_close_tiny_k25_c", "s_close_tiny_k26_c", "s_close_tiny_k27_c", "s_close_tiny_k28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k20_c", "s_auc_tiny_k21_c", "s_auc_tiny_k22_c", "s_auc_tiny_k23_c", "s_auc_tiny_k24_c", "s_auc_tiny_k25_c", "s_auc_tiny_k26_c", "s_auc_tiny_k27_c", "s_auc_tiny_k28_c", "s_open_tiny_k20_c", "s_open_tiny_k21_c", "s_open_tiny_k22_c", "s_open_tiny_k23_c", "s_open_tiny_k24_c", "s_open_tiny_k25_c", "s_open_tiny_k26_c", "s_open_tiny_k27_c", "s_open_tiny_k28_c", "s_mid_tiny_k20_c", "s_mid_tiny_k21_c", "s_mid_tiny_k22_c", "s_mid_tiny_k23_c", "s_mid_tiny_k24_c", "s_mid_tiny_k25_c", "s_mid_tiny_k26_c", "s_mid_tiny_k27_c", "s_mid_tiny_k28_c", "s_close_tiny_k20_c", "s_close_tiny_k21_c", "s_close_tiny_k22_c", "s_close_tiny_k23_c", "s_close_tiny_k24_c", "s_close_tiny_k25_c", "s_close_tiny_k26_c", "s_close_tiny_k27_c", "s_close_tiny_k28_c",)),)
+
+class L2CancelVG5SVXK20(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k20_c"
+    cols = ("s_auc_vx_k20_c", "s_open_vx_k20_c", "s_mid_vx_k20_c", "s_close_vx_k20_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k20_c", "s_open_vx_k20_c", "s_mid_vx_k20_c", "s_close_vx_k20_c",)),)
+
+class L2CancelVG5SVXK21(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k21_c"
+    cols = ("s_auc_vx_k21_c", "s_open_vx_k21_c", "s_mid_vx_k21_c", "s_close_vx_k21_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k21_c", "s_open_vx_k21_c", "s_mid_vx_k21_c", "s_close_vx_k21_c",)),)
+
+class L2CancelVG5SVXK22(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k22_c"
+    cols = ("s_auc_vx_k22_c", "s_open_vx_k22_c", "s_mid_vx_k22_c", "s_close_vx_k22_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k22_c", "s_open_vx_k22_c", "s_mid_vx_k22_c", "s_close_vx_k22_c",)),)
+
+class L2CancelVG5SVXK23(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k23_c"
+    cols = ("s_auc_vx_k23_c", "s_open_vx_k23_c", "s_mid_vx_k23_c", "s_close_vx_k23_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k23_c", "s_open_vx_k23_c", "s_mid_vx_k23_c", "s_close_vx_k23_c",)),)
+
+class L2CancelVG5SVXK24(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k24_c"
+    cols = ("s_auc_vx_k24_c", "s_open_vx_k24_c", "s_mid_vx_k24_c", "s_close_vx_k24_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k24_c", "s_open_vx_k24_c", "s_mid_vx_k24_c", "s_close_vx_k24_c",)),)
+
+class L2CancelVG5SVXK25(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k25_c"
+    cols = ("s_auc_vx_k25_c", "s_open_vx_k25_c", "s_mid_vx_k25_c", "s_close_vx_k25_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k25_c", "s_open_vx_k25_c", "s_mid_vx_k25_c", "s_close_vx_k25_c",)),)
+
+class L2CancelVG5SVXK26(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k26_c"
+    cols = ("s_auc_vx_k26_c", "s_open_vx_k26_c", "s_mid_vx_k26_c", "s_close_vx_k26_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k26_c", "s_open_vx_k26_c", "s_mid_vx_k26_c", "s_close_vx_k26_c",)),)
+
+class L2CancelVG5SVXK27(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k27_c"
+    cols = ("s_auc_vx_k27_c", "s_open_vx_k27_c", "s_mid_vx_k27_c", "s_close_vx_k27_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k27_c", "s_open_vx_k27_c", "s_mid_vx_k27_c", "s_close_vx_k27_c",)),)
+
+class L2CancelVG5SVXK2ALL(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k2all_c"
+    cols = ("s_auc_vx_k20_c", "s_auc_vx_k21_c", "s_auc_vx_k22_c", "s_auc_vx_k23_c", "s_auc_vx_k24_c", "s_auc_vx_k25_c", "s_auc_vx_k26_c", "s_auc_vx_k27_c", "s_auc_vx_k28_c", "s_open_vx_k20_c", "s_open_vx_k21_c", "s_open_vx_k22_c", "s_open_vx_k23_c", "s_open_vx_k24_c", "s_open_vx_k25_c", "s_open_vx_k26_c", "s_open_vx_k27_c", "s_open_vx_k28_c", "s_mid_vx_k20_c", "s_mid_vx_k21_c", "s_mid_vx_k22_c", "s_mid_vx_k23_c", "s_mid_vx_k24_c", "s_mid_vx_k25_c", "s_mid_vx_k26_c", "s_mid_vx_k27_c", "s_mid_vx_k28_c", "s_close_vx_k20_c", "s_close_vx_k21_c", "s_close_vx_k22_c", "s_close_vx_k23_c", "s_close_vx_k24_c", "s_close_vx_k25_c", "s_close_vx_k26_c", "s_close_vx_k27_c", "s_close_vx_k28_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 1–5分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k20_c", "s_auc_vx_k21_c", "s_auc_vx_k22_c", "s_auc_vx_k23_c", "s_auc_vx_k24_c", "s_auc_vx_k25_c", "s_auc_vx_k26_c", "s_auc_vx_k27_c", "s_auc_vx_k28_c", "s_open_vx_k20_c", "s_open_vx_k21_c", "s_open_vx_k22_c", "s_open_vx_k23_c", "s_open_vx_k24_c", "s_open_vx_k25_c", "s_open_vx_k26_c", "s_open_vx_k27_c", "s_open_vx_k28_c", "s_mid_vx_k20_c", "s_mid_vx_k21_c", "s_mid_vx_k22_c", "s_mid_vx_k23_c", "s_mid_vx_k24_c", "s_mid_vx_k25_c", "s_mid_vx_k26_c", "s_mid_vx_k27_c", "s_mid_vx_k28_c", "s_close_vx_k20_c", "s_close_vx_k21_c", "s_close_vx_k22_c", "s_close_vx_k23_c", "s_close_vx_k24_c", "s_close_vx_k25_c", "s_close_vx_k26_c", "s_close_vx_k27_c", "s_close_vx_k28_c",)),)
+
+class L2CancelVG5BVSK30(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k30_c"
+    cols = ("b_auc_tiny_k30_c", "b_open_tiny_k30_c", "b_mid_tiny_k30_c", "b_close_tiny_k30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k30_c", "b_open_tiny_k30_c", "b_mid_tiny_k30_c", "b_close_tiny_k30_c",)),)
+
+class L2CancelVG5BVSK31(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k31_c"
+    cols = ("b_auc_tiny_k31_c", "b_open_tiny_k31_c", "b_mid_tiny_k31_c", "b_close_tiny_k31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k31_c", "b_open_tiny_k31_c", "b_mid_tiny_k31_c", "b_close_tiny_k31_c",)),)
+
+class L2CancelVG5BVSK32(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k32_c"
+    cols = ("b_auc_tiny_k32_c", "b_open_tiny_k32_c", "b_mid_tiny_k32_c", "b_close_tiny_k32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k32_c", "b_open_tiny_k32_c", "b_mid_tiny_k32_c", "b_close_tiny_k32_c",)),)
+
+class L2CancelVG5BVSK33(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k33_c"
+    cols = ("b_auc_tiny_k33_c", "b_open_tiny_k33_c", "b_mid_tiny_k33_c", "b_close_tiny_k33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k33_c", "b_open_tiny_k33_c", "b_mid_tiny_k33_c", "b_close_tiny_k33_c",)),)
+
+class L2CancelVG5BVSK34(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k34_c"
+    cols = ("b_auc_tiny_k34_c", "b_open_tiny_k34_c", "b_mid_tiny_k34_c", "b_close_tiny_k34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k34_c", "b_open_tiny_k34_c", "b_mid_tiny_k34_c", "b_close_tiny_k34_c",)),)
+
+class L2CancelVG5BVSK35(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k35_c"
+    cols = ("b_auc_tiny_k35_c", "b_open_tiny_k35_c", "b_mid_tiny_k35_c", "b_close_tiny_k35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k35_c", "b_open_tiny_k35_c", "b_mid_tiny_k35_c", "b_close_tiny_k35_c",)),)
+
+class L2CancelVG5BVSK36(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k36_c"
+    cols = ("b_auc_tiny_k36_c", "b_open_tiny_k36_c", "b_mid_tiny_k36_c", "b_close_tiny_k36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k36_c", "b_open_tiny_k36_c", "b_mid_tiny_k36_c", "b_close_tiny_k36_c",)),)
+
+class L2CancelVG5BVSK37(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k37_c"
+    cols = ("b_auc_tiny_k37_c", "b_open_tiny_k37_c", "b_mid_tiny_k37_c", "b_close_tiny_k37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k37_c", "b_open_tiny_k37_c", "b_mid_tiny_k37_c", "b_close_tiny_k37_c",)),)
+
+class L2CancelVG5BVSK3ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vs_k3all_c"
+    cols = ("b_auc_tiny_k30_c", "b_auc_tiny_k31_c", "b_auc_tiny_k32_c", "b_auc_tiny_k33_c", "b_auc_tiny_k34_c", "b_auc_tiny_k35_c", "b_auc_tiny_k36_c", "b_auc_tiny_k37_c", "b_auc_tiny_k38_c", "b_open_tiny_k30_c", "b_open_tiny_k31_c", "b_open_tiny_k32_c", "b_open_tiny_k33_c", "b_open_tiny_k34_c", "b_open_tiny_k35_c", "b_open_tiny_k36_c", "b_open_tiny_k37_c", "b_open_tiny_k38_c", "b_mid_tiny_k30_c", "b_mid_tiny_k31_c", "b_mid_tiny_k32_c", "b_mid_tiny_k33_c", "b_mid_tiny_k34_c", "b_mid_tiny_k35_c", "b_mid_tiny_k36_c", "b_mid_tiny_k37_c", "b_mid_tiny_k38_c", "b_close_tiny_k30_c", "b_close_tiny_k31_c", "b_close_tiny_k32_c", "b_close_tiny_k33_c", "b_close_tiny_k34_c", "b_close_tiny_k35_c", "b_close_tiny_k36_c", "b_close_tiny_k37_c", "b_close_tiny_k38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 买单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_tiny_k30_c", "b_auc_tiny_k31_c", "b_auc_tiny_k32_c", "b_auc_tiny_k33_c", "b_auc_tiny_k34_c", "b_auc_tiny_k35_c", "b_auc_tiny_k36_c", "b_auc_tiny_k37_c", "b_auc_tiny_k38_c", "b_open_tiny_k30_c", "b_open_tiny_k31_c", "b_open_tiny_k32_c", "b_open_tiny_k33_c", "b_open_tiny_k34_c", "b_open_tiny_k35_c", "b_open_tiny_k36_c", "b_open_tiny_k37_c", "b_open_tiny_k38_c", "b_mid_tiny_k30_c", "b_mid_tiny_k31_c", "b_mid_tiny_k32_c", "b_mid_tiny_k33_c", "b_mid_tiny_k34_c", "b_mid_tiny_k35_c", "b_mid_tiny_k36_c", "b_mid_tiny_k37_c", "b_mid_tiny_k38_c", "b_close_tiny_k30_c", "b_close_tiny_k31_c", "b_close_tiny_k32_c", "b_close_tiny_k33_c", "b_close_tiny_k34_c", "b_close_tiny_k35_c", "b_close_tiny_k36_c", "b_close_tiny_k37_c", "b_close_tiny_k38_c",)),)
+
+class L2CancelVG5BVXK30(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k30_c"
+    cols = ("b_auc_vx_k30_c", "b_open_vx_k30_c", "b_mid_vx_k30_c", "b_close_vx_k30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k30_c", "b_open_vx_k30_c", "b_mid_vx_k30_c", "b_close_vx_k30_c",)),)
+
+class L2CancelVG5BVXK31(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k31_c"
+    cols = ("b_auc_vx_k31_c", "b_open_vx_k31_c", "b_mid_vx_k31_c", "b_close_vx_k31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k31_c", "b_open_vx_k31_c", "b_mid_vx_k31_c", "b_close_vx_k31_c",)),)
+
+class L2CancelVG5BVXK32(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k32_c"
+    cols = ("b_auc_vx_k32_c", "b_open_vx_k32_c", "b_mid_vx_k32_c", "b_close_vx_k32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k32_c", "b_open_vx_k32_c", "b_mid_vx_k32_c", "b_close_vx_k32_c",)),)
+
+class L2CancelVG5BVXK33(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k33_c"
+    cols = ("b_auc_vx_k33_c", "b_open_vx_k33_c", "b_mid_vx_k33_c", "b_close_vx_k33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k33_c", "b_open_vx_k33_c", "b_mid_vx_k33_c", "b_close_vx_k33_c",)),)
+
+class L2CancelVG5BVXK34(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k34_c"
+    cols = ("b_auc_vx_k34_c", "b_open_vx_k34_c", "b_mid_vx_k34_c", "b_close_vx_k34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k34_c", "b_open_vx_k34_c", "b_mid_vx_k34_c", "b_close_vx_k34_c",)),)
+
+class L2CancelVG5BVXK35(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k35_c"
+    cols = ("b_auc_vx_k35_c", "b_open_vx_k35_c", "b_mid_vx_k35_c", "b_close_vx_k35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k35_c", "b_open_vx_k35_c", "b_mid_vx_k35_c", "b_close_vx_k35_c",)),)
+
+class L2CancelVG5BVXK36(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k36_c"
+    cols = ("b_auc_vx_k36_c", "b_open_vx_k36_c", "b_mid_vx_k36_c", "b_close_vx_k36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k36_c", "b_open_vx_k36_c", "b_mid_vx_k36_c", "b_close_vx_k36_c",)),)
+
+class L2CancelVG5BVXK37(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k37_c"
+    cols = ("b_auc_vx_k37_c", "b_open_vx_k37_c", "b_mid_vx_k37_c", "b_close_vx_k37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k37_c", "b_open_vx_k37_c", "b_mid_vx_k37_c", "b_close_vx_k37_c",)),)
+
+class L2CancelVG5BVXK3ALL(_Base):
+    """全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_b_day_vx_k3all_c"
+    cols = ("b_auc_vx_k30_c", "b_auc_vx_k31_c", "b_auc_vx_k32_c", "b_auc_vx_k33_c", "b_auc_vx_k34_c", "b_auc_vx_k35_c", "b_auc_vx_k36_c", "b_auc_vx_k37_c", "b_auc_vx_k38_c", "b_open_vx_k30_c", "b_open_vx_k31_c", "b_open_vx_k32_c", "b_open_vx_k33_c", "b_open_vx_k34_c", "b_open_vx_k35_c", "b_open_vx_k36_c", "b_open_vx_k37_c", "b_open_vx_k38_c", "b_mid_vx_k30_c", "b_mid_vx_k31_c", "b_mid_vx_k32_c", "b_mid_vx_k33_c", "b_mid_vx_k34_c", "b_mid_vx_k35_c", "b_mid_vx_k36_c", "b_mid_vx_k37_c", "b_mid_vx_k38_c", "b_close_vx_k30_c", "b_close_vx_k31_c", "b_close_vx_k32_c", "b_close_vx_k33_c", "b_close_vx_k34_c", "b_close_vx_k35_c", "b_close_vx_k36_c", "b_close_vx_k37_c", "b_close_vx_k38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 买单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "b_auc_vx_k30_c", "b_auc_vx_k31_c", "b_auc_vx_k32_c", "b_auc_vx_k33_c", "b_auc_vx_k34_c", "b_auc_vx_k35_c", "b_auc_vx_k36_c", "b_auc_vx_k37_c", "b_auc_vx_k38_c", "b_open_vx_k30_c", "b_open_vx_k31_c", "b_open_vx_k32_c", "b_open_vx_k33_c", "b_open_vx_k34_c", "b_open_vx_k35_c", "b_open_vx_k36_c", "b_open_vx_k37_c", "b_open_vx_k38_c", "b_mid_vx_k30_c", "b_mid_vx_k31_c", "b_mid_vx_k32_c", "b_mid_vx_k33_c", "b_mid_vx_k34_c", "b_mid_vx_k35_c", "b_mid_vx_k36_c", "b_mid_vx_k37_c", "b_mid_vx_k38_c", "b_close_vx_k30_c", "b_close_vx_k31_c", "b_close_vx_k32_c", "b_close_vx_k33_c", "b_close_vx_k34_c", "b_close_vx_k35_c", "b_close_vx_k36_c", "b_close_vx_k37_c", "b_close_vx_k38_c",)),)
+
+class L2CancelVG5SVSK30(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k30_c"
+    cols = ("s_auc_tiny_k30_c", "s_open_tiny_k30_c", "s_mid_tiny_k30_c", "s_close_tiny_k30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k30_c", "s_open_tiny_k30_c", "s_mid_tiny_k30_c", "s_close_tiny_k30_c",)),)
+
+class L2CancelVG5SVSK31(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k31_c"
+    cols = ("s_auc_tiny_k31_c", "s_open_tiny_k31_c", "s_mid_tiny_k31_c", "s_close_tiny_k31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k31_c", "s_open_tiny_k31_c", "s_mid_tiny_k31_c", "s_close_tiny_k31_c",)),)
+
+class L2CancelVG5SVSK32(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k32_c"
+    cols = ("s_auc_tiny_k32_c", "s_open_tiny_k32_c", "s_mid_tiny_k32_c", "s_close_tiny_k32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k32_c", "s_open_tiny_k32_c", "s_mid_tiny_k32_c", "s_close_tiny_k32_c",)),)
+
+class L2CancelVG5SVSK33(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k33_c"
+    cols = ("s_auc_tiny_k33_c", "s_open_tiny_k33_c", "s_mid_tiny_k33_c", "s_close_tiny_k33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k33_c", "s_open_tiny_k33_c", "s_mid_tiny_k33_c", "s_close_tiny_k33_c",)),)
+
+class L2CancelVG5SVSK34(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k34_c"
+    cols = ("s_auc_tiny_k34_c", "s_open_tiny_k34_c", "s_mid_tiny_k34_c", "s_close_tiny_k34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k34_c", "s_open_tiny_k34_c", "s_mid_tiny_k34_c", "s_close_tiny_k34_c",)),)
+
+class L2CancelVG5SVSK35(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k35_c"
+    cols = ("s_auc_tiny_k35_c", "s_open_tiny_k35_c", "s_mid_tiny_k35_c", "s_close_tiny_k35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k35_c", "s_open_tiny_k35_c", "s_mid_tiny_k35_c", "s_close_tiny_k35_c",)),)
+
+class L2CancelVG5SVSK36(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k36_c"
+    cols = ("s_auc_tiny_k36_c", "s_open_tiny_k36_c", "s_mid_tiny_k36_c", "s_close_tiny_k36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k36_c", "s_open_tiny_k36_c", "s_mid_tiny_k36_c", "s_close_tiny_k36_c",)),)
+
+class L2CancelVG5SVSK37(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k37_c"
+    cols = ("s_auc_tiny_k37_c", "s_open_tiny_k37_c", "s_mid_tiny_k37_c", "s_close_tiny_k37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k37_c", "s_open_tiny_k37_c", "s_mid_tiny_k37_c", "s_close_tiny_k37_c",)),)
+
+class L2CancelVG5SVSK3ALL(_Base):
+    """全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vs_k3all_c"
+    cols = ("s_auc_tiny_k30_c", "s_auc_tiny_k31_c", "s_auc_tiny_k32_c", "s_auc_tiny_k33_c", "s_auc_tiny_k34_c", "s_auc_tiny_k35_c", "s_auc_tiny_k36_c", "s_auc_tiny_k37_c", "s_auc_tiny_k38_c", "s_open_tiny_k30_c", "s_open_tiny_k31_c", "s_open_tiny_k32_c", "s_open_tiny_k33_c", "s_open_tiny_k34_c", "s_open_tiny_k35_c", "s_open_tiny_k36_c", "s_open_tiny_k37_c", "s_open_tiny_k38_c", "s_mid_tiny_k30_c", "s_mid_tiny_k31_c", "s_mid_tiny_k32_c", "s_mid_tiny_k33_c", "s_mid_tiny_k34_c", "s_mid_tiny_k35_c", "s_mid_tiny_k36_c", "s_mid_tiny_k37_c", "s_mid_tiny_k38_c", "s_close_tiny_k30_c", "s_close_tiny_k31_c", "s_close_tiny_k32_c", "s_close_tiny_k33_c", "s_close_tiny_k34_c", "s_close_tiny_k35_c", "s_close_tiny_k36_c", "s_close_tiny_k37_c", "s_close_tiny_k38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 小单 ≤4 万 卖单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_tiny_k30_c", "s_auc_tiny_k31_c", "s_auc_tiny_k32_c", "s_auc_tiny_k33_c", "s_auc_tiny_k34_c", "s_auc_tiny_k35_c", "s_auc_tiny_k36_c", "s_auc_tiny_k37_c", "s_auc_tiny_k38_c", "s_open_tiny_k30_c", "s_open_tiny_k31_c", "s_open_tiny_k32_c", "s_open_tiny_k33_c", "s_open_tiny_k34_c", "s_open_tiny_k35_c", "s_open_tiny_k36_c", "s_open_tiny_k37_c", "s_open_tiny_k38_c", "s_mid_tiny_k30_c", "s_mid_tiny_k31_c", "s_mid_tiny_k32_c", "s_mid_tiny_k33_c", "s_mid_tiny_k34_c", "s_mid_tiny_k35_c", "s_mid_tiny_k36_c", "s_mid_tiny_k37_c", "s_mid_tiny_k38_c", "s_close_tiny_k30_c", "s_close_tiny_k31_c", "s_close_tiny_k32_c", "s_close_tiny_k33_c", "s_close_tiny_k34_c", "s_close_tiny_k35_c", "s_close_tiny_k36_c", "s_close_tiny_k37_c", "s_close_tiny_k38_c",)),)
+
+class L2CancelVG5SVXK30(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k30_c"
+    cols = ("s_auc_vx_k30_c", "s_open_vx_k30_c", "s_mid_vx_k30_c", "s_close_vx_k30_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 VWAP ±0.1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k30_c", "s_open_vx_k30_c", "s_mid_vx_k30_c", "s_close_vx_k30_c",)),)
+
+class L2CancelVG5SVXK31(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k31_c"
+    cols = ("s_auc_vx_k31_c", "s_open_vx_k31_c", "s_mid_vx_k31_c", "s_close_vx_k31_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 0.1–0.3% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k31_c", "s_open_vx_k31_c", "s_mid_vx_k31_c", "s_close_vx_k31_c",)),)
+
+class L2CancelVG5SVXK32(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k32_c"
+    cols = ("s_auc_vx_k32_c", "s_open_vx_k32_c", "s_mid_vx_k32_c", "s_close_vx_k32_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 0.3–0.5% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k32_c", "s_open_vx_k32_c", "s_mid_vx_k32_c", "s_close_vx_k32_c",)),)
+
+class L2CancelVG5SVXK33(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k33_c"
+    cols = ("s_auc_vx_k33_c", "s_open_vx_k33_c", "s_mid_vx_k33_c", "s_close_vx_k33_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 0.5–1% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k33_c", "s_open_vx_k33_c", "s_mid_vx_k33_c", "s_close_vx_k33_c",)),)
+
+class L2CancelVG5SVXK34(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k34_c"
+    cols = ("s_auc_vx_k34_c", "s_open_vx_k34_c", "s_mid_vx_k34_c", "s_close_vx_k34_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 1–2% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k34_c", "s_open_vx_k34_c", "s_mid_vx_k34_c", "s_close_vx_k34_c",)),)
+
+class L2CancelVG5SVXK35(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k35_c"
+    cols = ("s_auc_vx_k35_c", "s_open_vx_k35_c", "s_mid_vx_k35_c", "s_close_vx_k35_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 2–4% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k35_c", "s_open_vx_k35_c", "s_mid_vx_k35_c", "s_close_vx_k35_c",)),)
+
+class L2CancelVG5SVXK36(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k36_c"
+    cols = ("s_auc_vx_k36_c", "s_open_vx_k36_c", "s_mid_vx_k36_c", "s_close_vx_k36_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 4–8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k36_c", "s_open_vx_k36_c", "s_mid_vx_k36_c", "s_close_vx_k36_c",)),)
+
+class L2CancelVG5SVXK37(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k37_c"
+    cols = ("s_auc_vx_k37_c", "s_open_vx_k37_c", "s_mid_vx_k37_c", "s_close_vx_k37_c",)
+    transform_desc = "网格表 4 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 偏离 >8% 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k37_c", "s_open_vx_k37_c", "s_mid_vx_k37_c", "s_close_vx_k37_c",)),)
+
+class L2CancelVG5SVXK3ALL(_Base):
+    """全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。"""
+
+    matrix_name = "ugreen_cn_eq_stock_l2cancel_1d_vg5_s_day_vx_k3all_c"
+    cols = ("s_auc_vx_k30_c", "s_auc_vx_k31_c", "s_auc_vx_k32_c", "s_auc_vx_k33_c", "s_auc_vx_k34_c", "s_auc_vx_k35_c", "s_auc_vx_k36_c", "s_auc_vx_k37_c", "s_auc_vx_k38_c", "s_open_vx_k30_c", "s_open_vx_k31_c", "s_open_vx_k32_c", "s_open_vx_k33_c", "s_open_vx_k34_c", "s_open_vx_k35_c", "s_open_vx_k36_c", "s_open_vx_k37_c", "s_open_vx_k38_c", "s_mid_vx_k30_c", "s_mid_vx_k31_c", "s_mid_vx_k32_c", "s_mid_vx_k33_c", "s_mid_vx_k34_c", "s_mid_vx_k35_c", "s_mid_vx_k36_c", "s_mid_vx_k37_c", "s_mid_vx_k38_c", "s_close_vx_k30_c", "s_close_vx_k31_c", "s_close_vx_k32_c", "s_close_vx_k33_c", "s_close_vx_k34_c", "s_close_vx_k35_c", "s_close_vx_k36_c", "s_close_vx_k37_c", "s_close_vx_k38_c",)
+    transform_desc = "网格表 36 列求和: 全天 (四时段) 大单 >100 万 卖单 5–30分 下单时刻 的 全距离合计 (含无 VWAP) 撤单笔数。 按 date x symbol pivot"
+    dependencies = (MatrixDependency(ref=".data/raw/derived/cn_eq_stock_l2_unknow_cancel_vwdir", ref_type="raw",
+                                     fields=("date", "symbol", "s_auc_vx_k30_c", "s_auc_vx_k31_c", "s_auc_vx_k32_c", "s_auc_vx_k33_c", "s_auc_vx_k34_c", "s_auc_vx_k35_c", "s_auc_vx_k36_c", "s_auc_vx_k37_c", "s_auc_vx_k38_c", "s_open_vx_k30_c", "s_open_vx_k31_c", "s_open_vx_k32_c", "s_open_vx_k33_c", "s_open_vx_k34_c", "s_open_vx_k35_c", "s_open_vx_k36_c", "s_open_vx_k37_c", "s_open_vx_k38_c", "s_mid_vx_k30_c", "s_mid_vx_k31_c", "s_mid_vx_k32_c", "s_mid_vx_k33_c", "s_mid_vx_k34_c", "s_mid_vx_k35_c", "s_mid_vx_k36_c", "s_mid_vx_k37_c", "s_mid_vx_k38_c", "s_close_vx_k30_c", "s_close_vx_k31_c", "s_close_vx_k32_c", "s_close_vx_k33_c", "s_close_vx_k34_c", "s_close_vx_k35_c", "s_close_vx_k36_c", "s_close_vx_k37_c", "s_close_vx_k38_c",)),)

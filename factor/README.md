@@ -29,10 +29,12 @@ factor/                                git 层 — 整个目录即 research (aut
 │   │   └── artifacts/                 模型类因子可选: checkpoints / plans / logs
 │   └── latest -> v{N}                 symlink 指向活跃版本
 └── result/
-    ├── <style>/<factor_name>/         raw score.parquet + meta.md (锚定 code v{N} + quant_core 版本)
+    ├── <factor_code>/                 raw score.parquet + meta.md (锚定 code v{N} + quant_core 版本)
     └── research/<author>/<name>/      探索期临时结果 (research 为保留字)
 
-(Barra 风格分类配置: config/factor_tags_schema.yaml)
+(2026-09-18: 三个域 code / result / analysis 都已去掉 Barra 风格分类层 —— 直接以
+ factor_code 命名一级目录; category 保留为 factor.py 的纯标注类属性, 只用于筛选/展示,
+ 不再参与路径构造, 入库时也不再自动跑 Barra 暴露判定)
 ```
 
 ## git 收录范围 (2026-09-03 起)
@@ -91,7 +93,7 @@ exploration/
   └── notes.md             (可选) 笔记
 ```
 
-## standard 包结构 (.data/factor/code/<style>/<factor_name>/v{N}/, 强制 3 层 + latest)
+## standard 包结构 (.data/factor/code/<factor_code>/v{N}/, 强制 2 层 + latest)
 
 ```
 v{N}/
@@ -193,7 +195,7 @@ class MyFactor(BaseFactor):
 入库时由 `data/pipeline/sources/factor_standard/` 管线自动跑 `FactorRunner` 落 raw score:
 
 ```
-.data/factor/result/<style>/<factor_name>/
+.data/factor/result/<factor_code>/
 ├── score.parquet           因子值矩阵 (date × symbol) — raw score, calc 原始输出
 └── meta.md                 lineage + code_path/code_version/quant_core_ver 锚定 + 覆盖率
 ```
@@ -241,7 +243,7 @@ factor/<author>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
 1. **research / standard 严格分离**: 不能跨层混放代码或缓存
 2. **research 重产物不入杂项 cache** — 在 `factor/<author>/<name>/rounds/r{N}/results/` 沉淀; 需跨 round 复用的临时结果落 `.data/factor/result/research/<author>/<name>/`
 3. **standard 入库前必须**: factor.py 类属性完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
-4. **入 standard 即自动写 result**: StateIndex 驱动 FactorRunner → 落 `.data/factor/result/<style>/<factor_name>/` (raw score + meta 锚定)
+4. **入 standard 即自动写 result**: StateIndex 驱动 FactorRunner → 落 `.data/factor/result/<factor_code>/` (raw score + meta 锚定)
 5. **StateIndex 是唯一状态索引**: 实体注册、状态查询统一走 `quant_core.state_index`
 6. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合
 7. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练；模型权重必须通过 checkpoint registry 的 PIT manifest 审计，缺 universe/label/serving 时间戳或时间穿越的 checkpoint 不能进入推理

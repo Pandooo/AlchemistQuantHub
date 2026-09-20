@@ -1,0 +1,26 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "gf_cancel_per_minute",
+  "factor_code": "GFREP_CANCEL_PER_MINUTE",
+  "factor_name": "每分钟撤单笔数",
+  "path": "factor/panyue/gf_cancel_per_minute",
+  "spec_path": "factor/panyue/gf_cancel_per_minute/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "广发因子库表 gf_factors.gf_factor_rel_count_per_active_minute (只有因子值, 无公式说明, 定义由逆向消融确定)"
+}

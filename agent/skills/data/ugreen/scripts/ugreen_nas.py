@@ -51,7 +51,9 @@ DEFAULTS: dict[str, Any] = {
     "links": {
         # 保留: 老消费端仍按 .data/raw/ugreen 寻址 (2026-09-16 用户要求暂留)
         "derived": {"pool_subpath": "derived", "data_path": ".data/raw/ugreen"},
-        "level2": {"pool_subpath": "cn_eq_stock_level2_unkonw", "data_path": ".data/raw/ugreen_level2"},
+        "level2": {"pool_subpath": "level2_xianyu", "data_path": ".data/raw/level2_xianyu"},
+        # MAC/深南静态图片资源 (45G, 9.1 万文件): Web 回放按需单文件读, 不做批量随机读
+        "static": {"pool_subpath": "shennan/static", "data_path": ".data/static"},
     },
     "sync": {
         "derived": {"pool_subpath": "derived", "data_path": ".data/raw/derived"},
@@ -791,12 +793,12 @@ def level2_archive_path(date: str, cfg: dict[str, Any] | None = None) -> Path | 
       2022–:     <year>/<YYYYMM>/<YYYYMMDD>.7z      例 2022/202201/20220104.7z
     另有错名目录 (如 2026/260202/ 实为 202602), 故最后兜底全年扫描。
 
-    走 .data/raw/ugreen_level2 symlink 寻址, 顺带绕开 SMB 上中文目录名的 NFD 分解问题
+    走 .data/raw/level2_xianyu symlink 寻址, 顺带绕开 SMB 上中文目录名的 NFD 分解问题
     (zsh glob 匹配不到 '股票level2', Python 经 symlink 则无碍)。
     """
     cfg = cfg or load_config()
     spec = (cfg.get("links") or {}).get("level2") or {}
-    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/ugreen_level2")
+    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/level2_xianyu")
     if not root.is_dir():
         return None
 
@@ -827,7 +829,7 @@ def cmd_level2(cfg: dict[str, Any], args: argparse.Namespace) -> int:
 
     # 无 date → 全池盘点 (含命名不一致 / 缺月检测)
     spec = (cfg.get("links") or {}).get("level2") or {}
-    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/ugreen_level2")
+    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/level2_xianyu")
     if not root.is_dir():
         print("level2 池未接入 — 先跑 connect")
         return 1

@@ -49,4 +49,4 @@ df = client.fetch_factor("real_var", start="20200101", end="20260609")
 
 ## 凭证管理
 
-连接配置在 `config.yaml`。生产环境建议通过环境变量覆盖敏感字段。
+连接配置唯一事实源是 `config/settings.yaml#data_sources.remote_factor.brokers` (2026-09-18 起; 本目录不再自带 `config.yaml`)。脱敏模板见 `config/settings.example.yaml` 同一位置。

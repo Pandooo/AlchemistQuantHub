@@ -117,7 +117,7 @@ produces:
 
 ## §6 统一配置
 
-`config/auto_compute.yaml` 是唯一写入目标，旧 `config/featurize.yaml` / `config/autodl.yaml` 只做只读兼容源:
+`config/auto_compute.yaml` 是**唯一**配置源 (2026-09-18 起旧的 `featurize.yaml` / `autodl.yaml` / `featurize_ssh.yaml` 兼容读取已删除):
 
 ```yaml
 featurize:
