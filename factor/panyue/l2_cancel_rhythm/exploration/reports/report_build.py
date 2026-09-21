@@ -13,6 +13,7 @@ ch1_js = (R / "fp_ch1_render.js").read_text(); ch1_js = ch1_js[:ch1_js.find("// 
 ch1_js = ch1_js.replace("倍数 = 该格笔数 ÷ 前后各 5 格的中位数。", "倍数 = 该格笔数 ÷ 0–30 秒内全部 10 ms 格的均值 (全局本底), 只列节拍点 (¼ 秒的整数倍)。")
 D2 = json.load(open(R / "factor_report_data.json")); DOM = json.load(open(R / "domain_report_data.json"))
 D3 = json.load(open(R / "vwap_report_data.json")); D4 = json.load(open(R / "timing_report_data.json"))
+D5 = json.load(open(R / "timing_ablation.json"))
 for k, h in D3["hist"].items():  # 计数表是 1 ms 索引 (10 ms 分辨率), 图按 10 ms 格取样 → 1001 点
     h["pct"] = [round(sum(h["pct"][i:i + 10]), 4) for i in range(0, 10001, 10)]
 # ratio_compare 里的 numpy 字符串转数值
@@ -113,7 +114,7 @@ CH3 = '''
   ② 它的<b>市场级总量</b>不受稀疏性影响 —— 把沪深300 成分股的大单撤单汇总成一条日频序列, 样本量立刻足够。
   于是问题从"哪只股票会涨"换成"<b>指数接下来一周会不会涨</b>"。</p>
 <p><b>两个维度一起筛</b>: TWAP 侧给的是<b>存活时长</b> (≤10 秒的高频挂撤 vs 长命单) 与<b>时段</b> (早午开盘各 30 分),
-  VWAP 侧给的是<b>委托价离当日累计 VWAP 多远</b>。单用任何一个维度都不够 (见 3.5 的去条件检验), 两者交叉之后才筛出一个稳定的信号。
+  VWAP 侧给的是<b>委托价离当日累计 VWAP 多远</b>。单用任何一个维度都不够 —— <b>3.6 的去条件检验</b>会给出数字: 两个条件都去掉时信号直接反向。
   下面先把 VWAP 这个维度在物理上到底是什么讲清楚 —— 它和字面意思相差很远。</p>
 </div>
 <h3><span class="k">3.1</span>"偏离 VWAP ≥4%" 不是把单挂到 4 个点外, 是股票已经走出了 4 个点</h3>
@@ -175,7 +176,23 @@ CH3 = '''
   <div class="chart tall" id="c42"></div>
 </figure>
 <div class="prose" id="p43"></div>
-<h3><span class="k">3.6</span>稳健性: 8 组参数 × 平滑窗口</h3>
+<h3><span class="k">3.6</span>去掉 VWAP 会怎样: 两个维度的去条件检验</h3>
+<div class="prose">
+<p>本章开头说要把 TWAP 的存活维度与 VWAP 的距离维度<b>合起来筛</b>。这一节检验这句话 —— 把两个开关各自关掉, 其余口径一模一样
+(沪深300 成分 · 大单 ≥100 万 · 早午开盘各 30 分 · 撤单笔数 5 日均 ÷ 成交额 5 日均 · 120 日分位 5 档 · 持 5 根非重叠), 看信号还剩多少。</p>
+</div>
+<div class="tablewrap"><table id="t-abl"><thead></thead><tbody></tbody></table></div>
+<figure>
+  <figcaption><span class="fig">图 18</span><span class="t">四个变体的五档均值收益</span><span class="src">每档触发后持有 5 根的均值收益 (%)</span></figcaption>
+  <div class="chart" id="c51"></div>
+</figure>
+<figure>
+  <figcaption><span class="fig">图 19</span><span class="t">四个变体的逐年单调性</span><span class="src">该年五档均值收益与档位的 Spearman 相关; 每档需 ≥3 个非重叠样本才计</span></figcaption>
+  <div class="chart" id="c52"></div>
+</figure>
+<div class="prose" id="p-abl"></div>
+
+<h3><span class="k">3.7</span>稳健性: 8 组参数 × 平滑窗口</h3>
 <div class="tablewrap"><table id="t44"><thead></thead><tbody></tbody></table></div>
 <div class="tablewrap"><table id="t45"><thead></thead><tbody></tbody></table></div>
 <div class="prose">
@@ -385,6 +402,52 @@ function factorBlock(pfx, F, corrs, intro){
   $("#t45").innerHTML = `<thead><tr><th>信号 (120 日分位 5 档 持 5 根)</th><th class="num">全期 ρ</th><th class="num">2022</th><th class="num">2023</th><th class="num">2024</th><th class="num">2025</th><th class="num">同号</th><th class="num">档0 年化</th><th class="num">档4 年化</th></tr></thead><tbody>`
     + RC.map(r=>`<tr${/各5日均/.test(r.信号)&&/成交额/.test(r.信号)?' class="hl"':""}><td>${r.信号}</td><td class="num">${NS(r["全期ρ"],1)}</td>`+["2022","2023","2024","2025"].map(y=>`<td class="num">${r["逐年ρ"][y]==null?"—":NS(r["逐年ρ"][y],1)}</td>`).join("")+`<td class="num">${r["逐年同号"]}</td><td class="num neg">${NS(r["档0年化"],1)}%</td><td class="num pos">${NS(r["档4年化"],1)}%</td></tr>`).join("") + `</tbody>`;
 }
+
+// ── 3.6 去条件检验 ────────────────────────────────────
+{
+  const R5 = D5.table, S5 = D5.series, KEY = R5.map(r => r.变体);
+  const SH = KEY.map(k => k.split(" ")[0]);
+  $("#t-abl").innerHTML = `<thead><tr><th>变体</th><th class="num">VWAP ≥4%</th><th class="num">存活 ≤10 秒</th><th class="num">日均笔数</th><th class="num">全期 ρ</th><th class="num">逐年 ρ 均</th><th class="num">逐年正号</th><th class="num">2022</th><th class="num">2023</th><th class="num">2024</th><th class="num">2025</th><th class="num">档 0 年化</th><th class="num">档 4 年化</th><th class="num">顶−底价差</th><th class="num">t</th></tr></thead><tbody>`
+    + R5.map((r,i) => `<tr${i===0?' class="hl"':""}><td>${r.变体}</td>
+        <td class="num">${r.变体.includes("有 VWAP")?"✓":"—"}</td><td class="num">${r.变体.includes("≤10 秒")?"✓":"—"}</td>
+        <td class="num">${Math.round(r.日均笔数).toLocaleString()}</td><td class="num">${NS(r["全期ρ"],1)}</td>
+        <td class="num ${r["逐年ρ均"]>0.5?"pos":r["逐年ρ均"]<0?"neg":""}"><b>${NS(r["逐年ρ均"],3)}</b></td><td class="num">${r["逐年正号"]}</td>
+        ${["2022","2023","2024","2025"].map(y=>`<td class="num ${r["ρ"+y]>0?"":"neg"}">${r["ρ"+y]==null?"—":NS(r["ρ"+y],1)}</td>`).join("")}
+        <td class="num ${r["档0年化"]<0?"neg":"pos"}">${NS(r["档0年化"],1)}%</td><td class="num ${r["档4年化"]>0?"pos":"neg"}">${NS(r["档4年化"],1)}%</td>
+        <td class="num ${r.顶底价差>0?"pos":"neg"}"><b>${NS(r.顶底价差,2)}%</b></td><td class="num">${NS(r.t值,2)}</td></tr>`).join("") + `</tbody>`;
+
+  reg("c51", t => ({grid:{...grid(),left:52,bottom:40}, tooltip:{...tip(t), valueFormatter:v=>NS(v,2)+"%"},
+    legend:{data:SH, top:0, textStyle:{color:t.ink2, fontSize:11}},
+    xAxis:{type:"category", data:[0,1,2,3,4].map(k=>`档${k}`), ...ax(t), name:"信号分位档 (0 = 最低 20%)", nameLocation:"middle", nameGap:26},
+    yAxis:{type:"value", ...ax(t), name:"持有 5 根均值收益 (%)"},
+    series:KEY.map((k,i) => ({name:SH[i], type:"bar", data:S5[k].bin_mean_pct,
+      itemStyle:{color:[t.accent, t.sizes[1], t.sizes[3], t.mute][i], borderRadius:[2,2,0,0]}}))
+      .concat([{type:"line", silent:true, showSymbol:false, data:[0,0,0,0,0], lineStyle:{color:t.ink3, type:"dashed", width:1}, tooltip:{show:false}}])}));
+
+  reg("c52", t => ({grid:{...grid(),left:52,bottom:40}, tooltip:{...tip(t), valueFormatter:v=>v==null?"样本不足":NS(v,2)},
+    legend:{data:SH, top:0, textStyle:{color:t.ink2, fontSize:11}},
+    xAxis:{type:"category", data:["2022","2023","2024","2025","全期"], ...ax(t)},
+    yAxis:{type:"value", ...ax(t), name:"单调性 ρ", min:-1, max:1},
+    series:KEY.map((k,i) => ({name:SH[i], type:"bar",
+      data:["2022","2023","2024","2025"].map(y=>S5[k].yr[y]).concat([S5[k].full_rho]),
+      itemStyle:{color:[t.accent, t.sizes[1], t.sizes[3], t.mute][i], borderRadius:[2,2,0,0]}}))
+      .concat([{type:"line", silent:true, showSymbol:false, data:[0,0,0,0,0], lineStyle:{color:t.ink3, type:"dashed", width:1}, tooltip:{show:false}}])}));
+
+  const A = R5[0], B = R5[1], C = R5[2], Dd = R5[3];
+  $("#p-abl").innerHTML = `
+    <p><b>两个条件都去掉, 信号直接反向。</b> 变体 D (不限距离 · 不限存活, 就是"沪深300 成分的大单在早午开盘撤了多少笔")
+      日均 ${Math.round(Dd.日均笔数).toLocaleString()} 笔, 是现行信号的 ${NS(Dd.日均笔数/A.日均笔数,0)} 倍, 但逐年 ρ 是 <b class="neg">${NS(Dd["逐年ρ均"],3)}</b>, 顶−底价差 ${NS(Dd.顶底价差,2)}% —— 档位越高反而越不涨。
+      <b>信息不在量里, 在筛选里。</b></p>
+    <p><b>只去掉 VWAP (变体 B)</b>: 逐年 ρ 从 ${NS(A["逐年ρ均"],3)} 掉到 ${NS(B["逐年ρ均"],3)}, 顶−底价差从 ${NS(A.顶底价差,2)}% 掉到 ${NS(B.顶底价差,2)}%,
+      t 值从 ${NS(A.t值,2)} 掉到 ${NS(B.t值,2)} (不再显著), 2023 年由 ${NS(A.ρ2023,1)} 翻成 ${NS(B.ρ2023,1)}。档 0 的"避开阴跌"能力从 ${NS(A["档0年化"],1)}% 退到 ${NS(B["档0年化"],1)}%,
+      档 4 的"参与上涨"从 ${NS(A["档4年化"],1)}% 退到 ${NS(B["档4年化"],1)}% —— 两端同时被稀释。</p>
+    <p><b>只去掉存活条件 (变体 C) 更糟</b>: 逐年 ρ 只剩 ${NS(C["逐年ρ均"],3)} (${C["逐年正号"]} 同号)。它的全期 ρ 反而是四个里最高的 ${NS(C["全期ρ"],1)} ——
+      这正是本报告反复强调的陷阱: <b>全期 ρ 是各年混合出来的假象</b>, 逐年看才作数。</p>
+    <p><b>结论</b>: 两个维度缺一不可, 而且<b>顺序上 TWAP 的存活维度比 VWAP 的距离维度更关键</b> (去掉存活剩 ${NS(C["逐年ρ均"],3)}, 去掉 VWAP 还剩 ${NS(B["逐年ρ均"],3)})。
+      物理上这与 3.2 的节拍证据一致: <b>存活 ≤10 秒</b> 先把"挂上就撤"的高频挂撤圈出来, <b>偏离 VWAP ≥4%</b> 再从中剔掉那些对标 VWAP/TWAP 的算法执行,
+      剩下的才是"在已经拉升 4% 以上的强势股上、贴着盘口快速挂撤的大单买盘"—— 一个干净的追涨热度读数。少任何一刀, 剩下的都是活跃度而非情绪。</p>`;
+}
+
 // ═════════════════ 附 ═════════════════
 $("#method-body").innerHTML = `<b>数据</b>: 撤单配对表 <span class="mono">cn_eq_stock_l2_unknow_cancel_pair</span>, 由沪深交易所 level2 逐笔流自建 (深市取成交流的撤单记录, 沪市取委托流的删除记录, 与原始委托按委托号配对), ${D8(M.start)} ~ ${D8(M.end)} 共 ${M.days} 个交易日、${fmtN(M.total)} 条。
   分钟 VWAP 来自米筐分钟行情 (累计成交额 ÷ 累计成交量, 取撤单时刻所在分钟已收盘的最后一根 bar, 无未来信息)。<br><br>
@@ -422,7 +485,7 @@ html = ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta
         "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n"
         "<script src=\"https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js\"></script>\n" + style + "\n</head><body>\n" + NAV + "\n<div class=\"wrap\">\n"
         + header.replace("从撤单的时间节拍、体量与时段, 辨认 level2 数据里的市场参与者 —— 总报告", "从 TWAP 撤单的节拍指纹, 到小微盘撤单因子, 再到 VWAP 约束与沪深300 择时 —— 最终结论报告")
-        + ch1 + CH2 + CH3 + APPX + "\n<footer id=\"foot\"></footer>\n</div>\n<script>\n" + ch1_data + "\nconst D2=" + J(D2) + ";\nconst DOM=" + J(DOM) + ";\nconst D3=" + J(D3) + ";\nconst D4=" + J(D4) + ";\nconst GEN=" + J(gen) + ";\n"
+        + ch1 + CH2 + CH3 + APPX + "\n<footer id=\"foot\"></footer>\n</div>\n<script>\n" + ch1_data + "\nconst D2=" + J(D2) + ";\nconst DOM=" + J(DOM) + ";\nconst D3=" + J(D3) + ";\nconst D4=" + J(D4) + ";\nconst D5=" + J(D5) + ";\nconst GEN=" + J(gen) + ";\n"
         + OVERRIDE_JS + ch1_js + "\n" + NEW_JS + "\n</script></body></html>")
 assert "</script>" not in J(D2) + J(DOM) + J(D3) + J(D4)
 out = R / "fingerprint_report.html"; out.write_text(html)
