@@ -25,8 +25,7 @@ NAV = '''<nav><div class="inner">
   <span class="brand">撤单指纹</span>
   <a href="#ch1">一 · TWAP 撤单统计规律</a>
   <a href="#ch2">二 · 撤单因子构建与表现</a>
-  <a href="#ch3">三 · VWAP 约束下的提升</a>
-  <a href="#ch4">四 · 大盘择时</a>
+  <a href="#ch3">三 · 大盘择时</a>
   <a href="#method">附 · 口径与产物</a>
 </div></nav>'''
 
@@ -66,9 +65,14 @@ CH2 = '''
 <p><b>逻辑上的一处瑕疵与解释</b>: 直觉上大票是机构的战场, 既然能分清哪些订单是机构行为, 为什么没有反映在大票因子上? 两点: ① 小单里虽然有明显的机构痕迹且订单足够多, 但参与者身份众多, 单纯的"订单额 + 撤单行为"拆不出对大票足够的定价权; ② 纯粹的机构行为更多集中在 &gt;100 万的单笔大单上, 而这类订单稀薄 (覆盖率 9–27%), 做不成稳定的因子 —— 但可以做成<b>择时指标</b> (第四章)。</p>
 </div>
 
-<h3><span class="k">2.3</span>正式因子 (无 VWAP 增强)</h3>
+<h3><span class="k">2.3</span>正式因子</h3>
 <div class="prose">
-<p>本章的正式因子从<b>不含 VWAP 距离条件</b>的 161 个口径因子里选, 两域 (全市场 + 中证1000) 各按 <b>20 组</b>回测。筛选规则 (用户最终版): <b>硬约束 —— 多头组的累计收益必须是 20 组中的第一名</b> (两域都要); 然后按 <b>单调性 &gt; 年化超额 &gt; IC &gt; 回撤</b> 排 (放松时先放回撤, 再 IC, 再年化, 单调性最后); 每章 2 个, 第二名与第一名的截面秩相关 &lt;0.6。多头超额同时给「对市值加权基准」与「对同池等权」两口径 (等权多头组对市值加权基准的超额里混着 6–8% 的小盘溢价)。</p>
+<p>从 <b>483 个 TWAP 口径因子</b>里选 (每个格子三个平滑档: 不平滑 / 5 日 / 10 日), 两域各按 <b>20 组</b>回测。
+  <b>硬条件</b>: 全市场与中证1000 <b>两域的多头组累计收益都要在 20 组中排第一</b>, 且两域覆盖率 &gt;80% —— 通过 <b>37 个</b>。
+  再按八个维度各取前 2 名 (IC 正向 / 负向、IC 胜率 正向 / 反向、单调性 正向 / 负向、多头超额最高、多头回撤最小) 共 16 个 (去重 14),
+  算两两截面秩相关, 取<b>组内最大相关最小</b>的 5 个 —— 组内最大相关只有 <b>0.226</b>。</p>
+<p>带 VWAP 距离条件的因子<b>全部弃用</b>: 它们的多头端在 20 组里从来不是最强的一组 (alpha 在空头端), 过不了硬条件;
+  VWAP 在本研究的最终定位是<b>择时维度</b>, 见第三章。</p>
 </div>
 <div class="tablewrap"><table id="f2-t"><thead></thead><tbody></tbody></table></div>
 <div class="labels" id="f2-cards"></div>
@@ -95,10 +99,23 @@ CH3 = '''
 <!-- ═══════════════════ 第三章 ═══════════════════ -->
 <section class="chapter" id="ch3">
 <div class="chap-head">
-  <span class="num">第三章</span><h2>VWAP 约束下的撤单因子提升</h2>
-  <p class="goal">三轮网格里最稳的参数族都带着"委托价偏离当日 VWAP 2% 以上"这个条件。本章回答三件事: 这个条件在物理上是什么; 它过滤掉了谁; 为什么过滤之后因子和择时都变强。</p>
+  <span class="num">第三章</span><h2>撤单指标的大盘择时</h2>
+  <p class="goal">第二章的因子在沪深300 上几乎无效 —— 撤单的选股能力止于流动性充裕的大盘股。但大票的撤单并没有失去信息:
+    它只是不适合做<b>截面排序</b>, 却对指数方向有指向性。本章把 TWAP 的节拍维度与 VWAP 的距离维度<b>合起来筛</b>,
+    从大单撤单里找对沪深300 有择时意义的指标。</p>
 </div>
 
+<h3><span class="k">3.0</span>为什么大票要换一种用法</h3>
+<div class="prose">
+<p>第二章的三域对照给了一个干净的结论: 撤单因子的多空价差 全市场 0.155 &gt; 中证1000 0.124 &gt; 沪深300 0.063, 单调递减;
+  全市场与中证1000 的因子排序秩相关 0.876 (同一个世界), 与沪深300 只有 0.148 (另一个世界)。<b>在沪深300 上做截面排序是没有出路的。</b></p>
+<p>但两件事说明大票的撤单仍然带信息: ① 大单 (&gt;100 万) 撤单是资金体量大的玩家留下的痕迹, 只是太稀疏 (日均几百笔), 做不成稳定的截面因子;
+  ② 它的<b>市场级总量</b>不受稀疏性影响 —— 把沪深300 成分股的大单撤单汇总成一条日频序列, 样本量立刻足够。
+  于是问题从"哪只股票会涨"换成"<b>指数接下来一周会不会涨</b>"。</p>
+<p><b>两个维度一起筛</b>: TWAP 侧给的是<b>存活时长</b> (≤10 秒的高频挂撤 vs 长命单) 与<b>时段</b> (早午开盘各 30 分),
+  VWAP 侧给的是<b>委托价离当日累计 VWAP 多远</b>。单用任何一个维度都不够 (见 3.5 的去条件检验), 两者交叉之后才筛出一个稳定的信号。
+  下面先把 VWAP 这个维度在物理上到底是什么讲清楚 —— 它和字面意思相差很远。</p>
+</div>
 <h3><span class="k">3.1</span>"偏离 VWAP ≥4%" 不是把单挂到 4 个点外, 是股票已经走出了 4 个点</h3>
 <div class="prose">
 <p>定义: 距离 = |被撤委托的限价 − 撤单时刻已收盘分钟的累计 VWAP| ÷ VWAP, 4% 就是价格的 4 个百分点。用户的直觉是"把单挂到 4 个点以外是匪夷所思的行为", 于是拆开看: 六个样本日 (2022-03-15 / 2023-06-08 / 2024-02-06 / 2024-09-30 / 2025-04-08 / 2025-08-20) 全 A 大单 (≥100 万) · 存活 ≤10 秒 · 早午开盘各 30 分, 共 76,597 笔, 其中 15.4% 偏离 ≥4%。</p>
@@ -136,80 +153,36 @@ CH3 = '''
 <div id="p32"></div>
 </div>
 
-<h3><span class="k">3.3</span>过滤之后因子变强了多少</h3>
-<figure>
-  <figcaption><span class="fig">图 15</span><span class="t">第四轮网格: 多空价差随 VWAP 距离档的梯度</span><span class="src">占全天撤单比口径 (S1), 每档 2 个因子 (全天 / 开盘) 均值</span></figcaption>
-  <div class="toolbar"><span>存活</span><button class="tg" id="c35-a" aria-pressed="true">全部</button><button class="tg" id="c35-h" aria-pressed="false">≤10 秒高频</button>
-    <span>体量</span><button class="tg" id="c35-s" aria-pressed="true">小单 ≤4 万</button><button class="tg" id="c35-x" aria-pressed="false">大单 &gt;100 万</button></div>
-  <div class="chart" id="c35"></div>
-</figure>
-<div class="tablewrap"><table id="t36"><thead></thead><tbody></tbody></table></div>
-<div class="prose">
-<p>无 VWAP 条件的第三章口径因子 (178 个) 多空价差中位数 0.078、前 10% 0.19; 加上 VWAP 距离后, 第四轮 0.127 / 0.24, 第五轮 0.184 / 0.285; |IC| 中位数 0.025 → 0.065 → 0.091。距离梯度是 U 形: 贴着 VWAP (≤0.3%) 和远离 VWAP (2–8%) 两端都强, 中间 (0.5–1%) 最弱 —— 近端与远端是同一信息的两面 (占比互补), 远端更干净。</p>
-<p><b>alpha 来源的逆向推演</b> (用户): 一个可能是这个条件<b>剔除了围绕 VWAP 下单的群体</b>, 并且选出了实际价格大幅偏离 VWAP 的标的 —— 相当于剔除了机构玩家之后, 非机构的大额订单主导了宽基指数的方向。3.2 的节拍证据支持前半句 (被滤掉的是对标 VWAP 的算法执行, 不分机构还是高频私募); 3.1 的拆解支持后半句 (留下的是强势股上贴市的大单追涨闪撤)。
-  尚未闭合的一环: 截面上"远档占比高的个股后续跑输"与日内过热 / 反转效应同向, 撤单信息比纯价格版 (个股当日偏离 VWAP ≥4% 的持续度) 多出多少, 需要一次增量对照 —— 这是收尾后第一件要补的事。</p>
-</div>
-
-<h3><span class="k">3.4</span>正式因子 (VWAP 增强)</h3>
-<div class="prose"><p>同一套规则 (20 组 · 多头组 TOP1 硬约束 · 单调性 &gt; 年化超额 &gt; IC &gt; 回撤 · 第二名相关 &lt;0.6), 从带 VWAP 距离条件的三轮网格 (1264 个) 里选。</p></div>
-<div class="tablewrap"><table id="f3-t"><thead></thead><tbody></tbody></table></div>
-<div class="labels" id="f3-cards"></div>
-<figure>
-  <figcaption><span class="fig">图 16</span><span class="t">十组相对基准净值 (扇形)</span><span class="src">20 组 · 月末调仓 · 等权 · T+1 收盘 · 千 1.5 · 组净值 ÷ 基准净值</span></figcaption>
-  <div class="toolbar"><span>因子</span><select id="f3-f"></select>
-    <button class="tg" id="f3-d1" aria-pressed="true">全市场</button><button class="tg" id="f3-d2" aria-pressed="false">中证1000</button></div>
-  <div class="sub" id="f3-sub"></div>
-  <div class="chart tall" id="f3-c1"></div>
-</figure>
-<figure>
-  <figcaption><span class="fig">图 17</span><span class="t">多头端 · 基准 · 多空</span><span class="src">20 组; 多头端 = 单调性为负时因子值最低的一组 (5%); 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
-  <div class="chart" id="f3-c2"></div>
-</figure>
-<figure>
-  <figcaption><span class="fig">图 18</span><span class="t">累计 IC</span><span class="src">21 日 IC, 按多头方向取号 (向上 = 方向正确)</span></figcaption>
-  <div class="chart" id="f3-c3"></div>
-</figure>
-<div class="tablewrap"><table id="f3-y"><thead></thead><tbody></tbody></table></div>
-<div class="prose" id="f3-p"></div>
-
-</section>'''
-
-CH4 = '''
-<!-- ═══════════════════ 第四章 ═══════════════════ -->
-<section class="chapter" id="ch4">
-<div class="chap-head">
-  <span class="num">第四章</span><h2>撤单因子的大盘择时</h2>
-  <p class="goal">大单撤单在截面上做不成稳定因子 (太稀), 但它的市场级总量是一个择时指标: 剔除对标 VWAP 的算法执行之后, 剩下的大单追涨闪撤热度, 指向沪深300 的方向。</p>
-</div>
-<h3><span class="k">4.1</span>信号定义与检验方法</h3>
+<h3><span class="k">3.3</span>信号定义与检验方法</h3>
 <div class="note" id="sig-box"></div>
 <div class="prose">
 <p><b>标准择时检验</b> (用户指定): 任意周期的量指标 → 相对过去 120 个交易日的滚动分位 → 切 5 档 → 每档触发的日子 T+1 收盘做多指数、静止持有 5 根 (持有期内不再触发, 样本非重叠) → 看各档收益随分位是否单调, 且<b>必须逐年看</b>。不用阈值空仓, 不做纯数据导向的分段规则 (如"80–90% 分位加空", 已撤回)。
   起点 2021-09: 2021-07-23 之前上交所没有逐笔委托, 沪深300 七成成分在沪市, 更早的信号是残缺的。</p>
 <p><b>平滑</b>: 对分子 (撤单笔数) 与分母 (成交额) 各自做 5 日平滑再相除, 不是先除再平滑; 分母用成交额抵掉市场活跃度的水平变化 (2024-09 后成交额暴涨, 绝对量的分位失真)。不平滑的基线全期 ρ 0.7 是各年混合的假象, 逐年只有 0.1 / 0.3 / −0.1 / −0.1。</p>
 </div>
-<h3><span class="k">4.2</span>指数与信号</h3>
+<h3><span class="k">3.4</span>指数与信号</h3>
 <figure>
-  <figcaption><span class="fig">图 19</span><span class="t">沪深300 与信号分位</span><span class="src">上: 指数收盘; 下: 信号相对过去 120 日的分位, 颜色 = 档位</span></figcaption>
+  <figcaption><span class="fig">图 15</span><span class="t">沪深300 与信号分位</span><span class="src">上: 指数收盘; 下: 信号相对过去 120 日的分位, 颜色 = 档位</span></figcaption>
   <div class="chart tall" id="c41"></div>
 </figure>
-<h3><span class="k">4.3</span>分档检验: 逐年单调性与各档净值</h3>
+<h3><span class="k">3.5</span>分档检验: 逐年单调性与各档净值</h3>
 <figure>
-  <figcaption><span class="fig">图 20</span><span class="t">各档触发后持有 5 根的均值收益 · 逐年</span><span class="src">120 日分位 5 档 · 非重叠; 图例里的 ρ 是该年五档均值收益与档位的 Spearman 相关</span></figcaption>
+  <figcaption><span class="fig">图 16</span><span class="t">各档触发后持有 5 根的均值收益 · 逐年</span><span class="src">120 日分位 5 档 · 非重叠; 图例里的 ρ 是该年五档均值收益与档位的 Spearman 相关</span></figcaption>
   <div class="chart" id="c43"></div>
 </figure>
 <figure>
-  <figcaption><span class="fig">图 21</span><span class="t">各档触发后持有 5 根的累计净值</span><span class="src">仅持仓期复利 (各档一年只持约 50–70 天), 虚线 = 同机制无条件持有</span></figcaption>
+  <figcaption><span class="fig">图 17</span><span class="t">各档触发后持有 5 根的累计净值</span><span class="src">仅持仓期复利 (各档一年只持约 50–70 天), 虚线 = 同机制无条件持有</span></figcaption>
   <div class="chart tall" id="c42"></div>
 </figure>
 <div class="prose" id="p43"></div>
-<h3><span class="k">4.4</span>稳健性: 8 组参数 × 平滑窗口</h3>
+<h3><span class="k">3.6</span>稳健性: 8 组参数 × 平滑窗口</h3>
 <div class="tablewrap"><table id="t44"><thead></thead><tbody></tbody></table></div>
 <div class="tablewrap"><table id="t45"><thead></thead><tbody></tbody></table></div>
 <div class="prose">
 <p>5 日与 20 日的逐年单调性打平 (0.47 vs 0.51), 但 20 日平滑配 5 根持有是错配: 信号平均 6 天才换档, 非重叠规则把连续触发都丢掉, 样本少 24%, 趋势年顶档只剩 3–4 笔评不了; 5 日每档每年 ≥9 笔、价差 t 最高。10 日在 2023 年四组参数全负, 但只靠顶档 5 笔交易 —— 每档 ≤5 笔的年份 ρ 不可信, 这是所有粘滞信号在趋势年的共同弱点。
   <b>多重检验自检</b>: 单年 5 档 ρ 的噪声 σ≈0.5, 测过 32 个配置后最优格的期望就有 ≈0.5, 所以 0.75 只算中等偏强证据; 更可信的是全家族同向 —— 27 个平滑配置逐年 ρ 均值全部为正 (中位 0.45)。</p>
 </div>
+</section>
 </section>'''
 
 APPX = '''
@@ -309,15 +282,14 @@ function factorBlock(pfx, F, corrs, intro){
   draw(); $("#"+pfx+"-p").innerHTML = intro(F);
 }
 {
-  const F2 = D2.factors.filter(f=>f.chapter==="ch2"), F3 = D2.factors.filter(f=>f.chapter==="ch3");
+  const F2 = D2.factors.filter(f=>f.chapter==="ch2");
   const S = (f,d)=>f.domains[d].stats;
-  factorBlock("f2", F2, D2.corr_ch2, F=>`<p>215 个 20 组回测里, 多头组两域都是第一名的只有 ${D2.hard_pass["无VWAP"]+D2.hard_pass["VWAP"]} 个 (无 VWAP ${D2.hard_pass["无VWAP"]}、VWAP ${D2.hard_pass["VWAP"]}) —— 这条硬约束比任何阈值都狠, 它要求因子的最强一端恰好是我们要买的那一端。</p>
-    <p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 20 组单调性 ${NS(Math.abs(F[0].metrics["全市场"].mono),2)}, IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}% (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)}), 回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%; 中证1000 单调性 ${NS(Math.abs(F[0].metrics["中证1000"].mono),2)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。它是<b>水平量</b>口径 (存活 1–10 秒的小单撤单的单笔委托额, 越大越跑输): 因子值与流通市值秩相关 ${NS(D2.tilt[F[0].code].mv_rho,2)}, 多头组市值分位 ${NS(D2.tilt[F[0].code].long_mv_pct,2)} —— 有小盘倾斜但不重, 比 2.1 里典型的水平量 (秩相关 0.5 上下) 干净得多; 按规则入选, 倾斜在此标注。</p>
-    <p><b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} (两者相关 ${NS(D2.corr_ch2,2)}): 20 组单调性 ${NS(Math.abs(F[1].metrics["全市场"].mono),2)} / ${NS(Math.abs(F[1].metrics["中证1000"].mono),2)}, 多头超额 ${NS(S(F[1],"全市场").long_ann_rel,1)}% / ${NS(S(F[1],"中证1000").long_ann_rel,1)}%, 多空 ${NS(S(F[1],"全市场").ls_ann,1)}%; 市值秩相关 ${NS(D2.tilt[F[1].code].mv_rho,2)}, 市值中性。它是第三章旧稿冠军 (开盘−尾盘小单差值) 在存活 10–30 分那一段上的版本, 时段结构 + 存活时长两个信息叠在一起。</p>`);
-  factorBlock("f3", F3, D2.corr_ch3, F=>`<p><b>硬约束改写了第三章的答案。</b> 远离 VWAP 的占比因子 (2–4%、4–8%, IC 0.11–0.12) 全部被挡在外面: 它们的多头端是"远档占比最低"的一组, 但在 20 组里收益最高的不是这一组而是第 2–4 组 —— 它们的 alpha 在空头端 (被追涨过的股票随后跑输), 多头端只是平静。通过硬约束的只有两个, 都是<b>委托价贴近 VWAP (0.3–0.5%) 的小单撤单占比</b>, IC 为正: 贴着 VWAP 挂撤的比例越高 (算法执行、没有被追涨), 后续越强。</p>
-    <p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 20 组单调性 ${NS(Math.abs(F[0].metrics["全市场"].mono),2)}, IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}% (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)}), 回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%, 多空 ${NS(S(F[0],"全市场").ls_ann,1)}%; 中证1000 单调性 ${NS(Math.abs(F[0].metrics["中证1000"].mono),2)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%; 市值中性 (秩相关 ${NS(D2.tilt[F[0].code].mv_rho,2)})。
-    <b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} 是另一个通过硬约束的, 与 A 相关 ${NS(D2.corr_ch3,2)}, 不满足 &lt;0.6, 列出备查。</p>
-    <p>与第二章并排: VWAP 条件给出的正式因子 IC ${NS(Math.abs(F[0].metrics["全市场"].ic),3)} vs 第二章第一名 ${NS(Math.abs(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ic),3)}, 回撤更浅 (${PC(F[0].metrics["全市场"].mdd_abs)} vs ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].mdd_abs)}), 但多头超额更低 (${PC(F[0].metrics["全市场"].ann_rel)} vs ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ann_rel)}) —— 同一个结论: VWAP 约束提升的是排序质量与稳定性, 不是多头端的绝对收益。</p>`);
+  factorBlock("f2", F2, D2.corr_ch2, F=>`<p>483 个 TWAP 因子里, 多头组两域都排第一且覆盖率 &gt;80% 的有 <b>${D2.hard_pass["无VWAP"]}</b> 个 —— 这条硬约束要求"最强的一端恰好是要买的那一端", 比任何阈值都狠。八维度取前 2 后再按相关性收敛, 最终五个的组内最大相关只有 ${NS(D2.corr_ch2,3)}。</p>
+    <p>五个因子机制互不重叠, 三负两正: <b>${F.map(f=>f.meta.factor_name).join(" · ")}</b>。
+    最强的单调性来自 ${F.reduce((a,b)=>Math.abs(a.metrics["全市场"].mono)>Math.abs(b.metrics["全市场"].mono)?a:b).meta.factor_name} (${NS(Math.abs(F.reduce((a,b)=>Math.abs(a.metrics["全市场"].mono)>Math.abs(b.metrics["全市场"].mono)?a:b).metrics["全市场"].mono),3)});
+    最强的多空来自 ${F.reduce((a,b)=>a.metrics["全市场"].ls>b.metrics["全市场"].ls?a:b).meta.factor_name} (${PC(F.reduce((a,b)=>a.metrics["全市场"].ls>b.metrics["全市场"].ls?a:b).metrics["全市场"].ls)});
+    回撤最浅的是 ${F.reduce((a,b)=>a.metrics["全市场"].mdd_abs>b.metrics["全市场"].mdd_abs?a:b).meta.factor_name} (${PC(F.reduce((a,b)=>a.metrics["全市场"].mdd_abs>b.metrics["全市场"].mdd_abs?a:b).metrics["全市场"].mdd_abs)})。</p>
+    <p><b>平滑档是可选维度</b> (2026-09-21 补齐): 每个格子都有不平滑 / 5 日 / 10 日三个版本并排比较过, 五个正式因子里三个选了 5 日、一个 10 日、一个不平滑 —— 平滑窗口按格子定, 不再是全池固定值。</p>`);
 }
 // ═════════════════ 第三章 ═════════════════
 {
@@ -375,17 +347,6 @@ function factorBlock(pfx, F, corrs, intro){
       沪深300 大单的亚秒节拍掉得比 3/6/9 更狠: 四分之一秒 ×${NS(r("沪深300","大单≥100万","抬升_四分秒"),2)}、半秒 ×${NS(r("沪深300","大单≥100万","抬升_半秒"),2)}、1 秒 ×${NS(r("沪深300","大单≥100万","抬升1"),2)}, 3/6/9 ×${NS(r("沪深300","大单≥100万","抬升369"),2)}; 5 秒 ×${NS(r("沪深300","大单≥100万","抬升5"),2)}。</p>
     <p>读法: VWAP 远档滤掉的是<b class="hl">所有对标 VWAP/TWAP 的切片算法</b> —— 机构的 3/6/9、5 秒, 和高频私募的 250/500 ms、1 秒, 后者在大票上被滤得更彻底; 留下来的是不对标基准的东西: &lt;100 ms 的追涨闪撤, 加无节拍的长命单。近涨停 (≥8%) 格里 &lt;100 ms 占比最高、1 秒整与 2 秒整反而冲高 (${NS(g("沪深300","小单<4万","≥8%").抬升1,0)} 倍 / ${NS(g("沪深300","小单<4万","≥8%").抬升2,0)} 倍), 是抢板软件"挂单一秒整撤单重挂"的指纹。</p>`;
 }
-  // 因子距离梯度
-  const GD=["≤0.1%","0.1–0.3%","0.3–0.5%","0.5–1%","1–2%","2–4%","4–8%","≥8%"]; let gs="ALL", gv="VS";
-  const drawG = () => reg("c35", t=>({grid:{...grid(),left:56,bottom:44},tooltip:{...tip(t),valueFormatter:v=>PC(v)},legend:{data:["全市场","中证1000","沪深300"],top:0,textStyle:{color:t.ink2,fontSize:11}},
-    xAxis:{type:"category",data:GD,...ax(t),name:"|委托价 − VWAP| ÷ VWAP",nameLocation:"middle",nameGap:28,axisLabel:{color:t.ink3,fontSize:11,interval:0}},
-    yAxis:{type:"value",...ax(t),name:"多空价差年化",axisLabel:{color:t.ink3,fontSize:11,formatter:v=>(v*100).toFixed(0)+"%"}},
-    series:["全市场","中证1000","沪深300"].map((d,i)=>({name:d,type:"bar",data:GD.map(x=>{const r=D3.gradient.find(g=>g.surv===gs&&g.vol===gv&&g.stat==="S1"&&g.dist===x);return r? r[d+"_ls"] : null;}),itemStyle:{color:DCOL(t)[i],borderRadius:[3,3,0,0]}}))}));
-  $("#c35-a").onclick=()=>{gs="ALL";press("c35-a","c35-h",true);drawG();}; $("#c35-h").onclick=()=>{gs="HF";press("c35-a","c35-h",false);drawG();};
-  $("#c35-s").onclick=()=>{gv="VS";press("c35-s","c35-x",true);drawG();}; $("#c35-x").onclick=()=>{gv="VX";press("c35-s","c35-x",false);drawG();};
-  drawG();
-  $("#t36").innerHTML = `<thead><tr><th>因子族 (全市场)</th><th class="num">因子数</th><th class="num">有方向</th><th class="num">多空价差 中位</th><th class="num">前 10%</th><th class="num">最高</th><th class="num">|IC| 中位</th><th class="num">前 10%</th><th class="num">最高</th></tr></thead><tbody>`
-    + D3.families.map((f,i)=>`<tr${i===0?"":' class="hl"'}><td>${f.family}</td><td class="num">${f.n}</td><td class="num">${f.n_dir}</td><td class="num">${PC(f.ls_median)}</td><td class="num">${PC(f.ls_p90)}</td><td class="num">${PC(f.ls_max)}</td><td class="num">${NS(f.aic_median,3)}</td><td class="num">${NS(f.aic_p90,3)}</td><td class="num">${NS(f.aic_max,3)}</td></tr>`).join("") + `</tbody>`;
 }
 // ═════════════════ 第四章 ═════════════════
 {
@@ -461,7 +422,7 @@ html = ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta
         "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n"
         "<script src=\"https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js\"></script>\n" + style + "\n</head><body>\n" + NAV + "\n<div class=\"wrap\">\n"
         + header.replace("从撤单的时间节拍、体量与时段, 辨认 level2 数据里的市场参与者 —— 总报告", "从 TWAP 撤单的节拍指纹, 到小微盘撤单因子, 再到 VWAP 约束与沪深300 择时 —— 最终结论报告")
-        + ch1 + CH2 + CH3 + CH4 + APPX + "\n<footer id=\"foot\"></footer>\n</div>\n<script>\n" + ch1_data + "\nconst D2=" + J(D2) + ";\nconst DOM=" + J(DOM) + ";\nconst D3=" + J(D3) + ";\nconst D4=" + J(D4) + ";\nconst GEN=" + J(gen) + ";\n"
+        + ch1 + CH2 + CH3 + APPX + "\n<footer id=\"foot\"></footer>\n</div>\n<script>\n" + ch1_data + "\nconst D2=" + J(D2) + ";\nconst DOM=" + J(DOM) + ";\nconst D3=" + J(D3) + ";\nconst D4=" + J(D4) + ";\nconst GEN=" + J(gen) + ";\n"
         + OVERRIDE_JS + ch1_js + "\n" + NEW_JS + "\n</script></body></html>")
 assert "</script>" not in J(D2) + J(DOM) + J(D3) + J(D4)
 out = R / "fingerprint_report.html"; out.write_text(html)

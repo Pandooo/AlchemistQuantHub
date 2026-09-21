@@ -10,7 +10,7 @@ keep_p = [p for p in all_l2 if p.name.split(".")[0] in mx]; del_p = [p for p in 
 print("matrix 保留:", sorted(set(p.name.split('.')[0] for p in keep_p)), f"{sum(size(p) for p in keep_p)/1e9:.2f} GB")
 print(f"matrix 可删: {len(del_p)} 文件 {sum(size(p) for p in del_p)/1e9:.1f} GB")
 RD = pathlib.Path("factor/panyue/l2_cancel_rhythm/rounds")
-keep_rounds = {"r55", "r56", "r57", "r59", "r61", "r63", "r64", "r65", "r66", "r28", "r29", "r30", "r31", "r32", "r33", "r34", "r35", "r36", "r37", "r38", "r43", "r44", "r45", "r46", "latest"}
+keep_rounds = {"r55", "r56", "r57", "r59", "r61", "r63", "r64", "r65", "r66", "r67", "r68", "r28", "r29", "r30", "r31", "r32", "r33", "r34", "r35", "r36", "r37", "r38", "r43", "r44", "r45", "r46", "latest"}
 rounds = sorted([p for p in RD.iterdir() if p.is_dir()], key=lambda p: int(p.name[1:]) if p.name[1:].isdigit() else 999)
 def du(p):
     return int(os.popen(f"du -sk '{p}' | cut -f1").read().strip() or 0) * 1024

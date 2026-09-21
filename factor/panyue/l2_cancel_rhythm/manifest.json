@@ -3,8 +3,8 @@
   "domain": "factor",
   "author": "panyue",
   "name": "l2_cancel_rhythm",
-  "factor_code": "L2C5_K3_VS_F2_N10",
-  "factor_name": "撤单·小单贴近VWAP(0.3–0.5%)挂撤占比 (正式因子 A)",
+  "factor_code": "L2C3_NORHY_AVGAMT_N5",
+  "factor_name": "撤单·小单非节拍单笔委托额·5日 (正式因子之一)",
   "path": "factor/panyue/l2_cancel_rhythm",
   "spec_path": "factor/panyue/l2_cancel_rhythm/SPEC.md",
   "pipeline_method": {
@@ -24,16 +24,14 @@
   "origin": "self_built",
   "source_report": "无 (基于自有 level2 数据的实证观察)",
   "official_factors": {
-    "ch2_no_vwap": [
-      "L2C3_SV_AVGAMT_S1_10",
-      "L2C3_SV_DIFF_M10_30"
+    "final_5": [
+      "L2C3_CLOSE_TINY_SUB100_ALL_N1",
+      "L2C3_NORHY_AVGAMT_N5",
+      "L2C3_SV_DIFFAMT_S10_30_N5",
+      "L2C3_SV_DIFF_M10_30",
+      "L2C3_SV_SHARE_S30_60_N5"
     ],
-    "ch3_vwap": [
-      "L2C5_K3_VS_F2_N10"
-    ],
-    "ch3_candidate_corr_ge_0.6": [
-      "L2C5_K0_VS_F2_N5"
-    ],
-    "rule": "G20 · 多头组TOP1硬约束 · 单调>年化>IC>回撤 · 第二名相关<0.6"
+    "rule": "两域多头组TOP1 + 覆盖率>80% → 八维度各取前2 (16) → 组内最大相关最小的 5 个 (0.226)",
+    "vwap_factors": "全部弃用, VWAP 改作择时维度"
   }
 }

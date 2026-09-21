@@ -27,7 +27,8 @@ FD = pathlib.Path("factor/panyue/l2_cancel_rhythm/rounds")
 DOM = {"A": ("全市场", "r65"), "B": ("中证1000", "r66")}
 STEP = 14
 
-src = pathlib.Path("factor/panyue/l2_cancel_rhythm/exploration/factor_grid_full.py").read_text()
+src = "".join(pathlib.Path(f"factor/panyue/l2_cancel_rhythm/exploration/{f}").read_text()
+              for f in ("factor_grid_full.py", "factor_smooth_variants.py"))
 NAMES = dict(re.findall(r'factor_code = "(L2C[0-9A-Z_]+)"\s*\n\s*factor_name = "([^"]+)"', src))
 ann = lambda s: float(s.iloc[-1] / s.iloc[0]) ** (244 / max(len(s) - 1, 1)) - 1
 mdd = lambda s: float((s / s.cummax() - 1).min())
@@ -38,12 +39,15 @@ def main() -> int:
     codes = sorted(d.name for d in (FD / "r65" / "factors").iterdir()
                    if d.is_dir() and (d / "summary.parquet").exists())
     codes = [c for c in codes if (FD / "r66" / "factors" / c / "summary.parquet").exists()]
+    codes = [c for c in codes if not c.startswith(("L2C3_VG", "L2C4_", "L2C5_"))]   # VWAP 因子全部抛弃 (用户 2026-09-21)
     print(f"两域齐全: {len(codes)}")
 
     dates_ref, out = None, {}
     for k, c in enumerate(codes, 1):
+        m_sm = re.search(r"_N(\d+)$", c)
+        sm = int(m_sm.group(1)) if m_sm else 10          # 无后缀 = 第三章/第三轮/第四轮默认 10 日
         rec: dict = {"n": NAMES.get(c, c), "f": "vwap" if c.startswith(("L2C3_VG", "L2C4_", "L2C5_")) else "twap",
-                     "m": {}, "s": {}}
+                     "sm": sm, "cell": re.sub(r"_N\d+$", "", c), "m": {}, "s": {}}
         bad = False
         for dk, (dlab, rd) in DOM.items():
             d = FD / rd / "factors" / c
@@ -96,9 +100,11 @@ def main() -> int:
         if k % 40 == 0:
             print(f"  {k}/{len(codes)}", flush=True)
 
+    import collections
     blob = {"dates": dates_ref, "fac": out,
             "meta": {"n_twap": sum(1 for v in out.values() if v["f"] == "twap"),
                      "n_vwap": sum(1 for v in out.values() if v["f"] == "vwap"),
+                     "sm": dict(collections.Counter(v["sm"] for v in out.values())),
                      "groups": 20, "step": STEP}}
     p = pathlib.Path("logs/runs/bench_data.json")
     p.write_text(json.dumps(blob, ensure_ascii=False, separators=(",", ":")))
