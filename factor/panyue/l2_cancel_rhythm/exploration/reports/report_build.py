@@ -68,8 +68,7 @@ CH2 = '''
 
 <h3><span class="k">2.3</span>正式因子 (无 VWAP 增强)</h3>
 <div class="prose">
-<p>本章的正式因子只从<b>不含 VWAP 距离条件</b>的口径里选 (第三章口径因子 161 个: 时段 × 体量 × 节拍 / 存活时长 / 集合竞价 / 前 100 ms 等), 两域 (全市场 + 中证1000) 同口径回测。
-  筛选规则 (用户给定): 年化超额 &gt;15%、单调性 &gt;0.95、IC &gt;0.10、多头回撤小; 每章选 2 个, 两者截面秩相关不高于 0.5; 统计按 <b>20 组</b>, 选不够时按 <b>单调性 &gt; IC &gt; 回撤 &gt; 年化</b> 的优先级放松 (单调性最后才放)。多头超额同时给「对市值加权基准」与「对同池等权」(市值中性) 两口径, 因为等权多头组对市值加权基准的超额里混着 6–8% 的小盘溢价。</p>
+<p>本章的正式因子从<b>不含 VWAP 距离条件</b>的 161 个口径因子里选, 两域 (全市场 + 中证1000) 各按 <b>20 组</b>回测。筛选规则 (用户最终版): <b>硬约束 —— 多头组的累计收益必须是 20 组中的第一名</b> (两域都要); 然后按 <b>单调性 &gt; 年化超额 &gt; IC &gt; 回撤</b> 排 (放松时先放回撤, 再 IC, 再年化, 单调性最后); 每章 2 个, 第二名与第一名的截面秩相关 &lt;0.6。多头超额同时给「对市值加权基准」与「对同池等权」两口径 (等权多头组对市值加权基准的超额里混着 6–8% 的小盘溢价)。</p>
 </div>
 <div class="tablewrap"><table id="f2-t"><thead></thead><tbody></tbody></table></div>
 <div class="labels" id="f2-cards"></div>
@@ -152,7 +151,7 @@ CH3 = '''
 </div>
 
 <h3><span class="k">3.4</span>正式因子 (VWAP 增强)</h3>
-<div class="prose"><p>同一套规则 (20 组 · 单调性 &gt; IC &gt; 回撤 &gt; 年化 · 同章相关 ≤0.5), 从带 VWAP 距离条件的三轮网格 (1264 个) 里选。结果只有一个达标, 第二个以"不达标备选"列出并说明原因。</p></div>
+<div class="prose"><p>同一套规则 (20 组 · 多头组 TOP1 硬约束 · 单调性 &gt; 年化超额 &gt; IC &gt; 回撤 · 第二名相关 &lt;0.6), 从带 VWAP 距离条件的三轮网格 (1264 个) 里选。</p></div>
 <div class="tablewrap"><table id="f3-t"><thead></thead><tbody></tbody></table></div>
 <div class="labels" id="f3-cards"></div>
 <figure>
@@ -312,13 +311,13 @@ function factorBlock(pfx, F, corrs, intro){
 {
   const F2 = D2.factors.filter(f=>f.chapter==="ch2"), F3 = D2.factors.filter(f=>f.chapter==="ch3");
   const S = (f,d)=>f.domains[d].stats;
-  factorBlock("f2", F2, D2.corr_ch2, F=>`<p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}%, 多空 ${NS(S(F[0],"全市场").ls_ann,1)}%; 中证1000 IC ${NS(S(F[0],"中证1000").ic_mean,3)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。
-    <b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} (两者相关 ${NS(D2.corr_ch2,2)}): 全市场 IC ${NS(S(F[1],"全市场").ic_mean,3)}, 多头超额 ${NS(S(F[1],"全市场").long_ann_rel,1)}%, 多空 ${NS(S(F[1],"全市场").ls_ann,1)}%。</p>
-    <p><b>为什么不是 IC 更高的那两个</b>: 纯按阶梯 (不分口径) 在 161 个里选出的是 ${D2.alt_ch2.map(a=>`${a.name} (全市场 IC ${NS(Math.abs(a["全市场|ic"]),3)}, 多头超额 ${PC(a["全市场|ann_rel"])}, 回撤 ${PC(a["全市场|mdd_abs"])})`).join(" 与 ")} —— 都是<b>水平量</b>口径 (委托金额 / 单笔委托额)。2.1 已经裁决过: 水平量与市值、流动性的秩相关在 0.5 上下, 买的是小微盘, 是 beta 不是 alpha。所以第二章的正式因子只在比例 / 差值 / 比值型里选; 两个水平量因子的数字保留在这里作对照。</p>
-    <p>这两个是不借助 VWAP 距离能做到的上限; 第三章 3.4 会给出加上 VWAP 条件后的两个, 并排比较。</p>`);
-  factorBlock("f3", F3, D2.corr_ch3, F=>`<p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 二十组相对年化从 ${NS(F[0].domains["全市场"].group_ann_rel[0],1)}% 单调到 ${NS(F[0].domains["全市场"].group_ann_rel[F[0].domains["全市场"].group_ann_rel.length-1],1)}%, 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}% (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)})、回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%、多空 ${NS(S(F[0],"全市场").ls_ann,1)}%; 中证1000 IC ${NS(S(F[0],"中证1000").ic_mean,3)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。</p>
-    <p><b>为什么第三章只有一个达标</b>: 与它相关 ≤0.5 的 VWAP 网格因子只有 4 个, 最好的一个 (${F[1].meta.factor_name}, 相关 ${NS(D2.corr_ch3,2)}) 20 组单调性 ${NS(Math.abs(F[1].metrics["全市场"].mono),2)} / ${NS(Math.abs(F[1].metrics["中证1000"].mono),2)}, 不过 0.8 的最低档, 只作备选列出; 唯一另一个信息方向 —— 大单侧 (存活 10 秒–1 分 · 4–8%) —— 与 A 相关 0.56, 且 20 组单调性 0.79 / 0.67。VWAP 网格的变体之间相关都在 0.8 以上: 它本质上是<b>一个</b>信息维度 (小单在偏离 VWAP 的股票上的撤单占比)。</p>
-    <p>与第二章并排: VWAP 条件把最强因子的 IC 从 ${NS(Math.abs(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ic),3)} 提到 ${NS(Math.abs(F[0].metrics["全市场"].ic),3)}, 多空从 ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ls)} 提到 ${PC(F[0].metrics["全市场"].ls)}; 但多头超额 (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)} vs ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ann_ew)}) 没有提高 —— VWAP 增强的是排序质量与空头端 (被追涨过的股票随后跑输), 不是多头端。方向一致: 远离 VWAP 的撤单占比越高, 后续收益越低。</p>`);
+  factorBlock("f2", F2, D2.corr_ch2, F=>`<p>215 个 20 组回测里, 多头组两域都是第一名的只有 ${D2.hard_pass["无VWAP"]+D2.hard_pass["VWAP"]} 个 (无 VWAP ${D2.hard_pass["无VWAP"]}、VWAP ${D2.hard_pass["VWAP"]}) —— 这条硬约束比任何阈值都狠, 它要求因子的最强一端恰好是我们要买的那一端。</p>
+    <p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 20 组单调性 ${NS(Math.abs(F[0].metrics["全市场"].mono),2)}, IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}% (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)}), 回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%; 中证1000 单调性 ${NS(Math.abs(F[0].metrics["中证1000"].mono),2)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。它是<b>水平量</b>口径 (存活 1–10 秒的小单撤单的单笔委托额, 越大越跑输): 因子值与流通市值秩相关 ${NS(D2.tilt[F[0].code].mv_rho,2)}, 多头组市值分位 ${NS(D2.tilt[F[0].code].long_mv_pct,2)} —— 有小盘倾斜但不重, 比 2.1 里典型的水平量 (秩相关 0.5 上下) 干净得多; 按规则入选, 倾斜在此标注。</p>
+    <p><b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} (两者相关 ${NS(D2.corr_ch2,2)}): 20 组单调性 ${NS(Math.abs(F[1].metrics["全市场"].mono),2)} / ${NS(Math.abs(F[1].metrics["中证1000"].mono),2)}, 多头超额 ${NS(S(F[1],"全市场").long_ann_rel,1)}% / ${NS(S(F[1],"中证1000").long_ann_rel,1)}%, 多空 ${NS(S(F[1],"全市场").ls_ann,1)}%; 市值秩相关 ${NS(D2.tilt[F[1].code].mv_rho,2)}, 市值中性。它是第三章旧稿冠军 (开盘−尾盘小单差值) 在存活 10–30 分那一段上的版本, 时段结构 + 存活时长两个信息叠在一起。</p>`);
+  factorBlock("f3", F3, D2.corr_ch3, F=>`<p><b>硬约束改写了第三章的答案。</b> 远离 VWAP 的占比因子 (2–4%、4–8%, IC 0.11–0.12) 全部被挡在外面: 它们的多头端是"远档占比最低"的一组, 但在 20 组里收益最高的不是这一组而是第 2–4 组 —— 它们的 alpha 在空头端 (被追涨过的股票随后跑输), 多头端只是平静。通过硬约束的只有两个, 都是<b>委托价贴近 VWAP (0.3–0.5%) 的小单撤单占比</b>, IC 为正: 贴着 VWAP 挂撤的比例越高 (算法执行、没有被追涨), 后续越强。</p>
+    <p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 20 组单调性 ${NS(Math.abs(F[0].metrics["全市场"].mono),2)}, IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}% (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)}), 回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%, 多空 ${NS(S(F[0],"全市场").ls_ann,1)}%; 中证1000 单调性 ${NS(Math.abs(F[0].metrics["中证1000"].mono),2)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%; 市值中性 (秩相关 ${NS(D2.tilt[F[0].code].mv_rho,2)})。
+    <b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} 是另一个通过硬约束的, 与 A 相关 ${NS(D2.corr_ch3,2)}, 不满足 &lt;0.6, 列出备查。</p>
+    <p>与第二章并排: VWAP 条件给出的正式因子 IC ${NS(Math.abs(F[0].metrics["全市场"].ic),3)} vs 第二章第一名 ${NS(Math.abs(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ic),3)}, 回撤更浅 (${PC(F[0].metrics["全市场"].mdd_abs)} vs ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].mdd_abs)}), 但多头超额更低 (${PC(F[0].metrics["全市场"].ann_rel)} vs ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ann_rel)}) —— 同一个结论: VWAP 约束提升的是排序质量与稳定性, 不是多头端的绝对收益。</p>`);
 }
 // ═════════════════ 第三章 ═════════════════
 {

@@ -50,8 +50,8 @@ for k, (c, lvl, ch) in enumerate(sel):
     out["factors"].append(rec)
 out["roles"] = {}
 for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch2"]): out["roles"][c] = '第二章 无 VWAP 因子 ' + '①②'[i]
-for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch3"]): out["roles"][c] = ('第三章 VWAP 因子 A' if i == 0 else '第三章 备选 (不达标)')
-out["corr_ch2"] = ALL.get("corr_ch2"); out["corr_ch3"] = ALL.get("corr_ch3")
+for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch3"]): out["roles"][c] = ('第三章 VWAP 因子 A' if i == 0 else '第三章 备选 (与 A 相关 ≥0.6)')
+out["corr_ch2"] = ALL.get("corr_ch2"); out["corr_ch3"] = ALL.get("corr_ch3"); out["rule"] = ALL.get("rule"); out["hard_pass"] = ALL.get("hard_pass"); out["tilt"] = ALL.get("tilt")
 ch2m = pd.read_csv("logs/runs/g20_domain.csv").set_index("code")
 out["alt_ch2"] = [{"code": c, "level": l, "name": ch2m.loc[c, "name"], **{f"{d}|{k}": (None if pd.isna(ch2m.loc[c, f"{d}|{k}"]) else round(float(ch2m.loc[c, f"{d}|{k}"]), 3)) for d in ("全市场", "中证1000") for k in ("ic", "mono", "ann_rel", "ann_ew", "mdd_abs", "ls")}} for c, l in ALL.get("ch2_mechanical", [])]
 json.dump(out, open("logs/runs/factor_report_data.json", "w"), ensure_ascii=False)
