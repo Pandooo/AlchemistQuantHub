@@ -69,19 +69,19 @@ CH2 = '''
 <h3><span class="k">2.3</span>正式因子 (无 VWAP 增强)</h3>
 <div class="prose">
 <p>本章的正式因子只从<b>不含 VWAP 距离条件</b>的口径里选 (第三章口径因子 161 个: 时段 × 体量 × 节拍 / 存活时长 / 集合竞价 / 前 100 ms 等), 两域 (全市场 + 中证1000) 同口径回测。
-  筛选规则 (用户给定): 年化超额 &gt;15%、单调性 &gt;0.95、IC &gt;0.10、多头回撤小; 每章选 2 个, 两者截面秩相关不高于 0.5; 选不够时按 <b>IC &gt; 回撤 &gt; 单调性 &gt; 年化</b> 的优先级放松。</p>
+  筛选规则 (用户给定): 年化超额 &gt;15%、单调性 &gt;0.95、IC &gt;0.10、多头回撤小; 每章选 2 个, 两者截面秩相关不高于 0.5; 统计按 <b>20 组</b>, 选不够时按 <b>单调性 &gt; IC &gt; 回撤 &gt; 年化</b> 的优先级放松 (单调性最后才放)。多头超额同时给「对市值加权基准」与「对同池等权」(市值中性) 两口径, 因为等权多头组对市值加权基准的超额里混着 6–8% 的小盘溢价。</p>
 </div>
 <div class="tablewrap"><table id="f2-t"><thead></thead><tbody></tbody></table></div>
 <div class="labels" id="f2-cards"></div>
 <figure>
-  <figcaption><span class="fig">图 09</span><span class="t">十组相对基准净值 (扇形)</span><span class="src">月末调仓 · 等权 · T+1 收盘 · 千 1.5 · 组净值 ÷ 基准净值</span></figcaption>
+  <figcaption><span class="fig">图 09</span><span class="t">十组相对基准净值 (扇形)</span><span class="src">20 组 · 月末调仓 · 等权 · T+1 收盘 · 千 1.5 · 组净值 ÷ 基准净值</span></figcaption>
   <div class="toolbar"><span>因子</span><select id="f2-f"></select>
     <button class="tg" id="f2-d1" aria-pressed="true">全市场</button><button class="tg" id="f2-d2" aria-pressed="false">中证1000</button></div>
   <div class="sub" id="f2-sub"></div>
   <div class="chart tall" id="f2-c1"></div>
 </figure>
 <figure>
-  <figcaption><span class="fig">图 10</span><span class="t">多头端 · 基准 · 多空</span><span class="src">多头端 = 单调性为负时因子值最低的一组; 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
+  <figcaption><span class="fig">图 10</span><span class="t">多头端 · 基准 · 多空</span><span class="src">20 组; 多头端 = 单调性为负时因子值最低的一组 (5%); 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
   <div class="chart" id="f2-c2"></div>
 </figure>
 <figure>
@@ -152,18 +152,18 @@ CH3 = '''
 </div>
 
 <h3><span class="k">3.4</span>正式因子 (VWAP 增强)</h3>
-<div class="prose"><p>同一套规则, 从带 VWAP 距离条件的三轮网格 (1264 个) 里选两个, 两者相关不高于 0.5。与第二章的两个并列, 报告最终给出 <b>4 个正式因子</b>。</p></div>
+<div class="prose"><p>同一套规则 (20 组 · 单调性 &gt; IC &gt; 回撤 &gt; 年化 · 同章相关 ≤0.5), 从带 VWAP 距离条件的三轮网格 (1264 个) 里选。结果只有一个达标, 第二个以"不达标备选"列出并说明原因。</p></div>
 <div class="tablewrap"><table id="f3-t"><thead></thead><tbody></tbody></table></div>
 <div class="labels" id="f3-cards"></div>
 <figure>
-  <figcaption><span class="fig">图 16</span><span class="t">十组相对基准净值 (扇形)</span><span class="src">月末调仓 · 等权 · T+1 收盘 · 千 1.5 · 组净值 ÷ 基准净值</span></figcaption>
+  <figcaption><span class="fig">图 16</span><span class="t">十组相对基准净值 (扇形)</span><span class="src">20 组 · 月末调仓 · 等权 · T+1 收盘 · 千 1.5 · 组净值 ÷ 基准净值</span></figcaption>
   <div class="toolbar"><span>因子</span><select id="f3-f"></select>
     <button class="tg" id="f3-d1" aria-pressed="true">全市场</button><button class="tg" id="f3-d2" aria-pressed="false">中证1000</button></div>
   <div class="sub" id="f3-sub"></div>
   <div class="chart tall" id="f3-c1"></div>
 </figure>
 <figure>
-  <figcaption><span class="fig">图 17</span><span class="t">多头端 · 基准 · 多空</span><span class="src">多头端 = 单调性为负时因子值最低的一组; 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
+  <figcaption><span class="fig">图 17</span><span class="t">多头端 · 基准 · 多空</span><span class="src">20 组; 多头端 = 单调性为负时因子值最低的一组 (5%); 多空 = 多头相对净值 ÷ 空头相对净值</span></figcaption>
   <div class="chart" id="f3-c2"></div>
 </figure>
 <figure>
@@ -274,10 +274,10 @@ $("#lede").innerHTML = `本报告汇总 <b class="hl">${D8(M.start)} ~ ${D8(M.en
 function factorBlock(pfx, F, corrs, intro){
   const role = c => D2.roles[c] || ""; let fi = 0, dom = "全市场";
   const DEF = c => (F.find(f=>f.code===c)||{}).meta?.description || "";
-  $("#"+pfx+"-t").innerHTML = `<thead><tr><th>角色</th><th class="tw">定义</th><th>域</th><th class="num">IC</th><th class="num">IC 胜率</th><th class="num">单调性</th><th class="num">多头年化超额</th><th class="num">多空年化</th><th class="num">多头最大回撤</th><th class="num">覆盖率</th><th class="num">两者相关</th></tr></thead><tbody>`
+  $("#"+pfx+"-t").innerHTML = `<thead><tr><th>角色</th><th class="tw">定义</th><th>域</th><th class="num">IC</th><th class="num">IC 胜率</th><th class="num">单调性 (20 组)</th><th class="num">多头超额<br><span class="small">对市值加权基准</span></th><th class="num">多头超额<br><span class="small">对同池等权</span></th><th class="num">多空年化</th><th class="num">多头最大回撤</th><th class="num">覆盖率</th><th class="num">两者相关</th></tr></thead><tbody>`
     + F.map((f,i)=>["全市场","中证1000"].map((d,j)=>{const m=f.metrics[d], s=f.domains[d].stats;
       return `<tr${j===0?' class="hl"':""}>${j===0?`<td rowspan="2"><b>${role(f.code)}</b><br><span class="small mono">${f.code}</span></td><td rowspan="2" class="tw">${f.meta.factor_name}<br><span class="small">${DEF(f.code)}</span><br><span class="small">选出层级: ${f.level}</span></td>`:""}
-        <td>${d}</td><td class="num">${NS(Math.abs(m.ic),3)}</td><td class="num">${PC(s.ic_win,0)}</td><td class="num">${NS(Math.abs(m.mono),2)}</td><td class="num ${m.ann_rel>0?"pos":"neg"}">${PC(m.ann_rel)}</td><td class="num">${PC(m.ls)}</td><td class="num neg">${PC(m.mdd_abs)}</td><td class="num">${PC(m.cov,0)}</td><td class="num">${j===0?(i===0?"—":NS(corrs,2)):""}</td></tr>`;}).join("")).join("") + `</tbody>`;
+        <td>${d}</td><td class="num">${NS(Math.abs(m.ic),3)}</td><td class="num">${PC(s.ic_win,0)}</td><td class="num">${NS(Math.abs(m.mono),2)}</td><td class="num ${m.ann_rel>0?"pos":"neg"}">${PC(m.ann_rel)}</td><td class="num">${PC(m.ann_ew)}</td><td class="num">${PC(m.ls)}</td><td class="num neg">${PC(m.mdd_abs)}</td><td class="num">${PC(m.cov,0)}</td><td class="num">${j===0?(i===0?"—":NS(corrs,2)):""}</td></tr>`;}).join("")).join("") + `</tbody>`;
   $("#"+pfx+"-cards").innerHTML = F.map(f=>{const a=f.domains["全市场"].stats, b=f.domains["中证1000"].stats;
     return `<div class="label"><div class="who">${role(f.code)} · ${f.code}</div><div class="what">${f.meta.factor_name}</div>
       <div class="ev">全市场 IC ${NS(a.ic_mean,3)} 胜率 ${PC(a.ic_win,0)} · 多头超额 ${NS(a.long_ann_rel,1)}% · 多空 ${NS(a.ls_ann,1)}% · 回撤 ${NS(a.long_mdd_abs,1)}%<br>中证1000 IC ${NS(b.ic_mean,3)} 胜率 ${PC(b.ic_win,0)} · 多头超额 ${NS(b.long_ann_rel,1)}% · 多空 ${NS(b.ls_ann,1)}% · 回撤 ${NS(b.long_mdd_abs,1)}%</div></div>`;}).join("");
@@ -314,11 +314,11 @@ function factorBlock(pfx, F, corrs, intro){
   const S = (f,d)=>f.domains[d].stats;
   factorBlock("f2", F2, D2.corr_ch2, F=>`<p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}%, 多空 ${NS(S(F[0],"全市场").ls_ann,1)}%; 中证1000 IC ${NS(S(F[0],"中证1000").ic_mean,3)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。
     <b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} (两者相关 ${NS(D2.corr_ch2,2)}): 全市场 IC ${NS(S(F[1],"全市场").ic_mean,3)}, 多头超额 ${NS(S(F[1],"全市场").long_ann_rel,1)}%, 多空 ${NS(S(F[1],"全市场").ls_ann,1)}%。</p>
-    <p><b>为什么不是 IC 更高的那两个</b>: 纯按阶梯 (IC 优先) 在 161 个里选出的是 ${D2.alt_ch2.map(a=>`${a.name} (全市场 IC ${NS(Math.abs(a["全市场|ic"]),3)}, 多头超额 ${PC(a["全市场|ann_rel"])}, 回撤 ${PC(a["全市场|mdd_abs"])})`).join(" 与 ")} —— 都是<b>水平量</b>口径 (委托金额 / 单笔委托额)。2.1 已经裁决过: 水平量与市值、流动性的秩相关在 0.5 上下, 买的是小微盘, 是 beta 不是 alpha。所以第二章的正式因子只在比例 / 差值 / 比值型里选; 两个水平量因子的数字保留在这里作对照。</p>
+    <p><b>为什么不是 IC 更高的那两个</b>: 纯按阶梯 (不分口径) 在 161 个里选出的是 ${D2.alt_ch2.map(a=>`${a.name} (全市场 IC ${NS(Math.abs(a["全市场|ic"]),3)}, 多头超额 ${PC(a["全市场|ann_rel"])}, 回撤 ${PC(a["全市场|mdd_abs"])})`).join(" 与 ")} —— 都是<b>水平量</b>口径 (委托金额 / 单笔委托额)。2.1 已经裁决过: 水平量与市值、流动性的秩相关在 0.5 上下, 买的是小微盘, 是 beta 不是 alpha。所以第二章的正式因子只在比例 / 差值 / 比值型里选; 两个水平量因子的数字保留在这里作对照。</p>
     <p>这两个是不借助 VWAP 距离能做到的上限; 第三章 3.4 会给出加上 VWAP 条件后的两个, 并排比较。</p>`);
-  factorBlock("f3", F3, D2.corr_ch3, F=>`<p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 十组相对年化从 ${NS(F[0].domains["全市场"].group_ann_rel[0],1)}% 单调到 ${NS(F[0].domains["全市场"].group_ann_rel[9],1)}%, 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}%、回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%; 中证1000 IC ${NS(S(F[0],"中证1000").ic_mean,3)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。
-    <b>${D2.roles[F[1].code]}</b> ${F[1].meta.factor_name} (两者相关 ${NS(D2.corr_ch3,2)}): 全市场 IC ${NS(S(F[1],"全市场").ic_mean,3)} / ICIR ${NS(S(F[1],"全市场").icir,2)}, 多空 ${NS(S(F[1],"全市场").ls_ann,1)}%, 但多头超额只有 ${NS(S(F[1],"全市场").long_ann_rel,1)}%、覆盖率 ${PC(F[1].metrics["全市场"].cov,0)} —— alpha 在空头端 (大单远档撤单多的个股会跌), 它是第四章择时信号的截面镜像。</p>
-    <p>与第二章并排: VWAP 条件把最强因子的 IC 从 ${NS(Math.abs(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ic),3)} 提到 ${NS(Math.abs(F[0].metrics["全市场"].ic),3)}, 多空从 ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ls)} 提到 ${PC(F[0].metrics["全市场"].ls)}; 方向一致: 远离 VWAP 的撤单占比越高, 后续收益越低。</p>`);
+  factorBlock("f3", F3, D2.corr_ch3, F=>`<p><b>${D2.roles[F[0].code]}</b> ${F[0].meta.factor_name}: 全市场 IC ${NS(S(F[0],"全市场").ic_mean,3)} (胜率 ${PC(S(F[0],"全市场").ic_win,0)}), 二十组相对年化从 ${NS(F[0].domains["全市场"].group_ann_rel[0],1)}% 单调到 ${NS(F[0].domains["全市场"].group_ann_rel[F[0].domains["全市场"].group_ann_rel.length-1],1)}%, 多头超额 ${NS(S(F[0],"全市场").long_ann_rel,1)}% (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)})、回撤 ${NS(S(F[0],"全市场").long_mdd_abs,1)}%、多空 ${NS(S(F[0],"全市场").ls_ann,1)}%; 中证1000 IC ${NS(S(F[0],"中证1000").ic_mean,3)}, 多头超额 ${NS(S(F[0],"中证1000").long_ann_rel,1)}%。</p>
+    <p><b>为什么第三章只有一个达标</b>: 与它相关 ≤0.5 的 VWAP 网格因子只有 4 个, 最好的一个 (${F[1].meta.factor_name}, 相关 ${NS(D2.corr_ch3,2)}) 20 组单调性 ${NS(Math.abs(F[1].metrics["全市场"].mono),2)} / ${NS(Math.abs(F[1].metrics["中证1000"].mono),2)}, 不过 0.8 的最低档, 只作备选列出; 唯一另一个信息方向 —— 大单侧 (存活 10 秒–1 分 · 4–8%) —— 与 A 相关 0.56, 且 20 组单调性 0.79 / 0.67。VWAP 网格的变体之间相关都在 0.8 以上: 它本质上是<b>一个</b>信息维度 (小单在偏离 VWAP 的股票上的撤单占比)。</p>
+    <p>与第二章并排: VWAP 条件把最强因子的 IC 从 ${NS(Math.abs(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ic),3)} 提到 ${NS(Math.abs(F[0].metrics["全市场"].ic),3)}, 多空从 ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ls)} 提到 ${PC(F[0].metrics["全市场"].ls)}; 但多头超额 (对同池等权 ${PC(F[0].metrics["全市场"].ann_ew)} vs ${PC(D2.factors.filter(f=>f.chapter==="ch2")[0].metrics["全市场"].ann_ew)}) 没有提高 —— VWAP 增强的是排序质量与空头端 (被追涨过的股票随后跑输), 不是多头端。方向一致: 远离 VWAP 的撤单占比越高, 后续收益越低。</p>`);
 }
 // ═════════════════ 第三章 ═════════════════
 {

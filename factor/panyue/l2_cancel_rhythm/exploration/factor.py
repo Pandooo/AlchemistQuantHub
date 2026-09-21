@@ -1,15 +1,16 @@
-"""撤单研究 · 正式因子 (2026-09-21 收尾精简版, 四因子两章)
+"""撤单研究 · 正式因子 (2026-09-21 收尾精简版, 20 组 · 两章各 2 个)
 
 SPEC: factor/panyue/l2_cancel_rhythm/SPEC.md §6.4 · 报告「撤单指纹」第二章 2.3 / 第三章 3.4
 网格全量版本 (1732 个类) 存于 git 提交 891726a3 与本目录 factor_grid_full.py (待删)。
+筛选: 全市场 + 中证1000 两域 · 20 组 · 单调性 > IC > 回撤 > 年化 · 同章相关 ≤0.5。
 
 第二章 · 无 VWAP 增强 (同章相关 −0.19):
-  ① L2C3_OTHER_DIFF_OC  (开盘小单其余存活段撤单 − 尾盘同口径) ÷ 全天小单撤单笔数 · 10 日均  (其余存活段 = ≤1 秒或 >10 秒)
+  ① L2C3_OTHER_DIFF_OC  (开盘小单其余存活段撤单 − 尾盘同口径) ÷ 全天小单撤单笔数 · 10 日均 (其余存活段 = ≤1 秒或 >10 秒)
   ② L2C3_PURE_A         纯机构 A: 小单 3 秒整撤单 ÷ 四分之一秒节拍撤单 · 10 日均 (IC 为正)
-第三章 · VWAP 增强 (同章相关 0.47):
-  A  L2C4_ALL_DAY_VS_F5_S1  小单≤4万 · 全天 · 委托价偏离当日 VWAP 2–4% 撤单笔数 ÷ 全天小单撤单笔数 · 10 日均
-  B  L2C5_K1_VX_F6_N5      大单>100万 · 存活 10 秒–1 分 · 下单时刻偏离 VWAP 4–8% ÷ 全天大单撤单笔数 · 5 日均 (alpha 在空头端, 覆盖率 ~25%)
-方向: ①/A/B 的 IC 为负 (该口径占比高 → 后续跑输, 多头端 = 最低分组); ② 的 IC 为正。
+第三章 · VWAP 增强:
+  A  L2C5_K0_VS_F6_N5      小单≤4万 · 下单时刻偏离 VWAP 4–8% 撤单笔数 ÷ 全天小单撤单笔数 · 5 日均
+  备 L2C4_HF_DAY_VS_F4_S1  小单 · 十秒内高频 · 偏离 1–2% 占全天撤单比 · 10 日 (与 A 相关 0.49, 20 组单调 0.83/0.72 不达标, 备查)
+方向: ①/A/备 的 IC 为负 (该口径占比高 → 后续跑输, 多头端 = 最低分组); ② 的 IC 为正。
 """
 from __future__ import annotations
 
@@ -105,52 +106,52 @@ class L2c3OtherDiffOc(BaseFactor):
         return _window_mean(_safe_ratio(op - cl, _c3(data, "tiny_cnt")), C3_SMOOTH)
 
 
-class L2c4AllDayVsF5S1(BaseFactor):
-    """网格4·全部撤单·全天·小单≤4万·偏离2–4%·占全天撤单比·10日"""
+class L2c4HfDayVsF4S1(BaseFactor):
+    """网格4·十秒内高频撤单·全天·小单≤4万·偏离1–2%·占全天撤单比·10日"""
 
-    factor_code = "L2C4_ALL_DAY_VS_F5_S1"
-    factor_name = "网格4·全部撤单·全天·小单≤4万·偏离2–4%·占全天撤单比·10日"
+    factor_code = "L2C4_HF_DAY_VS_F4_S1"
+    factor_name = "网格4·十秒内高频撤单·全天·小单≤4万·偏离1–2%·占全天撤单比·10日"
     author = "panyue"
     version = "0.1.0"
     category = "liquidity"
     market = "CN_STOCK"
     frequency = "D"
-    description = "全天 小单≤4万 全部撤单 委托价 偏离2–4% 的占全天撤单比, 10 日均值。"
+    description = "全天 小单≤4万 十秒内高频撤单 委托价 偏离1–2% 的占全天撤单比, 10 日均值。"
     origin = "self_built"
 
     dependencies = (
-        Dependency(_MX_V4.format("vgf_b_day_vs_f5_c"), window=V4_WIN),
-        Dependency(_MX_V4.format("vgf_s_day_vs_f5_c"), window=V4_WIN),
-        Dependency(_MX_V4.format("vgf_b_day_vs_fall_c"), window=V4_WIN),
-        Dependency(_MX_V4.format("vgf_s_day_vs_fall_c"), window=V4_WIN),
+        Dependency(_MX_V4.format("vgh_b_day_vs_h4_c"), window=V4_WIN),
+        Dependency(_MX_V4.format("vgh_s_day_vs_h4_c"), window=V4_WIN),
+        Dependency(_MX_V4.format("vgh_b_day_vs_hall_c"), window=V4_WIN),
+        Dependency(_MX_V4.format("vgh_s_day_vs_hall_c"), window=V4_WIN),
     )
     post_processing = (STANDARDIZE_ZSCORE,)
 
     def calc(self, data: dict) -> pd.Series:
-        return _window_mean(_safe_ratio(_v4(data, "vgf_b_day_vs_f5_c") + _v4(data, "vgf_s_day_vs_f5_c"), _v4(data, "vgf_b_day_vs_fall_c") + _v4(data, "vgf_s_day_vs_fall_c")), C3_SMOOTH)
+        return _window_mean(_safe_ratio(_v4(data, "vgh_b_day_vs_h4_c") + _v4(data, "vgh_s_day_vs_h4_c"), _v4(data, "vgh_b_day_vs_hall_c") + _v4(data, "vgh_s_day_vs_hall_c")), C3_SMOOTH)
 
 
-class L2c5K1VxF6N5(BaseFactor):
-    """网格5·10秒–1分·下单时刻·大单>100万·偏离4–8%·占全天撤单比·5日"""
+class L2c5K0VsF6N5(BaseFactor):
+    """网格5·全部撤单·下单时刻·小单≤4万·偏离4–8%·占全天撤单比·5日"""
 
-    factor_code = "L2C5_K1_VX_F6_N5"
-    factor_name = "网格5·10秒–1分·下单时刻·大单>100万·偏离4–8%·占全天撤单比·5日"
+    factor_code = "L2C5_K0_VS_F6_N5"
+    factor_name = "网格5·全部撤单·下单时刻·小单≤4万·偏离4–8%·占全天撤单比·5日"
     author = "panyue"
     version = "0.1.0"
     category = "liquidity"
     market = "CN_STOCK"
     frequency = "D"
-    description = "全天 大单>100万 10秒–1分·下单时刻 委托价 偏离4–8% 的撤单笔数占全天同体量全距离比, 5 日均值。"
+    description = "全天 小单≤4万 全部撤单·下单时刻 委托价 偏离4–8% 的撤单笔数占全天同体量全距离比, 5 日均值。"
     origin = "self_built"
 
     dependencies = (
-        Dependency(_MX_V5.format("b_day_vx_k16_c"), window=V5_WIN),
-        Dependency(_MX_V5.format("s_day_vx_k16_c"), window=V5_WIN),
-        Dependency(_MX_V5.format("b_day_vx_k1all_c"), window=V5_WIN),
-        Dependency(_MX_V5.format("s_day_vx_k1all_c"), window=V5_WIN),
+        Dependency(_MX_V5.format("b_day_vs_k06_c"), window=V5_WIN),
+        Dependency(_MX_V5.format("s_day_vs_k06_c"), window=V5_WIN),
+        Dependency(_MX_V5.format("b_day_vs_k0all_c"), window=V5_WIN),
+        Dependency(_MX_V5.format("s_day_vs_k0all_c"), window=V5_WIN),
     )
     post_processing = (STANDARDIZE_ZSCORE,)
 
     def calc(self, data: dict) -> pd.Series:
-        return _window_mean(_safe_ratio(_v5(data, "b_day_vx_k16_c") + _v5(data, "s_day_vx_k16_c"),
-                                        _v5(data, "b_day_vx_k1all_c") + _v5(data, "s_day_vx_k1all_c")), 5)
+        return _window_mean(_safe_ratio(_v5(data, "b_day_vs_k06_c") + _v5(data, "s_day_vs_k06_c"),
+                                        _v5(data, "b_day_vs_k0all_c") + _v5(data, "s_day_vs_k0all_c")), 5)

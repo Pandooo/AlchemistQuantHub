@@ -2,15 +2,13 @@
 import os, sys, json, re, pathlib, numpy as np, pandas as pd
 os.environ.setdefault("VG_GRID", "c5"); sys.path.insert(0, "logs/runs"); sys.path.insert(0, ".")
 from vg_data import bench_for
-FD = pathlib.Path("factor/panyue/l2_cancel_rhythm/rounds"); four = pd.concat([pd.read_csv("logs/runs/four_domain.csv"), pd.read_csv("logs/runs/ch2_domain.csv")]).drop_duplicates("code").set_index("code")
+FD = pathlib.Path("factor/panyue/l2_cancel_rhythm/rounds"); four = pd.read_csv("logs/runs/g20_domain.csv").set_index("code")
+four10 = pd.concat([pd.read_csv("logs/runs/four_domain.csv"), pd.read_csv("logs/runs/ch2_domain.csv")]).drop_duplicates("code").set_index("code")
 ALL = json.load(open("logs/runs/official_selected_all.json")); sel = [(c, lvl, "ch2") for c, lvl in ALL["ch2"]] + [(c, lvl, "ch3") for c, lvl in ALL["ch3"]]
 src = pathlib.Path("factor/panyue/l2_cancel_rhythm/exploration/factor_grid_full.py").read_text()
 ROUND = {"L2C3_VG_": "r55", "L2C4_": "r57", "L2C5_": "r59"}
 def rnd(c, dom, ch):
-    if ch == "ch2": return "r55" if dom == "全市场" else "r64"
-    if dom == "中证1000": return "r61"
-    for p, r in ROUND.items():
-        if c.startswith(p): return r
+    return "r65" if dom == "全市场" else "r66"   # 20 组轮次 (2026-09-21 用户: 分 20 组再测)
 def cls_info(c):
     i = src.find(f'factor_code = "{c}"'); start = src.rfind("\nclass ", 0, i); end = src.find("\nclass ", i); body = src[start:end if end > 0 else None]
     g = lambda k: (re.search(rf'{k}\s*=\s*"([^"]*)"', body) or [None, None])[1]
@@ -21,9 +19,10 @@ mdd = lambda s: float((s / s.cummax() - 1).min())
 out = {"factors": [], "roles": {}}
 for k, (c, lvl, ch) in enumerate(sel):
     rec = {"code": c, "level": lvl, "chapter": ch, "meta": cls_info(c), "metrics": {}, "domains": {}}
-    for dom in ("全市场", "中证1000", "沪深300"):
+    for dom in ("全市场", "中证1000"):
         if f"{dom}|ic" not in four.columns or pd.isna(four.loc[c, f"{dom}|ic"]): rec["metrics"][dom] = None; continue
-        rec["metrics"][dom] = {kk: (None if pd.isna(four.loc[c, f"{dom}|{kk}"]) else round(float(four.loc[c, f"{dom}|{kk}"]), 4)) for kk in ("ic", "ic_win", "mono", "ann_rel", "mdd_abs", "ls", "cov")}
+        rec["metrics"][dom] = {kk: (None if pd.isna(four.loc[c, f"{dom}|{kk}"]) else round(float(four.loc[c, f"{dom}|{kk}"]), 4)) for kk in ("ic", "ic_win", "mono", "ann_rel", "ann_ew", "mdd_abs", "ls", "cov")}
+        rec["metrics"][dom]["mono10"] = None if (c not in four10.index or f"{dom}|mono" not in four10.columns or pd.isna(four10.loc[c, f"{dom}|mono"])) else round(float(four10.loc[c, f"{dom}|mono"]), 4)
     for dom in ("全市场", "中证1000"):
         d = FD / rnd(c, dom, ch) / "factors" / c
         gn = pd.read_parquet(d / "group_nav.parquet"); ln = pd.read_parquet(d / "long_nav.parquet"); ic = pd.read_parquet(d / "ic_series.parquet").iloc[:, 0]
@@ -51,10 +50,10 @@ for k, (c, lvl, ch) in enumerate(sel):
     out["factors"].append(rec)
 out["roles"] = {}
 for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch2"]): out["roles"][c] = '第二章 无 VWAP 因子 ' + '①②'[i]
-for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch3"]): out["roles"][c] = '第三章 VWAP 因子 ' + 'AB'[i]
+for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch3"]): out["roles"][c] = ('第三章 VWAP 因子 A' if i == 0 else '第三章 备选 (不达标)')
 out["corr_ch2"] = ALL.get("corr_ch2"); out["corr_ch3"] = ALL.get("corr_ch3")
-ch2m = pd.read_csv("logs/runs/ch2_domain.csv").set_index("code")
-out["alt_ch2"] = [{"code": c, "level": l, "name": ch2m.loc[c, "name"], **{f"{d}|{k}": (None if pd.isna(ch2m.loc[c, f"{d}|{k}"]) else round(float(ch2m.loc[c, f"{d}|{k}"]), 3)) for d in ("全市场", "中证1000") for k in ("ic", "mono", "ann_rel", "mdd_abs", "ls")}} for c, l in ALL.get("ch2_mechanical", [])]
+ch2m = pd.read_csv("logs/runs/g20_domain.csv").set_index("code")
+out["alt_ch2"] = [{"code": c, "level": l, "name": ch2m.loc[c, "name"], **{f"{d}|{k}": (None if pd.isna(ch2m.loc[c, f"{d}|{k}"]) else round(float(ch2m.loc[c, f"{d}|{k}"]), 3)) for d in ("全市场", "中证1000") for k in ("ic", "mono", "ann_rel", "ann_ew", "mdd_abs", "ls")}} for c, l in ALL.get("ch2_mechanical", [])]
 json.dump(out, open("logs/runs/factor_report_data.json", "w"), ensure_ascii=False)
 for f in out["factors"]:
     print(f["code"], "| deps", f["meta"]["deps"])

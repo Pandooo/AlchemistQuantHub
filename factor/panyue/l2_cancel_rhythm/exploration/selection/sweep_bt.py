@@ -46,6 +46,7 @@ def main() -> int:
     # 跑满 N 个因子就退出, 由链路脚本重新拉起 —— 封住进程 RSS 随因子数增长 (2026-09-18
     # 实测三个分片 20 分钟从 0.7 GB 涨到 3.5-4 GB, 本机 24 GB 会被自己撑爆)。0 = 不限。
     ap.add_argument("--max-factors", type=int, default=0)
+    ap.add_argument("--n-groups", type=int, default=None)
     ap.add_argument("--bt-start", default=None,
                     help="回测起始日 (YYYY-MM-DD); 中证2000 域成分 2023-08-11 起才有, 必须传")
     a = ap.parse_args()
@@ -65,7 +66,7 @@ def main() -> int:
                         # 2026-09-19 之前这里对两个域都硬写了万得全A —— 用户指出后改。
                         "--benchmark", _SPEC_BM[0], "--benchmark-field", _SPEC_BM[1],
                         "--engine", "lightbacktest", "--barra-fields", "none"]
-                       + (["--start", a.bt_start] if a.bt_start else []))
+                       + (["--start", a.bt_start] if a.bt_start else []) + (["--n-groups", str(a.n_groups)] if a.n_groups else []))
     # 域声明了 min_start 却没传 --bt-start: 前段池为空, 回测要么报错要么产出一段全 NaN, 直接拦
     if _sp.get("min_start") and not a.bt_start:
         raise SystemExit(f"域 {a.universe} 成分自 {_sp['min_start']} 起才有, 必须传 --bt-start")

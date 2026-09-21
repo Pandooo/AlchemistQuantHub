@@ -3,8 +3,8 @@
   "domain": "factor",
   "author": "panyue",
   "name": "l2_cancel_rhythm",
-  "factor_code": "L2C4_ALL_DAY_VS_F5_S1",
-  "factor_name": "撤单·小单远离VWAP占比 (正式因子 A)",
+  "factor_code": "L2C5_K0_VS_F6_N5",
+  "factor_name": "撤单·小单下单时刻偏离VWAP 4–8% 占比 (正式因子 A)",
   "path": "factor/panyue/l2_cancel_rhythm",
   "spec_path": "factor/panyue/l2_cancel_rhythm/SPEC.md",
   "pipeline_method": {
@@ -29,8 +29,11 @@
       "L2C3_PURE_A"
     ],
     "ch3_vwap": [
-      "L2C4_ALL_DAY_VS_F5_S1",
-      "L2C5_K1_VX_F6_N5"
-    ]
+      "L2C5_K0_VS_F6_N5"
+    ],
+    "ch3_candidate_below_bar": [
+      "L2C4_HF_DAY_VS_F4_S1"
+    ],
+    "rule": "20组 · 单调性>IC>回撤>年化 · 同章相关≤0.5"
   }
 }
