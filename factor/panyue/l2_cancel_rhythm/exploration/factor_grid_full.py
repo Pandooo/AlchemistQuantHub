@@ -42859,3 +42859,71 @@ class L2c5K3VxF7N10(BaseFactor):
     def calc(self, data: dict) -> pd.Series:
         return _window_mean(_safe_ratio(_v5(data, "b_day_vx_k37_c") + _v5(data, "s_day_vx_k37_c"),
                                         _v5(data, "b_day_vx_k3all_c") + _v5(data, "s_day_vx_k3all_c")), 10)
+
+
+# ── 补充: 全天小单「无条件基准格」(2026-09-21, 用户指出工作台缺"小单·单笔委托额·不分时长") ────
+# 第三章口径体系原本每个格子都带条件 (时段 / 节拍 / 存活档), 缺一个不加任何条件的基准格。
+# 上游 matrix (tiny_cnt / tiny_amt) 早已存在, 此前只被当分母用。
+
+
+class L2c3TinyAllAvgamt(BaseFactor):
+    """口径·全天小单·单笔委托额·10日 — 全天小单撤单委托金额 ÷ 笔数, 不分时段/节拍/存活档, 10 日均值。"""
+
+    factor_code = "L2C3_TINY_ALL_AVGAMT"
+    factor_name = "口径·全天小单·单笔委托额·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "全天小单 (<4 万) 全部撤单的委托金额 ÷ 笔数, 不加任何时段/节拍/存活条件, 10 日均值。"
+    origin = "self_built"
+
+    dependencies = (
+        Dependency(_MX_C3.format("tiny_amt"), window=C3_SMOOTH),
+        Dependency(_MX_C3.format("tiny_cnt"), window=C3_SMOOTH),
+    )
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _window_mean(_safe_ratio(_c3(data, "tiny_amt"), _c3(data, "tiny_cnt")), C3_SMOOTH)
+
+
+class L2c3TinyAllCnt(BaseFactor):
+    """口径·全天小单·撤单笔数·10日 — 全天小单撤单笔数, 不分时段/节拍/存活档, 10 日均值。"""
+
+    factor_code = "L2C3_TINY_ALL_CNT"
+    factor_name = "口径·全天小单·撤单笔数·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "全天小单 (<4 万) 全部撤单笔数, 不加任何时段/节拍/存活条件, 10 日均值。"
+    origin = "self_built"
+
+    dependencies = (Dependency(_MX_C3.format("tiny_cnt"), window=C3_SMOOTH),)
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _window_mean(_c3(data, "tiny_cnt"), C3_SMOOTH)
+
+
+class L2c3TinyAllAmt(BaseFactor):
+    """口径·全天小单·委托金额·10日 — 全天小单被撤订单委托金额, 不分时段/节拍/存活档, 10 日均值。"""
+
+    factor_code = "L2C3_TINY_ALL_AMT"
+    factor_name = "口径·全天小单·委托金额·10日"
+    author = "panyue"
+    version = "0.1.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "全天小单 (<4 万) 被撤订单委托金额 (元), 不加任何时段/节拍/存活条件, 10 日均值。"
+    origin = "self_built"
+
+    dependencies = (Dependency(_MX_C3.format("tiny_amt"), window=C3_SMOOTH),)
+    post_processing = (STANDARDIZE_ZSCORE,)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _window_mean(_c3(data, "tiny_amt"), C3_SMOOTH)
