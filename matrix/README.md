@@ -159,7 +159,7 @@ class MyMatrix(BaseMatrix):
 
 三个逃生口 (类属性), **只在明确知道后果时用**:
 
-- `pit_strict = False` — 整个关掉 (存量类迁移用)
+- `pit_strict = False` — 整个关掉 (存量类迁移用); **事件长表类也用它** (拆股/分红/回购事件流 —— 回测引擎读取端按 `order_book_id` / `symbol` 列识别长表, 改成宽表会让除权事件静默失效)
 - `pit_allow_nat_ann = True` — 上游确有瑕疵且要保真落盘 (store 有 NAT_DAY 哨兵)
 - `pit_check_ann_ge_biz = False` — 预告类数据可能合法地公告早于报告期
 

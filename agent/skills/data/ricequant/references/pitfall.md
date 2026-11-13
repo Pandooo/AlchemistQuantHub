@@ -239,3 +239,44 @@ for qdate in date_grid:
 - 停止长跑取数进程尽量等 batch 边界; 事后第一件事检查目标 parquet 可读性
 - `cn_cs_quote_1m` 不在 update_all.py 覆盖内 (UNSUPPORTED), 尾部水位要单独用
   `rq_fetcher.py fetch --frequency 1m` 补, 补前先 `rm logs/ricequant/.progress/cn_cs_quote_1m.json`
+
+## 13. ★ 事件型数据集按默认去重键落盘 = 每个 (标的, 日期) 只剩 1 行 (2026-11-13 发现)
+
+**现象**: `cn_cs_abnormal_detail` 每个票-日只剩 1 行 (几乎全是卖出榜第 5 名), 约九成席位行丢失;
+接口本身返回完整 (每票-日每类型约 10 行)。**不报错、文件可读、票-日数正常**, 只有数每票-日行数才看得出。
+
+**两处成因** (同一类错误):
+1. `config.yaml` 没给该数据集声明 `dedup_keys`, 落到 `defaults.dedup_keys: [secu_code, date]`
+2. `update_all._infer_meta` 从 parquet 列名**推断**去重键, 只会得到 `(secu_code[, 日期列])`;
+   每日增量 read-concat-dedup-rewrite 会把**整个当年文件**压行 (不只是新增窗口)
+
+**规约**:
+- 一个 (标的, 日期) 下有多行的数据集 (龙虎榜 / 大宗交易 / 公告 / 十大股东 / 限售解禁 / 调研 …),
+  注册时**必须显式声明 `dedup_keys`**, 并用接口抽样验证该键唯一
+- `_infer_meta` 已改为: 注册表显式声明的键比推断的更细时, 以注册表为准
+- 验收不能只看行数/票-日数, 要看**每 (标的, 日期) 行数的分布**与上一年文件是否同量级
+
+**同批修复 (2026-11-13 当日完成)**: 同一缺陷还压坏了 NAS 每日增量覆盖到的十个数据集的 2026 年文件, 已全部按注册主键重拉:
+公告 16 万→64 万行 / 大宗交易 0.9 万→2.4 万 / 股东户数 3.6 万→5.2 万 / 股权激励 / 投资者调研 1.4 万→27 万 /
+十大股东 1.4 万→22 万 / 限售解禁 0.1 万→60 万; 另三个 (`cn_cs_leader_shares` / `cn_cs_split` / `cn_cs_turnover_1d`)
+因日期列名 (`change_date` / `ex_dividend_date` / `tradedate`) 不在 `_infer_meta` 的推断候选里, 增量落到了游离的
+`data.parquet` 且每标的只剩 1 行, 年文件停更 (日换手率停在 7 月, 63 万→108 万行)。
+- `_infer_meta` 已改为: 推断不出日期列时取注册表的 `date_col`
+- 游离的 `data.parquet` 会被 `_latest_parquet` 当成"最新文件" (字母序排在年文件之后), 必须移走
+- 修复前文件备份: NAS `market/ricequant_legacy/_backup_20261113_dedup_2026/` (本地同名目录存了三个游离文件)
+- NAS 上跑管线 cli 须先 `export PYTHONPATH=/volume2/market/aqh_worker`, 否则 `No module named 'data'`
+
+**仍需留意**:
+- 股东户数 / 限售解禁 / 拆股 的新 2026 文件比历史年份多一列 `rice_create_tm` (供应商入库时间, int64), 跨年 schema 不完全一致
+- 依赖这批 raw 的 matrix (`matrix/ricequant/` 下 event_stream / holder_number / turnover_1d 三个类) 未随之更新
+- 注册表里**没有显式声明 `dedup_keys`** 的事件型数据集无法靠"注册键比推断键更细"这条规则发现 (龙虎榜席位明细就是这样漏掉的),
+  需逐个用接口抽样确认
+
+**后续又查出两个 (2026-11-13)**:
+- `cn_cs_buy_back` (回购): 同样没声明主键, 全历史被按 (股票, 公告日) 压行 (同日「实施中」+「实施完成」、A 股 + B 股只留一条)。
+  已登记 8 列主键并全量重拉 (16,183 → 18,009 行, 「实施完成」14,550 → 15,576)。
+- `cn_cs_dividend` (分红): **不在每日增量里** (`update_all.SKIP_PATTERNS`, 理由是 quarter 列类型冲突), raw 自 2026-06-04 停更。
+  用管线 `run cn_cs_dividend --force` 全历史合并补拉可行 (51,834 → 54,445 行, 类型未漂移, 多一列 `rice_create_tm`),
+  同日已接入每日增量: `update_all.PIPELINE_FULL_MERGE_DATASETS` (pipeline 委派档, 每次全历史拉取 + 按注册主键合并写, NAS 实测 125 秒,
+  连跑两次 36 个文件逐字节相同)。**不能用增量水位**: 除权日是预告值, 最大值常在今天之后, 从它起步什么都拉不到。
+  注意 raw 更新后事件流 matrix 不会自动跟着更新, 需手动 `-m quant_core.matrix build <事件流名> --force`。

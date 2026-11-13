@@ -1137,7 +1137,8 @@ datasets:
     mode: D
     api: get_dividend
     batch_size: 100
-    dedup_keys: [secu_code, ex_dividend_date]
+    # 同一除权日可有两笔分红 (不同报告期/不同金额), 只按 (股票, 除权日) 会压掉 (抽样 54479 行里 41 行同键)
+    dedup_keys: [secu_code, ex_dividend_date, quarter, dividend_cash_before_tax, declaration_announcement_date]
     date_col: ex_dividend_date
   cn_cs_suspended_1d:
     mode: C
@@ -1196,6 +1197,9 @@ datasets:
   cn_cs_buy_back:
     mode: A
     api: get_buy_back
+    # 同一 (股票, 公告日) 可有多条: 不同阶段 (实施中/实施完成) / 不同股份类别 (A 股/B 股) / 多个方案。
+    # 默认的 (secu_code, date) 会压掉约 7% 的行 (2026-11-13 接口抽样: 2025 年 1539 行里 108 行同键, 下列键零重复)
+    dedup_keys: [secu_code, date, procedure, share_type, buy_back_mode, purpose, buy_back_volume, buy_back_value]
   cn_fx_exchange_rate:
     # 外汇参考汇率 (HKDCNY/USDCNY 等全币种对, 中间价+港股通结算价);
     # 用途: 回购事件外币金额折算人民币 (gild buyback D9 口径, 2026-06-12)
@@ -1207,6 +1211,9 @@ datasets:
   cn_cs_private_placement:
     mode: A
     api: get_private_placement
+    # 落地文件列名: 首次公告日 initial_info_date 落为 date。同一方案的多个进度阶段/多个发行类型同日各一行,
+    # 只按 (股票, 首次公告日) 会压行 (2026-11-13: 接口 2025 年 125 行, 本地只剩 47 行)
+    dedup_keys: [secu_code, date, issue_type, progress, listed_date, issued_shares]
   cn_cs_restricted_shares:
     mode: A
     api: get_restricted_shares
@@ -1235,6 +1242,9 @@ datasets:
   cn_cs_staff_count:
     mode: A
     api: get_staff_count
+    # 落地文件沿用每日增量路径的列名 (公告日 info_date 落为 date)。同一公告可披露多个报告期的人数,
+    # 只按 (股票, 公告日) 会压行 (2026-11-13 抽样: 5739 行里 271 行同键)
+    dedup_keys: [secu_code, date, end_date]
   cn_cs_block_trade:
     mode: A
     api: get_block_trade
@@ -1299,6 +1309,8 @@ datasets:
     mode: A
     api: get_consensus_price
     start_year: 2010
+    # 同一 (股票, 日期) 多家机构各一行; 默认键会压掉约三成 (2026-11-13 抽样: 16112 行里 4801 行同键)
+    dedup_keys: [secu_code, date, institute]
   cn_cs_consensus_comp:
     mode: A
     api: get_consensus_comp_indicators
@@ -1313,6 +1325,8 @@ datasets:
     mode: G
     api: get_abnormal_stocks
     start_year: 2010
+    # 同一票-日可因多种异常类型各上一行; 默认的 (secu_code, date) 会把它们压成 1 行
+    dedup_keys: [secu_code, date, type]
   cn_cs_consensus_change:
     mode: A
     api: consensus.get_security_change
@@ -1341,11 +1355,15 @@ datasets:
     mode: A
     api: consensus.get_expect_appr_exceed
     start_year: 2010
+    # 同一 (股票, 日期) 按一致预期计算日 / 评价标准 / 报告期各一行; 默认键压掉约一半 (抽样 20348 行里 10645 行同键)
+    dedup_keys: [secu_code, date, report_year, report_period, report_type, appraisal_standard, con_calc_date, profit_ex_rate]
   cn_cs_consensus_prob:
     mode: A
     api: consensus.get_expect_prob
     start_year: 2010
     api_kwargs: {expect_prob: "exceed"}
+    # 同一 (股票, 日期) 多家机构/多类信息各一行; 默认键压掉约一半 (抽样 32706 行里 16600 行同键)
+    dedup_keys: [secu_code, date, institute, info_classification, report_year, report_period, info_summary]
   cn_cs_consensus_industry_rating:
     mode: custom
     custom_handler: fetch_consensus_industry_rating
@@ -1415,6 +1433,9 @@ datasets:
     api: get_abnormal_stocks_detail
     start_year: 2015
     batch_size: 300
+    # 一个票-日 = 异常类型 × 买卖榜 × 前五排名, 约 10 行/类型 (2026-11-13 接口抽样验证唯一)。
+    # 曾沿用默认的 (secu_code, date), 每票-日只剩 1 行, 约九成席位行丢失
+    dedup_keys: [secu_code, date, type, side, rank]
   cn_cs_margin_stocks:
     mode: B
     api: get_margin_stocks
@@ -1833,10 +1854,17 @@ datasets:
     mode: G
     api: get_yield_curve
     start_year: 2002
+    # 同上: 2026 年文件 691 行里 490 行是整行重复
+    dedup_keys: [date]
+    # 接口的日期列叫 trading_date; 历史文件与下游 matrix 类都用 date —— 统一落为 date
+    # (此前两种列名并存: date 一代止于 2026-04-29, 之后的增量只有 trading_date)
+    rename_columns: {trading_date: date}
   cn_macro_shibor:
     mode: G
     api: get_interbank_offered_rate
     start_year: 2006
+    # 无 secu_code 列, 默认键不生效 = 完全不去重, 重复拉取会累积整行重复 (2026 年文件 186 行里 63 行重复)
+    dedup_keys: [date]
 
   # ─── Phase 10: 宏观经济 ────────────────────────────────────
   cn_macro_reserve_ratio:

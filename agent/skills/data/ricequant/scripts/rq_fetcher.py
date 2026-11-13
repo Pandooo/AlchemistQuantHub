@@ -185,6 +185,8 @@ _DATE_COL_ALIASES = [
     "announcement_date", "declaration_announcement_date",
     "info_date", "report_date", "end_date", "publish_date",
     "change_date",
+    # 定向增发 get_private_placement 的日期列; 放在末尾, 只在前面的别名都不存在时才生效
+    "initial_info_date",
 ]
 
 
