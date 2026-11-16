@@ -98,6 +98,9 @@ def _merged_settings() -> str:
         raise RuntimeError("settings.yaml 里没有 data_sources.fmp")
     if not fmp.get("api_key"):
         raise RuntimeError("data_sources.fmp.api_key 为空 —— NAS 上取不到 key 会静默失败")
+    if not fmp.get("sec_user_agent"):
+        # 用户 2026-10-07 裁定暂不配 —— 只告警不阻断部署, 其余 21 个数据集照常日更
+        print("  ⚠ data_sources.fmp.sec_user_agent 为空 —— us_acs_lifecycle_event 访问 SEC 会每天失败")
 
     remote = WORK_LOCAL / "config" / "settings.yaml"
     cur = yaml.safe_load(remote.read_text(encoding="utf-8")) if remote.exists() else {}
@@ -123,6 +126,11 @@ cd {NAS_WORKDIR} || exit 1
 #   raw_registry 是"本工作区有哪些数据集可消费"的账, 属于消费侧;
 #   NAS 上没有 quant_core, 真让它注册也只会写进一个没人读的本地 sqlite。
 export AQH_RAW_REGISTRY=off
+
+# ★ us_acs_lifecycle_event 访问 SEC.gov, Fair Access 要求可联系的 User-Agent。
+#   值放 settings.yaml 的 data_sources.fmp.sec_user_agent (gitignored), 不进仓库;
+#   缺了该数据集每天 fail (2026-09-18 部署起连续失败, 10-07 才发现)。
+export SEC_USER_AGENT="$(.venv/bin/python3 -c "import yaml;print((yaml.safe_load(open('config/settings.yaml'))['data_sources']['fmp'].get('sec_user_agent') or ''))")"
 
 LOG="{NAS_WORKDIR}/logs/fmp/update_$(date +%Y%m).log"
 mkdir -p "$(dirname "$LOG")"

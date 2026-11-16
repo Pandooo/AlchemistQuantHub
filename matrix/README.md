@@ -332,6 +332,7 @@ FMP security master/profile 静态轴 (身份判定职能已移交 gild, 仅供�
 
 * `fmp_us_all_market_trading_calendar_1d_is_open` —— 交易日历, 无 symbol 维度 (它是池层 index 来源)
 * `fmp_global_benchmark_*` (9 个) —— 指数基准, 与正股池是不同资产轴
+* `fmp_global_multiasset_eod_1d_*` (5 个, 2026-11-16) —— 显式跨资产清单 (金银油铜/外汇/加密/韩港/美股 ADR), 混合交易日历, 不套正股池契约
 
 ### clean 链 R1 已关闭 (SPEC 0.3.41 裁定)
 

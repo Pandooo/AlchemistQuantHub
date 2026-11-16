@@ -78,6 +78,7 @@ FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符�
 - 美股 PIT 生命周期事件 dataset: `us_acs_lifecycle_event`（FMP 候选/filing 索引 + 同 accession SEC 原文证据）
 - FMP 当前全球指数目录 snapshot: `global_index_info` (`index-list`)
 - 全球 benchmark 日线 dataset: `global_benchmark_eod`（`global_index_info` 全 symbol ∪ 显式代理；当前显式代理为 `SOXX`）
+- 跨资产日线 dataset: `global_multiasset_eod`（config 显式 `symbols` 清单 24 个: XAUUSD/XAGUSD/GCUSD/SIUSD/CLUSD/BZUSD/HGUSD/USDCNH/USDJPY/BTCUSD/ETHUSD/000660.KS/005930.KS/0700.HK/1810.HK/9988.HK + 美股 ADR ASML/TSM/ARM/NBIS/NVO/BIDU/PDD/BABA；matrix `fmp_global_multiasset_eod_1d_{open,high,low,close,volume}`；加标的 = 改清单 → `run` 回填 → matrix `build --force`（秒级））
 - 分红复权 benchmark 日线 dataset: `global_benchmark_dividend_adjusted_eod`（仅 `^IXIC` + `SOXX`）
 
 行情数据集命名与米筐等源保持 region/asset/category 语义对齐。正式落 raw 时使用 `.data/raw/fmp/<dataset>/...`，例如 `.data/raw/fmp/us_acs_eod/`。
@@ -360,7 +361,7 @@ ISIN/listed/delisted 均是 NON_PIT 静态快照；可用当前 listed/delisted 
 
 - 用途：给 split-adjusted、未含现金分红的美股价格补入税前现金分红；同时服务 RQAlpha 现金账务和现金全收益，不是 alpha 信号。
 - 入口：首次 `run us_acs_dividend_event`，日常 `update us_acs_dividend_event`；universe 固定读 `us_acs_info/snapshot.parquet`。
-- 请求形状：FMP `dividends-calendar?from&to` 按单日连续窗口抓取全球事件，单窗达到 2,000 行安全上限即 fail-closed；响应规范化 ticker 后只保留当前 `us_acs_info` universe。日常增量使用数据集参数 `update_overlap_days=45`，用于吸收迟到事件和金额修订，不再逐 symbol 慢拉。
+- 请求形状：FMP `dividends-calendar?from&to` 按单日连续窗口抓取全球事件，单窗达到 4,000 行（provider 硬截断上限，2026-10-07 实测；日/加季末除息日单日即有 2,700~3,700 行全球事件）即 fail-closed；响应规范化 ticker 后只保留当前 `us_acs_info` universe。日常增量使用数据集参数 `update_overlap_days=45`，用于吸收迟到事件和金额修订，不再逐 symbol 慢拉。
 - raw 关键字段：`symbol/date(ex-date)/recordDate/paymentDate/declarationDate/adjDividend/dividend/yield/frequency`。`date` 必填且严格解析；其余三个日期允许为空但非空值必须合法；三个数值字段必须有限，`adjDividend` 必须为正。
 - 事件主键：`(symbol,date,recordDate,paymentDate,declarationDate,frequency)`；金额不属于主键，新批次以 keep-last 覆盖旧金额。这样 provider 修订不会被误计为第二次分红；普通/特别分红仍由 frequency 分开。
 - raw 门：`fetch_manifest.json` 必须记录全球 provider 行数、universe 保留/排除行数、短窗统计、universe SHA 和查询水位；失败发生在年度 parquet 提交前，不得留下半写入。
