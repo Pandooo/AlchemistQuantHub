@@ -613,7 +613,16 @@ def _base_rsync_flags(args: argparse.Namespace) -> list[str]:
     if getattr(args, "bwlimit", None):
         cmd += ["--bwlimit", str(args.bwlimit)]
     if getattr(args, "dry_run", False):
-        cmd.append("-n")          # openrsync 只认短选项
+        # openrsync 只认短选项。★ -n 下 --stats 的 "Number of files transferred" 恒为 0
+        # (2026-10-07 实测: 实有 141 个差异文件仍报 0), 不能据此判"已一致";
+        # 加 -v 逐个列出将传输的文件, 以列表为准。
+        cmd += ["-n", "-v"]
+    for pattern in getattr(args, "exclude", None) or []:
+        cmd += ["--exclude", pattern]
+    if getattr(args, "update_only", False):
+        # 跳过接收端更新的文件 —— 本地重算过的产物 (如 cn_cs_factor_1d) 比 NAS 新,
+        # 不加 -u 会被 NAS 旧版静默覆盖 (rsync 只比大小+mtime, 不分新旧方向)。
+        cmd.append("-u")
     if getattr(args, "progress", False):
         cmd.append("--progress")
     return cmd
@@ -665,11 +674,14 @@ def cmd_pull(cfg: dict[str, Any], args: argparse.Namespace) -> int:
     """从 NAS 池拉回本地 (push 的反向) —— NAS 定时拉取新数据后, 本地取回增量。
 
     默认**不删本地多出的文件** (无 --delete), 因为本地可能有 NAS 还没有的历史。
+    默认**不覆盖本地更新的文件** (-u), 因为本地可能重算过某些产物而 NAS 仍是旧版;
+    确需以 NAS 为准回滚时加 --overwrite-newer。
     通道优先级同 push: rsync daemon > SMB 挂载点。
     """
     dst = Path(args.dest).resolve()
     dst.mkdir(parents=True, exist_ok=True)
 
+    args.update_only = not getattr(args, "overwrite_newer", False)
     cmd = _base_rsync_flags(args)
     via = args.via
     daemon = _rsync_daemon(cfg) if via in ("auto", "daemon") else None
@@ -723,7 +735,8 @@ def cmd_sync(cfg: dict[str, Any], args: argparse.Namespace) -> int:
               f"(本地现有 {before:,} 文件) ───")
         sub_args = argparse.Namespace(
             source=e["pool_subpath"], dest=str(dst), dry_run=args.dry_run,
-            progress=args.progress, delete=args.delete, bwlimit=args.bwlimit, via=args.via)
+            progress=args.progress, delete=args.delete, bwlimit=args.bwlimit, via=args.via,
+            overwrite_newer=args.overwrite_newer)
         r = cmd_pull(cfg, sub_args)
         rc = rc or r
         if not args.dry_run and dst.is_dir():
@@ -1055,6 +1068,10 @@ def main() -> int:
     pl.add_argument("--dry-run", action="store_true")
     pl.add_argument("--progress", action="store_true")
     pl.add_argument("--delete", action="store_true", help="删除本地多出的文件 (慎用: 本地可能有 NAS 没有的历史)")
+    pl.add_argument("--exclude", action="append", metavar="PATTERN",
+                    help="排除路径 (相对源目录, 可多次), 如某数据集 manifest 为 FAILED 时整目录排除")
+    pl.add_argument("--overwrite-newer", action="store_true",
+                    help="连本地比 NAS 新的文件也覆盖 (默认 -u 跳过, 防本地重算产物被旧版覆盖)")
     pl.add_argument("--bwlimit", type=int, help="限速 KB/s")
     pl.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto",
                     help="通道: auto=有 daemon 配置就用(默认) / daemon=强制 873 / smb=强制挂载点")
@@ -1066,6 +1083,8 @@ def main() -> int:
     sy.add_argument("--progress", action="store_true")
     sy.add_argument("--delete", action="store_true",
                     help="删除本地多出的文件 (NAS 侧删过文件时才用)")
+    sy.add_argument("--overwrite-newer", action="store_true",
+                    help="连本地比 NAS 新的文件也覆盖 (默认 -u 跳过)")
     sy.add_argument("--bwlimit", type=int, help="限速 KB/s")
     sy.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto")
     sy.set_defaults(func=cmd_sync)
