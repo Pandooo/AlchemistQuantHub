@@ -1229,7 +1229,13 @@ class FmpFetcher:
                 existing_symbols=existing_symbols,
             )
         elif mode == "symbol_mkt_cap":
-            yield from self._fetch_symbol_mkt_cap(name, ds_cfg, skip_check, incremental_start)
+            yield from self._fetch_symbol_mkt_cap(
+                name,
+                ds_cfg,
+                skip_check,
+                incremental_start,
+                incremental_starts=incremental_starts,
+            )
         elif mode == "symbol_event":
             yield from self._fetch_symbol_event(
                 name,
@@ -3393,14 +3399,25 @@ class FmpFetcher:
         ds_cfg: dict,
         skip_check,
         incremental_start: str | None,
+        *,
+        incremental_starts: Mapping[str, str] | None = None,
     ) -> Iterator[FetchResult]:
         symbols = self._load_universe()
         workers = ds_cfg.get("symbol_workers", 1)
         sleep = ds_cfg.get("sleep", 0.15)
         date_from, date_to = self._resolve_date_range(ds_cfg, incremental_start)
+        # 逐标的起点 (pipeline.per_symbol_heal_starts); 不在其中的 symbol (无数据的新增) 用 date_from
+        symbol_starts = {
+            str(symbol).strip().upper(): str(value)
+            for symbol, value in (incremental_starts or {}).items()
+            if str(symbol).strip() and str(value).strip()
+        }
 
         todo = self._filter_pending(symbols, name, skip_check)
-        logger.info("%s: universe=%d todo=%d from=%s to=%s", name, len(symbols), len(todo), date_from, date_to)
+        logger.info(
+            "%s: universe=%d todo=%d from=%s to=%s per_symbol_starts=%d",
+            name, len(symbols), len(todo), date_from, date_to, len(symbol_starts),
+        )
 
         # historical-market-capitalization 单次最多返回 row_cap 条 (实测 5000), 超出部分
         # **静默丢弃最早的那些**, 不报错也不给游标。实测全库 7,865 只标的无一超过 5,000 行,
@@ -3417,7 +3434,11 @@ class FmpFetcher:
             workers,
             sleep,
             fetch_fn=lambda sym: self._fetch_one_mkt_cap(
-                sym, date_from, date_to, window_days=window_days, row_cap=row_cap
+                sym,
+                symbol_starts.get(str(sym).strip().upper(), date_from),
+                date_to,
+                window_days=window_days,
+                row_cap=row_cap,
             ),
         )
 

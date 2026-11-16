@@ -45,6 +45,39 @@ def _symbol_set_sha256(symbols: set[str] | list[str]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def per_symbol_heal_starts(
+    last_dates: dict[str, str],
+    *,
+    overlap_days: int,
+    heal_days: int,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """逐标的增量起点 (分三档, 均回看 ``overlap_days``)。
+
+    - 正常 / 自愈: 最新日距数据集最新日 <= ``heal_days`` → 从**自己的**最新日回看。
+      被中断运行漏掉的标的落在这一档, 下一轮即补齐。
+    - 久未更新 (多为已退市): 落后 > ``heal_days`` → 仍按**数据集**最新日回看。
+      若从自己的最新日起拉, 每天都会把它退市前的历史行重新拉回、改写旧年分区, 无新信息。
+    - 无数据的新增 symbol 不在返回值里 → fetcher 退回配置起点全量回填。
+    """
+    if not last_dates:
+        return {}, {"dataset_last": None, "current": 0, "heal": 0, "stale": 0}
+    last = {s: pd.Timestamp(d).normalize() for s, d in last_dates.items()}
+    dataset_last = max(last.values())
+    overlap = pd.Timedelta(days=overlap_days)
+    dataset_start = str((dataset_last - overlap).date())
+    starts: dict[str, str] = {}
+    counts = {"dataset_last": str(dataset_last.date()), "current": 0, "heal": 0, "stale": 0}
+    for symbol, ts in last.items():
+        lag = (dataset_last - ts).days
+        if lag > heal_days:
+            starts[symbol] = dataset_start
+            counts["stale"] += 1
+        else:
+            starts[symbol] = str((ts - overlap).date())
+            counts["current" if lag <= overlap_days else "heal"] += 1
+    return starts, counts
+
+
 def _load_config() -> dict[str, Any]:
     with open(_CONFIG_PATH) as f:
         return yaml.safe_load(f)
@@ -703,6 +736,41 @@ class FmpPipeline:
                 name,
                 len(symbol_starts),
                 overlap_days,
+            )
+            return self.run_dataset(
+                name,
+                force=True,
+                incremental_starts=symbol_starts,
+            )
+
+        if mode == "symbol_mkt_cap" and ds_cfg.get("per_symbol_incremental"):
+            # 数据集级水位 (下方通用分支) 会被一次中断的部分运行推前, 其余标的从此不再回看:
+            # 2026-07-10..08-27 曾因此缺 3,064 只 (约 1,200 只的部分运行把水位推到 08-27)。
+            # 逐标的水位让漏掉的标的下一轮自动补齐。
+            date_col = ds_cfg.get("date_col", "date")
+            overlap_days = int(
+                ds_cfg.get(
+                    "update_overlap_days",
+                    self.cfg.get("update", {}).get("overlap_days", 5),
+                )
+            )
+            last_dates = self.storage.get_symbol_last_dates(name, date_col)
+            if not last_dates:
+                logger.info("%s: 无逐标的缓存水位, 执行全量拉取", name)
+                return self.run_dataset(name)
+            symbol_starts, counts = per_symbol_heal_starts(
+                last_dates,
+                overlap_days=overlap_days,
+                heal_days=int(ds_cfg.get("per_symbol_heal_days", 180)),
+            )
+            logger.info(
+                "%s: 逐标的水位 (数据集最新 %s) —— 正常 %d / 自愈回看 %d / 久未更新按数据集水位 %d; "
+                "无数据的新增 symbol 从配置起点全量回填",
+                name,
+                counts["dataset_last"],
+                counts["current"],
+                counts["heal"],
+                counts["stale"],
             )
             return self.run_dataset(
                 name,

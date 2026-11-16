@@ -332,6 +332,16 @@ FMP `historical-market-capitalization` 的 provider 原值矩阵必须保留。
 的异常不得猜倍数。无法证明的极端 implied-share segment 整段置 NaN，不
 winsorize、不插值。
 
+`us_acs_mkt_cap` 日更自 2026-11-16 起按**逐标的水位**增量（`config.yaml`
+`per_symbol_incremental` + `per_symbol_heal_days: 180`，实现见
+`pipeline.per_symbol_heal_starts`）。旧版取整个数据集的最新日期回看 5 天，一次中断的
+部分运行（只拉到约 1,200 只）就把水位推到 08-27，致 3,064 只 2026-07-10..08-27 整段缺失；
+缺口还让修复层失去右锚点，MBAV/RCEL/SLDP/SLND 的 `10^k` 错位因此半年没被修。现在：落后
+数据集最新日 ≤180 天的标的从自己的最新日回看（漏掉的下一轮自动补齐）；更久未更新的（多为
+已退市）仍按数据集水位回看，不重拉退市前历史；无数据的新增 symbol 从 2005 全量回填。
+每日请求量与旧版持平（≈ universe + 2×无数据只数）。判逐标的数据集有无缺口：每日 symbol
+数 ÷ 同源 `us_acs_eod` 每日 symbol 数，正常 ≈1.02，<0.85 即可疑。
+
 ```bash
 .venv/bin/python3 -m quant_core.matrix build fmp_us_acs_mkt_cap_1d_market_cap_repaired --force
 .venv/bin/python3 agent/skills/data/fmp/scripts/fmp_mkt_cap_integrity_audit.py
