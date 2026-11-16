@@ -1,9 +1,13 @@
-"""正式因子章数据导出 (方向已处理): 多头端 = 单调性为负时的最低分组 (第 0 组)。相对净值 = 组净值 ÷ 基准净值。"""
+"""正式因子章数据导出 (方向已处理): 多头端 = 单调性为负时的最低分组 (第 0 组)。相对净值 = 组净值 ÷ 基准净值。
+正式因子名单以 SPEC §6.4 为准 (2026-10-13 用户看复选页后指定两个, 见 E18); 复选漏斗读 logs/runs/robust_review_data.json。"""
 import os, sys, json, re, pathlib, numpy as np, pandas as pd
 os.environ.setdefault("VG_GRID", "c5"); sys.path.insert(0, "logs/runs"); sys.path.insert(0, ".")
 from vg_data import bench_for
 FD = pathlib.Path("factor/panyue/l2_cancel_rhythm/rounds"); from vg_data import read as _vgread   # 现场读回测产物, 池外因子也能取到
-ALL = json.load(open("logs/runs/official_selected_all.json")); sel = [(c, lvl, "ch2") for c, lvl in ALL["ch2"]] + [(c, lvl, "ch3") for c, lvl in ALL.get("ch3", [])]
+OFFICIAL = ["L2C3_TINY_ALL_AVGAMT_N5", "L2C3_DIFF_OC_TINY_N5"]          # SPEC §6.4
+RULE = "稳健门槛 (样本 ≥100 笔/股/天 · 条件 ≤2 类 · 两域单调 |ρ|≥0.8 同向 · 覆盖率 >80% · |IC|≥0.03) 圈出候选批次 → 用户看两域分组柱状图与净值指定"
+RV = json.load(open("logs/runs/robust_review_data.json"))
+sel = [(c, "终版两因子 (用户 2026-10-13 指定)", "ch2") for c in OFFICIAL]
 src = "".join(pathlib.Path(f"factor/panyue/l2_cancel_rhythm/exploration/{f}").read_text() for f in ("factor_grid_full.py", "factor_smooth_variants.py"))
 ROUND = {"L2C3_VG_": "r55", "L2C4_": "r57", "L2C5_": "r59"}
 def rnd(c, dom, ch):
@@ -23,6 +27,9 @@ for k, (c, lvl, ch) in enumerate(sel):
         rec["metrics"][dom] = {kk: (None if _r.get(vk) is None else round(float(_r[vk]), 4)) for kk, vk in
                                (("ic", "ic"), ("ic_win", "ic_win"), ("mono", "mono"), ("ann_rel", "ann_rel"), ("mdd_abs", "mdd_abs"), ("ls", "ls"), ("cov", "cov"))}
         rec["metrics"][dom]["mono10"] = None
+        _gn = pd.read_parquet(FD / rnd(c, dom, ch) / "factors" / c / "group_nav.parquet")
+        _li = 0 if (rec["metrics"][dom]["mono"] or 0) < 0 else _gn.shape[1] - 1
+        rec["metrics"][dom]["ann_ew"] = round(ann(_gn.iloc[:, _li] / _gn.mean(axis=1)), 4)    # 多头组相对同池等权 (20 组均值)
     for dom in ("全市场", "中证1000"):
         d = FD / rnd(c, dom, ch) / "factors" / c
         gn = pd.read_parquet(d / "group_nav.parquet"); ln = pd.read_parquet(d / "long_nav.parquet"); ic = pd.read_parquet(d / "ic_series.parquet").iloc[:, 0]
@@ -51,7 +58,12 @@ for k, (c, lvl, ch) in enumerate(sel):
 out["roles"] = {}
 for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch2"]): out["roles"][c] = '正式因子 ' + '①②③④⑤'[i]
 for i, (c, lvl, ch) in enumerate([x for x in sel if x[2] == "ch3"]): out["roles"][c] = '第三章 备选'
-out["corr_ch2"] = ALL.get("corr_ch2"); out["corr_ch3"] = ALL.get("corr_ch3"); out["rule"] = ALL.get("rule"); out["hard_pass"] = ALL.get("hard_pass"); out["tilt"] = ALL.get("tilt")
+S = {c: pd.read_parquet(FD / "r65" / "factors" / c / "score.parquet") for c in OFFICIAL}
+for v in S.values(): v.index = pd.to_datetime(v.index)
+_ds = sorted(set.intersection(*[set(v.index) for v in S.values()]))[::10]          # 每 10 个交易日一个截面
+out["corr_ch2"] = round(float(np.nanmean([S[OFFICIAL[0]].loc[d].rank().corr(S[OFFICIAL[1]].loc[d].rank()) for d in _ds])), 3)
+out["corr_ch3"] = None; out["rule"] = RULE; out["tilt"] = None
+out["screen"] = {"funnel": RV["funnel"], "n_total": RV["n_total"], "n_cells": RV["n_cells"], "n_batch": len(RV["batch"])}
 out["alt_ch2"] = []
 json.dump(out, open("logs/runs/factor_report_data.json", "w"), ensure_ascii=False)
 for f in out["factors"]:

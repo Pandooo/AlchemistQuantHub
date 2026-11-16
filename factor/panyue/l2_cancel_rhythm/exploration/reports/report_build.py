@@ -1,4 +1,4 @@
-"""「撤单指纹」最终结论报告构建: 四章 (TWAP 撤单统计规律 / TWAP 撤单因子 / VWAP 约束提升 / 大盘择时) + 附.
+"""「撤单指纹」最终结论报告构建: 三章 (TWAP 撤单统计规律 / TWAP 撤单因子 / 大盘择时) + 附.
 输入: fp_old_body.html (旧页骨架+第一章) · fp_ch1_data.js · fp_ch1_render.js · factor_report_data.json · domain_report_data.json · vwap_report_data.json · timing_report_data.json
 输出: logs/runs/fingerprint_report.html"""
 import json, re, pathlib, datetime
@@ -14,6 +14,11 @@ ch1_js = ch1_js.replace("倍数 = 该格笔数 ÷ 前后各 5 格的中位数。
 D2 = json.load(open(R / "factor_report_data.json")); DOM = json.load(open(R / "domain_report_data.json"))
 D3 = json.load(open(R / "vwap_report_data.json")); D4 = json.load(open(R / "timing_report_data.json"))
 D5 = json.load(open(R / "timing_ablation.json"))
+D6 = json.load(open(R / "timing_final.json"))                                     # 现行择时信号 (2026-10-13 滚动 VWAP 版, timing.py 输出)
+_sc = json.load(open(R / "timing_scan.json"))                                     # E20 参数扫描
+_old = next(r for r in _sc["strengthen"] if r["name"].startswith("旧信号"))
+D7 = {"base": {k: _sc["baseline"][k] for k in ("yr", "rho", "npos", "spread", "t", "daily")}, "old": {k: _old[k] for k in ("yr", "rho", "npos", "spread", "t")},
+      "verdict": {k: v["verdict"] for k, v in _sc["rounds"][-1]["profiles"].items()}, "strengthen": [{k: r[k] for k in ("name", "rho", "t")} for r in _sc["strengthen"]]}
 for k, h in D3["hist"].items():  # 计数表是 1 ms 索引 (10 ms 分辨率), 图按 10 ms 格取样 → 1001 点
     h["pct"] = [round(sum(h["pct"][i:i + 10]), 4) for i in range(0, 10001, 10)]
 # ratio_compare 里的 numpy 字符串转数值
@@ -36,7 +41,7 @@ CH2 = '''
 <div class="chap-head">
   <span class="num">第二章</span><h2>TWAP 撤单因子的构建与表现</h2>
   <p class="goal">把第一章的标签做成标的级截面因子, 在全市场 / 中证1000 / 沪深300 三个域上同口径回测, 回答"撤单信息对定价有没有意义、对谁有意义"。
-    本章的终点是两个「正式因子」和一个备选。</p>
+    本章的终点是两个「正式因子」(2026-10-13 按「条件够粗、样本够大」重选)。</p>
 </div>
 
 <h3><span class="k">2.1</span>从标签到因子: 口径体系与三轮网格</h3>
@@ -63,17 +68,20 @@ CH2 = '''
 <div class="prose">
 <p><b>流动性定位</b>: 用户的判断是撤单因子本质上是流动性因子 —— 小盘因高频提供流动性而有溢价, 大盘的流动性不是主要定价因素。检验结果: 撤单远档因子与换手率的截面秩相关 0.55, 但把换手率在秩空间回归掉之后仍保留约七成的多空价差, 说明它<b>与换手率同源但不等于换手率</b>;
   梯度 (全市场 &gt; 中证1000 &gt; 沪深300) 成立且单调, 是机制不是样本问题。中证800 域 (沪深300 + 中证500) 的定价对这类高频流动性信息不敏感。</p>
-<p><b>逻辑上的一处瑕疵与解释</b>: 直觉上大票是机构的战场, 既然能分清哪些订单是机构行为, 为什么没有反映在大票因子上? 两点: ① 小单里虽然有明显的机构痕迹且订单足够多, 但参与者身份众多, 单纯的"订单额 + 撤单行为"拆不出对大票足够的定价权; ② 纯粹的机构行为更多集中在 &gt;100 万的单笔大单上, 而这类订单稀薄 (覆盖率 9–27%), 做不成稳定的因子 —— 但可以做成<b>择时指标</b> (第四章)。</p>
+<p><b>逻辑上的一处瑕疵与解释</b>: 直觉上大票是机构的战场, 既然能分清哪些订单是机构行为, 为什么没有反映在大票因子上? 两点: ① 小单里虽然有明显的机构痕迹且订单足够多, 但参与者身份众多, 单纯的"订单额 + 撤单行为"拆不出对大票足够的定价权; ② 纯粹的机构行为更多集中在 &gt;100 万的单笔大单上, 而这类订单稀薄 (覆盖率 9–27%), 做不成稳定的因子 —— 但可以做成<b>择时指标</b> (第三章)。</p>
 </div>
 
 <h3><span class="k">2.3</span>正式因子</h3>
 <div class="prose">
 <p>从 <b>483 个 TWAP 口径因子</b>里选 (每个格子三个平滑档: 不平滑 / 5 日 / 10 日), 两域各按 <b>20 组</b>回测。
-  <b>硬条件</b>: 全市场与中证1000 <b>两域的多头组累计收益都要在 20 组中排第一</b>, 且两域覆盖率 &gt;80% —— 通过 <b>37 个</b>。
-  再按八个维度各取前 2 名 (IC 正向 / 负向、IC 胜率 正向 / 反向、单调性 正向 / 负向、多头超额最高、多头回撤最小) 共 16 个 (去重 14),
-  算两两截面秩相关, 取<b>组内最大相关最小</b>的 5 个 —— 组内最大相关只有 <b>0.226</b>。</p>
-<p>带 VWAP 距离条件的因子<b>全部弃用</b>: 它们的多头端在 20 组里从来不是最强的一组 (alpha 在空头端), 过不了硬条件;
-  VWAP 在本研究的最终定位是<b>择时维度</b>, 见第三章。</p>
+  <b>选法 (2026-10-13 修订)</b>: 先要条件够粗、样本够大 —— 因子分子用到的撤单事件, 每只股票每天的中位数 ≥100 笔, 筛选条件不超过两类 (体量 / 时段 / 存活或节拍);
+  再要两域 20 组单调性都 ≥0.8 且同向、覆盖率 &gt;80%、IC 绝对值 ≥0.03, 圈出 <b>15 个口径格</b>; 最后看两域分组柱状图与净值, 由研究员指定两个。</p>
+<p>此前 (2026-09-21) 的选法只要求多头组在 20 组里排第一, 再按八个指标提名、按最小相关收敛, 不看分组形状 ——
+  选进了只有一端有区分、或每股每天事件中位数为 0 的细分切片 (尾盘小单前 100 毫秒一类), 已全部撤销。
+  <b>小样本细分切片容易掉进数据挖掘的陷阱</b>: 条件越细, 越容易在几百个因子里撞出好看的数字。</p>
+<p>带 VWAP 距离条件的因子不进入正式因子: 一是 VWAP 距离网格的多头端在 20 组里从来不是最强的一组 (alpha 在空头端);
+  二是这里的 VWAP 是开盘以来的<b>累计 VWAP</b>, 在实际交易中没有意义 (见第三章开头)。改用 15 分钟滚动 VWAP 的截面重检见
+  <a href="https://claude.ai/artifact/4NogEnY3yAo5XmD8D2nWFj" target="_blank" rel="noopener" style="color:var(--accent)">滚动 VWAP 撤单检验</a>: 小单近档 / 远档有很强的单调性, 但约一半是波动率与换手率, 尚未纳入正式因子。</p>
 </div>
 <div class="tablewrap"><table id="f2-t"><thead></thead><tbody></tbody></table></div>
 <div class="labels" id="f2-cards"></div>
@@ -105,6 +113,26 @@ CH3 = '''
     它只是不适合做<b>截面排序</b>, 却对指数方向有指向性。本章把 TWAP 的节拍维度与 VWAP 的距离维度<b>合起来筛</b>,
     从大单撤单里找对沪深300 有择时意义的指标。</p>
 </div>
+
+<h3><span class="k">★</span>现行信号: 滚动 VWAP 版 (2026-10-13 起)</h3>
+<div class="prose">
+<p><b>为什么替换</b>: 本章原信号的 VWAP 是<b>开盘以来的累计 VWAP</b>。股价日内波动会大幅偏离这条平滑价格, 用它量撤单距离, 量到的更多是「股价大幅波动时哪些资金在活跃」(3.1 的语义澄清也显示远档大单八成是股票本身已偏离累计 VWAP);
+  实际算法下单对标的是<b>过去一段时间的滚动 VWAP</b> (避免下单价格造成冲击成本)。改用 15 分钟滚动 VWAP 后先做了全量重检, 再对沪深300 择时做了一次参数网格扫描
+  (<a href="https://claude.ai/artifact/NZqG8fbMjB9HqFGD1P451C" target="_blank" rel="noopener" style="color:var(--accent)">择时参数扫描</a> ·
+  <a href="https://claude.ai/artifact/4NogEnY3yAo5XmD8D2nWFj" target="_blank" rel="noopener" style="color:var(--accent)">滚动 VWAP 撤单检验</a>), 扫描的推荐配置成为现行信号。</p>
+</div>
+<div class="note" id="sig-new"></div>
+<div class="tablewrap"><table id="t-new"><thead></thead><tbody></tbody></table></div>
+<div class="prose" id="p-new"></div>
+<figure>
+  <figcaption><span class="fig">图 14a</span><span class="t">现行信号 · 各档触发后持有 5 根的均值收益 · 逐年</span><span class="src">120 日分位 5 档 · 非重叠; 图例里的 ρ 是该年五档均值收益与档位的 Spearman 相关</span></figcaption>
+  <div class="chart" id="c-new1"></div>
+</figure>
+<figure>
+  <figcaption><span class="fig">图 14b</span><span class="t">现行信号 · 各档累计净值</span><span class="src">仅持仓期复利, 虚线 = 同机制无条件持有</span></figcaption>
+  <div class="chart tall" id="c-new2"></div>
+</figure>
+<div class="prose"><p class="small"><b>以下 3.0–3.7 是累计 VWAP 时期的研究过程</b>, 保留作历史 (语义澄清、节拍证据与去条件检验仍然成立); 择时结论以本节为准。</p></div>
 
 <h3><span class="k">3.0</span>为什么大票要换一种用法</h3>
 <div class="prose">
@@ -240,9 +268,9 @@ const NS = (x,d=2)=> x==null||!isFinite(x)? "—" : (+x).toFixed(d);
 const PC = (x,d=1)=> x==null||!isFinite(x)? "—" : (x*100).toFixed(d)+"%";
 const lerp = (a,b,k)=>{const A=a.match(/\w\w/g).map(x=>parseInt(x,16)),B=b.match(/\w\w/g).map(x=>parseInt(x,16));return "#"+A.map((v,j)=>Math.round(v+(B[j]-v)*k).toString(16).padStart(2,"0")).join("");};
 const DCOL = t => [t.accent, t.sizes[3], t.neg];
-$("#lede").innerHTML = `本报告汇总 <b class="hl">${D8(M.start)} ~ ${D8(M.end)}</b> 共 ${M.days} 个交易日、<b class="hl">${fmtN(M.total)}</b> 条撤单配对记录上的全部工作, 四章递进:
-  第一章从撤单的毫秒节拍、体量与时段辨认市场参与者 (TWAP 算法的整数秒指纹); 第二章把标签做成截面因子, 找到"小微盘有效、沪深300 失效"的流动性梯度并选出正式因子;
-  第三章回答 VWAP 距离条件在物理上是什么、滤掉了谁、为什么过滤后变强; 第四章把剔除算法执行后的大单追涨热度做成沪深300 择时信号。`;
+$("#lede").innerHTML = `本报告汇总 <b class="hl">${D8(M.start)} ~ ${D8(M.end)}</b> 共 ${M.days} 个交易日、<b class="hl">${fmtN(M.total)}</b> 条撤单配对记录上的全部工作, 三章递进:
+  第一章从撤单的毫秒节拍、体量与时段辨认市场参与者 (TWAP 算法的整数秒指纹); 第二章把标签做成截面因子, 找到"小微盘有效、沪深300 失效"的流动性梯度, 并按「条件够粗、样本够大」选出两个正式因子;
+  第三章把 TWAP 的存活维度与 VWAP 的距离维度合起来筛, 做成沪深300 择时信号 (2026-10-13 起改用 15 分钟滚动 VWAP, 并经参数网格扫描定参)。`;
 {
   const DM = ["全市场","中证1000","沪深300"];
   const mkBar = (id, obj, order, name) => reg(id, t=>({grid:{...grid(),left:56,bottom:40},tooltip:{...tip(t),valueFormatter:v=>PC(v)},
@@ -301,12 +329,12 @@ function factorBlock(pfx, F, corrs, intro){
 {
   const F2 = D2.factors.filter(f=>f.chapter==="ch2");
   const S = (f,d)=>f.domains[d].stats;
-  factorBlock("f2", F2, D2.corr_ch2, F=>`<p>483 个 TWAP 因子里, 多头组两域都排第一且覆盖率 &gt;80% 的有 <b>${D2.hard_pass["无VWAP"]}</b> 个 —— 这条硬约束要求"最强的一端恰好是要买的那一端", 比任何阈值都狠。八维度取前 2 后再按相关性收敛, 最终五个的组内最大相关只有 ${NS(D2.corr_ch2,3)}。</p>
-    <p>五个因子机制互不重叠, 三负两正: <b>${F.map(f=>f.meta.factor_name).join(" · ")}</b>。
-    最强的单调性来自 ${F.reduce((a,b)=>Math.abs(a.metrics["全市场"].mono)>Math.abs(b.metrics["全市场"].mono)?a:b).meta.factor_name} (${NS(Math.abs(F.reduce((a,b)=>Math.abs(a.metrics["全市场"].mono)>Math.abs(b.metrics["全市场"].mono)?a:b).metrics["全市场"].mono),3)});
-    最强的多空来自 ${F.reduce((a,b)=>a.metrics["全市场"].ls>b.metrics["全市场"].ls?a:b).meta.factor_name} (${PC(F.reduce((a,b)=>a.metrics["全市场"].ls>b.metrics["全市场"].ls?a:b).metrics["全市场"].ls)});
-    回撤最浅的是 ${F.reduce((a,b)=>a.metrics["全市场"].mdd_abs>b.metrics["全市场"].mdd_abs?a:b).meta.factor_name} (${PC(F.reduce((a,b)=>a.metrics["全市场"].mdd_abs>b.metrics["全市场"].mdd_abs?a:b).metrics["全市场"].mdd_abs)})。</p>
-    <p><b>平滑档是可选维度</b> (2026-09-21 补齐): 每个格子都有不平滑 / 5 日 / 10 日三个版本并排比较过, 五个正式因子里三个选了 5 日、一个 10 日、一个不平滑 —— 平滑窗口按格子定, 不再是全池固定值。</p>`);
+  factorBlock("f2", F2, D2.corr_ch2, F=>`<p>${D2.screen.n_total} 个 TWAP 因子按稳健门槛逐层收窄: ${D2.screen.funnel.map(([l,n,c])=>`${l} → ${n} 个 (${c} 格)`).join("; ")};
+    最后由研究员看两域分组柱状图与净值, 指定下面两个, 两者截面秩相关 ${NS(D2.corr_ch2,2)}。</p>
+    <p><b>${F[0].meta.factor_name}</b>: 只有「小单」一个条件, 每只股票每天约 4,000 笔撤单, 是候选里条件最少、样本最大的一个; 它与股价的截面秩相关约 +0.6,
+    但剔除股价后月度 IC 仍有 −0.09 (年化 IR −3.2), 不是换了名字的低价股效应。
+    <b>${F[1].meta.factor_name}</b>: 小单撤单在开盘相对尾盘的净份额, 与股价、市值都只有弱相关 —— 第三章旧稿已发现四域最稳的冠军正是这种不含节拍条件的差值型。</p>
+    <p>两者都是<b>越低越好</b>, 多头端是因子值最低的一组。共同的薄弱处是 2025 年的中证1000: 单笔委托额当年分组单调性反向 (−0.38), 开盘减尾盘只有 0.16; 逐年收益见下表。</p>`);
 }
 // ═════════════════ 第三章 ═════════════════
 {
@@ -368,7 +396,7 @@ function factorBlock(pfx, F, corrs, intro){
 // ═════════════════ 第四章 ═════════════════
 {
   const SP=D4.spec, SR=D4.series, YS=D4.years;
-  $("#sig-box").innerHTML = `<b>正式择时信号</b><br>分子 = ${SP.numerator}<br>分母 = ${SP.denominator}<br>规则 = ${SP.rule}<br>
+  $("#sig-box").innerHTML = `<b>累计 VWAP 时期的择时信号 (2026-10-13 已被本章开头的滚动 VWAP 版替换)</b><br>分子 = ${SP.numerator}<br>分母 = ${SP.denominator}<br>规则 = ${SP.rule}<br>
     <span class="small">经济含义: 剔除对标 VWAP 的算法执行后, 沪深300 成分股上"大单贴市快速挂撤 (九成买单) 且股票已拉升 4% 以上"的热度, 按成交额归一。热度高 → 指数随后一周涨 (档 4), 热度消失 → 阴跌 (档 0)。样本 2021-09 起 (沪市逐笔委托 2021-07-23 接入)。</span>`;
   const bins = SR.bin, qs = SR.quantile, dates = SR.dates;
   const binCol = t => [t.neg, lerp(t.neg,t.mute,.6), t.mute, lerp(t.mute,t.pos,.6), t.pos];
@@ -401,6 +429,34 @@ function factorBlock(pfx, F, corrs, intro){
   const RC=D4.ratio_compare.filter(r=>/不平滑 \(基线\)|20日均$|成交额\(亿\) · 分子分母各5日均|成交额\(亿\) · 先除再5日均|全天大单全撤单 · 分子分母各20日均/.test(r.信号));
   $("#t45").innerHTML = `<thead><tr><th>信号 (120 日分位 5 档 持 5 根)</th><th class="num">全期 ρ</th><th class="num">2022</th><th class="num">2023</th><th class="num">2024</th><th class="num">2025</th><th class="num">同号</th><th class="num">档0 年化</th><th class="num">档4 年化</th></tr></thead><tbody>`
     + RC.map(r=>`<tr${/各5日均/.test(r.信号)&&/成交额/.test(r.信号)?' class="hl"':""}><td>${r.信号}</td><td class="num">${NS(r["全期ρ"],1)}</td>`+["2022","2023","2024","2025"].map(y=>`<td class="num">${r["逐年ρ"][y]==null?"—":NS(r["逐年ρ"][y],1)}</td>`).join("")+`<td class="num">${r["逐年同号"]}</td><td class="num neg">${NS(r["档0年化"],1)}%</td><td class="num pos">${NS(r["档4年化"],1)}%</td></tr>`).join("") + `</tbody>`;
+}
+
+// ── ★ 现行信号 (滚动 VWAP 版) ────────────────────────
+{
+  const S = D6.summary, Y = D6.years, YR = ["2022","2023","2024","2025"];
+  $("#sig-new").innerHTML = `<b>现行择时信号</b><br>分子 = 沪深300 当日成分股 · 委托金额 100–500 万 · 9:30–10:00 下单 · 存活 ≤10 秒 · |委托价 − 滚动 15 分钟 VWAP (下单时刻)| &gt;0.5% (不封顶) 的撤单笔数, 买卖合计, 剔除占位价委托, 5 日均<br>
+    分母 = 成分股当日成交额 (亿元) 的 5 日均<br>规则 = 相对过去 120 日的分位 → 5 档 → 每档触发时 T+1 收盘做多沪深300, 静止持有 5 根 (非重叠); 起点 2021-09`;
+  const rows = [["现行 (滚动 VWAP · 100–500 万 · 9:30–10:00 · ≤10 秒 · >0.5%)", YR.map(y=>Y[y]?.rho), S.yearly_rho_mean_2022_2025, S.spread_pct, S.spread_t, null, true],
+                ["扫描前的滚动 VWAP 最优 (距离 1–2%)", D7.base.yr, D7.base.rho, D7.base.spread, D7.base.t, D7.base.daily, false],
+                ["替换前 (累计 VWAP ≥4% · ≥100 万 · 早午开盘)", D7.old.yr, D7.old.rho, D7.old.spread, D7.old.t, 71, false]];
+  $("#t-new").innerHTML = `<thead><tr><th>信号</th><th class="num">2022</th><th class="num">2023</th><th class="num">2024</th><th class="num">2025</th><th class="num">逐年 ρ 均</th><th class="num">顶 − 底 (每笔)</th><th class="num">t</th></tr></thead><tbody>`
+    + rows.map(r=>`<tr${r[6]?' class="hl"':""}><td>${r[0]}</td>${r[1].map(v=>`<td class="num">${v==null?"—":NS(v,1)}</td>`).join("")}<td class="num"><b>${NS(r[2],2)}</b></td><td class="num">${NS(r[3],2)}%</td><td class="num">${NS(r[4],2)}</td></tr>`).join("") + `</tbody>`;
+  const V = D7.verdict;
+  $("#p-new").innerHTML = `<p><b>参数扫描的结论</b> (逐个参数看「每个取值单独做信号」的效果, 在 16 种常见组合下平均, 两轮轮换结果一致):
+    <b>有结构</b> —— 下单时段 (越靠近开盘越好, 9:30–10:00 最强, 午盘开盘 13:00–13:30 约为 0, 午后转负)、存活 (10 秒是硬边界, 10 秒内各档无差别)、
+    体量 (100 万是硬边界, ≥500 万单独偏弱)、距离 (门槛型: 0.2% 以内为负, 0.5% 以上进入平台, 下限重要上限不重要);
+    <b>没有单调性、已合并</b> —— 测量时点 (下单 / 撤单)、买卖方向 (卖单略强但单边都弱于合计)、10 秒内的存活细分、100–500 万内部。</p>
+    <p><b>强化都没有超过最简单的形式</b>: ${D7.strengthen.filter(r=>!/基准|旧信号/.test(r.name)).map(r=>`${r.name} ${NS(r.rho,2)}`).join(" · ")} —— 信号的强度来自筛选条件本身。
+    与替换前相比, 现行信号去掉了午盘开盘那半小时, 距离从「离累计 VWAP ≥4%」换成「离滚动 VWAP 0.5% 以上」, 体量去掉 ≥500 万; 两者的 120 日分位相关只有约 0.3, 是另一份信息。
+    样本只有 2022–2025 四年, 每档每年约 9–22 笔非重叠样本。</p>`;
+  const YRS = YR.filter(y=>Y[y]);
+  reg("c-new1", t=>({grid:{...grid(),left:52,bottom:44},tooltip:{...tip(t),valueFormatter:v=>NS(v,2)+"%"},legend:{data:YRS.map(y=>`${y} (ρ ${Y[y].rho==null?"—":Y[y].rho.toFixed(1)})`),top:0,textStyle:{color:t.ink2,fontSize:11}},
+    xAxis:{type:"category",data:[0,1,2,3,4].map(k=>`档${k}`),...ax(t),name:"信号分位档 (0 = 最低 20%)",nameLocation:"middle",nameGap:28},yAxis:{type:"value",...ax(t),name:"持有 5 根均值收益 (%)"},
+    series:YRS.map((y,i)=>({name:`${y} (ρ ${Y[y].rho==null?"—":Y[y].rho.toFixed(1)})`,type:"bar",data:Y[y].mean_pct,itemStyle:{color:[t.sizes[0],t.sizes[1],t.sizes[3],t.sizes[4]][i],borderRadius:[3,3,0,0]}}))}));
+  const NK = Object.keys(D6.nav), bc = t => [t.neg, lerp(t.neg,t.mute,.6), t.mute, lerp(t.mute,t.pos,.6), t.pos];
+  reg("c-new2", t=>({grid:{...grid(),right:26,bottom:44},tooltip:{...tip(t),valueFormatter:v=>NS(v,3)},legend:{data:NK,top:0,textStyle:{color:t.ink2,fontSize:11}},
+    xAxis:{type:"time",...ax(t)},yAxis:{type:"log",...ax(t),name:"累计净值 (仅持仓期)",min:"dataMin",max:"dataMax",axisLabel:{color:t.ink3,fontSize:11,formatter:v=>NS(v,2)}},
+    series:NK.map((k,i)=>({name:k,type:"line",step:"end",showSymbol:false,data:D6.nav[k],lineStyle:k==="无条件持有"?{width:1.3,color:t.ink3,type:"dashed"}:{width:(i===0||i===4)?2.4:1.3,color:bc(t)[i]},itemStyle:{color:k==="无条件持有"?t.ink3:bc(t)[i]}}))}));
 }
 
 // ── 3.6 去条件检验 ────────────────────────────────────
@@ -455,19 +511,21 @@ $("#method-body").innerHTML = `<b>数据</b>: 撤单配对表 <span class="mono"
   <b>截面回测</b>: 十组月末等权调仓, T+1 收盘成交, 单边千 1.5 含印花税, 基准 全市场 = 万得全A (881001.WI), 中证1000 = 000852.SH, 沪深300 = 000300.SH; 多空价差 = 多头端相对年化 − 空头端相对年化; 单调性 = 十组终值与组序的 Spearman 相关。<br><br>
   <b>择时</b>: 相对过去 120 日的滚动分位 (只用过去), 5 档, T+1 收盘做多沪深300 静止持有 5 根, 非重叠; 年化按持仓时间折算。`;
 $("#caveats").innerHTML = [
+  `<b>VWAP 口径已修订</b> (2026-10-13): 择时信号改用 15 分钟滚动 VWAP (第三章开头); 3.0–3.7 的历史分析仍是累计 VWAP 口径。现行信号只有 2022–2025 四年样本, 每档每年约 9–22 笔非重叠样本。`,
   `沪市逐笔委托 <b>2021-07-23 才接入</b>, 之前只有深市; 沪市只含进簿委托 (主动成交的委托不进流), 两市撤单基数口径不同。择时起点因此定在 2021-09。`,
   `委托价对<b>市价 / 本方最优委托</b>是交易所填的占位价 (深市为涨跌停价), 金额分档是量级口径; 在远档大单快撤里这类订单只占 1.1%。`,
-  `正式因子的年化超额 (全市场 13% / 中证1000 10%) 没有达到 15% 的原始门槛 —— 三轮网格里没有因子达到, 这是数据的上限不是选择的问题; 沪深300 域三个因子都没有方向。`,
+  `正式因子的多头年化超额 (对市值加权基准): 全天小单单笔委托额 全市场 21% / 中证1000 14%, 开盘减尾盘小单占比 15% / 8%; 对同池等权约为一半 (等权池本身有小盘溢价); 沪深300 域不作要求。`,
   `择时信号的逐年 ρ 建立在每档每年 9–22 笔非重叠样本上; 三十余个配置里挑出的最优格要按多重检验打折, 家族同向是更可信的证据; 收益由约四段行情驱动, 2022 年两端接近中性。`,
   `VWAP 远档的截面 alpha 与日内过热 / 反转效应同向, 撤单信息相对纯价格版的增量尚未做对照 —— 第三章的因果链在这一环上还是开放的。`,
   `订单对 (每笔委托一行, 含成交 / 档距 / 参考价) 落库到 2020-10-29 (200 / 1511 天) 后暂停; 本报告 3.1 的盘口档距证据用的是其中两天。`,
   `缺 2020-08-03 与 2021-07-06 两个交易日 (源归档损坏); 第一章各图是全市场汇总, 标的级交叉表另建。`,
 ].map(t=>`<li>${t}</li>`).join("");
 $("#t-assets").innerHTML = `<thead><tr><th>类型</th><th class="tw">资产</th><th class="tw">落点</th></tr></thead><tbody>` + [
-  ["正式因子 A", "L2C4_ALL_DAY_VS_F5_S1 · 小单 · 偏离 2–4% · 占全天撤单比 · 10 日", "factor/panyue/l2_cancel_rhythm/exploration/factor.py (依赖 4 个 vgf_* matrix)"],
-  ["正式因子 B", "L2C5_G3_VS_F7_N10 · 小单 · 5–30 分存活 · 偏离 ≥8% · 占全天撤单比 · 10 日", "同上 (依赖 4 个 vg5_* matrix)"],
-  ["备选", "L2C5_K1_VX_F6_N5 · 大单 · 10 秒–1 分 · 下单时刻偏离 4–8% · 5 日 (空头端 alpha)", "同上"],
-  ["正式择时信号", "沪深300 成分 · 早午开盘 · ≤10 秒 · ≥4% · 大单撤单笔数 5 日均 ÷ 成交额 5 日均 → 120 日分位 5 档", "exploration/timing/ (面板扫表 + 标准检验脚本)"],
+  ["正式因子 ①", "L2C3_TINY_ALL_AVGAMT_N5 · 全天小单撤单的委托金额 ÷ 笔数 · 5 日", "factor/panyue/l2_cancel_rhythm/exploration/factor.py (依赖 tiny_amt / tiny_cnt)"],
+  ["正式因子 ②", "L2C3_DIFF_OC_TINY_N5 · (开盘小单撤单 − 尾盘小单撤单) ÷ 全天小单撤单 · 5 日", "同上 (依赖 open_tiny_cnt / close_tiny_cnt / tiny_cnt)"],
+  ["因子复选页", "15 个候选口径格的两域分组与净值对比 (正式因子的选择依据)", "https://claude.ai/artifact/GU1LixMVnN3TjZaSDgRpFN"],
+  ["正式择时信号", "沪深300 成分 · 100–500 万 · 9:30–10:00 · ≤10 秒 · 离滚动 15 分钟 VWAP >0.5% 撤单笔数 5 日均 ÷ 成交额 5 日均 → 120 日分位 5 档 (2026-10-13 起)", "exploration/timing/timing.py (cache: panyue_timing_hs300_scan_daily)"],
+  ["择时参数扫描", "体量 × 时段 × 存活 × 滚动 VWAP 距离 × 方向 × 时点 的剖面与区间选择 (实验 E20)", "exploration/timing/timing_scan.py · https://claude.ai/artifact/NZqG8fbMjB9HqFGD1P451C"],
   ["L2 管线", "逐笔解析 / 订单簿重建 / 撤单对·订单对落库 / 分钟 VWAP / 9 张派生表构建器", "data/pipeline/sources/ugreen/l2_cancel_pair/"],
   ["数据事实源", "撤单对 1511 天 (NAS) · 订单对 200 天 · vwap_1m · vwdir (VWAP 距离网格底表) · sessband · intsec", ".data/raw/ugreen/ (NAS) · .data/raw/derived/ (本地副本)"],
   ["实验文档", "SPEC.md: 全部实验 (E1…En) 的设置、结果与用户评价", "factor/panyue/l2_cancel_rhythm/SPEC.md"],
@@ -485,7 +543,7 @@ html = ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta
         "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n"
         "<script src=\"https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js\"></script>\n" + style + "\n</head><body>\n" + NAV + "\n<div class=\"wrap\">\n"
         + header.replace("从撤单的时间节拍、体量与时段, 辨认 level2 数据里的市场参与者 —— 总报告", "从 TWAP 撤单的节拍指纹, 到小微盘撤单因子, 再到 VWAP 约束与沪深300 择时 —— 最终结论报告")
-        + ch1 + CH2 + CH3 + APPX + "\n<footer id=\"foot\"></footer>\n</div>\n<script>\n" + ch1_data + "\nconst D2=" + J(D2) + ";\nconst DOM=" + J(DOM) + ";\nconst D3=" + J(D3) + ";\nconst D4=" + J(D4) + ";\nconst D5=" + J(D5) + ";\nconst GEN=" + J(gen) + ";\n"
+        + ch1 + CH2 + CH3 + APPX + "\n<footer id=\"foot\"></footer>\n</div>\n<script>\n" + ch1_data + "\nconst D2=" + J(D2) + ";\nconst DOM=" + J(DOM) + ";\nconst D3=" + J(D3) + ";\nconst D4=" + J(D4) + ";\nconst D5=" + J(D5) + ";\nconst D6=" + J(D6) + ";\nconst D7=" + J(D7) + ";\nconst GEN=" + J(gen) + ";\n"
         + OVERRIDE_JS + ch1_js + "\n" + NEW_JS + "\n</script></body></html>")
 assert "</script>" not in J(D2) + J(DOM) + J(D3) + J(D4)
 out = R / "fingerprint_report.html"; out.write_text(html)

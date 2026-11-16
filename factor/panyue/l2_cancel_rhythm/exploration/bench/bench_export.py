@@ -6,9 +6,12 @@
   · 所有净值 ×1000 存整数 (页面 /1000); 累计 IC ×1000 存整数
   · 域键 A = 全市场, B = 中证1000
 每因子每域: g 二十组相对基准净值 / l 多头端绝对净值 / b 基准净值 / x 多空净值 / c 累计 IC / ga 二十组相对年化
+参数 (默认即工作台): --round-a r65 --round-b r66 --prefix "" --out logs/runs/bench_data.json --names-file ...
+  E19 滚动 VWAP: --round-a r69 --round-b r70 --prefix L2C6_ --out logs/runs/rv_bench_data.json --names-file .../factor_rolling_vwap.py
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -24,11 +27,15 @@ os.environ.setdefault("VG_GRID", "c5")
 from vg_data import bench_for, read  # noqa: E402
 
 FD = pathlib.Path("factor/panyue/l2_cancel_rhythm/rounds")
-DOM = {"A": ("全市场", "r65"), "B": ("中证1000", "r66")}
 STEP = 14
 
-src = "".join(pathlib.Path(f"factor/panyue/l2_cancel_rhythm/exploration/{f}").read_text()
-              for f in ("factor_grid_full.py", "factor_smooth_variants.py"))
+ap = argparse.ArgumentParser()
+ap.add_argument("--round-a", default="r65"); ap.add_argument("--round-b", default="r66"); ap.add_argument("--prefix", default="")
+ap.add_argument("--out", default="logs/runs/bench_data.json"); ap.add_argument("--names-file", action="append", default=None)
+ARGS = ap.parse_args()
+DOM = {"A": ("全市场", ARGS.round_a), "B": ("中证1000", ARGS.round_b)}
+src = "".join(pathlib.Path(f).read_text() for f in (ARGS.names_file or [
+    f"factor/panyue/l2_cancel_rhythm/exploration/{f}" for f in ("factor_grid_full.py", "factor_smooth_variants.py")]))
 NAMES = dict(re.findall(r'factor_code = "(L2C[0-9A-Z_]+)"\s*\n\s*factor_name = "([^"]+)"', src))
 ann = lambda s: float(s.iloc[-1] / s.iloc[0]) ** (244 / max(len(s) - 1, 1)) - 1
 mdd = lambda s: float((s / s.cummax() - 1).min())
@@ -36,9 +43,9 @@ i1000 = lambda s: [int(round(float(v) * 1000)) for v in s]
 
 
 def main() -> int:
-    codes = sorted(d.name for d in (FD / "r65" / "factors").iterdir()
-                   if d.is_dir() and (d / "summary.parquet").exists())
-    codes = [c for c in codes if (FD / "r66" / "factors" / c / "summary.parquet").exists()]
+    codes = sorted(d.name for d in (FD / ARGS.round_a / "factors").iterdir()
+                   if d.is_dir() and d.name.startswith(ARGS.prefix) and (d / "summary.parquet").exists())
+    codes = [c for c in codes if (FD / ARGS.round_b / "factors" / c / "summary.parquet").exists()]
     codes = [c for c in codes if not c.startswith(("L2C3_VG", "L2C4_", "L2C5_"))]   # VWAP 因子全部抛弃 (用户 2026-09-21)
     print(f"两域齐全: {len(codes)}")
 
@@ -106,7 +113,7 @@ def main() -> int:
                      "n_vwap": sum(1 for v in out.values() if v["f"] == "vwap"),
                      "sm": dict(collections.Counter(v["sm"] for v in out.values())),
                      "groups": 20, "step": STEP}}
-    p = pathlib.Path("logs/runs/bench_data.json")
+    p = pathlib.Path(ARGS.out)
     p.write_text(json.dumps(blob, ensure_ascii=False, separators=(",", ":")))
     print(f"写出 {p} {p.stat().st_size/1e6:.2f} MB | TWAP {blob['meta']['n_twap']} · VWAP {blob['meta']['n_vwap']} | 日期点 {len(dates_ref)}")
     return 0

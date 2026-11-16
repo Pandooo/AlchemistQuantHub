@@ -47,6 +47,8 @@ def main() -> int:
     # 实测三个分片 20 分钟从 0.7 GB 涨到 3.5-4 GB, 本机 24 GB 会被自己撑爆)。0 = 不限。
     ap.add_argument("--max-factors", type=int, default=0)
     ap.add_argument("--n-groups", type=int, default=None)
+    ap.add_argument("--rebalance-mode", default="month_end", help="month_end (默认) / week_end; 双周 = week_end + 分数只保留隔周周末 (SPEC E26)")
+    ap.add_argument("--rebalance-period", default="21", help="收益评价窗口 (交易日), month_end 21 / 周 5 / 双周 10")
     ap.add_argument("--bt-start", default=None,
                     help="回测起始日 (YYYY-MM-DD); 中证2000 域成分 2023-08-11 起才有, 必须传")
     a = ap.parse_args()
@@ -61,7 +63,7 @@ def main() -> int:
     _p = _ap.ArgumentParser(); _p.add_argument("spec_md"); _add_common_overrides(_p)
     ns = _p.parse_args([a.spec_md,
                         "--backtest-universe", a.universe,
-                        "--rebalance-mode", "month_end", "--rebalance-period", "21",
+                        "--rebalance-mode", a.rebalance_mode, "--rebalance-period", str(a.rebalance_period),
                         # 基准按域取平台定义 (全市场=万得全A, 沪深300=沪深300指数)。
                         # 2026-09-19 之前这里对两个域都硬写了万得全A —— 用户指出后改。
                         "--benchmark", _SPEC_BM[0], "--benchmark-field", _SPEC_BM[1],

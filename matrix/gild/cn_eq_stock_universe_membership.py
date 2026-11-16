@@ -33,6 +33,8 @@ SH/SZ 两种取值)。
 - gild_cn_eq_stock_universe_1d_csi2000_member   ← 932000.INDX 中证2000
 - gild_cn_eq_stock_universe_1d_sse50_member     ← 000016.XSHG 上证50
 - gild_cn_eq_stock_universe_1d_csi_a500_member  ← 000510.XSHG 中证A500
+- gild_cn_eq_stock_universe_1d_index_399006_member  ← 399006.XSHE 创业板指 (2026-10-15, 撤单择时 SPEC E31)
+- gild_cn_eq_stock_universe_1d_index_000688_member  ← 000688.XSHG 科创50 (2026-10-15, 撤单择时 SPEC E31)
 """
 
 from __future__ import annotations
@@ -199,3 +201,16 @@ class GildCsiA500MemberMatrix(_GildIndexMemberBase):
     scope = "A股 中证A500 (000510.XSHG) 历史成分"
     _index_code = "000510.XSHG"
 
+
+class GildIndex399006MemberMatrix(_GildIndexMemberBase):
+    matrix_name = "gild_cn_eq_stock_universe_1d_index_399006_member"
+    matrix_source = "gild.LC_IndexComponent — 创业板指 399006.XSHE"
+    scope = "A股 创业板指 (399006.XSHE) 历史成分"
+    _index_code = "399006.XSHE"
+
+
+class GildIndex000688MemberMatrix(_GildIndexMemberBase):
+    matrix_name = "gild_cn_eq_stock_universe_1d_index_000688_member"
+    matrix_source = "gild.LC_IndexComponent — 科创50 000688.XSHG"
+    scope = "A股 科创50 (000688.XSHG) 历史成分"
+    _index_code = "000688.XSHG"
