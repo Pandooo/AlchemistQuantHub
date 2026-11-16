@@ -327,6 +327,75 @@ def vwdir(start: str, end: str, out_root: str | None, force: bool, raw_root: str
     click.echo(f"完成 {len(rows)} 天")
 
 
+@cli.command("vwdir-roll")
+@click.argument("start")
+@click.argument("end")
+@click.option("--out-root", default=None, help="vwdir / vwap_1m 所在根目录 (默认与 raw 同根)")
+@click.option("--raw-root", default=None, help="配对表所在根目录 (本机 rsync 副本用 .data/raw/derived)")
+@click.option("--shard", default="0/1", help="按日期轮转分片 i/n, 多进程各跑一片 (单进程峰值内存约 7.4 GB, 24 GB 机器开 2 片)")
+def vwdir_roll(start: str, end: str, out_root: str | None, raw_root: str | None, shard: str) -> None:
+    """vwdir 原地扩列: 追加滚动 15 分钟 VWAP 距离族 (1920 列), 原列不动, 已扩的日子跳过。"""
+    from data.pipeline.sources.ugreen.l2_cancel_pair.vwdir import extend_rolling_range
+    from data.pipeline.sources.ugreen.l2_cancel_pair.intsec import PAIR_DATASET
+
+    rr = Path(raw_root) if raw_root else RAW_UGREEN
+    if rr == RAW_UGREEN:
+        _ensure_nas()
+    i, n = (int(x) for x in shard.split("/"))
+    lo, hi = start.replace("-", ""), end.replace("-", "")
+    days = sorted(f.stem for f in (rr / PAIR_DATASET).glob("*.parquet")
+                  if len(f.stem) == 8 and f.stem.isdigit() and lo <= f.stem <= hi)[i::n]
+    click.echo(f"vwdir 扩列 (滚动 15 分钟 VWAP): {start}~{end}, 分片 {shard} 共 {len(days)} 天, 读 {rr}")
+    rows = extend_rolling_range(days, raw_root=rr, out_root=Path(out_root) if out_root else None, log=click.echo)
+    click.echo(f"完成 {len(rows)} 天")
+
+
+@cli.command("vwdir-mkvx")
+@click.argument("start")
+@click.argument("end")
+@click.option("--out-root", default=None, help="vwdir / vwap_1m 所在根目录 (默认与 raw 同根)")
+@click.option("--raw-root", default=None, help="配对表所在根目录 (本机 rsync 副本用 .data/raw/derived)")
+@click.option("--shard", default="0/1", help="按日期轮转分片 i/n, 多进程各跑一片")
+def vwdir_mkvx(start: str, end: str, out_root: str | None, raw_root: str | None, shard: str) -> None:
+    """vwdir 原地扩列: 追加大单 (≥100 万) 贴市 × 近 5 分钟涨跌族 (128 列, 研究 SPEC E26), 原列不动, 已扩的日子跳过。"""
+    from data.pipeline.sources.ugreen.l2_cancel_pair.vwdir import extend_mkvx_range
+    from data.pipeline.sources.ugreen.l2_cancel_pair.intsec import PAIR_DATASET
+
+    rr = Path(raw_root) if raw_root else RAW_UGREEN
+    if rr == RAW_UGREEN:
+        _ensure_nas()
+    i, n = (int(x) for x in shard.split("/"))
+    lo, hi = start.replace("-", ""), end.replace("-", "")
+    days = sorted(f.stem for f in (rr / PAIR_DATASET).glob("*.parquet")
+                  if len(f.stem) == 8 and f.stem.isdigit() and lo <= f.stem <= hi)[i::n]
+    click.echo(f"vwdir 扩列 (大单 贴市 × 近 5 分钟涨跌): {start}~{end}, 分片 {shard} 共 {len(days)} 天, 读 {rr}")
+    rows = extend_mkvx_range(days, raw_root=rr, out_root=Path(out_root) if out_root else None, log=click.echo)
+    click.echo(f"完成 {len(rows)} 天")
+
+
+@cli.command("vwdir-mk")
+@click.argument("start")
+@click.argument("end")
+@click.option("--out-root", default=None, help="vwdir / vwap_1m 所在根目录 (默认与 raw 同根)")
+@click.option("--raw-root", default=None, help="配对表所在根目录 (本机 rsync 副本用 .data/raw/derived)")
+@click.option("--shard", default="0/1", help="按日期轮转分片 i/n, 多进程各跑一片")
+def vwdir_mk(start: str, end: str, out_root: str | None, raw_root: str | None, shard: str) -> None:
+    """vwdir 原地扩列: 追加小单 贴市 × 近 5 分钟涨跌族 (128 列, 研究 SPEC E25), 原列不动, 已扩的日子跳过。"""
+    from data.pipeline.sources.ugreen.l2_cancel_pair.vwdir import extend_mk_range
+    from data.pipeline.sources.ugreen.l2_cancel_pair.intsec import PAIR_DATASET
+
+    rr = Path(raw_root) if raw_root else RAW_UGREEN
+    if rr == RAW_UGREEN:
+        _ensure_nas()
+    i, n = (int(x) for x in shard.split("/"))
+    lo, hi = start.replace("-", ""), end.replace("-", "")
+    days = sorted(f.stem for f in (rr / PAIR_DATASET).glob("*.parquet")
+                  if len(f.stem) == 8 and f.stem.isdigit() and lo <= f.stem <= hi)[i::n]
+    click.echo(f"vwdir 扩列 (贴市 × 近 5 分钟涨跌): {start}~{end}, 分片 {shard} 共 {len(days)} 天, 读 {rr}")
+    rows = extend_mk_range(days, raw_root=rr, out_root=Path(out_root) if out_root else None, log=click.echo)
+    click.echo(f"完成 {len(rows)} 天")
+
+
 @cli.command()
 @click.argument("start")
 @click.argument("end")

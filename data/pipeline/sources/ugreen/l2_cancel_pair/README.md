@@ -1,11 +1,13 @@
 # l2_cancel_pair — 逐笔撤单对加工管线
 
+> 文档: 本文 (运维) · [REPRODUCTION.md](REPRODUCTION.md) (字段级复现说明书 + 流式重构方案) · [ORDER_PAIR_DESIGN.md](ORDER_PAIR_DESIGN.md) (订单对设计)
+
 把绿联 NAS 上的 level2 逐笔归档加工成**每天 / 每个标的 / 每笔撤单委托**一行的撤单对表,
 外加一张按标的的日频委托汇总表 (撤单率的分母)。
 
 ```
 .data/raw/level2_xianyu/<YYYY>/<月>/<YYYYMMDD>.7z        ← 输入 (7z, 2.6–6.3 GB/日)
-        │  单流流式解压, 不落本地磁盘
+        │  单流顺序拷到本地, 再本地并行解压 (见「架构与性能」)
         ▼
   逐笔委托.csv + 逐笔成交.csv  (按标的成组)
         │  events.py 归一 → book.py 重建订单簿 + 配对
@@ -46,6 +48,15 @@ set -o pipefail   # ★ 必须: range 失败时靠非零退出码告警, 而 | t
 
 .venv/bin/python3 -m $M build 20250605 --orders        # 订单对 (单日, 落 order_pair)
 .venv/bin/python3 -m $M range 20210723 20260930 --orders
+```
+
+派生表 `vwdir` (撤单 方向 × 时段 × 体量 × VWAP 距离) 的滚动 15 分钟 VWAP 族 (2026-10-13 追加, 1920 列) 用原地扩列补到存量文件,
+原列不动、已扩的日子跳过、可断点续跑; 单进程峰值内存约 7.4 GB, 24 GB 机器开 2 片:
+
+```bash
+.venv/bin/python3 -m $M vwdir-roll 20200101 20261231 --raw-root .data/raw/derived --shard 0/2
+.venv/bin/python3 -m $M vwdir-mk 20200101 20261231 --raw-root .data/raw/derived --shard 0/3   # 2026-10-14 扩列: 小单 贴市 × 近 5 分钟涨跌族 128 列 `t_{时段}_tiny_mk{距离档}{涨跌档}_{c|a}` (研究 SPEC E25), 每天约 6 秒, 内置「16 格之和 = 小单全部撤单」校验
+.venv/bin/python3 -m $M vwdir-mkvx 20200101 20261231 --raw-root .data/raw/derived --shard 0/2   # 2026-10-14 扩列: 大单 ≥100 万 贴市 × 近 5 分钟涨跌族 128 列 `t_{时段}_vx_mk{距离档}{涨跌档}{存活a|h}_c` (研究 SPEC E26), 每天约 4 秒, 内置不变量校验
 ```
 
 `--workers` 控制解析进程数 (默认 4); `--universe` 控制标的范围
