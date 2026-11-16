@@ -251,6 +251,25 @@ def _jump_persists(price: np.ndarray, jump: np.ndarray) -> np.ndarray:
 
 
 
+def _jump_bar(lp: np.ndarray, i: int, j: int, expected: float) -> int:
+    """跨间隔 (i, j] 内价格真正换算尺度的那根 bar。
+
+    逐根取「相对上一根有效价」的对数步长 (中间缺价时跨过缺口, 跳空由缺口后第一根
+    有效价承担), 取最接近登记比例 ``expected`` 的那根。lp[i] 与 lp[j] 由调用方保证有效,
+    故至少 j 自身有定义。
+    """
+    best_pos, best_err = j, np.inf
+    prev = lp[i]
+    for k in range(i + 1, j + 1):
+        if not np.isfinite(lp[k]):
+            continue
+        err = abs(float(lp[k] - prev) - expected)
+        if err < best_err:
+            best_pos, best_err = k, err
+        prev = lp[k]
+    return best_pos
+
+
 def _validate_events(
     price_r1r2: np.ndarray,
     dates: pd.DatetimeIndex,
@@ -299,6 +318,17 @@ def _validate_events(
         # 只看相邻步长会把这类事件系统性否决 (反向拆股仙股几乎都有过渡日),
         # 否决后裸台阶留在复权价里, 任何跨接缝的多日持有都会算出上万倍假收益。
         # 因此在 ±EVENT_SPAN_BARS 内枚举 (i<anchor<=j) 的跨间隔比值一并参与匹配。
+        #
+        # ★ 2026-11-16: 跨间隔候选只负责「接受/拒绝」, **生效日不能放在 j**。
+        # 跨间隔比值 = 拆股跳空 + 区间内其余几天的日常涨跌; 日常涨跌恰好互相抵消时,
+        # 它的误差会比拆股当天的单日步长还小, 于是赢下匹配, 而旧版把生效日记在 j ——
+        # 比名义价真实跳空晚 1~3 天, 复权后出现一对 ±200% 假跳变。实测 NVDA 2024-06-10
+        # 拆 10:1: 单日步长 06-07→06-10 误差 0.0075, 跨间隔 06-07→06-11 误差 0.0002
+        # 胜出, 因子在 06-11 才跳 (同型: AAPL 2014-06-09 晚 3 天、TSLA 2020-08-31 晚
+        # 2 天、GOOGL 2014-04-03 晚 3 天)。修正: 生效日放在 (i, j] 内**相对上一根有效
+        # 价**的对数步长最接近登记比例的那根 bar —— 即价格真正换算尺度的那天; 过渡价
+        # 情形 (GNLN 06-27 先跳 440x、06-30 再到 757x) 同样落在大跳那天, 而不是让
+        # 过渡日先带着 +43,900% 的复权收益、再在 j 日回吐。
         cand_err: list[tuple[float, int]] = []
         finite_step = step[lo:hi, col]
         for k in range(len(finite_step)):
@@ -311,7 +341,9 @@ def _validate_events(
             for j in range(anchor, min(len(dates), anchor + EVENT_SPAN_BARS + 1)):
                 if j <= i or not np.isfinite(lp[j]):
                     continue
-                cand_err.append((abs(float(lp[j] - lp[i]) - expected), j))
+                cand_err.append(
+                    (abs(float(lp[j] - lp[i]) - expected), _jump_bar(lp, i, j, expected))
+                )
         if not cand_err:
             stats["rejected"] += 1
             contradicted[lo:hi, col] = True
@@ -915,6 +947,10 @@ class FmpUsAcsEodCleanMatrix(BaseMatrix):
         "否则整条事件丢弃且其对应的价格跳变按接缝置空。实测 provider 事件表有 17.4% "
         "量级矛盾 (ABVC 2015-08-13 登记 1:5000 而价格未动) 与 9.7% 生效日偏移 "
         "(PRTG 2020-06-04 登记 1:100 而价格 06-05 才换算)。",
+        "生效日 = 名义价真正换算尺度的那根 bar (2026-11-16 修): 跨间隔比值匹配胜出时, "
+        "旧版把生效日记在区间末端, 比真实跳空晚 1~3 天, 复权后出现一对 ±200% 假跳变 "
+        "(NVDA 2024-06-10 / AAPL 2014-06-09 / TSLA 2020-08-31 / AMZN 2022-06-06 等); "
+        "现改为区间内对数步长最接近登记比例的那根。",
         "清洗掩码与拆股因子必须同源于已接受事件集 —— 用未验证掩码配验证后因子会让"
         "被拒事件的价格跳变裸露, 实测日收益 std 从 0.2393 恶化到 0.4139。",
     )

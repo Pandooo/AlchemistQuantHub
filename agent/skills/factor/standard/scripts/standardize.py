@@ -75,8 +75,9 @@ def normalize_category(category: str | None) -> str:
     return CATEGORY_ALIASES.get(value, value)
 
 
-def alloc_version(category: str, name: str) -> int:
-    cat_dir = STANDARD_ROOT / category / name
+def alloc_version(name: str) -> int:
+    """下一个可用版本号. code 域自 2026-09-18 起扁平: {paths.factor.code}/<factor_code>/v{N}/"""
+    cat_dir = STANDARD_ROOT / name
     if not cat_dir.exists():
         return 1
     versions = [int(p.name[1:]) for p in cat_dir.iterdir() if p.is_dir() and p.name.startswith("v") and p.name[1:].isdigit()]
@@ -692,7 +693,7 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
     return {
         "factor_code": factor_code,
         "factor_name": factor_name,
-        "category": attrs.get("category") or target.parent.parent.name,
+        "category": attrs.get("category") or "",
         "origin": origin,
         "matrix_inputs": dependency_spec["matrix_inputs"],
         "upstream_factor_codes": dependency_spec["upstream_factor_codes"],
@@ -1316,7 +1317,7 @@ def write_third_party_factor_source(
     """Write a temporary BaseFactor-compatible score-only source package."""
     external_policy = {
         "kind": "score_only",
-        "score_cache": f".data/factor/result/{category}/{factor_code.lower()}/score.parquet",
+        "score_cache": f".data/factor/result/{factor_code.lower()}/score.parquet",
         "recompute": "disabled",
         "refresh": "replace score seed from licensed third-party delivery",
         "source_summary": source_summary,
@@ -1363,7 +1364,7 @@ class Factor(BaseFactor):
     def calc(self, data, *, data_meta=None) -> pd.Series:
         raise RuntimeError(
             f"{{self.factor_code}} is a third_party_score factor. "
-            "Use .data/factor/result/{category}/{factor_code.lower()}/score.parquet; "
+            "Use .data/factor/result/{factor_code.lower()}/score.parquet; "
             "there is no reproducible calc path."
         )
 ''',
@@ -1589,8 +1590,8 @@ def standardize_research(args: argparse.Namespace) -> int:
 
     # ★ target 目录用 factor_code_lower (避免多因子 dir 冲突), 不再用 research_dir.name
     factor_name = code.lower()
-    v_n = alloc_version(category, factor_name)
-    target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
+    v_n = alloc_version(factor_name)
+    target = STANDARD_ROOT / factor_name / f"v{v_n}"
 
     attrs = standard_attrs(category=category, origin=origin)
     if args.score_only_provisional:
@@ -1738,8 +1739,8 @@ def standardize_derived(args: argparse.Namespace) -> int:
             f"请把 research 目录/命令名改为 {expected_name!r}, 或先修 factor.py.factor_code"
         )
 
-    v_n = alloc_version(args.category, factor_name)
-    target = STANDARD_ROOT / args.category / factor_name / f"v{v_n}"
+    v_n = alloc_version(factor_name)
+    target = STANDARD_ROOT / factor_name / f"v{v_n}"
 
     attrs = standard_attrs(category=args.category, origin="matrix_derived")
 
@@ -1779,8 +1780,8 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
 
     factor_code = (args.factor_code or args.factor_name.upper()).upper()
     factor_name = factor_code.lower()
-    v_n = alloc_version(category, factor_name)
-    target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
+    v_n = alloc_version(factor_name)
+    target = STANDARD_ROOT / factor_name / f"v{v_n}"
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
     work_dir = ROOT / "logs" / "runs" / f"third_party_score_{factor_name}_{stamp}"
@@ -1896,7 +1897,7 @@ def main() -> int:
     # matrix_derived 专属
     parser.add_argument("--formula", help="公式描述 (matrix_derived 必需)")
     parser.add_argument("--matrix-fields", help="逗号分隔字段名 (matrix_derived 必需)")
-    parser.add_argument("--category", help=f"Barra 风格目录名, 允许 {','.join(VALID_CATEGORIES)} (matrix_derived 必需)")
+    parser.add_argument("--category", default="other", help=f"因子风格标注 (纯元数据, 不再决定落库目录), 允许 {','.join(VALID_CATEGORIES)}")
     parser.add_argument("--eval-start")
     parser.add_argument("--eval-end")
     parser.add_argument("--factor-code", help="multi-factor 模式: 显式指定要入库的 factor_code (默认取 factor.py 第一个)")

@@ -178,7 +178,7 @@ def gild_index_membership_events(
     stock = frame["stockcode"].astype(str).str.zfill(6)
     if "stockexchange" in frame.columns:
         exchange = frame["stockexchange"].astype(str).str.upper().str.strip()
-        suffix = exchange.map({"SH": ".SH", "SZ": ".SZ"}).fillna("")
+        suffix = exchange.map({"SH": ".SH", "SZ": ".SZ", "BJ": ".BJ"}).fillna("")
         frame["secu_code"] = stock + suffix
     else:
         frame["secu_code"] = stock

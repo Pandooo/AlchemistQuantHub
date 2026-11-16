@@ -257,6 +257,12 @@ weight(s) = 1 / |portfolio|                       # 等权
 
 ### 5.2 字段映射 (matrix → 信号计算 / rqalpha 字段)
 
+
+> ⚠ **上游 matrix 已删除 (2026-09-18)**: `whf_cn_eq_stock_profit_1d_cfo_ttm`, `wind_cn_eq_stock_valinfo_1d_net_incr_cash_cash_equ_ttm`, `wind_cn_eq_stock_valinfo_1d_s_val_mv`
+> 这些 matrix 原本建自上一代 wind raw (`wind_legacy`), 那份 raw 已退役删除, matrix 类与产物
+> 一并移除。**需要这些数据就基于新的 wind 原表镜像 (`.data/raw/wind/`, 90 张表) 重建 matrix**
+> —— 不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 在导出时做过 WHERE 裁剪)。
+> 重建方法见 `matrix/README.md` 与 `agent/skills/data/wind/SKILL.md`。
 | 信号用途 | matrix unique_name | 字段语义 | 状态 |
 |---|---|---|---|
 | 回购事件 (D9 聚源权威源) | `gild_cn_eq_stock_buyback_event` | 计划级长表 (快照渐进补全); write_off_publ_date=注销完成公告日(ann 锚点) / buyback_purpose 结构化码 / buyback_money 实际金额(元) / percentage 小数 / currency_unit / event_procedure | ✓ 在位 (1999~2026, 16364 行) |

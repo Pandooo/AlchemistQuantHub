@@ -25,9 +25,29 @@ import pdfplumber
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 SKILL_ROOT = Path(__file__).resolve().parents[1]
-PDF_DIR = PROJECT_ROOT / ".platform" / "Wind数据字典"
-MD_DIR = PROJECT_ROOT / ".platform" / "Wind数据字典md-csv"
 RAW_DIR = SKILL_ROOT / "references" / "_raw"
+
+#: 字典 PDF 放哪儿不固定 (曾在 .platform/, 现在 tmp/), 写死一处就会随搬家失效。
+#: 顺序: 环境变量 > tmp/ > .platform/。第一个真有 PDF 的目录胜出。
+_DICT_CANDIDATES = ("tmp", ".platform")
+
+
+def _discover_dict_dir(explicit: str | None = None) -> Path:
+    import os
+    cands: list[Path] = []
+    if explicit:
+        cands.append(Path(explicit).expanduser())
+    if (env := os.environ.get("WIND_DICT_DIR")):
+        cands.append(Path(env).expanduser())
+    cands += [PROJECT_ROOT / c / "Wind数据字典" for c in _DICT_CANDIDATES]
+    for c in cands:
+        if c.is_dir() and any(c.glob("*_数据字典.pdf")):
+            return c
+    return cands[-1]                      # 都没有: 返回最后一个, 由调用方报错时打出来
+
+
+PDF_DIR = _discover_dict_dir()
+MD_DIR = PDF_DIR.parent / "Wind数据字典md-csv"
 WATERMARK_MAX_SIZE = 11.0
 
 
@@ -526,8 +546,20 @@ def cmd_extract_all(args):
     print(f"输出目录: {RAW_DIR}")
 
 
+def _apply_dict_dir(value: str | None) -> None:
+    """--dict-dir 覆盖自动发现的位置 (模块级常量, 子命令都读它)。"""
+    global PDF_DIR, MD_DIR
+    if not value:
+        return
+    PDF_DIR = _discover_dict_dir(value)
+    MD_DIR = PDF_DIR.parent / "Wind数据字典md-csv"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Wind 数据字典浏览器")
+    parser.add_argument("--dict-dir",
+                        help="字典 PDF 目录 (默认自动找 tmp/Wind数据字典 或 "
+                             ".platform/Wind数据字典; 也可用环境变量 WIND_DICT_DIR)")
     subparsers = parser.add_subparsers(dest="command")
 
     subparsers.add_parser("list", help="列出所有表")
@@ -544,6 +576,8 @@ def main():
     subparsers.add_parser("extract-all", help="批量提取所有 PDF")
 
     args = parser.parse_args()
+
+    _apply_dict_dir(getattr(args, 'dict_dir', None))
 
     if args.command == "list":
         cmd_list(args)

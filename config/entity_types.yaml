@@ -4,10 +4,11 @@ entity_types:
 
   factor_standard:
     display: "标准因子"
-    code_source: ".data/factor/code/{category}/{name}/v{version}/factor.py"
+    # 2026-09-18: 去掉 barra 分类层, {name} 即 factor_code (小写); category 降级为纯标注
+    code_source: ".data/factor/code/{name}/v{version}/factor.py"
     artifacts:
-      result: ".data/factor/result/{category}/{name}/"
-      checkpoint: ".data/factor/code/{category}/{name}/{version}/artifacts/"
+      result: ".data/factor/result/{name}/"
+      checkpoint: ".data/factor/code/{name}/{version}/artifacts/"
     dependencies: [matrix, factor_standard]
     lifecycle: [registered, computing, ready, stale, drift]
     scanner: "scan_factor_standard"

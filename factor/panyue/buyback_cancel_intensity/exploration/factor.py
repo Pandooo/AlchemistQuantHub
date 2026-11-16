@@ -38,6 +38,10 @@ from quant_core.factor import (
 
 _W12 = 250   # ≈12 个月交易日 (SPEC 3 window_months=12)
 
+# ⚠ 上游 matrix 已删除 (2026-09-18): `whf_cn_eq_stock_profit_1d_cfo_ttm`, `wind_cn_eq_stock_buyback_1d_cancel_amount`, `wind_cn_eq_stock_valinfo_1d_s_val_mv`
+#   原建自上一代 wind raw (wind_legacy), 该 raw 已退役删除, matrix 类与产物一并移除。
+#   需要这些数据就基于新的 wind 原表镜像 (.data/raw/wind/, 90 张表) 重建 matrix ——
+#   不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 导出时做过 WHERE 裁剪)。
 _AMT_FACT = "ricequant_cn_eq_stock_buyback_1d_cancel_amount_fact"
 _AMT_INT = "ricequant_cn_eq_stock_buyback_1d_cancel_amount_int"
 _PB = "gild_cn_eq_stock_valuation_1d_pb"

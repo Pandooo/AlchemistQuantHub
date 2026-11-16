@@ -73,7 +73,7 @@ skip-allowed: false
 ### 3.2 standard 契约测试
 
 ```python
-# 遍历 .data/factor/code/<cat>/<name>/v{N}/tests/test_contract.py
+# 遍历 .data/factor/code/<factor_code>/v{N}/tests/test_contract.py
 # 每个跑: pytest <test_path> -q
 # 失败 → 记录 standard 包路径 + 错误摘要
 ```

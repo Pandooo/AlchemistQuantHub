@@ -45,6 +45,39 @@ def _symbol_set_sha256(symbols: set[str] | list[str]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def per_symbol_heal_starts(
+    last_dates: dict[str, str],
+    *,
+    overlap_days: int,
+    heal_days: int,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """逐标的增量起点 (分三档, 均回看 ``overlap_days``)。
+
+    - 正常 / 自愈: 最新日距数据集最新日 <= ``heal_days`` → 从**自己的**最新日回看。
+      被中断运行漏掉的标的落在这一档, 下一轮即补齐。
+    - 久未更新 (多为已退市): 落后 > ``heal_days`` → 仍按**数据集**最新日回看。
+      若从自己的最新日起拉, 每天都会把它退市前的历史行重新拉回、改写旧年分区, 无新信息。
+    - 无数据的新增 symbol 不在返回值里 → fetcher 退回配置起点全量回填。
+    """
+    if not last_dates:
+        return {}, {"dataset_last": None, "current": 0, "heal": 0, "stale": 0}
+    last = {s: pd.Timestamp(d).normalize() for s, d in last_dates.items()}
+    dataset_last = max(last.values())
+    overlap = pd.Timedelta(days=overlap_days)
+    dataset_start = str((dataset_last - overlap).date())
+    starts: dict[str, str] = {}
+    counts = {"dataset_last": str(dataset_last.date()), "current": 0, "heal": 0, "stale": 0}
+    for symbol, ts in last.items():
+        lag = (dataset_last - ts).days
+        if lag > heal_days:
+            starts[symbol] = dataset_start
+            counts["stale"] += 1
+        else:
+            starts[symbol] = str((ts - overlap).date())
+            counts["current" if lag <= overlap_days else "heal"] += 1
+    return starts, counts
+
+
 def _load_config() -> dict[str, Any]:
     with open(_CONFIG_PATH) as f:
         return yaml.safe_load(f)
@@ -170,6 +203,34 @@ class FmpPipeline:
         pending_sidecars: dict[str, object] = {}
         universe_manifest: dict[str, Any] | None = None
 
+        # 逐标的立刻落盘会让每个标的都把整年 parquet 读出来 concat 再写回 ——
+        # 7869 个标的 × 74 万行就是 O(n^2), 日更一夜跑不完。改为攒批 flush。
+        # 顺序不能反: 必须先落盘再 _mark_symbol_done, 否则中断后这批标的
+        # 被当成已完成, 数据却没写进去。
+        FLUSH_SYMBOLS = 200
+        FLUSH_ROWS = 500_000
+        batch_frames: list[pd.DataFrame] = []
+        batch_symbols: list[str] = []
+        batch_rows = 0
+
+        def flush_batch() -> None:
+            nonlocal batch_frames, batch_symbols, batch_rows, total_rows
+            if not batch_frames:
+                return
+            frames, symbols, nrows = batch_frames, batch_symbols, batch_rows
+            batch_frames, batch_symbols, batch_rows = [], [], 0
+            merged = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
+            saved = self.storage.save_by_year(
+                merged, name, date_col, dedup_keys, write_mode=write_mode)
+            total_rows += saved
+            for sym in symbols:
+                self._mark_symbol_done(name, sym, save=False)
+            self._save_progress(self.progress)
+            if universe_manifest is not None:
+                self._checkpoint_manifest(name, universe_manifest)
+            logger.info("%s: 落盘 %d 标的 / 新增 %d 行 (文件累计 %d 行)",
+                        name, len(symbols), nrows, saved)
+
         def record_attempt_failure(exc: Exception) -> None:
             if attempt_manifest is None:
                 return
@@ -221,74 +282,84 @@ class FmpPipeline:
                 record_attempt_failure(exc)
                 raise
 
-        for result in iter_fetch_results():
-            pending_sidecars.update(result.metadata.get("sidecars", {}))
-            if result.metadata.get("universe_manifest"):
-                universe_manifest = dict(result.metadata["universe_manifest"])
-                if ds_cfg.get("progress_contract"):
+        try:
+            for result in iter_fetch_results():
+                pending_sidecars.update(result.metadata.get("sidecars", {}))
+                if result.metadata.get("universe_manifest"):
+                    universe_manifest = dict(result.metadata["universe_manifest"])
+                    if ds_cfg.get("progress_contract"):
+                        try:
+                            self._prepare_symbol_progress(
+                                name,
+                                universe_manifest,
+                                force=force,
+                            )
+                        except Exception as exc:
+                            record_attempt_failure(exc)
+                            raise
+                    self._checkpoint_manifest(name, universe_manifest)
+                selection_audit = result.metadata.get("selection_audit")
+                selection_symbol = str(result.metadata.get("symbol", "")).strip().upper()
+                if universe_manifest is not None and selection_audit and selection_symbol:
+                    audits = universe_manifest.setdefault("symbolFetchAudit", {})
+                    audits[selection_symbol] = dict(selection_audit)
+                    self._refresh_sec_lifecycle_fetch_counters(universe_manifest)
+                    self.progress.setdefault("datasets", {}).setdefault(name, {})[
+                        "symbol_fetch_audit"
+                    ] = audits
+                source_bytes = result.metadata.get("source_bytes", {})
+                if source_bytes:
                     try:
-                        self._prepare_symbol_progress(
-                            name,
-                            universe_manifest,
-                            force=force,
-                        )
+                        self._commit_sec_source_bytes(name, ds_cfg, source_bytes)
                     except Exception as exc:
-                        record_attempt_failure(exc)
-                        raise
-                self._checkpoint_manifest(name, universe_manifest)
-            selection_audit = result.metadata.get("selection_audit")
-            selection_symbol = str(result.metadata.get("symbol", "")).strip().upper()
-            if universe_manifest is not None and selection_audit and selection_symbol:
-                audits = universe_manifest.setdefault("symbolFetchAudit", {})
-                audits[selection_symbol] = dict(selection_audit)
-                self._refresh_sec_lifecycle_fetch_counters(universe_manifest)
-                self.progress.setdefault("datasets", {}).setdefault(name, {})[
-                    "symbol_fetch_audit"
-                ] = audits
-            source_bytes = result.metadata.get("source_bytes", {})
-            if source_bytes:
-                try:
-                    self._commit_sec_source_bytes(name, ds_cfg, source_bytes)
-                except Exception as exc:
-                    symbol = str(result.metadata.get("symbol", ""))
-                    message = mask_key(str(exc))
-                    errors[symbol] = message
-                    self._mark_symbol_error(name, symbol, message)
-                    if universe_manifest is not None and symbol:
+                        symbol = str(result.metadata.get("symbol", ""))
+                        message = mask_key(str(exc))
+                        errors[symbol] = message
+                        self._mark_symbol_error(name, symbol, message)
+                        if universe_manifest is not None and symbol:
+                            self._checkpoint_manifest(name, universe_manifest)
+                        continue
+                if result.df is None or result.df.empty:
+                    if result.metadata.get("error"):
+                        symbol = str(result.metadata["symbol"])
+                        errors[symbol] = result.metadata["error"]
+                        self._mark_symbol_error(name, symbol, result.metadata["error"])
+                    elif result.metadata.get("empty") and result.metadata.get("symbol"):
+                        self._mark_symbol_done(
+                            name,
+                            str(result.metadata["symbol"]),
+                            empty=(
+                                mode == "sec_lifecycle"
+                                or not bool(result.metadata.get("had_existing_data"))
+                            ),
+                        )
+                    if universe_manifest is not None and result.metadata.get("symbol"):
                         self._checkpoint_manifest(name, universe_manifest)
                     continue
-            if result.df is None or result.df.empty:
-                if result.metadata.get("error"):
-                    symbol = str(result.metadata["symbol"])
-                    errors[symbol] = result.metadata["error"]
-                    self._mark_symbol_error(name, symbol, result.metadata["error"])
-                elif result.metadata.get("empty") and result.metadata.get("symbol"):
-                    self._mark_symbol_done(
-                        name,
-                        str(result.metadata["symbol"]),
-                        empty=(
-                            mode == "sec_lifecycle"
-                            or not bool(result.metadata.get("had_existing_data"))
-                        ),
-                    )
-                if universe_manifest is not None and result.metadata.get("symbol"):
-                    self._checkpoint_manifest(name, universe_manifest)
-                continue
 
-            if mode in snapshot_modes:
-                filename = ds_cfg.get("storage_filename", "snapshot.parquet")
-                saved = self.storage.save(result.df, name, dedup_keys, filename=filename, write_mode=write_mode)
-                total_rows += saved
-                logger.info("%s snapshot: %d rows", name, saved)
-            else:
-                saved = self.storage.save_by_year(result.df, name, date_col, dedup_keys, write_mode=write_mode)
-                total_rows += saved
-                sym = result.metadata.get("symbol", "")
-                if sym:
-                    self._mark_symbol_done(name, sym)
-                    if universe_manifest is not None:
-                        self._checkpoint_manifest(name, universe_manifest)
-                    logger.info("%s %s: %d rows", name, sym, saved)
+                if mode in snapshot_modes:
+                    filename = ds_cfg.get("storage_filename", "snapshot.parquet")
+                    saved = self.storage.save(result.df, name, dedup_keys, filename=filename, write_mode=write_mode)
+                    total_rows += saved
+                    logger.info("%s snapshot: %d rows", name, saved)
+                else:
+                    sym = result.metadata.get("symbol", "")
+                    batch_frames.append(result.df)
+                    batch_rows += len(result.df)
+                    if sym:
+                        batch_symbols.append(sym)
+                    if len(batch_symbols) >= FLUSH_SYMBOLS or batch_rows >= FLUSH_ROWS:
+                        flush_batch()
+        except BaseException:
+            # 异常路径: 先把已拉到的这批落盘, 免得重跑时白打一遍 API;
+            # 落盘本身再失败也不能掩盖原异常。
+            try:
+                flush_batch()
+            except Exception:
+                logger.exception("%s: 中断收尾落盘失败, 本批 %d 标的需重拉",
+                                 name, len(batch_symbols))
+            raise
+        flush_batch()
 
         completion_error: str | None = None
         if universe_manifest is not None:
@@ -665,6 +736,41 @@ class FmpPipeline:
                 name,
                 len(symbol_starts),
                 overlap_days,
+            )
+            return self.run_dataset(
+                name,
+                force=True,
+                incremental_starts=symbol_starts,
+            )
+
+        if mode == "symbol_mkt_cap" and ds_cfg.get("per_symbol_incremental"):
+            # 数据集级水位 (下方通用分支) 会被一次中断的部分运行推前, 其余标的从此不再回看:
+            # 2026-07-10..08-27 曾因此缺 3,064 只 (约 1,200 只的部分运行把水位推到 08-27)。
+            # 逐标的水位让漏掉的标的下一轮自动补齐。
+            date_col = ds_cfg.get("date_col", "date")
+            overlap_days = int(
+                ds_cfg.get(
+                    "update_overlap_days",
+                    self.cfg.get("update", {}).get("overlap_days", 5),
+                )
+            )
+            last_dates = self.storage.get_symbol_last_dates(name, date_col)
+            if not last_dates:
+                logger.info("%s: 无逐标的缓存水位, 执行全量拉取", name)
+                return self.run_dataset(name)
+            symbol_starts, counts = per_symbol_heal_starts(
+                last_dates,
+                overlap_days=overlap_days,
+                heal_days=int(ds_cfg.get("per_symbol_heal_days", 180)),
+            )
+            logger.info(
+                "%s: 逐标的水位 (数据集最新 %s) —— 正常 %d / 自愈回看 %d / 久未更新按数据集水位 %d; "
+                "无数据的新增 symbol 从配置起点全量回填",
+                name,
+                counts["dataset_last"],
+                counts["current"],
+                counts["heal"],
+                counts["stale"],
             )
             return self.run_dataset(
                 name,
@@ -2038,7 +2144,21 @@ class FmpPipeline:
     # ── 注册 ───────────────────────────────────────────────
 
     def _register_declaration(self, name: str, ds_cfg: dict) -> str:
-        """拉取落地后把消费侧声明 upsert 入统一状态库 raw_registry。"""
+        """拉取落地后把消费侧声明 upsert 入统一状态库 raw_registry。
+
+        ★ 纯取数节点要显式关掉 (AQH_RAW_REGISTRY=off, 2026-09-18 起):
+          raw_registry 记的是「本工作区有哪些数据集可消费」, 是**消费侧**的账。
+          绿联 NAS 上的 worker 只负责把字节抓进数据池, 它那边根本没有 quant_core,
+          真让它注册也只会写进一个没人读的本地 sqlite, 与主库越走越远。
+
+          用环境变量显式关、而不是"import 失败就跳过", 是因为本机跑的时候
+          quant_core 缺失属于真故障, 必须硬报错 —— 静默跳过注册正是这套管线
+          最容易出的那类问题 (看着成功, 状态库里却什么都没有)。
+        """
+        if os.environ.get("AQH_RAW_REGISTRY", "").strip().lower() in {"0", "off", "no", "skip"}:
+            logger.info("%s: 跳过 raw_registry 注册 (AQH_RAW_REGISTRY=off) —— "
+                        "本节点是纯取数节点, 注册由消费侧完成", name)
+            return "skipped"
         date_col = ds_cfg.get("date_col", "date")
         dedup = list(ds_cfg.get("dedup_keys") or ())
         asset_col = next((k for k in dedup if k != date_col), "")
@@ -2300,6 +2420,7 @@ class FmpPipeline:
         symbol: str,
         *,
         empty: bool = False,
+        save: bool = True,
     ) -> None:
         ds_progress = self.progress.setdefault("datasets", {}).setdefault(dataset, {
             "status": "in_progress",
@@ -2322,7 +2443,8 @@ class FmpPipeline:
                 empty_symbols.remove(symbol)
         errors.pop(symbol, None)
         ds_progress["updated_at"] = str(date.today())
-        self._save_progress(self.progress)
+        if save:
+            self._save_progress(self.progress)
 
     def _mark_symbol_error(self, dataset: str, symbol: str, message: str) -> None:
         ds_progress = self.progress.setdefault("datasets", {}).setdefault(dataset, {

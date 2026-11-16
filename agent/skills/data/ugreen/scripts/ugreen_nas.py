@@ -42,9 +42,21 @@ DEFAULTS: dict[str, Any] = {
     "web_port": 9999,
     "sftp_port": 22,
     # 池内分层 (share 内的相对路径) → .data 落点
+    #
+    # 两种接入形态, 按「数据有多重 / 要不要反复随机读」分:
+    #   links — symlink 直挂 NAS。适合**又大又不常读**的原始归档 (level2 7z 近 5TB,
+    #           搬回本地既放不下也没意义, 加工作业顺序读一遍就够)。
+    #   sync  — rsync 到本地真实目录。适合**衍生高频 parquet** (2026-09-16 用户定):
+    #           因子/回测要反复随机读, 走 SMB 每次都过网, 本地盘能快一个量级。
     "links": {
+        # 保留: 老消费端仍按 .data/raw/ugreen 寻址 (2026-09-16 用户要求暂留)
         "derived": {"pool_subpath": "derived", "data_path": ".data/raw/ugreen"},
-        "level2": {"pool_subpath": "cn_eq_stock_level2_unkonw", "data_path": ".data/raw/ugreen_level2"},
+        "level2": {"pool_subpath": "level2_xianyu", "data_path": ".data/raw/level2_xianyu"},
+        # MAC/深南静态图片资源 (45G, 9.1 万文件): Web 回放按需单文件读, 不做批量随机读
+        "static": {"pool_subpath": "shennan/static", "data_path": ".data/static"},
+    },
+    "sync": {
+        "derived": {"pool_subpath": "derived", "data_path": ".data/raw/derived"},
     },
     # 脚本自挂时的挂载点父目录 (无需 sudo; Finder 挂的 /Volumes/<share> 会被优先复用)
     "mount_root": "~/mnt",
@@ -79,6 +91,18 @@ def load_config() -> dict[str, Any]:
             print(f"[warn] 读取 {path.name} 失败, 忽略: {exc}", file=sys.stderr)
             continue
         section = (loaded.get("data_sources") or {}).get("ugreen")
+        if not isinstance(section, dict):
+            # ★ 2026-09-16 实测: config/settings.yaml 的凭据块写成了 `data_source:`
+            #   (单数), 而全仓消费端读的都是 `data_sources:` (复数) —— 于是整块 13 个源
+            #   的凭据**一个都没生效**。表现是 rsync daemon 密码取不到, pull 静默退回
+            #   SMB 挂载点, 实测 3.4 MB/s vs daemon 36 MB/s, 差 10.7 倍。
+            #   这里只兜住 ugreen 这一段 (本脚本只读它), 不去改用户的配置文件。
+            alt = (loaded.get("data_source") or {}).get("ugreen")
+            if isinstance(alt, dict):
+                print(f"[warn] {path.name}: 凭据块的键是 `data_source:` (单数), "
+                      f"全仓读的是 `data_sources:` (复数)。本脚本已兜住 ugreen 段, "
+                      f"但其余源的凭据仍然失效 —— 建议把该键改成复数。", file=sys.stderr)
+                section = alt
         if isinstance(section, dict):
             cfg = _deep_merge(cfg, section)
 
@@ -589,7 +613,16 @@ def _base_rsync_flags(args: argparse.Namespace) -> list[str]:
     if getattr(args, "bwlimit", None):
         cmd += ["--bwlimit", str(args.bwlimit)]
     if getattr(args, "dry_run", False):
-        cmd.append("-n")          # openrsync 只认短选项
+        # openrsync 只认短选项。★ -n 下 --stats 的 "Number of files transferred" 恒为 0
+        # (2026-10-07 实测: 实有 141 个差异文件仍报 0), 不能据此判"已一致";
+        # 加 -v 逐个列出将传输的文件, 以列表为准。
+        cmd += ["-n", "-v"]
+    for pattern in getattr(args, "exclude", None) or []:
+        cmd += ["--exclude", pattern]
+    if getattr(args, "update_only", False):
+        # 跳过接收端更新的文件 —— 本地重算过的产物 (如 cn_cs_factor_1d) 比 NAS 新,
+        # 不加 -u 会被 NAS 旧版静默覆盖 (rsync 只比大小+mtime, 不分新旧方向)。
+        cmd.append("-u")
     if getattr(args, "progress", False):
         cmd.append("--progress")
     return cmd
@@ -641,11 +674,14 @@ def cmd_pull(cfg: dict[str, Any], args: argparse.Namespace) -> int:
     """从 NAS 池拉回本地 (push 的反向) —— NAS 定时拉取新数据后, 本地取回增量。
 
     默认**不删本地多出的文件** (无 --delete), 因为本地可能有 NAS 还没有的历史。
+    默认**不覆盖本地更新的文件** (-u), 因为本地可能重算过某些产物而 NAS 仍是旧版;
+    确需以 NAS 为准回滚时加 --overwrite-newer。
     通道优先级同 push: rsync daemon > SMB 挂载点。
     """
     dst = Path(args.dest).resolve()
     dst.mkdir(parents=True, exist_ok=True)
 
+    args.update_only = not getattr(args, "overwrite_newer", False)
     cmd = _base_rsync_flags(args)
     via = args.via
     daemon = _rsync_daemon(cfg) if via in ("auto", "daemon") else None
@@ -668,6 +704,45 @@ def cmd_pull(cfg: dict[str, Any], args: argparse.Namespace) -> int:
         return 1
     print(f"pull [SMB 挂载点]: {src_path}  →  {dst}" + ("  (DRY-RUN)" if args.dry_run else ""))
     return _run_rsync(cmd + [f"{src_path}/", str(dst)], None)
+
+
+def cmd_sync(cfg: dict[str, Any], args: argparse.Namespace) -> int:
+    """把 NAS 上的衍生数据同步成本地真实目录 (rsync), 而不是 symlink。
+
+    与 `pull` 的区别: pull 是"随便拉哪个目录到哪儿"的通用工具, sync 跑的是
+    **配置里登记好的那几个集合** —— 日常维护只要 `sync` 一条命令, 不必记路径。
+
+    ★ 通道优先 daemon (873): daemon 模式两端各有一个 rsync 进程, 增量协商真正生效;
+      SMB 挂载点模式只有本地一端, 会退化成"带 stat 的 cp"。实测 36 MB/s vs 3.4 MB/s。
+    """
+    entries = cfg.get("sync") or {}
+    names = args.only or sorted(entries)
+    unknown = [n for n in names if n not in entries]
+    if unknown:
+        print(f"未登记的同步集合: {unknown}; 可用: {sorted(entries)}")
+        return 2
+
+    if not _rsync_daemon(cfg) and args.via != "smb":
+        print("⚠ rsync daemon 不可用 (缺密码?) —— 会退回 SMB 挂载点, 实测慢约 10 倍。"
+              "大批量同步前先把 daemon 密码配好。")
+
+    rc = 0
+    for name in names:
+        e = entries[name]
+        dst = PROJECT_ROOT / e["data_path"]
+        before = sum(1 for _ in dst.rglob("*") if _.is_file()) if dst.is_dir() else 0
+        print(f"\n─── sync {name}: NAS:{e['pool_subpath']} → {e['data_path']} "
+              f"(本地现有 {before:,} 文件) ───")
+        sub_args = argparse.Namespace(
+            source=e["pool_subpath"], dest=str(dst), dry_run=args.dry_run,
+            progress=args.progress, delete=args.delete, bwlimit=args.bwlimit, via=args.via,
+            overwrite_newer=args.overwrite_newer)
+        r = cmd_pull(cfg, sub_args)
+        rc = rc or r
+        if not args.dry_run and dst.is_dir():
+            after = sum(1 for _ in dst.rglob("*") if _.is_file())
+            print(f"  本地 {before:,} → {after:,} 文件")
+    return rc
 
 
 def cmd_verify(cfg: dict[str, Any], args: argparse.Namespace) -> int:
@@ -731,12 +806,12 @@ def level2_archive_path(date: str, cfg: dict[str, Any] | None = None) -> Path | 
       2022–:     <year>/<YYYYMM>/<YYYYMMDD>.7z      例 2022/202201/20220104.7z
     另有错名目录 (如 2026/260202/ 实为 202602), 故最后兜底全年扫描。
 
-    走 .data/raw/ugreen_level2 symlink 寻址, 顺带绕开 SMB 上中文目录名的 NFD 分解问题
+    走 .data/raw/level2_xianyu symlink 寻址, 顺带绕开 SMB 上中文目录名的 NFD 分解问题
     (zsh glob 匹配不到 '股票level2', Python 经 symlink 则无碍)。
     """
     cfg = cfg or load_config()
     spec = (cfg.get("links") or {}).get("level2") or {}
-    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/ugreen_level2")
+    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/level2_xianyu")
     if not root.is_dir():
         return None
 
@@ -767,7 +842,7 @@ def cmd_level2(cfg: dict[str, Any], args: argparse.Namespace) -> int:
 
     # 无 date → 全池盘点 (含命名不一致 / 缺月检测)
     spec = (cfg.get("links") or {}).get("level2") or {}
-    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/ugreen_level2")
+    root = PROJECT_ROOT / spec.get("data_path", ".data/raw/level2_xianyu")
     if not root.is_dir():
         print("level2 池未接入 — 先跑 connect")
         return 1
@@ -993,10 +1068,26 @@ def main() -> int:
     pl.add_argument("--dry-run", action="store_true")
     pl.add_argument("--progress", action="store_true")
     pl.add_argument("--delete", action="store_true", help="删除本地多出的文件 (慎用: 本地可能有 NAS 没有的历史)")
+    pl.add_argument("--exclude", action="append", metavar="PATTERN",
+                    help="排除路径 (相对源目录, 可多次), 如某数据集 manifest 为 FAILED 时整目录排除")
+    pl.add_argument("--overwrite-newer", action="store_true",
+                    help="连本地比 NAS 新的文件也覆盖 (默认 -u 跳过, 防本地重算产物被旧版覆盖)")
     pl.add_argument("--bwlimit", type=int, help="限速 KB/s")
     pl.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto",
                     help="通道: auto=有 daemon 配置就用(默认) / daemon=强制 873 / smb=强制挂载点")
     pl.set_defaults(func=cmd_pull)
+
+    sy = sub.add_parser("sync", help="把登记的衍生数据集 rsync 成本地真实目录 (derived)")
+    sy.add_argument("--only", nargs="+", help="只同步指定集合 (默认全部登记项)")
+    sy.add_argument("--dry-run", action="store_true")
+    sy.add_argument("--progress", action="store_true")
+    sy.add_argument("--delete", action="store_true",
+                    help="删除本地多出的文件 (NAS 侧删过文件时才用)")
+    sy.add_argument("--overwrite-newer", action="store_true",
+                    help="连本地比 NAS 新的文件也覆盖 (默认 -u 跳过)")
+    sy.add_argument("--bwlimit", type=int, help="限速 KB/s")
+    sy.add_argument("--via", choices=["auto", "daemon", "smb"], default="auto")
+    sy.set_defaults(func=cmd_sync)
 
     vf = sub.add_parser("verify", help="校验本地与 NAS 一致性 (文件数/字节/抽样 md5)")
     vf.add_argument("source")

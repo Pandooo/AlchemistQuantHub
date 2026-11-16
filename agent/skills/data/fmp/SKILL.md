@@ -5,6 +5,58 @@ description: "Financial Modeling Prep (FMP) 数据访问 skill。用于通过 FM
 
 # auto-data:fmp
 
+## 委托绿联 NAS 日更 (2026-09-18 上线)
+
+FMP 是美股源, 更新窗口在美东收盘后 (北京时间凌晨) —— 正是本机最可能关着的时候。
+所以拉取委托给常开的绿联 NAS, 本机只负责取回。
+
+```
+FMP API ──[NAS systemd timer, Tue-Sat 06:30]──→ /volume2/market/fmp/
+                                                     │
+                                               [ugreen pull 增量]
+                                                     ↓
+                                   本地 .data/raw/fmp/ (真实目录) ──→ matrix
+```
+
+### 部署 / 运维
+
+```bash
+S=agent/skills/data/fmp/scripts/deploy_to_nas.py
+.venv/bin/python3 $S check      # 探 NAS 环境 (只读)
+.venv/bin/python3 $S deploy     # 建骨架 + 传代码 + 合并配置 + 写日更入口
+.venv/bin/python3 $S smoke      # 冒烟: 依赖/配置/status (不打 API)
+.venv/bin/python3 $S timer      # 装 systemd user timer
+.venv/bin/python3 $S run-once   # 立刻手动跑一次 (真打 API)
+```
+
+### 本机取回
+
+```bash
+S=agent/skills/data/ugreen/scripts/ugreen_nas.py
+.venv/bin/python3 $S pull fmp .data/raw/fmp                 # 增量取回 (走 rsync daemon)
+.venv/bin/python3 $S verify .data/raw/fmp fmp --sample 30   # 一致性校验
+```
+
+### 三条必须知道的约束
+
+**① NAS 是纯取数节点, 不写 raw_registry。** 入口脚本里 `export AQH_RAW_REGISTRY=off`。
+raw_registry 记的是「本工作区有哪些数据集可消费」, 属于**消费侧**的账; NAS 上没有
+`quant_core`, 真让它注册也只会写进一个没人读的本地 sqlite。本机跑时**不要**设这个开关 ——
+那边 quant_core 缺失属于真故障, 必须硬报错。
+
+**② 日更逐个数据集跑, 不用 `cli update` 的全量模式。** `update_all` 遇到第一个失败就
+整轮中止; 实测 FMP 的 `mergers-acquisitions-latest` 会返回两条**逐字段完全相同**的记录
+(CFG-PD, 2021-09-16), 管线对事件键重复 fail-closed —— 本机跑同一命令报一模一样的错,
+是供应商数据问题, 但它会让其余 21 个数据集全都不更新。交互式仍用 `update_all` 的严格
+语义, 无人值守的日更必须能带伤前进, 末尾汇总失败清单并以失败个数作退出码。
+
+**③ 配置是合并式写入。** 工作区 `aqh_worker` 由 fmp / ricequant / tinysoft 共用,
+`deploy` 只增改 `data_sources.fmp` 段, 整体覆盖会抹掉别人的凭据 (表现为对方日更静默失败)。
+
+> 上游细节与踩坑清单见 [[../ricequant/references/nas_delegation|米筐委托 NAS 部署实录]] ——
+> venv 的 ensurepip 缺失、pandas 版本漂移、普通用户无 crontab、unit 权限位等
+> 都已在那份实录里记过, FMP 这次直接复用了同一个 venv, 没有重复踩。
+
 ## 定位
 
 FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符号确认、FMP endpoint 探测、轻量 raw 落地；若结果要进入因子/策略/Web 正式消费，必须继续走 AQH 的 raw → matrix 流程，不能直接从 FMP response 或 `.data/raw/fmp/` 消费。
@@ -26,6 +78,7 @@ FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符�
 - 美股 PIT 生命周期事件 dataset: `us_acs_lifecycle_event`（FMP 候选/filing 索引 + 同 accession SEC 原文证据）
 - FMP 当前全球指数目录 snapshot: `global_index_info` (`index-list`)
 - 全球 benchmark 日线 dataset: `global_benchmark_eod`（`global_index_info` 全 symbol ∪ 显式代理；当前显式代理为 `SOXX`）
+- 跨资产日线 dataset: `global_multiasset_eod`（config 显式 `symbols` 清单 24 个: XAUUSD/XAGUSD/GCUSD/SIUSD/CLUSD/BZUSD/HGUSD/USDCNH/USDJPY/BTCUSD/ETHUSD/000660.KS/005930.KS/0700.HK/1810.HK/9988.HK + 美股 ADR ASML/TSM/ARM/NBIS/NVO/BIDU/PDD/BABA；matrix `fmp_global_multiasset_eod_1d_{open,high,low,close,volume}`；加标的 = 改清单 → `run` 回填 → matrix `build --force`（秒级））
 - 分红复权 benchmark 日线 dataset: `global_benchmark_dividend_adjusted_eod`（仅 `^IXIC` + `SOXX`）
 
 行情数据集命名与米筐等源保持 region/asset/category 语义对齐。正式落 raw 时使用 `.data/raw/fmp/<dataset>/...`，例如 `.data/raw/fmp/us_acs_eod/`。
@@ -280,6 +333,16 @@ FMP `historical-market-capitalization` 的 provider 原值矩阵必须保留。
 的异常不得猜倍数。无法证明的极端 implied-share segment 整段置 NaN，不
 winsorize、不插值。
 
+`us_acs_mkt_cap` 日更自 2026-11-16 起按**逐标的水位**增量（`config.yaml`
+`per_symbol_incremental` + `per_symbol_heal_days: 180`，实现见
+`pipeline.per_symbol_heal_starts`）。旧版取整个数据集的最新日期回看 5 天，一次中断的
+部分运行（只拉到约 1,200 只）就把水位推到 08-27，致 3,064 只 2026-07-10..08-27 整段缺失；
+缺口还让修复层失去右锚点，MBAV/RCEL/SLDP/SLND 的 `10^k` 错位因此半年没被修。现在：落后
+数据集最新日 ≤180 天的标的从自己的最新日回看（漏掉的下一轮自动补齐）；更久未更新的（多为
+已退市）仍按数据集水位回看，不重拉退市前历史；无数据的新增 symbol 从 2005 全量回填。
+每日请求量与旧版持平（≈ universe + 2×无数据只数）。判逐标的数据集有无缺口：每日 symbol
+数 ÷ 同源 `us_acs_eod` 每日 symbol 数，正常 ≈1.02，<0.85 即可疑。
+
 ```bash
 .venv/bin/python3 -m quant_core.matrix build fmp_us_acs_mkt_cap_1d_market_cap_repaired --force
 .venv/bin/python3 agent/skills/data/fmp/scripts/fmp_mkt_cap_integrity_audit.py
@@ -298,7 +361,7 @@ ISIN/listed/delisted 均是 NON_PIT 静态快照；可用当前 listed/delisted 
 
 - 用途：给 split-adjusted、未含现金分红的美股价格补入税前现金分红；同时服务 RQAlpha 现金账务和现金全收益，不是 alpha 信号。
 - 入口：首次 `run us_acs_dividend_event`，日常 `update us_acs_dividend_event`；universe 固定读 `us_acs_info/snapshot.parquet`。
-- 请求形状：FMP `dividends-calendar?from&to` 按单日连续窗口抓取全球事件，单窗达到 2,000 行安全上限即 fail-closed；响应规范化 ticker 后只保留当前 `us_acs_info` universe。日常增量使用数据集参数 `update_overlap_days=45`，用于吸收迟到事件和金额修订，不再逐 symbol 慢拉。
+- 请求形状：FMP `dividends-calendar?from&to` 按单日连续窗口抓取全球事件，单窗达到 4,000 行（provider 硬截断上限，2026-10-07 实测；日/加季末除息日单日即有 2,700~3,700 行全球事件）即 fail-closed；响应规范化 ticker 后只保留当前 `us_acs_info` universe。日常增量使用数据集参数 `update_overlap_days=45`，用于吸收迟到事件和金额修订，不再逐 symbol 慢拉。
 - raw 关键字段：`symbol/date(ex-date)/recordDate/paymentDate/declarationDate/adjDividend/dividend/yield/frequency`。`date` 必填且严格解析；其余三个日期允许为空但非空值必须合法；三个数值字段必须有限，`adjDividend` 必须为正。
 - 事件主键：`(symbol,date,recordDate,paymentDate,declarationDate,frequency)`；金额不属于主键，新批次以 keep-last 覆盖旧金额。这样 provider 修订不会被误计为第二次分红；普通/特别分红仍由 frequency 分开。
 - raw 门：`fetch_manifest.json` 必须记录全球 provider 行数、universe 保留/排除行数、短窗统计、universe SHA 和查询水位；失败发生在年度 parquet 提交前，不得留下半写入。

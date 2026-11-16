@@ -69,6 +69,36 @@ datasets:
     required_start_tolerance_days: 10
     required_end_tolerance_days: 10
 
+  # 跨资产 EOD (2026-11-16 立, elliott_wave_weibo 研究首用): 贵金属/能源/铜 期货连续与现货、
+  # 外汇、加密、韩股/港股。实体与 global_benchmark_eod (指数) 不同, 故另起数据集而非并入。
+  # 混合交易日历 (加密 7×24 日线 / 外汇含周日 / 韩港各自假日), matrix 不做统一日历重索引。
+  global_multiasset_eod:
+    mode: symbol_eod
+    endpoint: historical-price-eod/full
+    symbols: [XAUUSD, XAGUSD, GCUSD, SIUSD, CLUSD, BZUSD, HGUSD, USDCNH, USDJPY, BTCUSD, ETHUSD,
+              "000660.KS", "005930.KS", "0700.HK", "1810.HK", "9988.HK",
+              # 美股上市 ADR / 外国发行人 (us_acs 池按 isAdr 排除, 研究需要时在此显式收录)
+              ASML, TSM, ARM, NBIS, NVO, BIDU, PDD, BABA]
+    # 只对 2010 年起即有数据的代表标的做起点/终点覆盖校验; ETHUSD(2015)/1810.HK(2018)/9988.HK(2019) 晚于起点
+    required_symbols: [XAUUSD, GCUSD, CLUSD, "000660.KS"]
+    required_raw_fields: [open, high, low, close, volume, change, changePercent, vwap]
+    required_finite_fields: [close]
+    start_date: "2010-01-01"
+    date_col: date
+    dedup_keys: [symbol, date]
+    symbol_window_years: 12
+    symbol_workers: 2
+    sleep: 0.15
+    per_symbol_incremental: true
+    emit_fetch_manifest: true
+    progress_contract: true
+    manifest_full_stats: true
+    allow_empty_symbols: false
+    require_complete_universe: true
+    required_start_date: "2010-01-01"
+    required_start_tolerance_days: 10
+    required_end_tolerance_days: 10
+
   us_acs_info:
     mode: snapshot
     dedup_keys: [symbol]
@@ -126,9 +156,14 @@ datasets:
     storage_filename: snapshot.parquet
     date_col: date
     date_fields: [date]
-    symbol_fields: [symbol, removedTicker]
-    required_raw_fields: [date, symbol, removedTicker]
-    dedup_keys: [date, symbol, removedTicker]
+    # removedTicker 在"加入"事件里天然为空 (实测 1525 行里 261 行如此, 如 2024-06-24
+    # 的 KKR / CRWD / GDDY 是纯新增成分, 本就没有被剔除方), 不能进 symbol_fields ——
+    # 管线要求 symbol_fields 非空, 放进去这个数据集就永远拉不下来。
+    # 与姊妹数据集 us_nasdaq100_constituent_change 保持同一口径。
+    # 去重键收窄到 [date, symbol] 不丢行: 实测该组合本身唯一 (1525 → 1525)。
+    symbol_fields: [symbol]
+    required_raw_fields: [date, symbol]
+    dedup_keys: [date, symbol]
 
   us_nasdaq100_constituent:
     mode: asset_list_snapshot
@@ -363,16 +398,16 @@ datasets:
   us_main_board_certification_event:
     mode: calendar_event
     endpoint: ipos-disclosure
-    extra_params:
-      limit: 1000
     start_date: "2016-01-01"
     date_col: effectivenessDate
     date_fields: [filingDate, acceptedDate, effectivenessDate]
     dedup_keys: [symbol, cik, filingDate, effectivenessDate, form, url]
     required_raw_fields: [symbol, cik, filingDate, acceptedDate, effectivenessDate, form, url]
     calendar_window_days: 15
+    # ★ 该 endpoint 忽略 page/limit (2026-10-07 实测: page 0..500 返回同一批 1329 行, 超过
+    #   limit=1000), 按页翻会把同一页读 20 遍后误判"满页不完整"。单次请求即全量:
+    #   2016..今一次返回 21.9 万行无截断, 15 天窗与逐日拼接 0 差异。故不分页, 只留行数守卫。
     calendar_window_row_cap: 100000
-    calendar_window_max_pages: 20
     drop_exact_duplicates: true
     window_overflow_tolerance_days: 1
     window_filter_out_of_range: true
@@ -391,7 +426,10 @@ datasets:
     dedup_keys: [symbol, date, recordDate, paymentDate, declarationDate, frequency]
     required_raw_fields: [symbol, date, recordDate, paymentDate, declarationDate, adjDividend, dividend, yield, frequency]
     calendar_window_days: 1
-    calendar_window_row_cap: 2000
+    # ★ = provider 硬截断上限 (2026-10-07 实测: 多日窗恒返回 4000 行且丢早段)。
+    #   旧值 2000 低于真实单日量 —— 日/加季末除息日单日 2745~3693 行 (全球口径, 过滤前),
+    #   合法单日被误判截断, 9-29 起日更连续失败。守卫只需在撞到 provider 上限时 fail-closed。
+    calendar_window_row_cap: 4000
     calendar_workers: 4
     update_overlap_days: 45
     emit_fetch_manifest: true
@@ -410,3 +448,9 @@ datasets:
     # 距 5,000 上限留 60% 余量; 2005-至今 = 3 窗。窗内若仍撞上限则直接报错, 不落残缺数据。
     symbol_window_days: 2920
     symbol_row_cap: 5000
+    # 逐标的增量水位 (2026-11-16): 数据集级水位曾被一次中断的部分运行推到 08-27, 致 3,064 只
+    # 2026-07-10..08-27 整段缺失。现每只从自己的最新日回看; 落后数据集最新日 > per_symbol_heal_days
+    # 的 (多为已退市) 仍按数据集水位回看, 免得每天重拉其退市前历史、改写旧年分区。
+    # 无数据的新增 symbol 从 2005 全量回填。每日请求量 ≈ universe + 2×无数据只数, 与旧版持平。
+    per_symbol_incremental: true
+    per_symbol_heal_days: 180

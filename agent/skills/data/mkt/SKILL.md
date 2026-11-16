@@ -1,7 +1,7 @@
 ---
 name: mkt
 description: 内部 MKT Oracle 库与独立 MAC 研究平台 Oracle 库的数据运维工具。两个库使用不同连接配置，分别由 mkt_export.py 与 mac_export.py 在授权网络环境人工搬运；MKT 落 .data/raw/mkt/，MAC 落独立 .data/raw/mac/。触发词：/auto-data:mkt
-argument-hint: [数据需求描述 / -i N 增量]
+argument-hint: [数据需求描述 / -i N 增量(N=交易日)]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
 depends-on:
@@ -13,7 +13,7 @@ produces:
   - ".data/raw/mac/<table>/{history/year=YYYY,recent/date=YYYY-MM-DD,undated}/data.parquet"
   - ".data/raw/mkt/manifest_<datasets>.json (manifest 溯源)"
   - ".data/cache/<user>_corpus_<name>/{article,report,report_replay_index,ppt_replay_audit,chart,image,static_asset_inventory,documents,blocks,edges,audit}.parquet (MAC组装语料)"
-  - ".data/static/{software,http,inline,base64,mac_static_asset_index.parquet,manifests/{manifest,asset_records}快照} (MAC静态图片)"
+  - ".data/static/{software,http,inline,base64,mac_static_asset_index.parquet,manifests/{manifest,asset_records}快照} (MAC静态图片; ★ 2026-09-18 起 .data/static 是 symlink → 绿联 NAS market:shennan/static, 本地无副本 — 写入过 SMB 较慢, 且必须先 /auto-data:ugreen connect 挂上池才能读写)"
 ---
 
 # /auto-data:mkt — MKT 内部 Oracle 库数据运维
@@ -213,7 +213,7 @@ agent/skills/data/mkt/scripts/
 # 远端 (能 reach 10.70.13.71:1521 + 装好 oracledb / sqlalchemy / pandas / pyarrow):
 python3 mkt_export.py --list                          # 列出可用数据集
 python3 mkt_export.py --only rsk --year-start 2010   # 按年导出
-python3 mkt_export.py -i 30 --only rsk               # 增量 30 天 (推荐日常维护)
+python3 mkt_export.py -i 30 --only rsk               # 增量 30 个**交易日** (推荐日常维护)
 python3 mkt_export.py --dry-run -i 30 --only rsk     # 验证 SQL 不连库
 python3 mkt_export.py --only rsk --force-years 2017 2021  # 紧急重搬指定年
 
@@ -351,7 +351,7 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/pa
 2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 mkt_export.py (~32 KB)
 
 3. 在远端环境跑:
-   python3 mkt_export.py -i 30 --only rsk
+   python3 mkt_export.py -i 30 --only rsk   # N 的单位是交易日
 
 4. 收件后告诉我接收路径, 我跑本地 mkt_merge_incr.py 合并增量
 ```
@@ -525,7 +525,25 @@ agent/skills/data/mkt/
 | 场景 | 操作 |
 |------|------|
 | references/ 未覆盖目标表 | AskUserQuestion 确认是否需要远端 ALL_TAB_COLUMNS 探索 |
-| 增量模式选择 (-i N) | 展示当前文件末日, 询问 lookback days |
+| 增量模式选择 (-i N) | 展示当前文件末日, 询问回看多少个**交易日** |
 | 收到邮件分片 | 询问接收路径, 跑本地 import + merge_incr |
 | 覆盖率校验失败 | 展示 .FAILED_coverage 文件 + 建议 --force-years 重搬 |
 | MAC `V_ITEM_ID` 零命中/多命中 | 保留 unresolved audit，不猜 V_APP_ID 类型 |
+
+---
+
+## 增量口径 (2026-09-16 用户定)
+
+`-i N` 的 **N 是交易日**, 不是自然日。交易日历直接取
+`MKT.T_BARRA_CNE5S_LOCALID_RSK.V_DATE` 的取值集合 —— Barra 风险因子逐交易日一版,
+它的日期集合就是交易日历本身。
+
+增量条件 = **业务日期窗口 ∪ 更新时间窗口**:
+前者保证当日新增一定进来 (即便该表 `UPDATETIME` 没维护), 后者保证回改的旧日期数据
+一定进来; 多捞的行合并时按 `merge_key` 去重, 无害。
+
+> 🚨 **此前 `-i` 整块失效且退出码是 0** (2026-09-16 修复): `_sql_to_incremental`
+> 的正则找的是 `SUBSTR(V_DATE,1,4) = :year`, 而 2026-09 起 SQL 已整体换成
+> sargable 半开区间 `col >= :y0 AND col < :y1`。实测三个 `sql_fn` 对旧正则**全部
+> 不匹配** → 每个数据集都走 "WARNING: SQL 未匹配, 跳过" → 产出空包。
+> 现在"匹配不上"是**硬报错**, 不再静默跳过。

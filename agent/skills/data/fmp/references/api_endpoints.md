@@ -111,7 +111,7 @@
 | `dividends` | symbol | 单标的全历史分红事件；AQH 只发 `symbol`，本地按日期窗口过滤 |
 | `dividends-calendar` | from, to | 按日期窗口查询的分红日历 |
 | `splits` / `splits-calendar` | symbol / from, to | 拆股 |
-| `ipos-calendar` / `ipos-disclosure` / `ipos-prospectus` | from, to | IPO |
+| `ipos-calendar` / `ipos-disclosure` / `ipos-prospectus` | from, to | IPO; ★ `ipos-disclosure` 忽略 page/limit, 单次请求即窗内全量 (2026-10-07 实测) |
 | `economic-calendar` | from, to | 宏观数据发布日历 |
 
 > `dividends` 的关键返回字段为 `date` (ex-date)、`recordDate`、`paymentDate`、`declarationDate`、`adjDividend`、`dividend`、`yield`、`frequency`。`adjDividend` 是与 split-adjusted 股价/当前股数口径配对的每股现金额；provider 历史快照没有版本化 ann_date，不可直接当 PIT 信号。

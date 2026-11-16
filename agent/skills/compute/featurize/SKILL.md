@@ -120,7 +120,7 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_stan
 - `status=requires_training`: 读取 `model_plan_path`, 打包对应 standard factor 的 `train.py`、matrix、cache artifacts, 在远端执行 `train.py --plan <plan.json>`。
 - `status=blocked`: 不上云, 先修 MANIFEST/model_update_policy/checkpoint_registry。
 
-训练回收后必须把 checkpoint、year manifest、`checkpoint_registry.json`、logs/status 回收到 `.data/factor/code/<style>/<factor>/v{N}/artifacts/`, 再跑 `factor_standard update {FACTOR_CODE}` 生产 score。
+训练回收后必须把 checkpoint、year manifest、`checkpoint_registry.json`、logs/status 回收到 `.data/factor/code/<factor_code>/v{N}/artifacts/`, 再跑 `factor_standard update {FACTOR_CODE}` 生产 score。
 
 ### 3.5 CUDA MPS 启用与吞吐判据 (同卡多进程的前提)
 

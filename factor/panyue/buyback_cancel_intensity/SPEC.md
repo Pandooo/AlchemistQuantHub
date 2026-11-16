@@ -134,6 +134,12 @@ factor(s, T) =
 
 ## 5 数据合约
 
+
+> ⚠ **上游 matrix 已删除 (2026-09-18)**: `whf_cn_eq_stock_profit_1d_cfo_ttm`, `wind_cn_eq_stock_valinfo_1d_s_val_mv`
+> 这些 matrix 原本建自上一代 wind raw (`wind_legacy`), 那份 raw 已退役删除, matrix 类与产物
+> 一并移除。**需要这些数据就基于新的 wind 原表镜像 (`.data/raw/wind/`, 90 张表) 重建 matrix**
+> —— 不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 在导出时做过 WHERE 裁剪)。
+> 重建方法见 `matrix/README.md` 与 `agent/skills/data/wind/SKILL.md`。
 | 用途 | matrix unique_name | 字段语义 (已读 .md 交叉验证) | 状态 |
 |---|---|---|---|
 | 注销金额宽表-事实口径 (Dependency 主输入) | `ricequant_cn_eq_stock_buyback_1d_cancel_amount_fact` | 稀疏 date×symbol, 值=当日有效注销金额合计(元), 事件日=write_off_date, 口径过滤在 builder; ann==biz | ✓ 已建 (2026-06-11, 896×967) |

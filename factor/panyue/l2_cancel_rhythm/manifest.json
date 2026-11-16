@@ -3,8 +3,8 @@
   "domain": "factor",
   "author": "panyue",
   "name": "l2_cancel_rhythm",
-  "factor_code": "L2CR_M3_RATIO_N5",
-  "factor_name": "撤单节奏·三倍数秒占比·5日",
+  "factor_code": "L2C3_NORHY_AVGAMT_N5",
+  "factor_name": "撤单·小单非节拍单笔委托额·5日 (正式因子之一)",
   "path": "factor/panyue/l2_cancel_rhythm",
   "spec_path": "factor/panyue/l2_cancel_rhythm/SPEC.md",
   "pipeline_method": {
@@ -22,5 +22,16 @@
     ]
   },
   "origin": "self_built",
-  "source_report": "无 (基于自有 level2 数据的实证观察)"
+  "source_report": "无 (基于自有 level2 数据的实证观察)",
+  "official_factors": {
+    "final_5": [
+      "L2C3_CLOSE_TINY_SUB100_ALL_N1",
+      "L2C3_NORHY_AVGAMT_N5",
+      "L2C3_SV_DIFFAMT_S10_30_N5",
+      "L2C3_SV_DIFF_M10_30",
+      "L2C3_SV_SHARE_S30_60_N5"
+    ],
+    "rule": "两域多头组TOP1 + 覆盖率>80% → 八维度各取前2 (16) → 组内最大相关最小的 5 个 (0.226)",
+    "vwap_factors": "全部弃用, VWAP 改作择时维度"
+  }
 }

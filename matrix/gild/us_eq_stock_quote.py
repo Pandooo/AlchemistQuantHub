@@ -59,10 +59,10 @@ from matrix.gild.us_eq_stock_chain import (
     trading_day_axis,
 )
 
-_QUOTE_RAW = ".data/raw/gild/us_eq_stock_quote_1d"
-_ADJ_RAW = ".data/raw/gild/us_eq_stock_adj_quote_1d"
-_BASIC_RAW = ".data/raw/gild/us_eq_stock_basicinfo"
-_REL_RAW = ".data/raw/gild/us_eq_stock_code_rel"
+_QUOTE_RAW = ".data/raw/gild/US_DailyQuote"
+_ADJ_RAW = ".data/raw/gild/US_AdjustedDailyQuote"
+_BASIC_RAW = ".data/raw/gild/US_SecuMain"
+_REL_RAW = ".data/raw/gild/US_CodeRelationship"
 
 _QUOTE_FIELDS = ("innercode", "tradingday", "open", "high", "low", "close", "volume")
 _ADJ_FIELDS = ("innercode", "tradingday", "rehabilitype", "closeprice")
@@ -112,9 +112,13 @@ _LIMITATIONS = (
     "2019 87%, 2020 92%, 2023 起 99.5%。2020+ 有报价的 7,816 条 chain 里 438 条"
     "完全无复权数据, 88.4% 的 chain 覆盖率 ≥99%。做 2020 年前的回测须自行处理缺口;",
     "③c **缺陷链的 adj_factor 已整链置 NaN** (用户 2026-09-04 裁定 '既然发现了就干掉'): "
-    "两类合计约 36 条 —— C 类复权价陈旧 9 条 (WSO.B/MOG.B/HVT.A/TAP.A 等几乎不成交的双重"
-    "股份类别 + MACK/CWBC/HIND/ACET/ICCT), B 类未复权拆股 27 条 (除 WLL 外全是日均成交额 "
-    "$30k-$350k 的微盘)。这些链的**原始 OHLCV 保留可用**, 只是拿不到复权价。"
+    "换到原表镜像 US_AdjustedDailyQuote 后两类合计 101 条 (C 类复权价陈旧 8 + B 类未复权"
+    "拆股 95), 上一代是 36 条 —— 多出来的 65 条几乎全在旧 raw 里本来就没有复权数据 "
+    "(1990-2018 覆盖率 1%~63%), 对既有产物的实际影响只有 1 条链: MGA (Magna "
+    "International, 2000-2026, 6,687 根)。它命中 B 类是因为 2000-02-14 与 2008-11-03 "
+    "两天的前复权收盘价是 0.1044 / 0.1277 这种坏点, 对数日收益 +3.8 / +5.0 —— 供应商"
+    "复权数据的单日错值, 不是真拆股; 判据按整链废弃是保守失效。"
+    "这些链的**原始 OHLCV 保留可用**, 只是拿不到复权价。"
     "⚠ **该剔除携带前视信息** —— 用全历史统计判缺陷再从全部历史剔除, 实盘不可能预知"
     "哪些标的的供应商复权数据会出问题, 故基于本因子的回测结果**偏乐观**; "
     "需无前视口径请用原始价 + dividend/cap_events 事件表自行重算 (实测 corr 0.9994-1.0000);",
@@ -307,7 +311,7 @@ class GildUsEqStockQuoteMatrix(BaseMatrix):
     derivation = "source_normalized"
     owner_code = "matrix/gild/us_eq_stock_quote.py"
     rebuild_hint = (
-        "先确保 .data/raw/gild/us_eq_stock_{quote_1d,adj_quote_1d,basicinfo,code_rel} "
+        "先确保 .data/raw/gild/{US_DailyQuote,US_AdjustedDailyQuote,US_SecuMain,US_CodeRelationship} "
         "就绪, 再 build 任一声明产出名; 六个产出同源, 必须一起重建"
     )
     scope = "美股主板普通股日行情 1990-2026; **取代 FMP 成为价格事实源**"

@@ -40,7 +40,7 @@ import tarfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -228,6 +228,10 @@ def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None
 #            ≥30 列 15 万 / 其余 30 万), 目标单批峰值 < ~300MB。
 # 行数/列数注释来自 2026-09-09 的库快照, 仅供估算, 不参与逻辑。
 #
+# ★ 已退役: Bond_Deriv (债券基础衍生指标, 1.44 亿行 × 65 列) —— 2026-09-15 用户裁定
+#   不再导出, 依据是本地零消费 (无 matrix 类 / 无因子策略引用, 只在 probe_index 的
+#   表清单里出现过)。要恢复: 字典里有完整定义, 在下面加回一行即可。
+#
 # ★ 新增表的做法: 到 dd.gildata.com 查到表名 → 在这里加一行 → 跑 --only <表名>。
 #   不需要写 SQL, 不需要考虑 JOIN, 不需要挑列。
 TABLES = {
@@ -237,12 +241,8 @@ TABLES = {
     "Bond_Code": {"year_col": None, "chunksize": 150000},                       #      589,722 行 ×  31 列
     "Bond_ConBDBasicInfo": {"year_col": None, "chunksize": 80000},              #        1,673 行 ×  80 列
     "Bond_ConBDExchangeQuote": {"year_col": 'TRADINGDAY', "chunksize": 150000},  #      846,918 行 ×  44 列
-    "Bond_Deriv": {"year_col": 'TRADINGDAY', "chunksize": 150000},              #  143,916,219 行 ×  65 列
     "Bond_ExchangeQuote": {"year_col": 'TRADINGDAY', "chunksize": 150000},      #    1,545,292 行 ×  50 列
     "Bond_IndexBasicInfo": {"year_col": None, "chunksize": 300000},             #       10,367 行 ×  22 列
-    "CT_IndustryType": {"year_col": None, "chunksize": 300000},                 #       19,571 行 ×  21 列
-    "CT_Product": {"year_col": None, "chunksize": 300000},                      #        5,569 行 ×   7 列
-    "CT_SystemConst": {"year_col": None, "chunksize": 300000},                  #      172,840 行 ×  11 列
     "C_ED_IDXSystemConst": {"year_col": None, "chunksize": 300000},             #       27,438 行 ×  12 列
     "C_ED_IndicatorMain": {"year_col": None, "chunksize": 300000},              #      705,896 行 ×  19 列
     "C_ED_IndicatorTree": {"year_col": None, "chunksize": 300000},              #      762,699 行 ×  13 列
@@ -251,13 +251,17 @@ TABLES = {
     "C_EX_Stock": {"year_col": 'ENDDATE', "chunksize": 150000},                 #   53,521,036 行 ×  30 列
     "C_EX_TargetPrice": {"year_col": 'ENDDATE', "chunksize": 300000},           #   35,100,083 行 ×  26 列
     "C_RR_ProfitForecast": {"year_col": 'WRITINGDATE', "chunksize": 150000},    #    9,663,660 行 ×  48 列
+    "CT_IndustryType": {"year_col": None, "chunksize": 300000},                 #       19,571 行 ×  21 列
+    "CT_Product": {"year_col": None, "chunksize": 300000},                      #        5,569 行 ×   7 列
+    "CT_SystemConst": {"year_col": None, "chunksize": 300000},                  #      172,840 行 ×  11 列
     "ED_ConsumerPriceIndex": {"year_col": None, "chunksize": 300000},           #        9,727 行 ×  25 列
     "ED_GrossDomesticProduct": {"year_col": None, "chunksize": 150000},         #        3,264 行 ×  52 列
+    "ED_ProducerPIForMP": {"year_col": 'ENDDATE', "chunksize": 300000},       # 14 列, 工业品出厂价格指数 (PPI)
     "FIN_TTMDerivative": {"year_col": 'ENDDATE', "chunksize": 50000},           #    1,663,781 行 × 191 列
     "FS_USBalanceSheet": {"year_col": 'ENDDATE', "chunksize": 300000},          #   34,556,012 行 ×  19 列
     "FS_USCashFlowState": {"year_col": 'ENDDATE', "chunksize": 300000},         #   18,380,517 行 ×  19 列
-    "FS_USDIndiForValue": {"year_col": 'TRADINGDAY', "chunksize": 300000},      #  234,321,049 行 ×  11 列
     "FS_USDerivedData": {"year_col": 'ENDDATE', "chunksize": 300000},           #  125,080,601 行 ×  19 列
+    "FS_USDIndiForValue": {"year_col": 'TRADINGDAY', "chunksize": 300000},      #  234,321,049 行 ×  11 列
     "FS_USIncomeState": {"year_col": 'ENDDATE', "chunksize": 300000},           #   30,707,831 行 ×  19 列
     "Fut_ContractMain": {"year_col": None, "chunksize": 150000},                #       59,790 行 ×  47 列
     "Fut_DailyQuote": {"year_col": 'ENDDATE', "chunksize": 300000},             #   11,100,568 行 ×  29 列
@@ -288,31 +292,38 @@ TABLES = {
     "LC_ExecutivesHoldings": {"year_col": 'ENDDATE', "chunksize": 150000},      #    2,054,349 行 ×  36 列
     "LC_ExgIndChange": {"year_col": None, "chunksize": 300000},                 #       10,309 行 ×  19 列
     "LC_ExgIndustry": {"year_col": None, "chunksize": 300000},                  #      129,156 行 ×  19 列
-    "LC_FSDerivedData": {"year_col": 'ENDDATE', "chunksize": 150000},           #    1,688,553 行 ×  54 列
-    "LC_FSPerformedLetters": {"year_col": 'ENDDATE', "chunksize": 80000},       #       26,289 行 × 101 列
     "LC_FinancialExpense": {"year_col": 'ENDDATE', "chunksize": 300000},        #      344,600 行 ×  27 列
     "LC_FixedAssetsDepreciation": {"year_col": 'ENDDATE', "chunksize": 150000},  #    1,227,836 行 ×  31 列
     "LC_FreeFloat": {"year_col": None, "chunksize": 300000},                    #      352,546 行 ×  22 列
+    "LC_FSDerivedData": {"year_col": 'ENDDATE', "chunksize": 150000},           #    1,688,553 行 ×  54 列
+    "LC_FSPerformedLetters": {"year_col": 'ENDDATE', "chunksize": 80000},       #       26,289 行 × 101 列
     "LC_IncomeStatementPSCN": {"year_col": 'ENDDATE', "chunksize": 300000},     #   10,369,462 行 ×  17 列
     "LC_IndexBasicInfo": {"year_col": None, "chunksize": 150000},               #       49,637 行 ×  30 列
     "LC_IndexComponent": {"year_col": 'INDATE', "chunksize": 300000},           #   10,203,727 行 ×   9 列
     "LC_IndexComponentsWeight": {"year_col": 'ENDDATE', "chunksize": 300000},   #  259,421,667 行 ×   8 列
     "LC_IndexDerivative": {"year_col": 'TRADINGDAY', "chunksize": 150000},      #   19,927,552 行 ×  36 列
-    "LC_IntAssetsDetail": {"year_col": 'ENDDATE', "chunksize": 300000},         #      117,837 行 ×  22 列
     "LC_IntangibleAsset": {"year_col": 'INFOPUBLDATE', "chunksize": 300000},    #       63,208 行 ×  12 列
     "LC_IntangibleAssetNew": {"year_col": 'ENDDATE', "chunksize": 300000},      #      898,410 行 ×  26 列
+    "LC_IntAssetsDetail": {"year_col": 'ENDDATE', "chunksize": 300000},         #      117,837 行 ×  22 列
     "LC_LeaderPosition": {"year_col": None, "chunksize": 300000},               #      564,152 行 ×  17 列
     "LC_MainOperIncome": {"year_col": 'ENDDATE', "chunksize": 150000},          #    6,008,901 行 ×  33 列
     "LC_MainSHListNew": {"year_col": 'ENDDATE', "chunksize": 150000},           #    6,135,795 行 ×  60 列
     "LC_PerformanceForecast": {"year_col": 'ENDDATE', "chunksize": 300000},     #      239,285 行 ×  29 列
     "LC_RewardStat": {"year_col": None, "chunksize": 300000},                   #       81,556 行 ×  14 列
+    "LC_ShareStru": {"year_col": None, "chunksize": 150000},                    #      300,862 行 ×  74 列
     "LC_SHNumber": {"year_col": 'ENDDATE', "chunksize": 150000},                #      519,982 行 ×  64 列
+    "LC_SpecialTrade": {"year_col": None, "chunksize": 300000},                 #        4,197 行 ×  11 列
+    "LC_STIBAdjustingFactor": {"year_col": 'EXDIVIDATE', "chunksize": 300000},  # 11 列, 科创板复权因子
     "LC_STIBBalanceSheetPS": {"year_col": 'ENDDATE', "chunksize": 300000},      #      845,648 行 ×  25 列
+    "LC_STIBDailyQuote": {"year_col": 'TRADINGDAY', "chunksize": 300000},     # 14 列, 科创板日行情
+    "LC_STIBDIndiForValue": {"year_col": 'TRADINGDAY', "chunksize": 150000},  # 51 列, 科创板估值分析日指标
+    "LC_STIBDividend": {"year_col": 'ENDDATE', "chunksize": 150000},          # 35 列, 科创板分红
+    "LC_STIBExgIndustry": {"year_col": 'INFOPUBLDATE', "chunksize": 300000},  # 20 列, 科创板公司行业划分
     "LC_STIBIncomeStatePS": {"year_col": 'ENDDATE', "chunksize": 300000},       #      934,662 行 ×  14 列
     "LC_STIBOpTradInfo": {"year_col": None, "chunksize": 300000},               #        5,762 行 ×  16 列
+    "LC_STIBPerformForecast": {"year_col": 'ENDDATE', "chunksize": 300000},   # 20 列, 科创板业绩预告
+    "LC_STIBPerformLetters": {"year_col": 'ENDDATE', "chunksize": 80000},     # 97 列, 科创板业绩快报
     "LC_STIBStockArchives": {"year_col": None, "chunksize": 150000},            #        1,011 行 ×  35 列
-    "LC_ShareStru": {"year_col": None, "chunksize": 150000},                    #      300,862 行 ×  74 列
-    "LC_SpecialTrade": {"year_col": None, "chunksize": 300000},                 #        4,197 行 ×  11 列
     "LC_StockArchives": {"year_col": None, "chunksize": 150000},                #       21,357 行 ×  54 列
     "LC_StockHoldingSt": {"year_col": 'ENDDATE', "chunksize": 80000},           #      976,191 行 × 141 列
     "LC_SuppCustDetail": {"year_col": None, "chunksize": 300000},               #      776,964 行 ×  19 列
@@ -348,6 +359,7 @@ TABLES = {
     "QT_OSIndexQuote": {"year_col": 'TRADINGDAY', "chunksize": 300000},         #    5,720,262 行 ×  18 列
     "QT_PriceLimit": {"year_col": 'TRADINGDAY', "chunksize": 300000},           #   18,776,998 行 ×  15 列
     "QT_StockAdjustFactor": {"year_col": None, "chunksize": 300000},            #       59,260 行 ×   7 列
+    "QT_TradingCapitalFlow": {"year_col": 'TRADINGDATE', "chunksize": 300000},  # 11 列, 股票交易资金流向
     "SecuMain": {"year_col": None, "chunksize": 300000},                        #      775,281 行 ×  20 列
     "US_AdjustedDailyQuote": {"year_col": 'TRADINGDAY', "chunksize": 300000},   #   70,285,694 行 ×  11 列
     "US_CapEvents": {"year_col": None, "chunksize": 150000},                    #        7,932 行 ×  45 列
@@ -364,10 +376,14 @@ TABLES = {
     "US_ShareStru": {"year_col": 'ENDDATE', "chunksize": 300000},               #    7,106,113 行 ×  11 列
 }
 
-# 列名: 数据库里的真身是全大写 (ENDDATE), 聚源数据字典用驼峰 (EndDate)。
-# 落地统一用字典驼峰 —— 字典即 schema 文档, 表名列名对得上才能照着官方文档写 SQL。
-# 字典没收录的列 (577 个) 保持库里的原样。映射由库快照 × 字典生成, 见 SKILL.md。
-COLUMN_RENAME = json.loads(r'''{"Bond_BondIndexQuote":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","PREVCLOSEPRICE":"PrevClosePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","TURNOVERDEALS":"TurnoverDeals","CHANGEPCT":"ChangePCT","UPDATETIME":"UpdateTime"},"Bond_CBYieldCurve":{"ENDDATE":"EndDate","CURVETYPE":"CurveType","CURVECODE":"CurveCode","YIELDTYPE":"YieldType","YIELDTYPECODE":"YieldTypeCode","YEARSTOMATURITY":"YearsToMaturity","YIELD":"Yield","UPDATETIME":"UpdateTime","BASERATE":"BaseRate","YIELDVALUE":"YieldValue"},"Bond_ChinaBondIndexQuote":{"INNERCODE":"InnerCode","INDEXTYPE":"IndexType","TRADINGDAY":"TradingDay","PREVCLOSEPRICE":"PrevClosePrice","CLOSEPRICE":"ClosePrice","DURATION1":"Duration1","DURATION2":"Duration2","CONVEXITY1":"Convexity1","CONVEXITY2":"Convexity2","INTERESTPAYMENTRATE":"InterestPaymentRate","TOTALMARKETVALUE":"TotalMarketValue","CHANGEPCT":"ChangePCT","UPDATETIME":"UpdateTime","DIRTYPRICEINDEX":"DirtyPriceIndex","NETPRICEINDEX":"NetPriceIndex","YTMBYMARKETVALUE":"YTMByMarketValue","AVGBASICPOINTVALUE":"AvgBasicPointValue","PREDIRTYPRICEINDEX":"PreDirtyPriceIndex","PRENETPRICEINDEX":"PreNetPriceIndex","DIRTYPRICEINDEXCHANGEPCT":"DirtyPriceIndexChangePCT","NETPRICEINDEXCHANGEPCT":"NetPriceIndexChangePCT","SPOTSETTVOL":"SpotSettVol","MAINCODE":"MainCode","INDEXPREVCLOSEPRICE":"IndexPrevClosePrice","INDEXCLOSEPRICE":"IndexClosePrice","INDEXCHANGEPCT":"IndexChangePCT"},"Bond_Code":{"MAINCODE":"MainCode","INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","CHISPELLING":"ChiSpelling","CHINAME":"ChiName","CHINAMEABBR":"ChiNameAbbr","ENGNAME":"EngName","ENGNAMEABBR":"EngNameAbbr","CURRENCY":"Currency","SECUMARKET":"SecuMarket","LISTEDDATE":"ListedDate","LISTEDSECTOR":"ListedSector","LISTEDSTATE":"ListedState","DELISTDATE":"DelistDate","ISSUER":"Issuer","ISSUERNATURE":"IssuerNature","BONDNATURE":"BondNature","UPDATETIME":"UpdateTime","INTERESTENDDATE":"InterestEndDate","BONDTYPELEVEL1":"BondTypeLevel1","BONDTYPELEVEL1DESC":"BondTypeLevel1Desc","BONDTYPELEVEL2":"BondTypeLevel2","BONDTYPELEVEL2DESC":"BondTypeLevel2Desc","ISSUEYEAR":"IssueYear","ISSUEPHASE":"IssuePhase","EXTENDEDABBR":"ExtendedAbbr","EXTENDEDSPELLING":"ExtendedSpelling"},"Bond_ConBDBasicInfo":{"INNERCODE":"InnerCode","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","BONDFORM":"BondForm","CBEMBEDDEDOPTION":"CBEmbeddedOption","INITIALINFOPUBLDATE":"InitialInfoPublDate","GUARANTOR":"Guarantor","CRAS":"CRAs","CREDITRATING":"CreditRating","LEADUNDERWRITER":"LeadUnderwriter","MATURITY":"Maturity","STARTDATE":"StartDate","ENDDATE":"EndDate","PARVALUE":"ParValue","ISSUEVOLUME":"IssueVolume","ACTUALISSUESIZE":"ActualIssueSize","COMPOUNDMETHOD":"CompoundMethod","INTPAYMENTMETHOD":"IntPaymentMethod","COUPONFREQ":"CouponFreq","COUPONRATE":"CouponRate","INCRSCOUPONMARGIN":"IncrsCouponMargin","FRNMARGIN":"FRNMargin","FRNREFRATETEXT":"FRNRefRateText","MINANNUALRATE":"MinAnnualRate","INTPAYMENTDESCRIPTION":"IntPaymentDescription","LISTEDDATE":"ListedDate","LISTEDENDDATE":"ListedEndDate","TRADEENDDATE":"TradeEndDate","LASTTRADINGDATE":"LastTradingDate","DELISTDATE":"DelistDate","CONVSTKABBRNAME":"ConvStkAbbrName","CONVCODE":"ConvCode","CONVTERMSTARTDATE":"ConvTermStartDate","CONVTERMENDDATE":"ConvTermEndDate","STOPCONVDATE":"StopConvDate","CALLPROTECTION":"CallProtection","UPDATETIME":"UpdateTime","MULTIGUARANTOR":"MultiGuarantor","SPONSOR":"Sponsor","INTERESTITEM":"InterestItem","INTERESTFORMULA":"InterestFormula","RATEIFFLOAT":"RateIfFloat","RATEADJUSTMODE":"RateAdjustMode","REDEEMOFINTEREST":"RedeemOfInterest","CALLPRICEEND":"CallPriceEnd","PRIMALGUARRATIO":"PrimalGuarRatio","COMPRATE":"CompRate","BONDOTHERSTATE":"BondOtherState","REDEMPTIONMETHOD":"RedemptionMethod","INSERTTIME":"InsertTime","EARLYMATURITYDATE":"EarlyMaturityDate","OPMATURITY":"OPMaturity","IFGUARANTEEDSETTLE":"IfGuaranteedSettle","LASTCONVDATE":"LastConvDate","INITIALCONVPRICE":"InitialConvPrice","STOCKINNERCODE":"StockInnerCode","LATESTSTATUS":"LatestStatus","COMPANYCODE":"CompanyCode","ISSUER":"Issuer","INDUSTRYCODE":"IndustryCode","ISSUERFIRSTAREA":"IssuerFirstArea","ISSUERFIRSTAREACODE":"IssuerFirstAreaCode","ISSUERSECONDAREA":"IssuerSecondArea","ISSUERSECONDAREACODE":"IssuerSecondAreaCode","GUARANTEEMETHOD":"GuaranteeMethod","COUNGUARANTOR":"CounGuarantor","CRACODE":"CRACode","CREDITRATINGCODE":"CreditRatingCode","FIRSTDATEOFDELIPERIOD":"FirstDateOfDeliPeriod","ENDDATEOFDELIPERIOD":"EndDateOfDeliPeriod","MATURITYMODE":"MaturityMode","PREFALTSIZERATIO":"PrefAltSizeRatio","LATESTCOUPONRATE":"LatestCouponRate","LISTEDMARKET":"ListedMarket","TRADETYPE":"TradeType","PRICINGMETHOD":"PricingMethod","LATESTCONVPRICE":"LatestConvPrice","IFISSUEDUNSPEC":"IfIssuedUnspec"},"Bond_ConBDExchangeQuote":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","BONDNATURE":"BondNature","MATURITY":"Maturity","PREVCLOSEPRICE":"PrevClosePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","CHANGEPCT":"ChangePCT","TURNOVERRATE":"TurnoverRate","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","TURNOVERDEALS":"TurnoverDeals","NEWCONVETPRICE":"NewConvetPrice","STOCKPRICE":"StockPrice","CBCONVERTVALUE":"CBConvertValue","CONVERTPREMIUMRATE":"ConvertPremiumRate","CONVERTPARPRICE":"ConvertParPrice","YRMAT":"YrMat","UPDATETIME":"UpdateTime","DURATION_OP":"Duration_OP","MODIFIEDDURATION_OP":"ModifiedDuration_OP","CONVEXITY_OP":"Convexity_OP","DURATION_HI":"Duration_HI","MODIFIEDDURATION_HI":"ModifiedDuration_HI","CONVEXITY_HI":"Convexity_HI","DURATION_LO":"Duration_LO","MODIFIEDDURATION_LO":"ModifiedDuration_LO","CONVEXITY_LO":"Convexity_LO","DURATION_CL":"Duration_CL","MODIFIEDDURATION_CL":"ModifiedDuration_CL","CONVEXITY_CL":"Convexity_CL","DURATION_AVG":"Duration_AVG","MODIFIEDDURATION_AVG":"ModifiedDuration_AVG","CONVEXITY_AVG":"Convexity_AVG","ACCRUEDINTEREST":"AccruedInterest"},"Bond_Deriv":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","SECUMARKET":"SecuMarket","ACCRUEDDAYS":"AccruedDays","YEARSTOMATURITY":"YearsToMaturity","CLOSEDIRTYPRICE":"CloseDirtyPrice","DURATION_CL":"Duration_CL","MODIFIEDDURATION_CL":"ModifiedDuration_CL","CONVEXITY_CL":"Convexity_CL","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","BASISPOINTVALUE_WAP":"BasisPointValue_WAP","POINTSPREADYIELD_WAP":"PointSpreadYield_WAP","ACCRUEDINTEREST":"AccruedInterest","SPREADCONVEXITY_WAP":"SpreadConvexity_WAP","IRCONVEXITY_WAP":"IRConvexity_WAP","SPREADDURATION_WAP":"SpreadDuration_WAP","IRDURATION_WAP":"IRDuration_WAP","CONVEXITY_WAP":"Convexity_WAP","MODIFIEDDURATION_WAP":"ModifiedDuration_WAP","DURATION_WAP":"Duration_WAP","WEIGHTEDDIRTYPRICE":"WeightedDirtyPrice","BASISPOINTVALUE_LO":"BasisPointValue_LO","POINTSPREADYIELD_LO":"PointSpreadYield_LO","SPREADCONVEXITY_LO":"SpreadConvexity_LO","IRCONVEXITY_LO":"IRConvexity_LO","SPREADDURATION_LO":"SpreadDuration_LO","IRDURATION_LO":"IRDuration_LO","CONVEXITY_LO":"Convexity_LO","MODIFIEDDURATION_LO":"ModifiedDuration_LO","DURATION_LO":"Duration_LO","LOWDIRTYPRICE":"LowDirtyPrice","BASISPOINTVALUE_HI":"BasisPointValue_HI","POINTSPREADYIELD_HI":"PointSpreadYield_HI","SPREADCONVEXITY_HI":"SpreadConvexity_HI","IRCONVEXITY_HI":"IRConvexity_HI","SPREADDURATION_HI":"SpreadDuration_HI","IRDURATION_HI":"IRDuration_HI","CONVEXITY_HI":"Convexity_HI","MODIFIEDDURATION_HI":"ModifiedDuration_HI","DURATION_HI":"Duration_HI","IRDURATION_CL":"IRDuration_CL","HIGHDIRTYPRICE":"HighDirtyPrice","SPREADDURATION_CL":"SpreadDuration_CL","BASISPOINTVALUE_OP":"BasisPointValue_OP","POINTSPREADYIELD_OP":"PointSpreadYield_OP","SPREADCONVEXITY_OP":"SpreadConvexity_OP","IRCONVEXITY_CL":"IRConvexity_CL","IRCONVEXITY_OP":"IRConvexity_OP","SPREADCONVEXITY_CL":"SpreadConvexity_CL","SPREADDURATION_OP":"SpreadDuration_OP","POINTSPREADYIELD_CL":"PointSpreadYield_CL","IRDURATION_OP":"IRDuration_OP","BASISPOINTVALUE_CL":"BasisPointValue_CL","CONVEXITY_OP":"Convexity_OP","MODIFIEDDURATION_OP":"ModifiedDuration_OP","DURATION_OP":"Duration_OP","OPENDIRTYPRICE":"OpenDirtyPrice"},"Bond_ExchangeQuote":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","ACCRUEDINTEREST":"AccruedInterest","PREVCLOSENETPRICE":"PrevCloseNetPrice","OPENNETPRICE":"OpenNetPrice","HIGHNETPRICE":"HighNetPrice","LOWNETPRICE":"LowNetPrice","CLOSENETPRICE":"CloseNetPrice","AVGNETPRICE":"AvgNetPrice","CHANGEPCT":"ChangePCT","NPVIBRATIONRANGE":"NPVibrationRange","PREVCLOSEDIRTYPRICE":"PrevCloseDirtyPrice","OPENDIRTYPRICE":"OpenDirtyPrice","HIGHDIRTYPRICE":"HighDirtyPrice","LOWDIRTYPRICE":"LowDirtyPrice","CLOSEDIRTYPRICE":"CloseDirtyPrice","AVGDIRTYPRICE":"AvgDirtyPrice","CHANGEPCTDT":"ChangePCTDt","DPVIBRATIONRANGE":"DPVibrationRange","TURNOVERRATE":"TurnoverRate","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","TURNOVERDEALS":"TurnoverDeals","YRMAT":"YrMat","DURATION_OP":"Duration_OP","MODIFIEDDURATION_OP":"ModifiedDuration_OP","CONVEXITY_OP":"Convexity_OP","DURATION_HI":"Duration_HI","MODIFIEDDURATION_HI":"ModifiedDuration_HI","CONVEXITY_HI":"Convexity_HI","DURATION_LO":"Duration_LO","MODIFIEDDURATION_LO":"ModifiedDuration_LO","CONVEXITY_LO":"Convexity_LO","DURATION_CL":"Duration_CL","MODIFIEDDURATION_CL":"ModifiedDuration_CL","CONVEXITY_CL":"Convexity_CL","DURATION_AVG":"Duration_AVG","MODIFIEDDURATION_AVG":"ModifiedDuration_AVG","CONVEXITY_AVG":"Convexity_AVG","UPDATETIME":"UpdateTime"},"Bond_IndexBasicInfo":{"INDEXCODE":"IndexCode","INDEXTYPE":"IndexType","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","CHINAME":"ChiName","SECUMARKET":"SecuMarket","COMPONENTTYPE":"ComponentType","PUBORGCODE":"PubOrgCode","PUBORGNAME":"PubOrgName","CREATINDEXORGCODE":"CreatIndexOrgCode","CREATINDEXORGNAME":"CreatIndexOrgName","PUBDATE":"PubDate","BASEDATE":"BaseDate","BASEPOINT":"BasePoint","WAMETHOD":"WAMethod","COMPONENTSUM":"ComponentSum","COMPONENTADPERIOD":"ComponentAdPeriod","INDEXREMARK":"IndexRemark","ENDDATE":"EndDate","UPDATETIME":"UpdateTime"},"CT_IndustryType":{"STANDARD":"Standard","INDUSTRYNUM":"IndustryNum","CLASSIFICATION":"Classification","INDUSTRYCODE":"IndustryCode","INDUSTRYNAME":"IndustryName","SECTORCODE":"SectorCode","UPDATETIME":"UpdateTime","FIRSTINDUSTRYCODE":"FirstIndustryCode","FIRSTINDUSTRYNAME":"FirstIndustryName","SECONDINDUSTRYCODE":"SecondIndustryCode","SECONDINDUSTRYNAME":"SecondIndustryName","THIRDINDUSTRYCODE":"ThirdIndustryCode","THIRDINDUSTRYNAME":"ThirdIndustryName","FOURTHINDUSTRYCODE":"FourthIndustryCode","FOURTHINDUSTRYNAME":"FourthIndustryName","INDUSTRYNAMEE":"IndustryNameE","EFFECTIVEDATE":"EffectiveDate","CANCELDATE":"CancelDate","IFEFFECTED":"IfEffected"},"CT_Product":{"PRODUCTCATEGORY":"ProductCategory","PRODUCTNAME":"ProductName","PRODUCTCODE":"ProductCode","INDUSTRYCODE":"IndustryCode"},"C_ED_IDXSystemConst":{"UPDATETIME":"UpdateTime"},"C_ED_IndicatorMain":{"INDICATORCODE":"IndicatorCode","INDICATORNAME":"IndicatorName","INFOSOURCECODE":"InfoSourceCode","INFOSOURCE":"InfoSource","POWERNUMBER":"PowerNumber","INDIDIMENSION":"IndiDimension","INDICATEGORY":"IndiCategory","INDISTATE":"IndiState","BEGINDATE":"BeginDate","ENDDATE":"EndDate","UNITCODE":"UnitCode","UNITCODEREPORT":"UnitCodeReport","DISCLOSUREFREQUENCY":"DisclosureFrequency","INDIREMARK":"IndiRemark","UPDATETIME":"UpdateTime","DATATABLE":"DataTable","INSERTTIME":"InsertTime"},"C_ED_IndicatorTree":{"NODECODE":"NodeCode","NODENAME":"NodeName","NODEABBR":"NodeAbbr","CHISPELLING":"ChiSpelling","PARENTNODE":"ParentNode","BROTHERNO":"BrotherNo","LEVELNUMBER":"LevelNumber","NOTECATEGORY":"NoteCategory","NODESTATE":"NodeState","UPDATETIME":"UpdateTime","VERSIONCODE":"VersionCode"},"C_ED_MacroIndicatorData":{"INDICATORCODE":"IndicatorCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","DATAVALUE":"DataValue","POWERNUMBER":"PowerNumber","UPDATETIME":"UpdateTime"},"C_EX_DataStock":{"ENDDATE":"EndDate","INNERCODE":"InnerCode","STATISPERIOD":"StatisPeriod","STATISTYPE":"StatisType","CALDATE":"CalDate","FORECASTYEAR":"ForecastYear","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","EPSMIN":"EPSMin","EPSMAX":"EPSMax","EPSAVG":"EPSAvg","EPSMED":"EPSMed","BPSMIN":"BPSMin","BPSMAX":"BPSMax","BPSAVG":"BPSAvg","BPSMED":"BPSMed","OCFPSMIN":"OCFPSMin","OCFPSMAX":"OCFPSMax","OCFPSAVG":"OCFPSAvg","OCFPSMED":"OCFPSMed","DPSMIN":"DPSMin","DPSMAX":"DPSMax","DPSAVG":"DPSAvg","DPSMED":"DPSMed","OPINCOMEMIN":"OpIncomeMin","OPINCOMEMAX":"OpIncomeMax","OPINCOMEAVG":"OpIncomeAvg","OPINCOMEMED":"OpIncomeMed","OPINCOMESD":"OpIncomeSD","OPCOSTMIN":"OpCostMin","OPCOSTMAX":"OpCostMax","OPCOSTAVG":"OpCostAvg","OPCOSTMED":"OpCostMed","OPCOSTSD":"OpCostSD","OPPROFITMIN":"OpProfitMin","OPPROFITMAX":"OpProfitMax","OPPROFITAVG":"OpProfitAvg","OPPROFITMED":"OpProfitMed","OPPROFITSD":"OpProfitSD","TOTALPROFITMIN":"TotalProfitMin","TOTALPROFITMAX":"TotalProfitMax","TOTALPROFITAVG":"TotalProfitAvg","TOTALPROFITMED":"TotalProfitMed","TOTALPROFITSD":"TotalProfitSD","NETPROFITMIN":"NetProfitMin","NETPROFITMAX":"NetProfitMax","NETPROFITAVG":"NetProfitAvg","NETPROFITMED":"NetProfitMed","NETPROFITSD":"NetProfitSD","EBITMIN":"EBITMin","EBITMAX":"EBITMax","EBITAVG":"EBITAvg","EBITMED":"EBITMed","EBITDAMIN":"EBITDAMin","EBITDAMAX":"EBITDAMax","EBITDAAVG":"EBITDAAvg","EBITDAMED":"EBITDAMed","ROEMIN":"ROEMin","ROEMAX":"ROEMax","ROEAVG":"ROEAvg","ROEMED":"ROEMed","ROAMIN":"ROAMin","ROAMAX":"ROAMax","ROAAVG":"ROAAvg","ROAMED":"ROAMed","ROICMIN":"ROICMin","ROICMAX":"ROICMax","ROICAVG":"ROICAvg","ROICMED":"ROICMed","PEMIN":"PEMin","PEMAX":"PEMax","PEAVG":"PEAvg","PEMED":"PEMed","PBMIN":"PBMin","PBMAX":"PBMax","PBAVG":"PBAvg","PBMED":"PBMed","PSMIN":"PSMin","PSMAX":"PSMax","PSAVG":"PSAvg","PSMED":"PSMed","EVMIN":"EVMin","EVMAX":"EVMax","EVAVG":"EVAvg","EVMED":"EVMed","UPDATETIME":"UpdateTime","PNETPROFITMIN":"PNetProfitMin","PNETPROFITMAX":"PNetProfitMax","PNETPROFITAVG":"PNetProfitAvg","PNETPROFITMED":"PNetProfitMed","PNETPROFITSD":"PNetProfitSD","GROSSPROFITRATEMIN":"GrossProfitRateMin","GROSSPROFITRATEMAX":"GrossProfitRateMax","GROSSPROFITRATEAVG":"GrossProfitRateAvg","GROSSPROFITRATEMED":"GrossProfitRateMed","GROSSPROFITRATESD":"GrossProfitRateSD","DIVIDENRATIOMIN":"DividenRatioMin","DIVIDENRATIOMAX":"DividenRatioMax","DIVIDENRATIOAVG":"DividenRatioAvg","DIVIDENRATIOMED":"DividenRatioMed","DIVIDENRATIOSD":"DividenRatioSD"},"C_EX_Stock":{"ENDDATE":"EndDate","INNERCODE":"InnerCode","STATISPERIOD":"StatisPeriod","STATISTYPE":"StatisType","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","BUYNUM":"BuyNum","ADDNUM":"AddNum","NEUTRALNUM":"NeutralNum","REDUCENUM":"ReduceNum","SELLNUM":"SellNum","STANDARDSCORE":"StandardScore","RATINGNUM":"RatingNum","ORGBUY":"OrgBuy","ORGADD":"OrgAdd","ORGNEUTRAL":"OrgNeutral","ORGREDUCE":"OrgReduce","ORGSELL":"OrgSell","RATINGORGNUM":"RatingOrgNum","RATINGRENUM":"RatingReNum","RATINGADD":"RatingAdd","RATINGRETAIN":"RatingRetain","RATINGREDUCE":"RatingReduce","RATINGFIRST":"RatingFirst","LATESTRATINGDATE":"LatestRatingDate","CALDATE":"CalDate","UPDATETIME":"UpdateTime","INSERTTIME":"InsertTime"},"C_EX_TargetPrice":{"ENDDATE":"EndDate","INNERCODE":"InnerCode","STATISPERIOD":"StatisPeriod","STATISTYPE":"StatisType","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","TARGETPRICEAVG":"TargetPriceAvg","TARGETPRICEMAX":"TargetPriceMax","TARGETPRICEMIN":"TargetPriceMin","TARGETPRICEMEDIAN":"TargetPriceMedian","TARGETPRICESD":"TargetPriceSD","NTARGETPRICE":"NTargetPrice","NORGTARGETPRICE":"NOrgTargetPrice","NRESEARCHER":"NResearcher","REMOVETHEMAXANDMIN":"RemovetheMaxandMin","CALDATE":"CalDate","UPDATETIME":"UpdateTime","EXTARPRIAVG":"ExTarPriAvg","EXTARPRIMAX":"ExTarPriMax","EXTARPRIMIN":"ExTarPriMin","EXTARPRIMEDIAN":"ExTarPriMedian","EXTARPRISD":"ExTarPriSD","EXREMAXANDMIN":"ExReMaxandMin","INSERTTIME":"InsertTime"},"C_RR_ProfitForecast":{"INNERCODE":"InnerCode","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","FORECASTYEAR":"ForecastYear","TITLE":"Title","ORGCODE":"OrgCode","ORGNAMEABBR":"OrgNameAbbr","ORGNAME":"OrgName","WRITINGDATE":"WritingDate","IFFORECAST":"IfForecast","CURRENCYUNIT":"CurrencyUnit","OPINCOME":"OpIncome","OPCOST":"OpCost","OPPROFIT":"OpProfit","TOTALPROFIT":"TotalProfit","NETPROFIT":"NetProfit","PNETPROFIT":"PNetProfit","YOYOPINCOME":"YOYOpIncome","REMARKS":"Remarks","DIVIDENDRATIO":"DividendRatio","GROSSINCOMERATIO":"GrossIncomeRatio","IFCOMPUTE":"IfCompute","UPDATETIME":"UpdateTime","RELEASETIME":"ReleaseTime","EPSENDOFTERM":"EPSEndOfTerm","EPSBASIC":"EPSBasic","EPSDILUTED":"EPSDiluted","FORECASTSHARES":"ForecastShares","OPERATINGTAXSURCHARGES":"OperatingTaxSurcharges","OPCOSTANDSURCHARGES":"OpCostAndSurcharges","MAINOPERAPROFITRATIO":"MainOperaProfitRatio"},"ED_ConsumerPriceIndex":{"ENDDATE":"EndDate","SOURCES":"Sources","REPORTPERIOD":"ReportPeriod","REPORTAREA":"ReportArea","PROVINCE":"Province","CPIFOOD":"CPIFood","CPIGRAIN":"CPIGrain","CPIMEATPOULTRY":"CPIMeatPoultry","CPIEGG":"CPIEgg","CPIFISHANDSEAFOOD":"CPIFishandSeaFood","CPIVEGETABLE":"CPIVegetable","CPIFRUITS":"CPIFruits","CPIEATOUT":"CPIEatOut","CPITOBACCO":"CPITobacco","CPICLOTH":"CPICloth","CPIFAMILYEQUIPMENTSERVICE":"CPIFamilyEquipmentService","CPIMEDICARE":"CPIMedicare","CPITRAFFICCOMMUNICATION":"CPITrafficCommunication","CPIENTERTAINMENTSERVICE":"CPIEntertainmentService","CPIHOUSING":"CPIHousing","INFOPUBLDATE":"InfoPublDate"},"ED_GrossDomesticProduct":{"ENDDATE":"EndDate","INFOSOURCES":"InfoSources","ADJUSTMARK":"AdjustMark","REPORTPERIOD":"ReportPeriod","REPORTAREA":"ReportArea","PROVINCE":"Province","PRIMARYINDUSTRYGDP":"PrimaryIndustryGDP","SECONDINDUSTRYGDP":"SecondIndustryGDP","INDUSTRYGDP":"IndustryGDP","CONSTRUCTIONGDP":"ConstructionGDP","THIRDINDUSTRYGDP":"ThirdIndustryGDP","FARMINGSERVICE":"FarmingService","GEOEXPLWATERCONSERVANCY":"GeoExplWaterConservancy","TRAFFICSTORAGETELECOM":"TrafficStorageTelecom","WRTRADEFOODBEVERAGE":"WRTradeFoodBeverage","FINANCEINSURANCE":"FinanceInsurance","REALESTATE":"RealEstate","SOCIALSERVICE":"SocialService","HEALTHSPORTSSOCIALWELFARE":"HealthSportsSocialWelfare","EDUARTSRADIOMOVIESTV":"EduArtsRadioMoviesTV","SCIRESEARCHTECHSERVICE":"SciResearchTechService","STATEPARTYORGSOCIALGROUP":"StatePartyOrgSocialGroup","OTHERSECTORS":"OtherSectors","GDPPERCAPITA":"GDPPerCapita","GDPGROWTHYOY":"GDPGrowthYOY","GYOYOFPRIMARYINDUSTRYGDP":"GYOYofPrimaryIndustryGDP","GYOYOFSECONDINDUSTRYGDP":"GYOYofSecondIndustryGDP","GYOYOFTERTIARYGDP":"GYOYofTertiaryGDP","INCOMEMETHODGDP":"IncomeMethodGDP","LABORCOMPENSATION":"LaborCompensation","FIXEDASSETDEPRECIATION":"FixedAssetDepreciation","PRODUCTIONTAXNET":"ProductionTaxNet","OPERATINGBALANCE":"OperatingBalance","EXPENDITUREMETHODGDP":"ExpenditureMethodGDP","FINALCONSUMPTIONABSVALUE":"FinalConsumptionABSValue","RESIDENTCONSUMPTION":"ResidentConsumption","RURALRESIDENTCONSUMPTION":"RuralResidentConsumption","URBANRESIDENTCONSUMPTION":"UrbanResidentConsumption","GOVERNMENTALCONSUMPTION":"GovernmentalConsumption","GROSSCAPITALFORMEDABSVALUE":"GrossCapitalFormedABSValue","GROSSFIXEDCAPITALFORMATION":"GrossFixedCapitalFormation","INVENTORYINCREASEMENT":"InventoryIncreasement","GOODSSERVICESNETEXPORT":"GoodsServicesNetExport","CAPITALFORMATIONRATEINVEST":"CapitalFormationRateInvest","FINALCONSUMPTIONRATE":"FinalConsumptionRate","REMARKS":"Remarks","INFOPUBLDATE":"InfoPublDate"},"FIN_TTMDerivative":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","MARK":"Mark","TOTALOPERATINGREVENUE":"TotalOperatingRevenue","OPERATINGREVENUE":"OperatingRevenue","OPERATINGCOST":"OperatingCost","OPERATINGPAYOUT":"OperatingPayout","TOTALOPERATINGCOST":"TotalOperatingCost","GROSSPROFIT":"GrossProfit","OPERATINGEXPENSE":"OperatingExpense","ADMINISTRATIONEXPENSE":"AdministrationExpense","FINANCIALEXPENSE":"FinancialExpense","RANDD":"RAndD","PERIODEXPENSE":"PeriodExpense","TOTALCOSTEXPENSE":"TotalCostExpense","OPERATINGTAXSURCHARGES":"OperatingTaxSurcharges","INVESTINCOME":"InvestIncome","INVESTINCOMEASSOCIATES":"InvestIncomeAssociates","FAIRVALUECHANGEINCOME":"FairValueChangeIncome","ASSETIMPAIRMENTLOSS":"AssetImpairmentLoss","OPERATINGPROFIT":"OperatingProfit","NONOPERATINGINCOME":"NonoperatingIncome","TOTALPROFIT":"TotalProfit","INCOMETAXCOST":"IncomeTaxCost","NETPROFIT":"NetProfit","NPPARENTCOMPANYOWNERS":"NPParentCompanyOwners","NPCPARENTCOMPANYOWNERS":"NPCParentCompanyOwners","MINORITYPROFIT":"MinorityProfit","NONRECURRINGPROFITLOSS":"NonRecurringProfitLoss","NETPROFITCUT":"NetProfitCut","NETINCOMEFROMOPERATING":"NetIncomeFromOperating","NETINCFROMVALUECHANGE":"NetIncFromValueChange","NETINTERESTEXPENSE":"NetInterestExpense","EBIT_POSITIVE":"EBIT_Positive","EBITDA_POSITIVE":"EBITDA_Positive","PREFINEXPOP":"PreFinExpOP","NONOPERATINGPROFIT":"NonOperatingProfit","NETNONOPERATING":"NetNonoperating","GOODSSALESERVRENDCASH":"GoodsSaleServRendCash","OTHCASHINRELOPE":"OthCashInRelOpe","SUOPCASHINFLOW":"SuOpCashInflow","GOODSSERVICESCASHPAID":"GoodsServicesCashPaid","STAFFBEHALFPAID":"StaffBehalfPaid","OTHEROPERATECASHPAID":"OtherOperateCashPaid","NETOPERATECASHFLOW":"NetOperateCashFlow","FIXINOASACCASH":"FixInOAsAcCash","FIXINOTADISCASH":"FixInOtADisCash","NETCASHFROMSUBCOMPANY":"NetCashFromSubCompany","NETINVESTCASHFLOW":"NetInvestCashFlow","NETFINANCECASHFLOW":"NetFinanceCashFlow","CASHEQUIVALENTINCREASE":"CashEquivalentIncrease","CURRENTACCRUEDDA":"CurrentAccruedDA","ENTERPRISEFCF":"EnterpriseFCF","SHAREHOLDERFCF":"ShareHolderFCF","EPSCUT":"EPSCut","TOTALOPERATEREVENUEPS":"TotalOperateRevenuePS","MAININCOMEPS":"MainIncomePS","OPERPROFITPS":"OperProfitPS","OPERCASHFLOWPS":"OperCashFlowPS","CASHFLOWPS":"CashFlowPS","ENTERPRISEFCFPS":"EnterpriseFCFPS","SHAREHOLDERFCFPS":"ShareHolderFCFPS","ROECUT":"ROECut","ROACUT":"ROACut","GROSSINCOMERATIO":"GrossIncomeRatio","NETPROFITRATIO":"NetProfitRatio","SALESCOSTRATIO":"SalesCostRatio","TOPERATINGCOSTTOTOR":"TOperatingCostToTOR","TOTALPROFITCOSTRATIO":"TotalProfitCostRatio","OPERATINGEXPENSERATE":"OperatingExpenseRate","ADMINIEXPENSERATE":"AdminiExpenseRate","FINANCIALEXPENSERATE":"FinancialExpenseRate","RANDDEXPENSERATE":"RAndDExpenseRate","PERIODCOSTSRATE":"PeriodCostsRate","ASSETIMPALOSSTOTOR":"AssetImpaLossToTOR","ASSETILOSSTOOPROFIT":"AssetILossToOProfit","TAXRATIO":"TaxRatio","OPERATINGPROFITMARGIN":"OperatingProfitMargin","OPERATINGPROFITTOTOR":"OperatingProfitToTOR","PREFINEXPOPTOOR":"PreFinExpOPToOR","TOPROFTOOPERREVENUE":"ToProfToOperRevenue","NPTOTOR":"NPToTOR","NPPCTOOR":"NPPCToOR","EBITTOTOR":"EBITToTOR","EBITDATOTOR":"EBITDAToTOR","OPERCASHINTODUEDEBT":"OperCashInToDueDebt","ENTIRELIABTOEBITDA":"EntireliabToEBITDA","OPERPROFITTOCL":"OperProfitToCL","OPERPROFITTOTL":"OperProfitToTL","EBITTOINTEBEARDEBT":"EBITToInteBearDebt","EBITDATOINTBEARDEBT":"EBITDAToIntBearDebt","EBITDATOFINEXP":"EBITDAToFinExp","OPERCASHTOCURRENTDEBT":"OperCashToCurrentDebt","OPERCASHFLOWTOTL":"OperCashFlowToTL","NOCFTOINTERESTBEARDEBT":"NOCFToInterestBearDebt","OPERCASHFLOWTOCL":"OperCashFlowToCL","NOCFTONETDEBT":"NOCFToNetDebt","NOCFTOTOTALNONCURLIA":"NOCFToTotalNonCurLia","NETNOFCFTOCLIABILITY":"NetNoFCFToCLiability","NETNOFCFTOTLIABILITY":"NetNoFCFToTLiability","OPERCASHPSGROWRATE":"OperCashPSGrowRate","TORGROWRATE":"TORGrowRate","OPERATINGREVENUEYOY":"OperatingRevenueYOY","OPERATINGCOSTGROWRATE":"OperatingCostGrowRate","TOOPCOSTGROWRATE":"ToOpCostGrowRate","RANDDEXPENSEGROWRATE":"RAndDExpenseGrowRate","GROSSPROFITGROWRATE":"GrossProfitGrowRate","OPERPROFITGROWRATE":"OperProfitGrowRate","TOTALPROFITGROWRATE":"TotalProfitGrowRate","NETPROFITYOY":"NetProfitYOY","NPPARENTCOMPANYYOY":"NPParentCompanyYOY","NPPARENTCOMPANYCUTYOY":"NPParentCompanyCutYOY","SALESERRENDERCASHYOY":"SaleSerRenderCashYOY","GOODSSERCASHPAIDYOY":"GoodsSerCashPaidYOY","STAFFBEHALFPAIDYOY":"StaffBehalfPaidYOY","NETOPERATECASHFLOWYOY":"NetOperateCashFlowYOY","SUOPCASHINFLOWYOY":"SuOpCashInflowYOY","INVESTCASHGROWRATE":"InvestCashGrowRate","FINANCINGCASHGROWRATE":"FinancingCashGrowRate","CASHEQINCREASEYOY":"CashEqIncreaseYOY","GROSSINCOMERATIOYOY":"GrossIncomeRatioYOY","NETPROFITCASHCOVERYOY":"NetProfitCashCoverYOY","INVENTORYTRATE":"InventoryTRate","ARTRATE":"ARTRate","BILLARTRATE":"BillARTRate","CONTRAASSETTRATE":"ContraAssetTRate","ADVPAYTRATE":"AdvPayTRate","CURRENTTRATE":"CurrentTRate","FIXEDASSETTRATE":"FixedAssetTRate","TOTALFIXEDATRATE":"TotalFixedATRate","INTANGIBLEATRATE":"IntangibleATRate","NONCURRENTATRATE":"NonCurrentATRate","TOTALASSETTRATE":"TotalAssetTRate","ACCOUNTSPAYABLESTRATE":"AccountsPayablesTRate","NOTACCPAYABLETRATE":"NotAccPayableTRate","CONLIABTRATE":"ConLiabTRate","ADVANCERECETRATE":"AdvanceReceTRate","CURLIATRATE":"CurLiaTRate","NONCURLIATRATE":"NonCurLiaTRate","EQUITYTRATE":"EquityTRate","WORKINGCAITALTRATE":"WorkingCaitalTRate","NETOPERCFTOTOASSETS":"NetOperCFToToAssets","OPERATINGREVECASHCOVER":"OperatingReveCashCover","NETPROFITCASHCOVER":"NetProfitCashCover","CAPITALEXPENDITURETODM":"CapitalExpenditureToDM","CASHRATEOFSALES":"CashRateOfSales","NETOPERCFTOTOOPERREVE":"NetOperCFToToOperReve","NOCFTOOPERATINGNI":"NOCFToOperatingNI","NOCFTOOPERATINGPROF":"NOCFToOperatingProf","NOCFTOEBITDA":"NOCFToEBITDA","NETOPERCFRATIO":"NetOperCFRatio","NETINVESTCFRATIO":"NetInvestCFRatio","NETFINACFRATIO":"NetFinaCFRatio","FREECASHFLOWTONPPC":"FreeCashFlowToNPPC","DIVIDEND":"Dividend","DIVIDENDCOVER":"DividendCover","CASHDIVIDENDCOVER":"CashDividendCover","DIVIDENDPS":"DividendPS","ACCRECTOOR":"AccRecToOR","MAINPROFITPROPORTION":"MainProfitProportion","PREFINEXPOPTOTP":"PreFinExpOPToTP","OPERATINGNITOTP":"OperatingNIToTP","VALUECHANGENITOTP":"ValueChangeNIToTP","INVESTRASSOCIATESTOTP":"InvestRAssociatesToTP","INVESTRTOTP":"InvestRToTP","NONOPROTOTP":"NonOProToTP","NONOPEINCTONP":"NonOpeIncToNP","NETNONOPERAINCOMETOTP":"NetNonOperaIncomeToTP","TAXESTOTP":"TaxesToTP","NONRECURRGLPROPORTION":"NonRecurrGLProportion","NPCUTTOTP":"NPCutToTP","NPCUTTONPPC":"NPCutToNPPC","NPTOTP_DUPONT":"NPToTP_DuPont","TPTOEBIT_DUPONT":"TPToEBIT_DuPont","NPPCTONP_DUPONT":"NPPCToNP_DuPont","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"FS_USBalanceSheet":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","FISCALYEAR":"FiscalYear","FISCALYEARLENGTH":"FiscalYearLength","BEGINDATE":"BeginDate","ENDDATE":"EndDate","MARK":"Mark","REPORTTYPE":"ReportType","ACCOUNTINGSTANDARDS":"AccountingStandards","ORINAMESUBJECT":"OriNameSubject","ITEMCODE":"ItemCode","CURRENCYUNIT":"CurrencyUnit","DATAVALUE":"DataValue","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","FISCALPERIODINDICATOR":"FiscalPeriodIndicator"},"FS_USCashFlowState":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","FISCALYEAR":"FiscalYear","FISCALYEARLENGTH":"FiscalYearLength","BEGINDATE":"BeginDate","ENDDATE":"EndDate","MARK":"Mark","REPORTTYPE":"ReportType","ACCOUNTINGSTANDARDS":"AccountingStandards","ORINAMESUBJECT":"OriNameSubject","ITEMCODE":"ItemCode","CURRENCYUNIT":"CurrencyUnit","DATAVALUE":"DataValue","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","FISCALPERIODINDICATOR":"FiscalPeriodIndicator"},"FS_USDIndiForValue":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","TRADINGDAY":"TradingDay","ORINAMESUBJECT":"OriNameSubject","ITEMCODE":"ItemCode","DATAVALUE":"DataValue","CURRENCYUNIT":"CurrencyUnit","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"FS_USDerivedData":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","FISCALYEAR":"FiscalYear","FISCALYEARLENGTH":"FiscalYearLength","FISCALPERIODINDICATOR":"FiscalPeriodIndicator","BEGINDATE":"BeginDate","ENDDATE":"EndDate","MARK":"Mark","REPORTTYPE":"ReportType","SERVICETYPECODE":"ServiceTypeCode","ACCOUNTINGSTANDARDS":"AccountingStandards","ORINAMESUBJECT":"OriNameSubject","ITEMCODE":"ItemCode","CURRENCYUNIT":"CurrencyUnit","DATAVALUE":"DataValue","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"FS_USIncomeState":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","FISCALYEAR":"FiscalYear","FISCALYEARLENGTH":"FiscalYearLength","BEGINDATE":"BeginDate","ENDDATE":"EndDate","MARK":"Mark","REPORTTYPE":"ReportType","ACCOUNTINGSTANDARDS":"AccountingStandards","ORINAMESUBJECT":"OriNameSubject","ITEMCODE":"ItemCode","CURRENCYUNIT":"CurrencyUnit","DATAVALUE":"DataValue","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","FISCALPERIODINDICATOR":"FiscalPeriodIndicator"},"Fut_ContractMain":{"CONTRACTINNERCODE":"ContractInnerCode","CONTRACTCODE":"ContractCode","CONTRACTNAME":"ContractName","EXCHANGECODE":"ExchangeCode","CONTRACTTYPE":"ContractType","OPTIONCODE":"OptionCode","CONTRACTMULTIPLIER":"ContractMultiplier","PRICEUNIT":"PriceUnit","LITTLESTCHANGEUNIT":"LittlestChangeUnit","CHANGEPCTLIMIT":"ChangePCTLimit","CURRENCYCODE":"CurrencyCode","DELIVERYYEAR":"DeliveryYear","DELIVERYMONTH":"DeliveryMonth","EFFECTIVEDATE":"EffectiveDate","LASTTRADINGDATE":"LastTradingDate","DELIVERYDATE":"DeliveryDate","LASTDELIVERYDATE":"LastDeliveryDate","DELIVERYMETHOD":"DeliveryMethod","DELIVERYGRADES":"DeliveryGrades","MINMARGINRATIO":"MinMarginRatio","TRADINGCOMMISSION":"TradingCommission","DELIVERYCOMMISSION":"DeliveryCommission","SETTPRICECODE":"SettPriceCode","SETTPRICEDESC":"SettPriceDesc","DELISETTPRICECODE":"DeliSettPriceCode","DELISETTPRICEDESC":"DeliSettPriceDesc","LISTBASISPRICE":"ListBasisPrice","CHANGEPCTLISTPRICE":"ChangePCTListPrice","CONTRACTSTATE":"ContractState","CHANGEREASON":"ChangeReason","CONTRACTMONTH":"ContractMonth","EXCHANGEDATE":"ExchangeDate","LASTTRADINGDATEDESC":"LastTradingDateDesc","LASTTRADINGTIMEDESC":"LastTradingTimeDesc","DELIVERYDATEDESC":"DeliveryDateDesc","LASTDELIVERYDATEDESC":"LastDeliveryDateDesc","CONTRACTINTRODUCTION":"ContractIntroduction","UPDATETIME":"UpdateTime","CMVALUE":"CMValue","CONTRACTABBR":"ContractAbbr","IFREAL":"IfReal","INITIALMARGINRATIO":"InitialMarginRatio","VARIETYINNERCODE":"VarietyInnerCode","CONTINUECONTTYPE":"ContinueContType"},"Fut_DailyQuote":{"ENDDATE":"EndDate","REPORTPERIOD":"ReportPeriod","REPORTAREA":"ReportArea","ADJUSTMARK":"AdjustMark","EXCHANGE":"Exchange","CONTRACTNAME":"ContractName","OPTIONCODE":"OptionCode","TERM":"Term","SETTLEMENTYEAR":"SettlementYear","SETTLEMENTMONTH":"SettlementMonth","SETTLEMENTDATE":"SettlementDate","CODE":"Code","CONTINUUMMARK":"ContinuumMark","PREVSETTLEPRICE":"PrevSettlePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","SETTLEPRICE":"SettlePrice","VOLUME":"Volume","OPENINTEREST":"OpenInterest","OPENINTERESTCHANGE":"OpenInterestChange","TURNOVER":"Turnover","NOTES":"Notes","UPDATETIME":"UpdateTime","INNERCODE":"InnerCode","MAINCONTRACTMARK":"MainContractMark"},"Fut_FuturesContract":{"CONTRACTNAME":"ContractName","CONTRACTOPTION":"ContractOption","EXCHANGE":"Exchange","TRADINGCODE":"TradingCode","CONTRACTTYPE":"ContractType","CONTRACTMULTI":"ContractMulti","PRICEUNIT":"PriceUnit","LITTLESTCHANGEUNIT":"LittlestChangeUnit","CHANGEPCTLIM":"ChangePCTLim","CONTRACTMONTH":"ContractMonth","EXCHANGEDATE":"ExchangeDate","LASTTRADINGDATE":"LastTradingDate","LASTTRADINGTIME":"LastTradingTime","DELIVERYDATE":"DeliveryDate","LASTDELIVERYDATE":"LastDeliveryDate","DELIVERABLEGRADES":"DeliverableGrades","MAINTAINRATIO":"MaintainRatio","FEE":"Fee","SETTLEMENTPRICE":"SettlementPrice","FINALSETTLEMENTPRICE":"FinalSettlementPrice","DELIVERYMETHOD":"DeliveryMethod","CONTRACTINTRODUCTION":"ContractIntroduction","UPDATETIME":"UpdateTime","CONTRACTINNERCODE":"ContractInnerCode","NIGHTTRADINGTIME":"NightTradingTime","CONTRACTSTATE":"ContractState","DELIVERYUNIT":"DeliveryUnit","DELIVERYUNITVALUE":"DeliveryUnitValue","CALLAUCTIONTIME":"CallAuctionTime"},"Fut_MemberRankByContract":{"ENDDATE":"EndDate","EXCHANGECODE":"ExchangeCode","CONTRACTINNERCODE":"ContractInnerCode","CONTRACTCODE":"ContractCode","REPORTPERIOD":"ReportPeriod","RANKNUMBER":"RankNumber","MEMBERINNERCODE":"MemberInnerCode","MEMBERCODE":"MemberCode","MEMBERABBR":"MemberAbbr","INDICATORCODE":"IndicatorCode","INDICATORNAME":"IndicatorName","INDICATORVOLUME":"IndicatorVolume","CHANGEVOLUME":"ChangeVolume","UPDATETIME":"UpdateTime"},"Fut_TradingQuote":{"CONTRACTINNERCODE":"ContractInnerCode","TRADINGDAY":"TradingDay","CONTRACTCODE":"ContractCode","EXCHANGECODE":"ExchangeCode","OPTIONCODE":"OptionCode","SERIESFLAG":"SeriesFlag","PREVSETTLEPRICE":"PrevSettlePrice","PREVCLOSEPRICE":"PrevClosePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","CHANGEOFCTPS":"ChangeOfCTPS","CHANGEPCTCTPS":"ChangePCTCTPS","CHANGEOFCLOSEPRICE":"ChangeOfClosePrice","CHANGEPCTCLOSEPRICE":"ChangePCTClosePrice","SETTLEPRICE":"SettlePrice","CHANGEOFSETTPRICE":"ChangeOfSettPrice","CHANGEPCTSETTPRICE":"ChangePCTSettPrice","OPENINTEREST":"OpenInterest","CHANGEOFOPENINTEREST":"ChangeOfOpenInterest","CHANGEPCTOPENINTEREST":"ChangePCTOpenInterest","TURNOVERVOLUME":"TurnoverVolume","CHANGEOFTURNOVERVOLUME":"ChangeOfTurnoverVolume","CHANGEPCTTURNOVERVOLUME":"ChangePCTTurnoverVolume","TURNOVERVALUE":"TurnoverValue","CHANGEOFTURNOVERVALUE":"ChangeOfTurnoverValue","CHANGEPCTTURNOVERVALUE":"ChangePCTTurnoverValue","BASISVALUE":"BasisValue","UPDATETIME":"UpdateTime","MAINCONTRACTMARK":"MainContractMark","BASISANNUALYIELD":"BasisAnnualYield"},"Fut_WRStatByOption":{"ENDDATE":"EndDate","EXCHANGECODE":"ExchangeCode","REPORTPERIOD":"ReportPeriod","OPTIONCODE":"OptionCode","OPTIONNAME":"OptionName","UNITCODE":"UnitCode","UNITNAME":"UnitName","WRQPRIOR":"WRQPrior","WRQINCREASE":"WRQIncrease","WRQWRITEOFF":"WRQWriteOff","WRQCURRENT":"WRQCurrent","WRQPREDICTION":"WRQPrediction","STOCKPRIOR":"StockPrior","STOCKCURRENT":"StockCurrent","AVAILABLESTOCKPRIOR":"AvailableStockPrior","AVAILABLESTOCKCURRENT":"AvailableStockCurrent","UPDATETIME":"UpdateTime","VARIETYINNERCODE":"VarietyInnerCode"},"HK_AdjustingFactor":{"INNERCODE":"InnerCode","EXDATE":"ExDate","RATIOADJUSTINGFACTOR":"RatioAdjustingFactor","UPDATETIME":"UpdateTime"},"HK_BalanceSheet":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","PERIODMARK":"PeriodMark","COMPANYNATURE":"CompanyNature","ACCOUNTINGSTANDARDS":"AccountingStandards","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","CURRENCYUNIT":"CurrencyUnit","ITEMNAME":"ItemName","FINANCIALITEM":"FinancialItem","PROJECTNAME":"ProjectName","ITEMTYPE":"ItemType","AMOUNTATBEGIN":"AmountAtBegin","AMOUNTATEND":"AmountAtEnd","FISCALYEAR":"FiscalYear","INSERTTIME":"InsertTime"},"HK_CashFlowStatement":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","PERIODMARK":"PeriodMark","FISCALYEAR":"FiscalYear","COMPANYNATURE":"CompanyNature","ACCOUNTINGSTANDARDS":"AccountingStandards","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","CURRENCYUNIT":"CurrencyUnit","ITEMNAME":"ItemName","FINANCIALITEM":"FinancialItem","PROJECTNAME":"ProjectName","ITEMTYPE":"ItemType","LASTPERIODACCOUNT":"LastPeriodAccount","THISPERIODACCOUNT":"ThisPeriodAccount","INSERTTIME":"InsertTime"},"HK_Dividend":{"INNERCODE":"InnerCode","INITIALINFOPUBLDATE":"InitialInfoPublDate","PROCESS":"Process","DMPUBLDATE":"DMPublDate","DMSIGNDATE":"DMSignDate","SMDECIPUBLDATE":"SMDeciPublDate","LISTINGPUBLDATE":"ListingPublDate","ENDDATE":"EndDate","DIVIDENDPERIOD":"DividendPeriod","FISCALYEAR":"FiscalYear","IFDIVIDEND":"IfDividend","DIVIDENDTYPE":"DividendType","DIVIDENDUNIT":"DividendUnit","CASHDIVIDENDPS":"CashDividendPS","OTHEROPTION":"OtherOption","SPECIALDIVIDENDPS":"SpecialDividendPS","SPECIALDIVIDENDSUBSTITUTE":"SpecialDividendSubstitute","SHAREDIVIDENDRATEX":"ShareDividendRateX","SHAREDIVIDENDRATEY":"ShareDividendRateY","WARRANTDIVIDENDRATEX":"WarrantDividendRateX","WARRANTDIVIDENDRATEY":"WarrantDividendRateY","PHYSICALDIVIDENDRATEX":"PhysicalDividendRateX","PHYSICALDIVIDENDRATEY":"PhysicalDividendRateY","STATEMENT":"Statement","TOTALCASHDIVIDEND":"TotalCashDividend","DIVIDENDBASE":"DividendBase","DIVIDENDBASESHARES":"DividendBaseShares","TOTALSHAREDIVIDEND":"TotalShareDividend","TOTALWARRANTDIVIDEND":"TotalWarrantDividend","LASTTRADEDAY":"LastTradeDay","EXDATE":"ExDate","RECORDDATE":"RecordDate","TRANSFERBEGINDATE":"TransferBeginDate","TRANSFERENDDATE":"TransferEndDate","DIVIDENDPAYABLEDATE":"DividendPayableDate","PAYOUTDATE":"PayoutDate","SHAREDIVILISTINGDATE":"ShareDiviListingDate","SCRIPDIVIDENDISSUEPRICE":"ScripDividendIssuePrice","SCRIPDIVIDENDPAYOUTDATE":"ScripDividendPayoutDate","SCRIPDIVIDENDLISTINGDATE":"ScripDividendListingDate","SCRIPDIVIDENDSUM":"ScripDividendSum","CASHDIVIDENDPSHKD":"CashDividendPSHKD","SPECIALDIVIDENDPSHKD":"SpecialDividendPSHKD","TOTCASHDIVUNIT":"TotCashDivUnit","ASSREPORTTYPE":"AssReportType","TRANSFERRATX":"TransferRatX","TRANSFERRATY":"TransferRatY","TRANSFERTOTSHARES":"TransferTotShares","INSERTTIME":"InsertTime","PHYSICALREFINNERCODE":"PhysicalRefInnerCode","PHYSICALREFFIRMCODE":"PhysicalRefFirmCode","PHYSICALREFDELIVERDAY":"PhysicalRefDeliverDay","PHYSICALREFLISTDAY":"PhysicalRefListDay","CANCELDIVIDENDDATE":"CancelDividendDate","PRIDIVIDENDUNIT":"PriDividendUnit","RIGHTDIVIDENDRATEX":"RightDividendRateX","RIGHTDIVIDENDRATEY":"RightDividendRateY","DEFAULTDIVIDENDUNIT":"DefaultDividendUnit","WARRANTSUBSCRIBINGPRICE":"WarrantSubscribingPrice","PRICASHDIVIDENDPS":"PriCashDividendPS","PRISPECIALDIVIDENDPS":"PriSpecialDividendPS","PRITOTALCASHDIVIDEND":"PriTotalCashDividend"},"HK_ExgIndustry":{"COMPANYCODE":"CompanyCode","INDUSTRYNUM":"IndustryNum","EXCUTEDATE":"ExcuteDate","CANCELDATE":"CancelDate","IFEXECUTED":"IfExecuted","STANDARD":"Standard","INFOSOURCE":"InfoSource"},"HK_FinancialIndex":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ABSTRPUBLDATE":"AbstrPublDate","PERFORMANCEPUBLDATE":"PerformancePublDate","PERIODICREPORTPUBLDATE":"PeriodicReportPublDate","CHANGEPUBLDATE":"ChangePublDate","IFADJUSTED":"IfAdjusted","ENDDATE":"EndDate","PERIODMARK":"PeriodMark","FINANCIALYEAR":"FinancialYear","CURRENCY":"Currency","OPINIONTYPE":"OpinionType","EPSBASIC":"EPSBasic","TOTALASSETS":"TotalAssets","NONCURRENTASSETS":"NoncurrentAssets","CURRENTASSETS":"CurrentAssets","CURRENTLIABILITY":"CurrentLiability","NONURRENTLIABILITY":"NonurrentLiability","TOTALLIABILITY":"TotalLiability","MINORITYINTERESTS":"MinorityInterests","TOTALSHAREHOLDEREQUITY":"TotalShareholderEquity","SHARECAPITAL":"ShareCapital","RESERVES":"Reserves","OPERATINGINCOME":"OperatingIncome","OPERATINGPROFIT":"OperatingProfit","FINANCIALEXPENSE":"FinancialExpense","AFFILIATEDCOMAPNYPROFIT":"AffiliatedComapnyprofit","COOPERATEBUSINESSPROFIT":"CooperateBusinessProfit","EARNINGBEFORETAX":"EarningBeforeTax","TAXEXPENSE":"TaxExpense","EARNINGAFTERTAX":"EarningAfterTax","MINORITYPROFIT":"MinorityProfit","PROFITTOSHAREHOLDERS":"ProfitToShareholders","GROWTHRATE":"GrowthRate","DIVIDEND":"Dividend","SPECIALITEMPROFIT":"SpecialItemProfit","PROFITEXSPECIALITEM":"ProfitExSpecialItem","NETOPERATECASHFLOW":"NetOperateCashFlow","NETINVESTCASHFLOW":"NetInvestCashFlow","NETFINANCECASHFLOW":"NetFinanceCashFlow","NETCASHFLOW":"NetCashFlow","CASHEQUIVALENTBEGINPER":"CashEquivalentBeginPer","EFFECTOFFERCHANGES":"EffectOfFERChanges","CASHEQUIVALENTENDPER":"CashEquivalentEndPer","INSERTTIME":"InsertTime","REPORTTYPECODE":"ReportTypeCode"},"HK_IncomeStatement":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","PERIODMARK":"PeriodMark","FISCALYEAR":"FiscalYear","COMPANYNATURE":"CompanyNature","ACCOUNTINGSTANDARDS":"AccountingStandards","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","CURRENCYUNIT":"CurrencyUnit","PROJECTNAME":"ProjectName","ITEMTYPE":"ItemType","LASTPERIODACCOUNT":"LastPeriodAccount","THISPERIODACCOUNT":"ThisPeriodAccount","INSERTTIME":"InsertTime"},"HK_IndexComponent":{"INDEXINNERCODE":"IndexInnerCode","SECUINNERCODE":"SecuInnerCode","INDATE":"InDate","OUTDATE":"OutDate","FLAG":"Flag","UPDATETIME":"UpdateTime"},"HK_IndustryCategory":{"STANDARD":"Standard","INFOPUBLDATE":"InfoPublDate","EXCUTEDATE":"ExcuteDate","CANCELDATE":"CancelDate","IFEXECUTED":"IfExecuted","PUBORGCODE":"PubOrgCode","INDUSTRYNUM":"IndustryNum","INDUSTRYNAME":"IndustryName","INDUSTRYNAMEABBR":"IndustryNameAbbr","CHISPELLING":"ChiSpelling","INDUSTRYCODE":"IndustryCode","FATHERINDUSTRYCODE":"FatherIndustryCode","CLASSIFICATION":"Classification","INDUSTRYNAMEFT":"IndustryNameFT"},"HK_SecuMain":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","SECUCODE":"SecuCode","CHINAME":"ChiName","CHINAMEABBR":"ChiNameAbbr","ENGNAME":"EngName","ENGNAMEABBR":"EngNameAbbr","SECUABBR":"SecuAbbr","CHISPELLING":"ChiSpelling","SECUMARKET":"SecuMarket","SECUCATEGORY":"SecuCategory","LISTEDDATE":"ListedDate","LISTEDSECTOR":"ListedSector","LISTEDSTATE":"ListedState","DELISTINGDATE":"DelistingDate","FORMERNAME":"FormerName","TRADINGUNIT":"TradingUnit","TRACURRUNIT":"TraCurrUnit","INSERTTIME":"InsertTime"},"HK_StockArchives":{"COMPANYCODE":"CompanyCode","ESTABLISHMENTDATE":"EstablishmentDate","REGABBR":"RegAbbr","BUSINESS":"Business","INDUCHKE":"InduCHKE","INDUCHS":"InduCHS","CHAIRMAN":"Chairman","COMPANYSECRETARY":"CompanySecretary","CERTIFIEDACCOUNTANT":"CertifiedAccountant","REGISTEREDOFFICE":"RegisteredOffice","GENERALOFFICE":"GeneralOffice","REGISTRARS":"Registrars","TEL":"Tel","FAX":"Fax","EAIL":"Eail","WEBSITE":"Website","BRIEFINTRODUCTION":"BriefIntroduction","COMPANYTYPE":"CompanyType","COMPANYTYPEDESC":"CompanyTypeDesc","CHINAME":"ChiName","AUDITINSTITUTION":"AuditInstitution","REGCAPITAL":"RegCapital","REGCAPITALCURRENCY":"RegCapitalCurrency"},"Index_CapitalFlow":{"INDEXCODE":"IndexCode","TRADINGDAY":"TradingDay","FINANCEVALUE":"FinanceValue","FINANCEBUYVALUE":"FinanceBuyValue","FINANCEREFUNDVALUE":"FinanceRefundValue","SECURITYVOLUME":"SecurityVolume","SECURITYSELLVOLUME":"SecuritySellVolume","SECURITYREFUNDVOLUME":"SecurityRefundVolume","SECURITYVALUE":"SecurityValue","TRADINGVALUE":"TradingValue","BUYVALUE":"BuyValue","SELLVALUE":"SellValue","BUYVOLUME":"BuyVolume","SELLVOLUME":"SellVolume","NETBUYVALUE":"NetBuyValue","NETBUYVOLUME":"NetBuyVolume","BUYVALUE_XL":"BuyValue_XL","SELLVALUE_XL":"SellValue_XL","BUYVOLUME_XL":"BuyVolume_XL","SELLVOLUME_XL":"SellVolume_XL","BUYVALUE_L":"BuyValue_L","SELLVALUE_L":"SellValue_L","BUYVOLUME_L":"BuyVolume_L","SELLVOLUME_L":"SellVolume_L","BUYVALUE_M":"BuyValue_M","SELLVALUE_M":"SellValue_M","BUYVOLUME_M":"BuyVolume_M","SELLVOLUME_M":"SellVolume_M","BUYVALUE_S":"BuyValue_S","SELLVALUE_S":"SellValue_S","BUYVOLUME_S":"BuyVolume_S","SELLVOLUME_S":"SellVolume_S","HK_HOLDRATIO":"HK_Holdratio","HK_STOCKCHANGERD":"HK_StockChangeRD","HK_MVCHANGERD":"HK_MVChangeRD","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_7PercentChange":{"INNERCODE":"InnerCode","INFOSOURCE":"InfoSource","ABNORMALTYPE":"AbnormalType","TRADINGSTARTDATE":"TradingStartDate","TRADINGDAY":"TradingDay","SERIALNUM":"SerialNum","SALESDEPARTMENTNAME":"SalesDepartmentName","SECUCOBELONGEDCODE":"SecuCoBelongedCode","SECUCOBELONGED":"SecuCoBelonged","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","CHANGEPCT":"ChangePCT","CHANGEPCTOFFSET":"ChangePCTOffset","FLUCTUATINGAMPTITUDE":"FluctuatingAmptitude","TURNOVERRATE":"TurnoverRate","TOTALBUYSALESUM":"TotalBuySaleSum","BUYSUM":"BuySum","SALESUM":"SaleSum","STATTYPE":"StatType","TURNOVERPROP":"TurnoverProp","BOCODE":"BOCode","INVESTORTYPE":"InvestorType","ACCUBUYSUM":"AccuBuySum","ACCUSALESUM":"AccuSaleSum","BUYINGRATIO":"BuyingRatio","SELLINGRATIO":"SellingRatio","INSERTTIME":"InsertTime"},"LC_AreaCode":{"AREAINNERCODE":"AreaInnerCode","AREACODE":"AreaCode","FIRSTLEVELCODE":"FirstLevelCode","SECONDLEVELCODE":"SecondLevelCode","AREACHINAME":"AreaChiName","AREAENGNAME":"AreaEngName","AREAENGNAMEABBR":"AreaEngNameAbbr","PARENTNODE":"ParentNode","PARENTNAME":"ParentName","IFEFFECTED":"IfEffected","CANCELDATE":"CancelDate","CHANGENOTE":"ChangeNote","REMARK":"Remark","UPDATETIME":"UpdateTime","INSERTTIME":"InsertTime"},"LC_BalanceSheetPSCN":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","INFOSOURCE":"InfoSource","INFOSOURCECODE":"InfoSourceCode","IFMERGED":"IfMerged","ITEMCATEGORY":"ItemCategory","ITEMNAME":"ItemName","ITEMCODE":"ItemCode","CURRENCYCODE":"CurrencyCode","OPENINGBALANCE":"OpeningBalance","CALCULATINGSUMSTART":"CalculatingSumStart","CURRENTINCREASE":"CurrentIncrease","INCREASEBYMA":"IncreaseByMA","INCREASEBYWRITEBACK":"IncreaseByWriteBack","INCREASEBYOTHERWAY":"IncreaseByOtherWay","CURRENTDECREASE":"CurrentDecrease","DECREASEBYTRAOUT":"DecreaseByTraOut","DECREASEBYAMORTIZATION":"DecreaseByAmortization","DECREASEBYOTHERWAY":"DecreaseByOtherWay","ENDINGBALANCE":"EndingBalance","CALCULATINGSUMEND":"CalculatingSumEnd","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_BlockTrading":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","INFOSOURCE":"InfoSource","SERIALNUMBER":"SerialNumber","TRADINGTYPE":"TradingType","TURNOVERPRICE":"TurnoverPrice","PRECLOSEDISCOUNTRATE":"PreCloseDiscountRate","CLOSEDISCOUNTRATE":"CloseDiscountRate","TURNOVERVALUE":"TurnoverValue","TURNOVERVALUERATIO":"TurnoverValueRatio","TURNOVERVOLUME":"TurnoverVolume","VOLUMEUNIT":"VolumeUnit","BUYSALESDEPARTMENT":"BuySalesDepartment","BUYBOCODE":"BuyBOCode","SELLSALESDEPARTMENT":"SellSalesDepartment","SALESBOCODE":"SalesBOCode","IFEXCLUSIVETRADING":"IfExclusiveTrading","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_Buyback":{"COMPANYCODE":"CompanyCode","FIRSTPUBLDATE":"FirstPublDate","INFOSOURCE":"InfoSource","SHARETYPE":"ShareType","ADVANCEDATE":"AdvanceDate","MEETPASSDATE":"MeetPassDate","WRITEOFFPUBLDATE":"WriteOffPublDate","CONTRACTDATE":"ContractDate","SELLER":"Seller","BUYBACKSUM":"BuybackSum","PERCENTAGE":"Percentage","PRICINGSTATEMENT":"PricingStatement","BUYBACKPRICE":"BuybackPrice","BUYBACKMONEY":"BuybackMoney","STARTDATE":"StartDate","ENDDATE":"EndDate","PAYMODE":"PayMode","CHANGEDATE":"ChangeDate","PAYDATE":"PayDate","CHANGEREGDATE":"ChangeRegDate","VOLUMEFLOOR":"VolumeFloor","VOLUMECEILING":"VolumeCeiling","PRICEFLOOR":"PriceFloor","PRICECEILING":"PriceCeiling","VALUEFLOOR":"ValueFloor","VALUECEILING":"ValueCeiling","MATURITYDESC":"MaturityDesc","EVENTPROCEDURE":"EventProcedure","EVENTPROCEDESC":"EventProceDesc","BUYBACKMODECODE":"BuybackModeCode","BUYBACKMODEDESC":"BuybackModeDesc","FUNDSSOURCEDESC":"FundsSourceDesc","PURPOSEDESC":"PurposeDesc","INSERTTIME":"InsertTime","OVERRULEDDATE":"OverruledDate","CURRENCYUNIT":"CurrencyUnit","BUYBACKPURPOSE":"BuybackPurpose","CUMULATIVECANCELSUM":"CumulativeCancelSum"},"LC_BuybackAttach":{"BUYBACKID":"BuybackID","INFOPUBLDATE":"InfoPublDate","EFFECTIVEDATE":"EffectiveDate","CURRENCYUNIT":"CurrencyUnit","BUYBACKSUM":"BuybackSum","PERCENTAGE":"Percentage","CUMULATIVESUM":"CumulativeSum","CUMULATIVESUMTOTS":"CumulativeSumToTS","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","BUYBACKFUNDS":"BuybackFunds","CUMULATIVEVALUESUM":"CumulativeValueSum","UPDATETIME":"UpdateTime","INSERTTIME":"InsertTime","CUMULATIVECANCELSUM":"CumulativeCancelSum","CANCELSUM":"CancelSum","BUYBACKAVG":"BuybackAvg"},"LC_DIndicesForValuation":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","DIVIDENDRATIO":"DividendRatio","UPDATETIME":"UpdateTime","TOTALMV":"TotalMV","NEGOTIABLEMV":"NegotiableMV","DIVIDENDRATIOLYR":"DividendRatioLYR","ENTERPRISEVALUEW":"EnterpriseValueW","ENTERPRISEVALUEN":"EnterpriseValueN","INSERTTIME":"InsertTime","TOTALMV2":"TotalMV2","TOTALASMV":"TotalASMV","PETTMCUT":"PETTMCut","FORWARDPEQA":"ForwardPEQA","FORWARDPEHR":"ForwardPEHR","PETTMTOORRATE":"PETTMToORRate","FORWARDPCFQA":"ForwardPCFQA","FORWARDPCFHR":"ForwardPCFHR","FORWARDPCFSQA":"ForwardPCFSQA","FORWARDPCFSHR":"ForwardPCFSHR","FORWARDPSQA":"ForwardPSQA","FORWARDPSHR":"ForwardPSHR","DIVIDENDRATIOLYR2":"DividendRatioLYR2","DIVIDENDRATIO2":"DividendRatio2","EVTOEBITDA":"EVToEBITDA","EVTOOR":"EVToOR","EVTOFCFF":"EVToFCFF","EVTOCFO":"EVToCFO","EVTOGP":"EVToGP","EVTOEBITDARANDD":"EVToEBITDARANDD","TOTALMVTORANDD":"TotalMVToRANDD","FLOATMVA":"FloatMVA","MARKETVALUETODEBT1":"MarketValueToDebt1","MARKETVALUETODEBT2":"MarketValueToDebt2","DEBTTOASSETVALUE1":"DebtToAssetValue1","DEBTTOASSETVALUE2":"DebtToAssetValue2"},"LC_Dividend":{"INNERCODE":"InnerCode","ENDDATE":"EndDate","IFDIVIDEND":"IfDividend","ADVANCEDATE":"AdvanceDate","SMDECIPUBLDATE":"SMDeciPublDate","BONUSSHARERATIO":"BonusShareRatio","TRANADDSHARERAIO":"TranAddShareRaio","PRICEUNIT":"PriceUnit","CASHDIVIRMB":"CashDiviRMB","ACTUALCASHDIVIRMB":"ActualCashDiviRMB","CASHDIVIFC":"CashDiviFC","ACTUALCASHDIVIFC":"ActualCashDiviFC","RIGHTREGDATE":"RightRegDate","EXDIVIDATE":"ExDiviDate","BONUSSHARELISTDATE":"BonusShareListDate","TOACCOUNTDATE":"ToAccountDate","FINALTRADINGDAY":"FinalTradingDay","DIVIBASE":"DiviBase","SHARESAFTERDIVI":"SharesAfterDivi","DIVIOBJECT":"DiviObject","TOTALCASHDIVICOMRMB":"TotalCashDiviComRMB","TOTALCASHDIVICOMFC":"TotalCashDiviComFC","CASHDIVIASHARE":"CashDiviAShare","CASHDIVIBSHARERMB":"CashDiviBShareRMB","CASHDIVIBSHAREFC":"CashDiviBShareFC","DIVISTARTDATE":"DiviStartDate","IFSCHEMECHANGE":"IFSchemeChange","CHANGESTATEMENT":"ChangeStatement","CHANGETYPE":"ChangeType","IFDIVIBEFORECHANGE":"IfDiviBeforeChange","BONUSSHARERATIOBEFORECHANGE":"BonusShareRatioBeforeChange","TRANADDSHARERATIOBEFORECHANGE":"TranAddShareRatioBeforeChange","CASHDIVIBEFORECHANGERMB":"CashDiviBeforeChangeRMB","CASHDIVIBEFORECHANGEFC":"CashDiviBeforeChangeFC","DIVIBASEBEFORECHANGE":"DiviBaseBeforeChange","NOTES":"Notes","UNDISTRIBUTESTATEMENT":"UndistributeStatement","DISTRIBUTETIMES":"DistributeTimes","CEILINGNEXT":"CeilingNext","FLOORNEXT":"FloorNext","CEILING":"Ceiling","FLOOR":"Floor","MAINFORM":"MainForm","CASHDIVICEILING":"CashDiviCeiling","CASHDIVIFLOOR":"CashDiviFloor","DIVIENDDATE":"DiviEndDate","DIVIDENDIMPLEMENTDATE":"DividendImplementDate","EVENTPROCEDURE":"EventProcedure","EVENTPROCEDUREDESC":"EventProcedureDesc","SCHEMESTATEMENT":"SchemeStatement","BONUSSHRATIOADJUSTED":"BonusSHRatioAdjusted","TRANADDRATIOADJUSTED":"TranAddRatioAdjusted","CASHDIVIRMBADJUSTED":"CashDiviRMBAdjusted","DIVIOBJECTNEW":"DiviObjectNew","BONUSSHAREARRIVALDATE":"BonusShareArrivalDate","SCHEMETYPE":"SchemeType","EXDIVIREFPRICE":"ExDiviRefPrice","DIVIINTENTPUBLDATE":"DiviIntentPublDate","DIVIDENDBASEDATE":"DividendBaseDate","PROPOSALSN":"ProposalSN","LATESTINFOPUBLDATE":"LatestInfoPublDate"},"LC_ExecutivesHoldings":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","INFOSOURCE":"InfoSource","SEQUENCENUMBER":"SequenceNumber","LEADERNAME":"LeaderName","POSITION":"Position","SHAREAMOUNT":"ShareAmount","ANNUALREWARD":"AnnualReward","IFIN":"IfIn","OFFSTATEMENT":"OffStatement","POSITIONDESCRIPTION":"PositionDescription","SHAREAMOUNTBEGINNING":"ShareAmountBeginning","INDIRECTSHARES":"IndirectShares","CHANGEREASON":"ChangeReason","SUBSIDY":"Subsidy","SHARESEXERCISABLE":"SharesExercisable","SHARESEXERCISED":"SharesExercised","EXERCISEPRICE":"ExercisePrice","ENDINGMARKETPRICE":"EndingMarketPrice","CURRENCYUNIT":"CurrencyUnit","IFOTHERPAY":"IfOtherPay","HOLDASHARESUM":"HoldAShareSum","HOLDBSHARESUM":"HoldBShareSum","HOLDHSHARESUM":"HoldHShareSum","HOLDSSHARESUM":"HoldSShareSum","HOLDNSHARESUM":"HoldNShareSum","HOLDDSHARESUM":"HoldDShareSum","HOLDOTHTERSHARESUM":"HoldOthterShareSum","CHANGETYPE":"ChangeType","CHANGEMETHOD":"ChangeMethod","INFOSOURCECODE":"InfoSourceCode","LEADERCODE":"LeaderCode"},"LC_ExgIndChange":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","STANDARD":"Standard","INDUSTRY":"Industry","IFEXECUTED":"IfExecuted","CANCELDATE":"CancelDate","FIRSTINDUSTRYCODE":"FirstIndustryCode","FIRSTINDUSTRYNAME":"FirstIndustryName","SECONDINDUSTRYCODE":"SecondIndustryCode","SECONDINDUSTRYNAME":"SecondIndustryName","THIRDINDUSTRYCODE":"ThirdIndustryCode","THIRDINDUSTRYNAME":"ThirdIndustryName","FOURTHINDUSTRYCODE":"FourthIndustryCode","FOURTHINDUSTRYNAME":"FourthIndustryName","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_ExgIndustry":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","STANDARD":"Standard","INDUSTRY":"Industry","IFPERFORMED":"IfPerformed","CANCELDATE":"CancelDate","FIRSTINDUSTRYCODE":"FirstIndustryCode","FIRSTINDUSTRYNAME":"FirstIndustryName","SECONDINDUSTRYCODE":"SecondIndustryCode","SECONDINDUSTRYNAME":"SecondIndustryName","THIRDINDUSTRYCODE":"ThirdIndustryCode","THIRDINDUSTRYNAME":"ThirdIndustryName","FOURTHINDUSTRYCODE":"FourthIndustryCode","FOURTHINDUSTRYNAME":"FourthIndustryName","INSERTTIME":"InsertTime"},"LC_FSDerivedData":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","BULLETINTYPE":"BulletinType","ENDDATE":"EndDate","IFADJUSTED":"IfAdjusted","ACCOUNTINGSTANDARDS":"AccountingStandards","INTERESTFREECLIABILITIES":"InterestFreeCLiabilities","INTERESTFREENONCL":"InterestFreeNonCL","INTERESTBEARDEBT":"InterestBearDebt","NETDEBT":"NetDebt","TOTALPAIDINCAPITAL":"TotalPaidinCapital","WORKINGCAITAL":"WorkingCaital","NETWORKINGCAITAL":"NetWorkingCaital","NETTANGIBLEASSETS":"NetTangibleAssets","RETAINEDEARNINGS":"RetainedEarnings","NONRECURRINGPROFITLOSS":"NonRecurringProfitLoss","NPDEDUCTNONRECURRINGPL":"NPDeductNonRecurringPL","GROSSPROFIT":"GrossProfit","NETINCOMEFROMOPERATING":"NetIncomeFromOperating","NETINCOMEFROMVALUECHANGE":"NetIncomeFromValueChange","TOTALOPERATINGREVENUETTM":"TotalOperatingRevenueTTM","TOTALOPERATINGCOSTTTM":"TotalOperatingCostTTM","OPERATINGREVENUETTM":"OperatingRevenueTTM","OPERATINGCOSTTTM":"OperatingCostTTM","OPERATINGPAYOUTTTM":"OperatingPayoutTTM","GROSSPROFITTTM":"GrossProfitTTM","OPERATINGEXPENSETTM":"OperatingExpenseTTM","ADMINISTRATIONEXPENSETTM":"AdministrationExpenseTTM","FINANCIALEXPENSETTM":"FinancialExpenseTTM","ASSETIMPAIRMENTLOSSTTM":"AssetImpairmentLossTTM","NIFROMOPERATINGTTM":"NIFromOperatingTTM","NIFROMVALUECHANGETTM":"NIFromValueChangeTTM","OPERATINGPROFITTTM":"OperatingProfitTTM","NONOPERATINGNETINCOMETTM":"NonoperatingNetIncomeTTM","TOTALPROFITTTM":"TotalProfitTTM","NETPROFITTTM":"NetProfitTTM","NPPARENTCOMPANYOWNERSTTM":"NPParentCompanyOwnersTTM","CURRENTACCRUEDDA":"CurrentAccruedDA","SALESERVICERENDERCASHTTM":"SaleServiceRenderCashTTM","NETOPERATECASHFLOWTTM":"NetOperateCashFlowTTM","NETINVESTCASHFLOWTTM":"NetInvestCashFlowTTM","NETFINANCECASHFLOWTTM":"NetFinanceCashFlowTTM","NETCASHFLOWTTM":"NetCashFlowTTM","UPDATETIME":"UpdateTime","RANDDTTM":"RAndDTTM","INSERTTIME":"InsertTime"},"LC_FSPerformedLetters":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","MARK":"Mark","PERIODMARK":"PeriodMark","IFNEW":"IfNew","OPERATINGREVENUE":"OperatingRevenue","GROSSPROFIT":"GrossProfit","OPERATINGPROFIT":"OperatingProfit","TOTALPROFIT":"TotalProfit","NPPARENTCOMPANYOWNERS":"NPParentCompanyOwners","NETPROFITCUT":"NetProfitCut","NETOPERATECASHFLOW":"NetOperateCashFlow","TOTALASSETS":"TotalAssets","SEWITHOUTMI":"SEWithoutMI","TOTALSHARES":"TotalShares","BASICEPS":"BasicEPS","EPSWEIGHTED":"EPSWeighted","EPSCUT":"EPSCut","EPSCUTWEIGHTED":"EPSCutWeighted","ROECUT":"ROECut","ROECUTWEIGHTED":"ROECutWeighted","NETOPERATECASHFLOWPS":"NetOperateCashFlowPS","PRIMEORLYCP":"PrimeORLYCP","GROSSPROFITLYCP":"GrossProfitLYCP","TOTALPROFITLYCP":"TotalProfitLYCP","NPCOWNERSLYCP":"NPCOwnersLYCP","NPCUTLYCP":"NPCutLYCP","NETOCFLOWLYCP":"NetOCFlowLYCP","TOTALASSETSLY":"TotalAssetsLY","SEWITHOUTMILY":"SEWithoutMILY","BASICEPSLYCP":"BasicEPSLYCP","EPSWEIGHTEDLYCP":"EPSWeightedLYCP","EPSCUTLYCP":"EPSCutLYCP","EPSCUTWEIGHTEDLYCP":"EPSCutWeightedLYCP","ROECUTLYCP":"ROECutLYCP","ROECUTWEIGHTEDLYCP":"ROECutWeightedLYCP","NETOPCASHFLOWPSLYCP":"NetOpCashFlowPSLYCP","NETASSETPSLY":"NetAssetPSLY","GROSSPROFITYOY":"GrossProfitYOY","TOTALPROFITYOY":"TotalProfitYOY","NPCOWNERSYOY":"NPCOwnersYOY","NETPROFITCUTYOY":"NetProfitCutYOY","NETOCFLOWYOY":"NetOCFlowYOY","TOTALASSETTOBOY":"TotalAssetToBOY","SEWITHOUTMITOOPENING":"SEWithoutMIToOpening","BASICEPSYOY":"BasicEPSYOY","EPSCUTYOY":"EPSCutYOY","EPSCUTWEIGHTEDYOY":"EPSCutWeightedYOY","ROECUTYOY":"ROECutYOY","ROECUTWEIGHTEDYOY":"ROECutWeightedYOY","NETOCFLOWPSYOY":"NetOCFlowPSYOY","NAPSTOBOY":"NAPSToBOY","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","ANNOUNCEMENTTAG":"AnnouncementTag","IFADUIT":"IFAduit","INFOSOURCECODE":"InfoSourceCode","TOTALOPERATINGREVENUE":"TotalOperatingRevenue","OPERATINGINCOME":"OperatingIncome","SALESREVENUE":"SalesRevenue","SETOPARENT":"SEToParent","COMMONSE":"CommonSE","PARENTNAPS":"ParentNAPS","COMMONNAPS":"CommonNAPS","TOTALOPERATINGREYCP":"TotalOperatingReYCP","OPERATINGREVENUEYCP":"OperatingRevenueYCP","SALESREVENUEYCP":"SalesRevenueYCP","SETOPARENTLY":"SEToParentLY","COMMONSELY":"CommonSELY","PARENTNAPSLY":"ParentNAPSLY","COMMONNAPSLY":"CommonNAPSLY","TOTALOPERATINGREYOY":"TotalOperatingReYOY","OPERATINGREYOY":"OperatingReYOY","SALESREVENUEYOY":"SalesRevenueYOY","SETOPARENTTOBOY":"SEToParentToBOY","COMMONSETOBOY":"CommonSEToBOY","ROENINCREASE":"ROENIncrease","ROEINCREASE":"ROEIncrease","WROEINCREASE":"WROEIncrease","ROECUTINCREASE":"ROECutIncrease","WROECUTINCREASE":"WROECutIncrease","PARENTNAPSTOBOY":"ParentNAPSToBOY","COMMONNAPSTOBOY":"CommonNAPSToBOY"},"LC_FinancialExpense":{"COMPANYCODE":"CompanyCode","ENDDATE":"EndDate","INFOSOURCE":"InfoSource","INTERESTEXPENSE":"InterestExpense","CAPITALOCCUPATIONEXPENSE":"CapitalOccupationExpense","INTERESTEXPENSEOFDISCOUNT":"InterestExpenseOfDiscount","INTERESTEXPENSECAPITALIZED":"InterestExpenseCapitalized","INTERESTINCOME":"InterestIncome","CAPITALOCCUPATIONINCOME":"CapitalOccupationIncome","INTERESTSUBSIDYINCOME":"InterestSubsidyIncome","EXCHANGELOSS":"ExchangeLoss","EXCHANGELOSSCAPITALIZED":"ExchangeLossCapitalized","EXCHANGEINCOME":"ExchangeIncome","CASHDISCOUNT":"CashDiscount","OTHERFINANCIALINCOME":"OtherFinancialIncome","COMMISSION":"Commission","SECURITYEXPENSE":"SecurityExpense","OTHERFINANCIALEXPENSE":"OtherFinancialExpense","TOTAL":"Total","IFADJUSTED":"IfAdjusted","IFMERGED":"IfMerged","CHANGEPUBLDATE":"ChangePublDate","NETINTERESTEXPENSE":"NetInterestExpense","EXCHANGEPROLOSS":"ExchangeProLoss"},"LC_FixedAssetsDepreciation":{"COMPANYCODE":"CompanyCode","ENDDATE":"EndDate","INFOSOURCE":"InfoSource","MARK":"Mark","FIXEDASSETNAME":"FixedAssetName","FIXEDASSETTYPE":"FixedAssetType","FIXEDASSETNO":"FixedAssetNo","OPENINGORIGINALCOST":"OpeningOriginalCost","CURRENTINCREASEOC":"CurrentIncreaseOC","CURRENTDECREASEOC":"CurrentDecreaseOC","ENDINGORIGINALCOST":"EndingOriginalCost","OPENINGACCUDEPRECIATION":"OpeningAccuDepreciation","CURRENTINCREASEAD":"CurrentIncreaseAD","CURRENTDECREASEAD":"CurrentDecreaseAD","ENDINGACCUDEPRECIATION":"EndingAccuDepreciation","OPENINGDEPRERESERVES":"OpeningDepreReserves","CURRENTINCREASEDR":"CurrentIncreaseDR","CURRENTDECREASEDR":"CurrentDecreaseDR","ENDINGDEPRERESERVES":"EndingDepreReserves","OPENINGBOOKVALUE":"OpeningBookValue","CURRENTINCREASEBV":"CurrentIncreaseBV","CURRENTDECREASEBV":"CurrentDecreaseBV","ENDINGBOOKVALUE":"EndingBookValue","REMARKS":"Remarks","UPDATETIME":"UpdateTime","OPENINGNETVALUE":"OpeningNetValue","CURRENTINCREASENV":"CurrentIncreaseNV","CURRENTDECREASENV":"CurrentDecreaseNV","ENDINGNETVALUE":"EndingNetValue"},"LC_FreeFloat":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","CHANGEDATE":"ChangeDate","CHANGETYPE":"ChangeType","IFCOMPBHV":"IfCompBhv","TOTALASHARE":"TotalAShare","AFLOATS":"AFloats","INACTIVEFLOATS":"InactiveFloats","GOVINACTFLOATS":"GovInactFloats","NONGOVINACTFLOATS":"NonGovInactFLoats","FORGNINACTFLOATS":"ForgnInactFloats","NATURPERSNINACTFLOATS":"NaturPersnInactFloats","OTHRSHARHLDINACTFLOATS":"OthrSharHldInactFloats","FREEFLOATS":"FreeFloats","FREEFLOATRATIO":"FreeFloatRatio","ADJFREEFLOATRATIO":"AdjFreeFloatRatio","ADJFREEFLOATS":"AdjFreeFloats","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_IncomeStatementPSCN":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","IFMERGED":"IfMerged","DATETYPE":"DateType","INFOSOURCE":"InfoSource","INFOSOURCECODE":"InfoSourceCode","ITEMCATEGORY":"ItemCategory","ITEMCODE":"ItemCode","ITEMNAME":"ItemName","CURRENCYCODE":"CurrencyCode","LASTSUM":"LastSum","THISPERIODACCOUNT":"ThisPeriodAccount","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_IndexBasicInfo":{"INDEXCODE":"IndexCode","INDEXTYPE":"IndexType","COMPONENTTYPE":"ComponentType","INDUSTRYSTANDARD":"IndustryStandard","INDUSTRYTYPE":"IndustryType","PUBORGCODE":"PubOrgCode","PUBORGNAME":"PubOrgName","CREATINDEXORGCODE":"CreatIndexOrgCode","CREATINDEXORGNAME":"CreatIndexOrgName","PUBDATE":"PubDate","BASEDATE":"BaseDate","BASEPOINT":"BasePoint","WAMETHOD":"WAMethod","COMPONENTSUM":"ComponentSum","COMPONENTADPERIOD":"ComponentAdPeriod","INDEXREMARK":"IndexRemark","ENDDATE":"EndDate","INDEXPRICETYPE":"IndexPriceType","INDEXDESIGNTYPE":"IndexDesignType","RELATIONSHIP":"Relationship","RELAMAININDEXCODE":"RelaMainIndexCode","SECUMARKET":"SecuMarket","CURRENCYCODE":"CurrencyCode","INDEXABSTRACT":"IndexAbstract","RELAMAINCODE":"RelaMainCode","PUBINDEXTYPE":"PubIndexType","INDEXSERIES":"IndexSeries"},"LC_IndexComponent":{"INDEXINNERCODE":"IndexInnerCode","SECUINNERCODE":"SecuInnerCode","INDATE":"InDate","OUTDATE":"OutDate","FLAG":"Flag","SECUMARKET":"SecuMarket"},"LC_IndexComponentsWeight":{"INDEXCODE":"IndexCode","INNERCODE":"InnerCode","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","WEIGHT":"Weight","UPDATETIME":"UpdateTime"},"LC_IndexDerivative":{"INDEXCODE":"IndexCode","TRADINGDAY":"TradingDay","TOTALMV":"TotalMV","DIVIDENDRATIO":"DividendRatio","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","NEGOTIABLEMV":"NegotiableMV","PE_TTM_EXNEG":"PE_TTM_ExNeg","PE_LYR_EXNEG":"PE_LYR_ExNeg","PB_LF_EXNEG":"PB_LF_ExNeg","PB_MRQ_EXNEG":"PB_MRQ_ExNeg","PCF_LYR_EXNEG":"PCF_LYR_ExNeg","PCF_TTM_EXNEG":"PCF_TTM_ExNeg","LOSSNC":"LossNC","INDEXNC":"IndexNC","FREEFLOATMV":"FreeFloatMV","DIVIDENDRATIOLYR":"DividendRatioLYR","DIVIDENDRATIOLYR2":"DividendRatioLYR2","DIVIDENDRATIO2":"DividendRatio2","RISKPREMIUM":"RiskPremium","RISKPREMIUM_DIVLYR":"RiskPremium_DivLYR","RISKPREMIUM_DIV":"RiskPremium_Div","RISKPREMIUM1":"RiskPremium1","RISKPREMIUM_DIVLYR1":"RiskPremium_DivLYR1","RISKPREMIUM_DIV1":"RiskPremium_Div1"},"LC_IntAssetsDetail":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCECODE":"InfoSourceCode","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","EXPENSEDRDINPUT":"ExpensedRDInput","CAPITALIZEDRDINPUT":"CapitalizedRDInput","TOTALRDINPUT":"TotalRDInput","RDINPUTRATIO":"RDInputRatio","CAPITALIZEDRDINPUTR":"CapitalizedRDInputR","RDSTAFFNUM":"RDStaffNum","RDSTAFFNUMRATIO":"RDStaffNumRatio","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","CORETECHNICALSTAFFNUM":"CoreTechnicalStaffNum","CORETECHNICALSTAFFR":"CoreTechnicalStaffR","CORETECHNOLOGYOUTPUT":"CoreTechnologyOutput","CORETECHNOLOGYOUTPUTR":"CoreTechnologyOutputR"},"LC_IntangibleAsset":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","TYPE":"Type","NAME":"Name","OWNERSHIP":"Ownership","ACQUIRINGORUSINGWAYS":"AcquiringOrUsingWays","STATEMENTS":"Statements"},"LC_IntangibleAssetNew":{"COMPANYCODE":"CompanyCode","ENDDATE":"EndDate","INFOSOURCE":"InfoSource","MARK":"Mark","ITEMNAME":"ItemName","ITEMCODE":"ItemCode","INITIALVALUE":"InitialValue","OPENINGBALANCE":"OpeningBalance","CALCULATINGSUMSTART":"CalculatingSumStart","CURRENTINCREASE":"CurrentIncrease","INCREASEBYMA":"IncreaseByMA","INCREASEBYWRITEBACK":"IncreaseByWriteBack","INCREASEBYOTHERWAY":"IncreaseByOtherWay","CURRENTDECREASE":"CurrentDecrease","DECREASEBYTRANSFERREDOUT":"DecreaseByTransferredOut","DECREASEBYAMORTIZATION":"DecreaseByAmortization","DECREASEBYOTHERWAY":"DecreaseByOtherWay","ENDINGBALANCE":"EndingBalance","CALCULATINGSUMEND":"CalculatingSumEnd","ACCUMULATEDAMORTIZATION":"AccumulatedAmortization","RESIDUALAMORTIZATIONTERM":"ResidualAmortizationTerm","GETWAY":"GetWay","REMARKS":"Remarks","UPDATETIME":"UpdateTime"},"LC_LeaderPosition":{"COMPANYCODE":"CompanyCode","LEADERNAME":"LeaderName","BIRTHYM":"BirthYM","POSITION":"Position","POSITIONCODE":"PositionCode","POSITIONTYPE":"PositionType","BEGINNINGDATE":"BeginningDate","ENDDATE":"EndDate","CHANGEREASON":"ChangeReason","CHANGETYPE":"ChangeType","IFPOSITION":"IfPosition","UPDATETIME":"UpdateTime","BIRTHYMINFO":"BirthYMInfo","CANDIDACYDATE":"CandidacyDate","PERSONALCODE":"PersonalCode"},"LC_MainOperIncome":{"COMPANYCODE":"CompanyCode","ENDDATE":"EndDate","DATETYPE":"DateType","INFOSOURCE":"InfoSource","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","CLASSIFICATION":"Classification","PROJECT":"Project","INDUSTRY":"Industry","REGIONANDBUSINESS":"RegionAndBusiness","MAINOPERINCOME":"MainOperIncome","MAINOPERCOST":"MainOperCost","MAINOPERPROFIT":"MainOperProfit","MAINOPERINCOMEFORMERYEAR":"MainOperIncomeFormerYear","MAINOPERCOSTFORMERYEAR":"MainOperCostFormerYear","MAINOPERPROFITFORMERYEAR":"MainOperProfitFormerYear","MAININCOMEGROWRATEYOY":"MainIncomeGrowRateYOY","MAINICOSTGROWRATEYOY":"MainICostGrowRateYOY","MAINPROFITGROWRATEYOY":"MainProfitGrowRateYOY","GROSSPROFIT":"GrossProfit","GROSSPROFITYOY":"GrossProfitYOY","INSERTTIME":"InsertTime","INFOPUBLDATE":"InfoPublDate","INFOSOURCECODE":"InfoSourceCode","CURRENCYUNIT":"CurrencyUnit","PARENTNAME":"ParentName","GROSSPROFITFORMERYEAR":"GrossProfitFormerYear","GROSSPROFITINCREASE":"GrossProfitIncrease"},"LC_MainSHListNew":{"COMPANYCODE":"CompanyCode","ENDDATE":"EndDate","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","INFOTYPECODE":"InfoTypeCode","SHNO":"SHNo","SHSERIAL":"SHSerial","SHLIST":"SHList","SHKIND":"SHKind","SHTYPECODE":"SHTypeCode","SHTYPE":"SHType","SECUCOBELONGEDCODE":"SecuCoBelongedCode","SECUCOBELONGEDNAME":"SecuCoBelongedName","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","HOLDSUM":"HoldSum","PCTOFTOTALSHARES":"PCTOfTotalShares","RESTRAINEDTSHARE":"RestrainedTShare","UNSTINTEDTSHARE":"UnstintedTShare","HOLDSUMCHANGE":"HoldSumChange","HOLDSUMCHANGERATE":"HoldSumChangeRate","HOLDASHARESUM":"HoldAShareSum","PCTOFFLOATSHARES":"PCTOfFloatShares","HOLDBSHARESUM":"HoldBShareSum","HOLDHSHARESUM":"HoldHShareSum","HOLDOTHTERSHARESUM":"HoldOthterShareSum","SHARECHARACTERSTATEMENT":"ShareCharacterStatement","PLEDGEINVOLVEDSUM":"PledgeInvolvedSum","FREEZEINVOLVEDSUM":"FreezeInvolvedSum","PFSTATEMENT":"PFStatement","CONNECTIONRELATION":"ConnectionRelation","CONNECTIONSTATEMENT":"ConnectionStatement","ACTINCONCERTSTATEMENT":"ActInConcertStatement","NOTES":"Notes","SECUINNERCODE":"SecuInnerCode","SHKINDCODE":"SHKindCode","SHATTRIBUTE":"SHAttribute","RESTRAINEDASHARE":"RestrainedAShare","UNSTINTEDASHARE":"UnstintedAShare","HOLDSHAREASUM":"HoldShareASum","RESTRAINEDSHAREA":"RestrainedShareA","UNSTINTEDSHAREA":"UnstintedShareA","HOLDSHAREBSUM":"HoldShareBSum","RESTRAINEDSHAREB":"RestrainedShareB","UNSTINTEDSHAREB":"UnstintedShareB","HOLDSHARECSUM":"HoldShareCSum","HOLDSHAREDSUM":"HoldShareDSum","HOLDOTHERCOMSHARESUM":"HoldOtherComShareSum","REFINANCELOANSHARE":"RefinanceLoanShare","INSERTTIME":"InsertTime","HOLDCHANGETYPE":"HoldChangeType","PREFSHAREWITHVOTRIGHT":"PrefShareWithVotRight","VOTINGRIGHTSVOL":"VotingRightsVol","VOTINGRIGHTSRATIO":"VotingRightsRatio","SPECIALVOTINGRIGHTSVOL":"SpecialVotingRightsVol","PCTOFNRSHARES":"PCTOfNRShares"},"LC_PerformanceForecast":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","FORCASTTYPE":"ForcastType","FORCASTREASON":"ForcastReason","RESULTSTATEMENT":"ResultStatement","FORCASTCONTENT":"ForcastContent","EGROWTHRATEFLOOR":"EGrowthRateFloor","EGROWTHRATECEILING":"EGrowthRateCeiling","EEARNINGFLOOR":"EEarningFloor","EEARNINGCEILING":"EEarningCeiling","EPROFITFLOOR":"EProfitFloor","EPROFITCEILING":"EProfitCeiling","EEPSFLOOR":"EEPSFloor","EEPSCEILING":"EEPSCeiling","FORECASTOBJECT":"ForecastObject","NPYOYCONSISTENTFORECAST":"NPYOYConsistentForecast","EGROWRATEFLOORC":"EGrowRateFloorC","EGROWTHRATECEILC":"EGrowthRateCeilC","LASTPROFIT":"LastProfit","LASTEARNING":"LastEarning","LASTEPS":"LastEPS","INSERTTIME":"InsertTime","ANNOUNCEMENTTAG":"AnnouncementTag","EVALUEFLOOR":"EValueFloor","EVALUECEILING":"EValueCeiling"},"LC_RewardStat":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","TOTALYEARPAY":"TotalYearPay","NUMPAYMANAGERS":"NumPayManagers","HIGH3DIRECTORS":"High3Directors","HIGH3MANAGERS":"High3Managers","TOTALINDESUPEYEARPAY":"TotalIndeSupeYearPay","STATEMENT":"Statement","TOTALINDESUBSIDY":"TotalIndeSubsidy"},"LC_SHNumber":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","SHNUM":"SHNum","AVERAGEHOLDSUM":"AverageHoldSum","ASHNUM":"ASHNum","AAVERAGEHOLDSUM":"AAverageHoldSum","BSHNUM":"BSHNum","BAVERAGEHOLDSUM":"BAverageHoldSum","HSHNUM":"HSHNum","HAVERAGEHOLDSUM":"HAverageHoldSum","STAFFSHNUM":"StaffSHNum","HOLDPROPORTIONPACCOUNT":"HoldProportionPAccount","PROPORTIONCHANGE":"ProportionChange","AVGHOLDSUMGRQUARTER":"AvgHoldSumGRQuarter","PROPORTIONGRQUARTER":"ProportionGRQuarter","AVGHOLDSUMGRHALFAYEAR":"AvgHoldSumGRHalfAYear","PROPORTIONGRHALFAYEAR":"ProportionGRHalfAYear","AHOLDPROPORTIONPACCOUNT":"AHoldProportionPAccount","APROPORTIONCHANGE":"AProportionChange","AAVGHOLDSUMGRQUARTER":"AAvgHoldSumGRQuarter","APROPORTIONGRQUARTER":"AProportionGRQuarter","AAVGHOLDSUMGRHALFAYEAR":"AAvgHoldSumGRHalfAYear","APROPORTIONGRHALFAYEAR":"AProportionGRHalfAYear","AFAVERAGEHOLDSUM":"AFAverageHoldSum","AFHOLDPROPORTIONPACCOUNT":"AFHoldProportionPAccount","AFPROPORTIONCHANGE":"AFProportionChange","AFAVGHOLDSUMGRQUARTER":"AFAvgHoldSumGRQuarter","AFPROPORTIONGRQUARTER":"AFProportionGRQuarter","AFAVGHOLDSUMGRHALFAYEAR":"AFAvgHoldSumGRHalfAYear","AFPROPORTIONGRHALFAYEAR":"AFProportionGRHalfAYear","BHOLDPROPORTIONPACCOUNT":"BHoldProportionPAccount","BPROPORTIONCHANGE":"BProportionChange","BAVGHOLDSUMGRQUARTER":"BAvgHoldSumGRQuarter","BPROPORTIONGRQUARTER":"BProportionGRQuarter","BAVGHOLDSUMGRHALFAYEAR":"BAvgHoldSumGRHalfAYear","BPROPORTIONGRHALFAYEAR":"BProportionGRHalfAYear","HHOLDPROPORTIONPACCOUNT":"HHoldProportionPAccount","HPROPORTIONCHANGE":"HProportionChange","HAVGHOLDSUMGRQUARTER":"HAvgHoldSumGRQuarter","HPROPORTIONGRQUARTER":"HProportionGRQuarter","HAVGHOLDSUMGRHALFAYEAR":"HAvgHoldSumGRHalfAYear","HPROPORTIONGRHALFAYEAR":"HProportionGRHalfAYear","AFHOLDPROPTA":"AFHoldPropTA","CDRSHNUM":"CDRSHNum","CDRAVERAGEHOLDSUM":"CDRAverageHoldSum","CDRHOLDPROPPACCOUNT":"CDRHoldPropPAccount","CDRPROPORTIONCHANGE":"CDRProportionChange","CDRAVGHOLDSUMGRQTR":"CDRAvgHoldSumGRQtr","CDRPROPGRQUARTER":"CDRPropGRQuarter","CDRAVGHOLDSUMGRHALFAY":"CDRAvgHoldSumGRHalfAY","CDRPROPGRHALFAYEAR":"CDRPropGRHalfAYear","CDRFAVERAGEHOLDSUM":"CDRFAverageHoldSum","CDRFHOLDPROPPACCOUNT":"CDRFHoldPropPAccount","CDRFPROPORTIONCHANGE":"CDRFProportionChange","CDRFAVGHOLDSUMGRQTR":"CDRFAvgHoldSumGRQtr","CDRFPROPGRQUARTER":"CDRFPropGRQuarter","CDRFAVGHOLDSUMGRHALFAY":"CDRFAvgHoldSumGRHalfAY","CDRFPROPGRHALFAYEAR":"CDRFPropGRHalfAYear","NUMAPPROXIMARK":"NumApproxiMark"},"LC_STIBBalanceSheetPS":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","INFOSOURCECODE":"InfoSourceCode","ITEMCATEGORY":"ItemCategory","PROJECTNAME":"ProjectName","ITEMTYPE":"ItemType","OPENINGBALANCE":"OpeningBalance","CALCULATINGSUMSTART":"CalculatingSumStart","CURRENTINCREASE":"CurrentIncrease","INCREASEBYMA":"IncreaseByMA","INCREASEBYWRITEBACK":"IncreaseByWriteBack","INCREASEBYOTHERWAY":"IncreaseByOtherWay","CURRENTDECREASE":"CurrentDecrease","DECREASEBYTRAOUT":"DecreaseByTraOut","DECREASEBYAMORTIZATION":"DecreaseByAmortization","DECREASEBYOTHERWAY":"DecreaseByOtherWay","ENDINGBALANCE":"EndingBalance","CALCULATINGSUMEND":"CalculatingSumEnd","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_STIBIncomeStatePS":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","INFOSOURCECODE":"InfoSourceCode","ITEMCATEGORY":"ItemCategory","PROJECTNAME":"ProjectName","ITEMTYPE":"ItemType","AMOUNTFORRELATIONS":"AmountForRelations","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_STIBOpTradInfo":{"INNERCODE":"InnerCode","INFOSOURCE":"InfoSource","ABNORMALTYPE":"AbnormalType","ABNORMALTYPEDES":"AbnormalTypeDes","TRADINGDAY":"TradingDay","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","ABNORMALVALUE":"AbnormalValue","NETBUYSUM":"NetBuySum","TOTALBUYSUM":"TotalBuySum","TOTALSALESUM":"TotalSaleSum","UPDATETIME":"UpdateTime","INSERTTIME":"InsertTime","TRADINGSTARTDATE":"TradingStartDate"},"LC_ShareStru":{"COMPANYCODE":"CompanyCode","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","NONLISTEDSHARES":"NonListedShares","PROMOTERSHARES":"PromoterShares","STATESHARES":"StateShares","DLEGALPERSONSHARES":"DLegalPersonShares","FLEGALPERSONSHARES":"FLegalPersonShares","OTHERPROMOTERSHARES":"OtherPromoterShares","RAISEDLPSHARES":"RaisedLPShares","NATURALPERSONHOLDLPSHARES":"NaturalPersonHoldLPShares","STAFFSHARES":"StaffShares","RIGHTSISSUETRANSFERRED":"RightsIssueTransferred","PREFERREDANDOTHERSHARES":"PreferredAndOtherShares","PREFERREDSHARES":"PreferredShares","FLOATSHARE":"FloatShare","AFLOATS":"AFloats","AFLOATLISTED":"AFloatListed","MANAGEMENTSHARES":"ManagementShares","STATEGICINVESTORSHARES":"StategicInvestorShares","COMMONLPSHARES":"CommonLPShares","MUTUALFUNDSHARES":"MutualFundShares","ADDITIONALISSUEUNLISTED":"AdditionalIssueUnlisted","RIGHTSISSUEUNLISTED":"RightsIssueUnlisted","BSHARES":"Bshares","HSHARES":"Hshares","SSHARES":"Sshares","NSHARES":"Nshares","OTHERFLOATSHARES":"OtherFloatShares","TOTALSHARES":"TotalShares","CHANGETYPE":"ChangeType","CHANGEREASON":"ChangeReason","SLEGALPERSONSHARES":"SLegalPersonShares","RAISEDSLPSHARES":"RaisedSLPShares","OTHERAFLOATSHARES":"OtherAFloatShares","RESTRICTEDAFLOATSHARES":"RestrictedAFloatShares","RESTRINCTSTAFFSHARES":"RestrinctStaffShares","NONLISTEDBSHARES":"NonListedBShares","INFOPUBLDATE":"InfoPublDate","RESTRICTEDSHARES":"RestrictedShares","STATEHOLDING":"StateHolding","SLEGALPERSONHOLDING":"SLegalPersonHolding","OTHERDCAPITALHOLDING":"OtherDCapitalHolding","DLEGALPERSONHOLDING":"DLegalPersonHolding","DNATURALPERSONHOLDING":"DNaturalPersonHolding","FOREIGNHOLDING":"ForeignHolding","FLEGALPERSONHOLDING":"FLegalPersonHolding","FNATURALPERSONHOLDING":"FNaturalPersonHolding","OTHERRESTRICTEDSHARES":"OtherRestrictedShares","RESTRICTEDBFLOATSHARES":"RestrictedBFloatShares","PERVALUE":"PerValue","ASHARES":"Ashares","NONRESTRICTEDSHARES":"NonRestrictedShares","BSHARESTOTAL":"BsharesTotal","LISTEDBSHARES":"ListedBShares","NONLISTEDRESTRICTEDBSHARES":"NonListedRestrictedBShares","FOREIGNHOLDINGASHARES":"ForeignHoldingAshares","RESTRICTEDASHARES":"RestrictedAShares","OTHERFNONLISTEDSHARES":"OtherFNonListedShares","NONRESISHARESJY":"NonResiSharesJY","RESTRICTASHAREP":"RestrictAShareP","SRUNLISTEDSHARE":"SRUnlistedShare","NONRESIBSHARES":"NonResiBShares","DSHARES":"Dshares","GDRSHARES":"GDRshares","PARVALUECURRENCYUNIT":"ParValueCurrencyUnit","INSERTTIME":"InsertTime","NONRESTRICTEDHSHARES":"NonRestrictedHShares","RESTRICTEDHSHARES":"RestrictedHShares","OUNLISTEDSHARES":"OUnListedShares","OTHERNONLISTEDSHARES":"OtherNonListedShares"},"LC_SpecialTrade":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","SECURITYABBR":"SecurityAbbr","SPECIALTRADETYPE":"SpecialTradeType","SPECIALTRADETIME":"SpecialTradeTime","SPECIALTRADEEXPLAIN":"SpecialTradeExplain","SPECIALTRADEREASON":"SpecialTradeReason","INSERTTIME":"InsertTime"},"LC_StockHoldingSt":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","ENDDATE":"EndDate","INFOSOURCE":"InfoSource","INSTITUTIONSHOLDINGS":"InstitutionsHoldings","FUNDSHOLDINGS":"FundsHoldings","SECURITIESCORPSHOLDINGS":"SecuritiesCorpsHoldings","FINANCINGPRODUCTSHOLDINGS":"FinancingProductsHoldings","QFIIHOLDINGS":"QFIIHoldings","INSURANCECORPSHOLDINGS":"InsuranceCorpsHoldings","SOCIALSECURITYFUNDHOLD":"SocialSecurityFundHold","ENTERPRISEANNUITIESHOLD":"EnterpriseAnnuitiesHold","TRUSTCOMPANIESHOLDINGS":"TrustCompaniesHoldings","FINANCECOMPANIESHOLDINGS":"FinanceCompaniesHoldings","OTHERINSTITUTIONHOLDINGS":"OtherInstitutionHoldings","INSTITUTIONSHOLDPROP":"InstitutionsHoldProp","FUNDSHOLDPROP":"FundsHoldProp","SECURITIESCORPSHOLDPROP":"SecuritiesCorpsHoldProp","FINANCINGPRODUCTSHOLDPROP":"FinancingProductsHoldProp","QFIIHOLDPROP":"QFIIHoldProp","INSURANCECORPSHOLDPROP":"InsuranceCorpsHoldProp","SOCIALSECUFUNDHOLDPROP":"SocialSecuFundHoldProp","CORPANNUITIESHOLDPROP":"CorpAnnuitiesHoldProp","TRUSTCOMPANIESHOLDPROP":"TrustCompaniesHoldProp","FINANCECOMPANIESHOLDPROP":"FinanceCompaniesHoldProp","OTHERINSTITUTIONHOLDPROP":"OtherInstitutionHoldProp","INSTITUTIONSHOLDINGSA":"InstitutionsHoldingsA","FUNDSHOLDINGSA":"FundsHoldingsA","SECURITIESCORPSHOLDINGSA":"SecuritiesCorpsHoldingsA","FINANCEPRODUCTSHOLDINGSA":"FinanceProductsHoldingsA","QFIIHOLDINGSA":"QFIIHoldingsA","INSURANCECORPSHOLDINGSA":"InsuranceCorpsHoldingsA","SOCIALSECURITYFUNDHOLDA":"SocialSecurityFundHoldA","ENTERPRISEANNUITIESHOLDA":"EnterpriseAnnuitiesHoldA","TRUSTCOMPANIESHOLDINGSA":"TrustCompaniesHoldingsA","FINANCECOMPHOLDINGSA":"FinanceCompHoldingsA","OTHERINSTIHOLDINGSA":"OtherInstiHoldingsA","INSTITUTIONSHOLDPROPA":"InstitutionsHoldPropA","FUNDSHOLDPROPA":"FundsHoldPropA","SECURITIESCORPSHOLDPROPA":"SecuritiesCorpsHoldPropA","FINANCEPRODUCTSHOLDPROPA":"FinanceProductsHoldPropA","QFIIHOLDPROPA":"QFIIHoldPropA","INSURANCECORPSHOLDPROPA":"InsuranceCorpsHoldPropA","SOCIALSECUFUNDHOLDPROPA":"SocialSecuFundHoldPropA","CORPANNUITIESHOLDPROPA":"CorpAnnuitiesHoldPropA","TRUSTCOMPANIESHOLDPROPA":"TrustCompaniesHoldPropA","FINANCECOMPHOLDPROPA":"FinanceCompHoldPropA","OTHERINSTIHOLDPROPA":"OtherInstiHoldPropA","INSTITUTIONSHOLDINGST":"InstitutionsHoldingsT","FUNDSHOLDINGST":"FundsHoldingsT","SECURITIESCORPSHOLDINGST":"SecuritiesCorpsHoldingsT","FINANCEPRODUCTSHOLDINGST":"FinanceProductsHoldingsT","QFIIHOLDINGST":"QFIIHoldingsT","INSURANCECORPSHOLDINGST":"InsuranceCorpsHoldingsT","SOCIALSECURITYFUNDHOLDT":"SocialSecurityFundHoldT","ENTERPRISEANNUITIESHOLDT":"EnterpriseAnnuitiesHoldT","TRUSTCOMPANIESHOLDINGST":"TrustCompaniesHoldingsT","FINANCECOMPHOLDINGST":"FinanceCompHoldingsT","OTHERINSTIHOLDINGST":"OtherInstiHoldingsT","INSTITUTIONSHOLDPROPT":"InstitutionsHoldPropT","FUNDSHOLDPROPT":"FundsHoldPropT","SECURITIESCORPSHOLDPROPT":"SecuritiesCorpsHoldPropT","FINANCEPRODUCTSHOLDPROPT":"FinanceProductsHoldPropT","QFIIHOLDPROPT":"QFIIHoldPropT","INSURANCECORPSHOLDPROPT":"InsuranceCorpsHoldPropT","SOCIALSECUFUNDHOLDPROPT":"SocialSecuFundHoldPropT","CORPANNUITIESHOLDPROPT":"CorpAnnuitiesHoldPropT","TRUSTCOMPANIESHOLDPROPT":"TrustCompaniesHoldPropT","FINANCECOMPHOLDPROPT":"FinanceCompHoldPropT","OTHERINSTIHOLDPROPT":"OtherInstiHoldPropT","TOP10STOCKHOLDERSAMOUNT":"Top10StockholdersAmount","TOP10STOCKHOLDERSPROP":"Top10StockholdersProp","TOP10NRSTOCKHOLDERSAMOUNT":"Top10NRStockholdersAmount","TOP10NRHOLDERSAMOUNTTONRS":"Top10NRHoldersAmountToNRS","TOP10NRHOLDERSAMOUNTTOTS":"Top10NRHoldersAmountToTS","NRAFROMTOP10NRHOLDERS":"NRAFromTop10NRHolders","NRAFROMTOP10TONRA":"NRAFromTop10ToNRA","UPDATETIME":"UpdateTime","INSTIHOLDTNUM":"InstiHoldTNum","INSTIHOLDANUM":"InstiHoldANum","INSTIHOLDNUM":"InstiHoldNum","FUNDSHOLDINGSTNUM":"FundsHoldingsTNum","SECUCORPSHOLDTNUM":"SecuCorpsHoldTNum","SECUCORPSHOLDANUM":"SecuCorpsHoldANum","SECUCORPSHOLDNUM":"SecuCorpsHoldNum","FINPRODUCTSHOLDTNUM":"FinProductsHoldTNum","FINPRODUCTSHOLDANUM":"FinProductsHoldANum","FINPRODUCTSHOLDNUM":"FinProductsHoldNum","QFIIHOLDTNUMBER":"QFIIHoldTNumber","QFIIHOLDANUM":"QFIIHoldANum","QFIIHOLDINGSNUM":"QFIIHoldingsNum","INSURCORPSHOLDTNUM":"InsurCorpsHoldTNum","INSURCORPSHOLDANUM":"InsurCorpsHoldANum","INSURCORPSHOLDNUM":"InsurCorpsHoldNum","SOCIALSECUFUNDHOLDTN":"SocialSecuFundHoldTN","SOCIALSECUFUNDHOLDAN":"SocialSecuFundHoldAN","SOCIALSECUFUNDHOLDN":"SocialSecuFundHoldN","ENTANNUITIESHOLDTNUM":"EntAnnuitiesHoldTNum","ENTANNUITIESHOLDANUM":"EntAnnuitiesHoldANum","ENTANNUITIESHOLDNUM":"EntAnnuitiesHoldNum","TRUSTCOHOLDTNUM":"TrustCoHoldTNum","TRUSTCOHOLDANUM":"TrustCoHoldANum","TRUSTCOHOLDNUM":"TrustCoHoldNum","FINANCECOHOLDTNUM":"FinanceCoHoldTNum","FINANCECOHOLDANUM":"FinanceCoHoldANum","FINANCECOHOLDNUM":"FinanceCoHoldNum","OTHERINSTIHOLDTNUM":"OtherInstiHoldTNum","OTHERINSTIHOLDANUM":"OtherInstiHoldANum","OTHERINSTIHOLDNUM":"OtherInstiHoldNum","INSERTTIME":"InsertTime","STATDATE":"StatDate","PRIVFUNDHOLDINGS":"PrivFundHoldings","BANKHOLDINGS":"BankHoldings","FOREIGNINSTHOLDINGS":"ForeignInstHoldings","PRIVFUNDHOLDPROP":"PrivFundHoldProp","BANKHOLDPROP":"BankHoldProp","FOREIGNINSTHOLDPROP":"ForeignInstHoldProp","PRIVFUNDHOLDNUM":"PrivFundHoldNum","BANKHOLDNUM":"BankHoldNum","FOREIGNINSTHOLDNUM":"ForeignInstHoldNum","PRIVFUNDHOLDINGSA":"PrivFundHoldingsA","BANKHOLDINGSA":"BankHoldingsA","FOREIGNINSTHOLDINGSA":"ForeignInstHoldingsA","PRIVFUNDHOLDPROPA":"PrivFundHoldPropA","BANKHOLDPROPA":"BankHoldPropA","FOREIGNINSTHOLDPROPA":"ForeignInstHoldPropA","FUNDSHOLDINGSANUM":"FundsHoldingsANum","PRIVFUNDHOLDANUM":"PrivFundHoldANum","BANKHOLDANUM":"BankHoldANum","FOREIGNINSTHOLDANUM":"ForeignInstHoldANum","PRIVFUNDHOLDINGST":"PrivFundHoldingsT","BANKHOLDINGST":"BankHoldingsT","FOREIGNINSTHOLDINGST":"ForeignInstHoldingsT","PRIVFUNDHOLDPROPT":"PrivFundHoldPropT","BANKHOLDPROPT":"BankHoldPropT","FOREIGNINSTHOLDPROPT":"ForeignInstHoldPropT","PRIVFUNDHOLDTNUM":"PrivFundHoldTNum","BANKHOLDTNUM":"BankHoldTNum","FOREIGNINSTHOLDTNUM":"ForeignInstHoldTNum"},"LC_SuppCustDetail":{"INFOPUBLDATE":"InfoPublDate","COMPANYCODE":"CompanyCode","INFOSOURCE":"InfoSource","INFOSOURCECODE":"InfoSourceCode","ENDDATE":"EndDate","RELATIONTYPE":"RelationType","SERIALNUMBER":"SerialNumber","RELATEDPARTYNAME":"RelatedPartyName","RELATEDPARTYCODE":"RelatedPartyCode","RELATEDPARTYATTRIBUTE":"RelatedPartyAttribute","TARGETNAME":"TargetName","TARGETCODE":"TargetCode","TRADINGVALUE":"TradingValue","RATIO":"Ratio","REMARK":"Remark","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_SuspendResumption":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","SUSPENDDATE":"SuspendDate","SUSPENDTIME":"SuspendTime","SUSPENDREASON":"SuspendReason","SUSPENDSTATEMENT":"SuspendStatement","SUSPENDTERM":"SuspendTerm","RESUMPTIONDATE":"ResumptionDate","RESUMPTIONTIME":"ResumptionTime","RESUMPTIONSTATEMENT":"ResumptionStatement","UPDATETIME":"UpdateTime","INSERTTIME":"InsertTime","SUSPENDTYPE":"SuspendType"},"MF_AdjustingFactor":{"INNERCODE":"InnerCode","EXDIVIDATE":"ExDiviDate","GROWTHRATEFACTOR":"GrowthRateFactor","YIELDRATEFACTOR":"YieldRateFactor","REGDATE":"RegDate","REINVESTDATE":"ReinvestDate","REINVESTRATEFACTOR":"ReinvestRateFactor"},"MF_AssetAllocation":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","REPORTDATE":"ReportDate","ASSETTYPE":"AssetType","MARKETVALUE":"MarketValue","RATIOINTOTALASSET":"RatioInTotalAsset","RATIOINNV":"RatioInNV","ASSETTYPECODE":"AssetTypeCode","INFOSOURCE":"InfoSource","TRANSCODE":"TransCode","INSERTTIME":"InsertTime"},"MF_BondPortifolioDetail":{"INNERCODE":"InnerCode","REPORTDATE":"ReportDate","SERIALNUMBER":"SerialNumber","BONDCODE":"BondCode","HOLDVOLUME":"HoldVolume","MARKETVALUE":"MarketValue","RATIOINNV":"RatioInNV","IFINCONVERTIBLETERM":"IfInConvertibleTerm","INFOPUBLDATE":"InfoPublDate","TRANSCODE":"TransCode","INSERTTIME":"InsertTime"},"MF_Dividend":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","UNITPROFIT":"UnitProfit","UNITRETAINEDPROFIT":"UnitRetainedProfit","IFDISTRIBUTED":"IfDistributed","DIVIDENDRATIOBEFORETAX":"DividendRatioBeforeTax","ACTUALRATIOAFTERTAX":"ActualRatioAfterTax","DIVIDENDSUM":"Dividendsum","REDATE":"ReDate","EXRIGHTDATE":"ExRightDate","EXECUTEDATE":"ExecuteDate","SCHEMEMODIFICATION":"SchemeModification","REINVESTDAY":"ReinvestDay","ACCOUNTDAY":"AccountDay","REDEMPTIONDAY":"RedemptionDay","UNITPROFITYTD":"UnitProfitYTD","DIVIDENDSUMYTD":"DividendSumYTD","DIVIDENDTIMESYTD":"DividendTimesYTD","DIVISUMSINCEINCEPTION":"DiviSumSinceInception","DIVITIMESSINCEINCEPION":"DiviTimesSinceIncepion","EVENTPROCEDURECODE":"EventProcedureCode","EVENTPROCEDURE":"EventProcedure","EXRIGHTDATEEX":"ExRightDateEX","EXRIGHTDATECURBEX":"ExRightDateCurbEX","EXECUTEDATEEX":"ExecuteDateEX","EXECUTEDATECURBEX":"ExecuteDateCurbEX","DISTRIBUTABLEPROFITS":"DistributableProfits","ALLOCATIONVALUE":"AllocationValue","PROFITDISTDATE":"ProfitDistDate","DISTRIBUTEDRANGE":"DistributedRange","TRANSCODE":"TransCode","DIVIDENDIMPLEMENTDATE":"DividendImplementDate","REDATEEX":"ReDateEX"},"MF_FundArchives":{"INNERCODE":"InnerCode","ESTABLISHMENTDATE":"EstablishmentDate","LISTEDDATE":"ListedDate","DURATION":"Duration","STARTDATE":"StartDate","EXPIREDATE":"ExpireDate","MANAGER":"Manager","INVESTADVISORCODE":"InvestAdvisorCode","TRUSTEECODE":"TrusteeCode","WARRANTOR":"Warrantor","TYPE":"Type","INVESTMENTTYPE":"InvestmentType","INVESTSTYLE":"InvestStyle","FOUNDEDSIZE":"FoundedSize","INVESTORIENTATION":"InvestOrientation","INVESTTARGET":"InvestTarget","PERFORMANCEBENCHMARK":"PerformanceBenchMark","PROFITDISTRIBUTIONRULE":"ProfitDistributionRule","INVESTFIELD":"InvestField","BRIEFINTRO":"BriefIntro","APPLYINGCODEFRONT":"ApplyingCodeFront","APPLYINGCODEBACK":"ApplyingCodeBack","GUARANTEEDPERIOD":"GuaranteedPeriod","RISKRETURNCHARACTER":"RiskReturncharacter","LOWESTSUMSUBSCRIBING":"LowestSumSubscribing","LOWESTSUMREDEMPTION":"LowestSumRedemption","LSFRDESCRIPTION":"LSFRDescription","LOWESTSUMFORHOLDING":"LowestSumForHolding","LSFHDESCRIPTION":"LSFHDescription","FUNDNATURE":"FundNature","FUNDTYPECODE":"FundTypeCode","FUNDTYPE":"FundType","CARRYOVERDATE":"CarryOverDate","CARRYOVERDATEREMARK":"CarryOverDateRemark","CARRYOVERTYPE":"CarryOverType","REGINSTCODE":"RegInstCode","SECURITYCODE":"SecurityCode","DELIVERYDAYS":"DeliveryDays","RISKRETURNCODE":"RiskReturnCode","FLOATTYPE":"FloatType","CUSTODYMARKET":"CustodyMarket","OPERATIONPERIOD":"OperationPeriod","OPERATIONPDUNITCODE":"OperationPDUnitCode","OPERATIONPDUNITNAME":"OperationPDUnitName","IFINITIATINGFUND":"IfInitiatingFund","CLASSIFICATIONFUNDTYPE":"ClassificationFundType","AGRBENCHMKRATEOFSHAREA":"AgrBenchmkRateOfShareA","AGRBENCHMKRATEOFSHAREANOTES":"AgrBenchmkRateOfShareANotes","REGULARSHARECONVERSIONNOTES":"RegularShareConversionNotes","NONREGULARSHARECONVERSIONNOTES":"NonRegularShareConversionNotes","EXAPPLYINGMARKET":"ExApplyingMarket","EXAPPLYINGCODE":"ExApplyingCode","EXAPPLYINGABBR":"ExApplyingAbbr","SHAREPROPERTIES":"ShareProperties","STCLEARINGDATE":"StClearingDate","ENCLEARINGDATE":"EnClearingDate","LOWESTSUMSUBLL":"LowestSumSubLL","LOWESTSUMPURLL":"LowestSumPurLL","MAINCODE":"MainCode","EXPROFITDISTRI":"ExProfitDistri","OTCPROFITDISTRI":"OTCProfitDistri","IFFOF":"IfFOF","IFPENSIONTARGET":"IfPensionTarget","PRCONFIRMATIONDATE":"PRconfirmationdate","ESTABLISHMENTDATEII":"EstablishmentDateII","INSERTTIME":"InsertTime","TRANSCODE":"TransCode","LARGEREDEMPTIONRATIO":"LargeRedemptionRatio","LASTOPERATIONDATE":"LastOperationDate","SECUCODE":"SecuCode"},"MF_FundFuturesDetail":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","REPORTDATE":"ReportDate","SERIALNUMBER":"SerialNumber","CONTRACTINNERCODE":"ContractInnerCode","FUTEXCHANGECODE":"FutExchangeCode","CONTRACTNAME":"ContractName","CONTRACTTYPE":"ContractType","SHARESNATURE":"SharesNature","SHARESHOLDING":"SharesHolding","MARKETVALUE":"MarketValue","FUTFAIRVALUECHANGE":"FutFairValueChange","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","TRANSCODE":"TransCode"},"MF_FundManagerNew":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","PERSONALCODE":"PersonalCode","NAME":"Name","POSTNAME":"PostName","INCUMBENT":"Incumbent","ACCESSIONDATE":"AccessionDate","DIMISSIONDATE":"DimissionDate","MANAGEMENTTIME":"ManagementTime","PERFORMANCE":"Performance","NOTES":"Notes","UPDATETIME":"UpdateTime","SERIALNUMBER":"SerialNumber"},"MF_InvestAdvisorOutline":{"INVESTADVISORCODE":"InvestAdvisorCode","INVESTADVISORNAME":"InvestAdvisorName","INVESTADVISORABBRNAME":"InvestAdvisorAbbrName","LEGALREPR":"LegalRepr","GENERALMANAGER":"GeneralManager","ESTABLISHMENTDATE":"EstablishmentDate","ORGANIZATIONFORM":"OrganizationForm","REGCAPITAL":"RegCapital","REGADDR":"RegAddr","OFFICEADDR":"OfficeAddr","ZIPCODE":"ZipCode","EMAIL":"Email","CONTACTADDR":"ContactAddr","TEL":"Tel","FAX":"Fax","WEBSITE":"WebSite","LINKMAN":"LinkMan","BACKGROUND":"Background","REGION":"Region","SERVICELINE":"ServiceLine","MATURITYENDDATE":"MaturityEndDate","TACODE":"TACode","CSRCCODE":"CSRCCode","REGCAPITALCURRENCY":"RegCapitalCurrency","EMPLOYEENUM":"EmployeeNum"},"MF_KeyStockPortfolio":{"INNERCODE":"InnerCode","REPORTDATE":"ReportDate","SERIALNUMBER":"SerialNumber","STOCKINNERCODE":"StockInnerCode","SHARESHOLDING":"SharesHolding","MARKETVALUE":"MarketValue","RATIOINNV":"RatioInNV","INVESTTYPE":"InvestType","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","CHANGEOFSHARESHOLDING":"ChangeOfSharesHolding","TRANSCODE":"TransCode","INSERTTIME":"InsertTime"},"MF_NetValue":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","ENDDATE":"EndDate","UNITNV":"UnitNV","ACCUMULATEDUNITNV":"AccumulatedUnitNV","DAILYPROFIT":"DailyProfit","LATESTWEEKLYYIELD":"LatestWeeklyYield","NVDAILYGROWTHRATE":"NVDailyGrowthRate","NVWEEKLYGROWTHRATE":"NVWeeklyGrowthRate","DISCOUNTRATIO":"DiscountRatio","INVOLVEDDAYS":"InvolvedDays"},"MF_SharesChange":{"INNERCODE":"InnerCode","INFOSOURCE":"InfoSource","STARTDATE":"StartDate","ENDDATE":"EndDate","STATPERIOD":"StatPeriod","STARTSHARES":"StartShares","APPLYINGSHARES":"ApplyingShares","REDEEMSHARES":"RedeemShares","ENDSHARES":"EndShares","FLOATSHARES":"FloatShares","DIVIDENDREINVESTMENT":"DividendReinvestment","SHGIFTIN":"ShgiftIn","SHIFTOUT":"ShiftOut","SHARESCHANGE":"SharesChange","RATEOFSHARESCHANGE":"RateOfSharesChange","IFCOMBINE":"IfCombine","SPLITSHARES":"SplitShares","INFOPUBLDATE":"InfoPublDate","TRANSCODE":"TransCode","INSERTTIME":"InsertTime"},"MF_StockPortfolioDetail":{"INNERCODE":"InnerCode","REPORTDATE":"ReportDate","INVESTTYPE":"InvestType","SERIALNUMBER":"SerialNumber","STOCKINNERCODE":"StockInnerCode","SHARESHOLDING":"SharesHolding","MARKETVALUE":"MarketValue","RATIOINNV":"RatioInNV","INFOPUBLDATE":"InfoPublDate","CHANGEOFSHARESHOLDING":"ChangeOfSharesHolding","TRANSCODE":"TransCode","INSERTTIME":"InsertTime"},"MF_TrusteeOutline":{"TRUSTEECODE":"TrusteeCode","TRUSTEENAME":"TrusteeName","LEGALREPR":"LegalRepr","TRUSTEEFUNCTIONARY":"TrusteeFunctionary","LINKMAN":"LinkMan","ESTABLISHMENTDATE":"EstablishmentDate","ORGANIZATIONFORM":"OrganizationForm","REGCAPITAL":"RegCapital","REGADDR":"RegAddr","OFFICEADDR":"OfficeAddr","ZIPCODE":"ZipCode","WEBSITE":"WebSite","EMAIL":"Email","CONTACTADDR":"ContactAddr","TEL":"Tel","FAX":"Fax","BACKGROUND":"Background"},"MT_TradingStat":{"INFOSOURCE":"InfoSource","TRADINGDAY":"TradingDay","SECUMARKET":"SecuMarket","REPORTPERIOD":"ReportPeriod","FINANCEVALUE":"FinanceValue","FINANCEBUYVALUE":"FinanceBuyValue","FINANCEREFUNDVALUE":"FinanceRefundValue","SECURITYVALUE":"SecurityValue","SECURITYSELLVOLUME":"SecuritySellVolume","TRADINGVALUE":"TradingValue","FINAINTVRATIO":"FinaInTVRatio","TVCHANGERATIO":"TVChangeRatio","TVCHANGERATIOHS":"TVChangeRatioHS","UPDATETIME":"UpdateTime","SECURITYVOLUME":"SecurityVolume","FINANCINGMARGIN":"FinancingMargin","SECURITIESSALES":"SecuritiesSales","SECURITIESREPAY":"SecuritiesRepay","FLOATSHARES":"FloatShares","NEGOTIABLEMV":"NegotiableMV","TURNOVERVALUE":"TurnoverValue"},"Opt_DailyGreeks":{"INFOPUBDATE":"InfoPubDate","INNERCODE":"InnerCode","CONTRACTCODE":"ContractCode","TRADINGDATE":"TradingDate","TRADINGCODE":"TradingCode","CONTRACTABBR":"ContractAbbr","DELTA":"Delta","THETA":"Theta","GAMMA":"Gamma","VEGA":"Vega","RHO":"Rho","UPDATETIME":"UpdateTime"},"Opt_DailyQuote":{"INNERCODE":"InnerCode","TRADINGDATE":"TradingDate","CONTRACTCODE":"ContractCode","PREVSETTLEPRICE":"PrevSettlePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","SETTLEPRICE":"SettlePrice","VOLUME":"Volume","TURNOVER":"Turnover","OPENINTEREST":"OpenInterest","UPDATETIME":"UpdateTime","CHANGEOF1":"ChangeOF1","CHANGEOF2":"ChangeOF2","CHANGEPCT1":"ChangePCT1","CHANGEPCT2":"ChangePCT2","OPENINTERESTCHANGE":"OpenInterestChange","IMPLIEDVOLATILITY":"ImpliedVolatility","EXERCISEQUANTITY":"ExerciseQuantity"},"Opt_OptionContract":{"INNERCODE":"InnerCode","CONTRACTCODE":"ContractCode","TRADINGCODE":"TradingCode","CONTRACTABBR":"ContractAbbr","ULAINNERCODE":"ULAInnerCode","ULANAME":"ULAName","ULATYPE":"ULAType","EXCHANGE":"Exchange","CONTRACTTYPE":"ContractType","STRIKEPRICE":"StrikePrice","CONTRACTSIZE":"ContractSize","CONTRACTSTATE":"ContractState","EXPIRATIONYEAR":"ExpirationYear","EXPIRATIONMONTH":"ExpirationMonth","EXPIRATIONDATE":"ExpirationDate","LASTTRADINGDATE":"LastTradingDate","EXERCISEDATE":"ExerciseDate","SETTLEMENTDATE":"SettlementDate","LISTINGDATE":"ListingDate","LISTINGREASON":"ListingReason","LISTINGPRICE":"ListingPrice","LISTINGDAYPC":"ListingDayPC","LISTINGDAYPF":"ListingDayPF","IFADJUSTED":"IfAdjusted","DELISTINGDATE":"DelistingDate","DELISTINGREASON":"DelistingReason","UPDATETIME":"UpdateTime","IFREAL":"IfReal","VARIETYULAINNERCODE":"VarietyULAInnerCode","CONTRACTSIZEDIMENSION":"ContractSizeDimension","EXERCISESTYLE":"ExerciseStyle"},"PIT_BalanceSheet":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ACTPUBLTIME":"ActPublTime","BULLETINDATE":"BulletinDate","BULLETINTYPE":"BulletinType","INFOSOURCECODE":"InfoSourceCode","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","IFCOMPLETE":"IfComplete","ENTERPRISETYPE":"EnterpriseType","CASHEQUIVALENTS":"CashEquivalents","CASH":"Cash","CLIENTDEPOSIT":"ClientDeposit","DEPOSITINCENTRALBANK":"DepositInCentralBank","SETTLEMENTPROVI":"SettlementProvi","CLIENTPROVI":"ClientProvi","LENDCAPITAL":"LendCapital","FINANCING":"Financing","DEPOSITININTERBANK":"DepositInInterbank","DEPOSITINASSOCIATE":"DepositInAssociate","RMETAL":"RMetal","TRADINGASSETS":"TradingAssets","DERIVATIVEASSETS":"DerivativeAssets","REFUNDABLEDEPOSIT":"RefundableDeposit","BILLACCRECEIVABLE":"BillAccReceivable","BILLRECEIVABLE":"BillReceivable","ACCOUNTRECEIVABLE":"AccountReceivable","RECEIVABLESFIN":"ReceivablesFin","ADVANCEPAYMENT":"AdvancePayment","INSURANCERECEIVABLES":"InsuranceReceivables","RECEIVABLESUBROGATIONFEE":"ReceivableSubrogationFee","REINSURANCERECEIVABLES":"ReinsuranceReceivables","RESREIRECECONTRACTS":"ResReiReceContracts","RECEIVABLEUNEARNEDR":"ReceivableUnearnedR","RECEIVABLECLAIMSR":"ReceivableClaimsR","RECEIVABLELIFER":"ReceivableLifeR","RECEIVABLELTHEALTHR":"ReceivableLTHealthR","OTHERRECEIVABLEED":"OtherReceivableED","OTHERRECEIVABLE":"OtherReceivable","DIVIDENDRECEIVABLE":"DividendReceivable","INTERESTRECEIVABLE":"InterestReceivable","FINLEASERECEIVABLE":"FinLeaseReceivable","RECEIVABLES":"Receivables","CASHDEPOSITRECEIVE":"CashDepositReceive","PLEDGDEPOSITRECEIVE":"PledgDepositReceive","SETTLEMENTRECEIVE":"SettlementReceive","RISKOFLOSSRECEIVE":"RiskOfLossReceive","FEECOMMISSIONRECEIVE":"FeeCommissionReceive","BOUGHTSELLBACKASSETS":"BoughtSellbackAssets","INVENTORIES":"Inventories","BEARERBIOLOGICALASSETS":"BearerBiologicalAssets","CONTRACTUALASSETS":"ContractualAssets","AGENCYBUSASSETS":"AgencyBusAssets","HOLDANDFSASSETS":"HoldAndFSAssets","DEFERREDEXPENSE":"DeferredExpense","INSURERIMPAWNLOAN":"InsurerImpawnLoan","NONCURRENTASSETIN1YEAR":"NonCurrentAssetIn1Year","OTHERCURRENTASSETS":"OtherCurrentAssets","CAEXCEPTIONALITEMS":"CAExceptionalItems","CAADJUSTMENTITEMS":"CAAdjustmentItems","TOTALCURRENTASSETS":"TotalCurrentAssets","LOANANDADVANCE":"LoanAndAdvance","LOANANDACCOUNTRECEIVABLES":"LoanAndAccountReceivables","FIXEDDEPOSIT":"FixedDeposit","DEBTINVESTMENT":"DebtInvestment","OTHDEBTINVESTMENT":"OthDebtInvestment","OTHEQUITYINSTRUMENT":"OthEquityInstrument","FINASSETSATFVALTOCI":"FinAssetsAtFValTOCI","HOLDTOMATURITYINVESTMENTS":"HoldToMaturityInvestments","HOLDFORSALEASSETS":"HoldForSaleAssets","OTHNONCURFINASSETS":"OthNonCurFinAssets","SUBLOAN":"SubLoan","LONGTERMRECEIVABLEACCOUNT":"LongtermReceivableAccount","LONGTERMEQUITYINVEST":"LongtermEquityInvest","REFUNDABLECAPITALDEPOSIT":"RefundableCapitalDeposit","INVESTMENTPROPERTY":"InvestmentProperty","TOTALFIXEDASSET":"TotalFixedAsset","FIXEDASSETS":"FixedAssets","FIXEDASSETSLIQUIDATION":"FixedAssetsLiquidation","TCONSTRUINPROCESS":"TConstruInProcess","CONSTRUINPROCESS":"ConstruInProcess","CONSTRUCTIONMATERIALS":"ConstructionMaterials","BIOLOGICALASSETS":"BiologicalAssets","PUBWBIOLOGICALASSETS":"PubWBiologicalAssets","OILGASASSETS":"OilGasAssets","USUFRUCTASSETS":"UsufructAssets","INTANGIBLEASSETS":"IntangibleAssets","SEATCOSTS":"SeatCosts","DEVELOPMENTEXPENDITURE":"DevelopmentExpenditure","GOODWILL":"GoodWill","LONGDEFERREDEXPENSE":"LongDeferredExpense","INDEPENDENCEACCOUNTASSETS":"IndependenceAccountAssets","DEFERREDTAXASSETS":"DeferredTaxAssets","DEBTASSETS":"DebtAssets","FUTUREMEMBERINVESTMENT":"FutureMemberInvestment","OTHERNONCURRENTASSETS":"OtherNonCurrentAssets","NCAEXCEPTIONALITEMS":"NCAExceptionalItems","NCAADJUSTMENTITEMS":"NCAAdjustmentItems","TOTALNONCURRENTASSETS":"TotalNonCurrentAssets","FINANCIALINVESTMENT":"FinancialInvestment","OTHERASSETS":"OtherAssets","AEXCEPTIONALITEMS":"AExceptionalItems","AADJUSTMENTITEMS":"AAdjustmentItems","TOTALASSETS":"TotalAssets","SHORTTERMLOAN":"ShortTermLoan","IMPAWNEDLOAN":"ImpawnedLoan","SHORTTERMBONDPAY":"ShortTermBondPay","STBONDSPAYABLE":"STBondsPayable","BORROWINGFROMCENTRALBANK":"BorrowingFromCentralBank","BORROWINGCAPITAL":"BorrowingCapital","TRADINGLIABILITY":"TradingLiability","DERIVATIVELIABILITY":"DerivativeLiability","NOTACCOUNTSPAYABLE":"NotAccountsPayable","NOTESPAYABLE":"NotesPayable","ACCOUNTSPAYABLE":"AccountsPayable","ADVANCERECEIPTS":"AdvanceReceipts","ADVANCEINSURANCE":"AdvanceInsurance","CONTRACTLIABILITY":"ContractLiability","SOLDBUYBACKSECUPROCEEDS":"SoldBuybackSecuProceeds","ABSINTERDEPOSITS":"AbsInterDeposits","DEPOSIT":"Deposit","DEPOSITOFINTERBANK":"DepositOfInterbank","DEBITOFASSOCIATE":"DebitofAssociate","PROXYSECUPROCEEDS":"ProxySecuProceeds","SUBISSUESECUPROCEEDS":"SubIssueSecuProceeds","SALARIESPAYABLE":"SalariesPayable","TAXSPAYABLE":"TaxsPayable","OTHERPAYABLEED":"OtherPayableED","OTHERPAYABLE":"OtherPayable","DIVIDENDPAYABLE":"DividendPayable","INTERESTPAYABLE":"InterestPayable","PAYABLES":"Payables","COMMISSIONPAYABLE":"CommissionPayable","CASHDEPOSITPAY":"CashDepositPay","PLEDGDEPOSITPAY":"PledgDepositPay","FUTUREPROTECTFUNDPAY":"FutureProtectFundPay","REINSURANCEPAYABLES":"ReinsurancePayables","AGENCYBUSLIABILITY":"AgencyBusLiability","HOLDANDFSLI":"HoldAndFSLi","COMPENSATIONPAYABLE":"CompensationPayable","POLICYDIVIDENDPAYABLE":"PolicyDividendPayable","INSURERDEPOSITINVESTMENT":"InsurerDepositInvestment","INSCONTRACTRESERVE":"InsContractReserve","DEPOSITSRECEIVED":"DepositsReceived","ACCRUEDEXPENSE":"AccruedExpense","DEFERREDPROCEEDS":"DeferredProceeds","GUARANTCOMPENSATERSRV":"GuarantCompensateRSRV","GUARANTEERESERVE":"GuaranteeReserve","FUTURERISKRESERVE":"FutureRiskReserve","NONCURRENTLIABILITYIN1YEAR":"NonCurrentLiabilityIn1Year","OTHERCURRENTLIABILITY":"OtherCurrentLiability","CLEXCEPTIONALITEMS":"CLExceptionalItems","CLADJUSTMENTITEMS":"CLAdjustmentItems","TOTALCURRENTLIABILITY":"TotalCurrentLiability","LTINSCONTRACTRESERVE":"LTInsContractReserve","UNEARNEDPREMIUMRESERVE":"UnearnedPremiumReserve","OUTSTANDINGCLAIMRESERVE":"OutstandingClaimReserve","LIFEINSURANCERESERVE":"LifeInsuranceReserve","LTHEALTHINSURANCELR":"LTHealthInsuranceLR","LONGTERMLOAN":"LongtermLoan","BONDSPAYABLE":"BondsPayable","LPREFERSTOCK":"LPreferStock","LPERPETUALDEBT":"LPerpetualDebt","LEASELIABILITIES":"LeaseLiabilities","LTACCOUNTPAYABLETOTAL":"LTAccountPayableTotal","LONGTERMACCOUNTPAYABLE":"LongtermAccountPayable","SPECIFICACCOUNTPAYABLE":"SpecificAccountPayable","FINLEASESPAYABLE":"FinLeasesPayable","LONGSALARIESPAY":"LongSalariesPay","ESTIMATELIABILITY":"EstimateLiability","LONGDEFERINCOME":"LongDeferIncome","INDEPENDENCELIABILITY":"IndependenceLiability","DEFERREDTAXLIABILITY":"DeferredTaxLiability","OTHERNONCURRENTLIABILITY":"OtherNonCurrentLiability","NCLEXCEPTIONALITEMS":"NCLExceptionalItems","NCLADJUSTMENTITEMS":"NCLAdjustmentItems","TOTALNONCURRENTLIABILITY":"TotalNonCurrentLiability","OTHERLIABILITY":"OtherLiability","LEXCEPTIONALITEMS":"LExceptionalItems","LADJUSTMENTITEMS":"LAdjustmentItems","TOTALLIABILITY":"TotalLiability","PAIDINCAPITAL":"PaidInCapital","OTHEREQUITYINSTRUMENTS":"OtherEquityinstruments","EPREFERSTOCK":"EPreferStock","EPERPETUALDEBT":"EPerpetualDebt","CAPITALRESERVEFUND":"CapitalReserveFund","TREASURYSTOCK":"TreasuryStock","OTHERCOMPOSITEINCOME":"OtherCompositeIncome","SPECIFICRESERVES":"SpecificReserves","SURPLUSRESERVEFUND":"SurplusReserveFund","ORDINARYRISKRESERVEFUND":"OrdinaryRiskReserveFund","TRADERISKRSRVFD":"TradeRiskRSRVFd","OTHERRESERVES":"OtherReserves","RETAINEDPROFIT":"RetainedProfit","FOREIGNCURRENCYREPORTCONVDIFF":"ForeignCurrencyReportConvDiff","UNCERTAINEDINVESTMENTLOSS":"UncertainedInvestmentLoss","SEEXCEPTIONALITEMS":"SEExceptionalItems","SEADJUSTMENTITEMS":"SEAdjustmentItems","SEWITHOUTMI":"SEWithoutMI","SECPARENTCOMPANYOWNERS":"SECParentCompanyOwners","MINORITYINTERESTS":"MinorityInterests","TSEEXCEPTIONALITEMS":"TSEExceptionalItems","OTHERITEMSEFFECTINGSE":"OtherItemsEffectingSE","TOTALSHAREHOLDEREQUITY":"TotalShareholderEquity","LEEXCEPTIONALITEMS":"LEExceptionalItems","LEADJUSTMENTITEMS":"LEAdjustmentItems","TOTALLIABILITYANDEQUITY":"TotalLiabilityAndEquity","SPECIALFIELDREMARK":"SpecialFieldRemark","DATAMARK":"DataMark","UPDATEMARK":"UpdateMark","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"PIT_CashFlowState":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ACTPUBLTIME":"ActPublTime","BULLETINDATE":"BulletinDate","BULLETINTYPE":"BulletinType","INFOSOURCECODE":"InfoSourceCode","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","IFCOMPLETE":"IfComplete","ENTERPRISETYPE":"EnterpriseType","GOODSSALESERVICERENDERCASH":"GoodsSaleServiceRenderCash","NETDEPOSITINCREASE":"NetDepositIncrease","NETBORROWINGFROMCENTRALBANK":"NetBorrowingFromCentralBank","NETBORROWINGFROMFINANCECO":"NetBorrowingFromFinanceCo","NETDECLOANANDADVANCE":"NetDecLoanAndAdvance","NETDECREASEINCBANDIB":"NetDecreaseInCBAndIB","NETORIGINALINSURANCECASH":"NetOriginalInsuranceCash","NETREINSURANCECASH":"NetReinsuranceCash","NETINSURERDEPOSITINVESTMENT":"NetInsurerDepositInvestment","NETINCBORFUNDS":"NetIncBorFunds","NETDECFUNDLENDING":"NetDecFundLending","NETDECFINANCIALASSET":"NetDecFinancialAsset","NETDECCAPRESBUSOPER":"NetDecCapResBusOper","NETBUYBACK":"NetBuyBack","NETCASHRECINVTS":"NetCashRecInVTS","NETCASHRECAGEUTS":"NetCashRecAgeUTS","NETDEALTRADINGASSETS":"NetDealTradingAssets","NETDECFINASSTRAPURP":"NetDecFinAssTraPurp","NETINCFINLIATRAPURP":"NetIncFinLiaTraPurp","INTERESTANDCOMMISSIONCASHIN":"InterestAndCommissionCashIn","TAXLEVYREFUND":"TaxLevyRefund","DRAWBACKLOANSCANCELED":"DrawBackLoansCanceled","OTHERCASHINRELATEDOPERATE":"OtherCashInRelatedOperate","SPECIALITEMSOCIF":"SpecialItemsOCIF","ADJUSTMENTITEMSOCIF":"AdjustmentItemsOCIF","SUBTOTALOPERATECASHINFLOW":"SubtotalOperateCashInflow","GOODSSERVICESCASHPAID":"GoodsServicesCashPaid","BFLAFVALONPLCHANGE":"BFLAFValOnPLChange","NETDECBORROWFROMCB":"NetDecBorrowFromCB","NETDECBORFROMFINANCECO":"NetDecBorFromFinanceCo","NETLOANANDADVANCEINCREASE":"NetLoanAndAdvanceIncrease","NETDEPOSITINCBANDIB":"NetDepositInCBAndIB","ORIGINALCOMPENSATIONPAID":"OriginalCompensationPaid","POLICYDIVIDENDCASHPAID":"PolicyDividendCashPaid","NETCASHFORREINSURANCE":"NetCashForReinsurance","NETDECINSURDPSTINVEST":"NetDecInsurDPSTInvest","NETDECBORROWINGCAPITAL":"NetDecBorrowingCapital","NETLENDCAPITAL":"NetLendCapital","NETINCFINANCIALASSET":"NetIncFinancialAsset","NETINCCAPRESBUSOPER":"NetIncCapResBusOper","NETDECOFBUYBACK":"NetDecOfBuyBack","NETCASHPAIDINVTS":"NetCashPaidInVTS","NETCASHPAYAGEUTS":"NetCashPayAgeUTS","NETDECDEALTRADEASSETS":"NetDecDealTradeAssets","NETINCFINASSTRAPURP":"NetIncFinAssTraPurp","NETDECFINLIATRAPURP":"NetDecFinLiaTraPurp","COMMISSIONCASHPAID":"CommissionCashPaid","STAFFBEHALFPAID":"StaffBehalfPaid","ALLTAXESPAID":"AllTaxesPaid","OPEANDADMEXPFORCASH":"OpeAndAdmExpForCash","OTHEROPERATECASHPAID":"OtherOperateCashPaid","SPECIALITEMSOCOF":"SpecialItemsOCOF","ADJUSTMENTITEMSOCOF":"AdjustmentItemsOCOF","SUBTOTALOPERATECASHOUTFLOW":"SubtotalOperateCashOutflow","ADJUSTMENTITEMSNOCF":"AdjustmentItemsNOCF","NETOPERATECASHFLOW":"NetOperateCashFlow","INVESTWITHDRAWALCASH":"InvestWithdrawalCash","INVESTPROCEEDS":"Investproceeds","FIXINTANOTHERASSETDISPOCASH":"FixIntanOtherAssetDispoCash","NETCASHDEALSUBCOMPANY":"NetCashDealSubCompany","OTHERCASHFROMINVESTACT":"OtherCashFromInvestAct","SPECIALITEMSICIF":"SpecialItemsICIF","ADJUSTMENTITEMSICIF":"AdjustmentItemsICIF","SUBTOTALINVESTCASHINFLOW":"SubtotalInvestCashInflow","FIXINTANOTHERASSETACQUICASH":"FixIntanOtherAssetAcquiCash","INVESTCASHPAID":"InvestCashPaid","NETINCCAPRESBUSINV":"NetIncCapResBusInv","IMPAWNEDLOANNETINCREASE":"ImpawnedLoanNetIncrease","NETCASHFROMSUBCOMPANY":"NetCashFromSubCompany","OTHERCASHTOINVESTACT":"OtherCashToInvestAct","SPECIALITEMSICOF":"SpecialItemsICOF","ADJUSTMENTITEMSICOF":"AdjustmentItemsICOF","SUBTOTALINVESTCASHOUTFLOW":"SubtotalInvestCashOutflow","ADJUSTMENTITEMSNICF":"AdjustmentItemsNICF","NETINVESTCASHFLOW":"NetInvestCashFlow","CASHFROMINVEST":"CashFromInvest","CASHFROMMINOSINVESTSUB":"CashFromMinoSInvestSub","CASHFROMBORROWING":"CashFromBorrowing","CASHFROMBONDSISSUE":"CashFromBondsIssue","CASHRECISSOTHEQUINS":"CashRecIssOthEquIns","NETBUYBACKFIN":"NetBuyBackFin","OTHERFINANCEACTCASH":"OtherFinanceActCash","SPECIALITEMSFCIF":"SpecialItemsFCIF","ADJUSTMENTITEMSFCIF":"AdjustmentItemsFCIF","SUBTOTALFINANCECASHINFLOW":"SubtotalFinanceCashInflow","BORROWINGREPAYMENT":"BorrowingRepayment","DIVIDENDINTERESTPAYMENT":"DividendInterestPayment","PROCEEDSFROMSUBTOMINOS":"ProceedsFromSubToMinoS","NETDECBUYBACKFIN":"NetDecBuyBackFin","OTHERFINANCEACTPAYMENT":"OtherFinanceActPayment","SPECIALITEMSFCOF":"SpecialItemsFCOF","ADJUSTMENTITEMSFCOF":"AdjustmentItemsFCOF","SUBTOTALFINANCECASHOUTFLOW":"SubtotalFinanceCashOutflow","ADJUSTMENTITEMSNFCF":"AdjustmentItemsNFCF","NETFINANCECASHFLOW":"NetFinanceCashFlow","EXCHANRATECHANGEEFFECT":"ExchanRateChangeEffect","OTHERITEMSEFFECTINGCE":"OtherItemsEffectingCE","ADJUSTMENTITEMSCE":"AdjustmentItemsCE","CASHEQUIVALENTINCREASE":"CashEquivalentIncrease","BEGINPERIODCASH":"BeginPeriodCash","OTHERITEMSEFFECTINGCEI":"OtherItemsEffectingCEI","ADJUSTMENTITEMSCEI":"AdjustmentItemsCEI","ENDPERIODCASHEQUIVALENT":"EndPeriodCashEquivalent","NETPROFIT":"NetProfit","ASSETSDEPRECIATIONRESERVES":"AssetsDepreciationReserves","CREDITIMPAIRMENTL":"CreditImpairmentL","FIXEDASSETDEPRECIATION":"FixedAssetDepreciation","USUFRUCTASSETSDA":"UsufructAssetsDA","INVESTPROPERTYDA":"InvestPropertyDA","INTANGIBLEASSETAMORTIZATION":"IntangibleAssetAmortization","DEFERREDEXPENSEAMORT":"DeferredExpenseAmort","DEFERREDEXPENSEDECREASED":"DeferredExpenseDecreased","ACCRUEDEXPENSEADDED":"AccruedExpenseAdded","FIXINTANOTHERASSETDISPOLOSS":"FixIntanOtherAssetDispoLoss","FIXEDASSETSCRAPLOSS":"FixedAssetScrapLoss","LOSSFROMFAIRVALUECHANGES":"LossFromFairValueChanges","FINANCIALEXPENSE":"FinancialExpense","INTERESTINCOME":"InterestIncome","INTERESTEXPENSE":"InterestExpense","EXCHANGELOSS":"ExchangeLoss","INVESTLOSS":"InvestLoss","INCRESFUNDING":"IncResFunding","INCSPERESERVES":"IncSpeReserves","DEFPROCEEDSAMO":"DefProceedsAmo","INCESTLIABILITY":"IncEstLiability","DEFEREDTAXASSETDECREASE":"DeferedTaxAssetDecrease","DEFEREDTAXLIABILITYINCREASE":"DeferedTaxLiabilityIncrease","DEFERREDTAXCREDIT":"DeferredTaxCredit","INVENTORYDECREASE":"InventoryDecrease","SHAREPAYMENT":"SharePayment","DECREASETRADEASSETS":"DecreaseTradeAssets","DECAVAILABLESALEASSETS":"DecAvailableSaleAssets","DECREASELOAN":"DecreaseLoan","OPERATERECEIVABLEDECREASE":"OperateReceivableDecrease","OPERATEPAYABLEINCREASE":"OperatePayableIncrease","OTHERS":"Others","SPECIALITEMSNOCF1":"SpecialItemsNOCF1","ADJUSTMENTITEMSNOCF1":"AdjustmentItemsNOCF1","NETOPERATECASHFLOWNOTES":"NetOperateCashFlowNotes","CONTRASTADJUTMENTNOCF":"ContrastAdjutmentNOCF","DEBTTOCAPTICAL":"DebtToCaptical","CBSEXPIRINGWITHIN1Y":"CBsExpiringWithin1Y","FIXEDASSETSFINANCELEASES":"FixedAssetsFinanceLeases","CASHATENDOFYEAR":"CashAtEndOfYear","CASHATBEGINNINGOFYEAR":"CashAtBeginningOfYear","CASHEQUIVALENTSATENDOFYEAR":"CashEquivalentsAtEndOfYear","CASHEQUIVALENTSATBEGINNING":"CashEquivalentsAtBeginning","SPECIALITEMSC":"SpecialItemsC","ADJUSTMENTITEMSC":"AdjustmentItemsC","NETINCRINCASHANDEQUIVALENTS":"NetIncrInCashAndEquivalents","CONTRASTADJUTMENTNC":"ContrastAdjutmentNC","SPECIALFIELDREMARK":"SpecialFieldRemark","DATAMARK":"DataMark","UPDATEMARK":"UpdateMark","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"PIT_CashFlowStateTTM":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ACTPUBLTIME":"ActPublTime","BULLETINDATE":"BulletinDate","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","IFCOMPLETE":"IfComplete","ENTERPRISETYPE":"EnterpriseType","GOODSSALESERVICERENDERCASH":"GoodsSaleServiceRenderCash","NETDEPOSITINCREASE":"NetDepositIncrease","NETBORROWINGFROMCENTRALBANK":"NetBorrowingFromCentralBank","NETBORROWINGFROMFINANCECO":"NetBorrowingFromFinanceCo","NETDECLOANANDADVANCE":"NetDecLoanAndAdvance","NETDECREASEINCBANDIB":"NetDecreaseInCBAndIB","NETORIGINALINSURANCECASH":"NetOriginalInsuranceCash","NETREINSURANCECASH":"NetReinsuranceCash","NETINSURERDEPOSITINVESTMENT":"NetInsurerDepositInvestment","NETINCBORFUNDS":"NetIncBorFunds","NETDECFUNDLENDING":"NetDecFundLending","NETDECFINANCIALASSET":"NetDecFinancialAsset","NETDECCAPRESBUSOPER":"NetDecCapResBusOper","NETBUYBACK":"NetBuyBack","NETCASHRECINVTS":"NetCashRecInVTS","NETCASHRECAGEUTS":"NetCashRecAgeUTS","NETDEALTRADINGASSETS":"NetDealTradingAssets","NETDECFINASSTRAPURP":"NetDecFinAssTraPurp","NETINCFINLIATRAPURP":"NetIncFinLiaTraPurp","INTERESTANDCOMMISSIONCASHIN":"InterestAndCommissionCashIn","TAXLEVYREFUND":"TaxLevyRefund","DRAWBACKLOANSCANCELED":"DrawBackLoansCanceled","OTHERCASHINRELATEDOPERATE":"OtherCashInRelatedOperate","SPECIALITEMSOCIF":"SpecialItemsOCIF","ADJUSTMENTITEMSOCIF":"AdjustmentItemsOCIF","SUBTOTALOPERATECASHINFLOW":"SubtotalOperateCashInflow","GOODSSERVICESCASHPAID":"GoodsServicesCashPaid","BFLAFVALONPLCHANGE":"BFLAFValOnPLChange","NETDECBORROWFROMCB":"NetDecBorrowFromCB","NETDECBORFROMFINANCECO":"NetDecBorFromFinanceCo","NETLOANANDADVANCEINCREASE":"NetLoanAndAdvanceIncrease","NETDEPOSITINCBANDIB":"NetDepositInCBAndIB","ORIGINALCOMPENSATIONPAID":"OriginalCompensationPaid","POLICYDIVIDENDCASHPAID":"PolicyDividendCashPaid","NETCASHFORREINSURANCE":"NetCashForReinsurance","NETDECINSURDPSTINVEST":"NetDecInsurDPSTInvest","NETDECBORROWINGCAPITAL":"NetDecBorrowingCapital","NETLENDCAPITAL":"NetLendCapital","NETINCFINANCIALASSET":"NetIncFinancialAsset","NETINCCAPRESBUSOPER":"NetIncCapResBusOper","NETDECOFBUYBACK":"NetDecOfBuyBack","NETCASHPAIDINVTS":"NetCashPaidInVTS","NETCASHPAYAGEUTS":"NetCashPayAgeUTS","NETDECDEALTRADEASSETS":"NetDecDealTradeAssets","NETINCFINASSTRAPURP":"NetIncFinAssTraPurp","NETDECFINLIATRAPURP":"NetDecFinLiaTraPurp","COMMISSIONCASHPAID":"CommissionCashPaid","STAFFBEHALFPAID":"StaffBehalfPaid","ALLTAXESPAID":"AllTaxesPaid","OPEANDADMEXPFORCASH":"OpeAndAdmExpForCash","OTHEROPERATECASHPAID":"OtherOperateCashPaid","SPECIALITEMSOCOF":"SpecialItemsOCOF","ADJUSTMENTITEMSOCOF":"AdjustmentItemsOCOF","SUBTOTALOPERATECASHOUTFLOW":"SubtotalOperateCashOutflow","ADJUSTMENTITEMSNOCF":"AdjustmentItemsNOCF","NETOPERATECASHFLOW":"NetOperateCashFlow","INVESTWITHDRAWALCASH":"InvestWithdrawalCash","INVESTPROCEEDS":"Investproceeds","FIXINTANOTHERASSETDISPOCASH":"FixIntanOtherAssetDispoCash","NETCASHDEALSUBCOMPANY":"NetCashDealSubCompany","OTHERCASHFROMINVESTACT":"OtherCashFromInvestAct","SPECIALITEMSICIF":"SpecialItemsICIF","ADJUSTMENTITEMSICIF":"AdjustmentItemsICIF","SUBTOTALINVESTCASHINFLOW":"SubtotalInvestCashInflow","FIXINTANOTHERASSETACQUICASH":"FixIntanOtherAssetAcquiCash","INVESTCASHPAID":"InvestCashPaid","NETINCCAPRESBUSINV":"NetIncCapResBusInv","IMPAWNEDLOANNETINCREASE":"ImpawnedLoanNetIncrease","NETCASHFROMSUBCOMPANY":"NetCashFromSubCompany","OTHERCASHTOINVESTACT":"OtherCashToInvestAct","SPECIALITEMSICOF":"SpecialItemsICOF","ADJUSTMENTITEMSICOF":"AdjustmentItemsICOF","SUBTOTALINVESTCASHOUTFLOW":"SubtotalInvestCashOutflow","ADJUSTMENTITEMSNICF":"AdjustmentItemsNICF","NETINVESTCASHFLOW":"NetInvestCashFlow","CASHFROMINVEST":"CashFromInvest","CASHFROMMINOSINVESTSUB":"CashFromMinoSInvestSub","CASHFROMBORROWING":"CashFromBorrowing","CASHFROMBONDSISSUE":"CashFromBondsIssue","CASHRECISSOTHEQUINS":"CashRecIssOthEquIns","NETBUYBACKFIN":"NetBuyBackFin","OTHERFINANCEACTCASH":"OtherFinanceActCash","SPECIALITEMSFCIF":"SpecialItemsFCIF","ADJUSTMENTITEMSFCIF":"AdjustmentItemsFCIF","SUBTOTALFINANCECASHINFLOW":"SubtotalFinanceCashInflow","BORROWINGREPAYMENT":"BorrowingRepayment","DIVIDENDINTERESTPAYMENT":"DividendInterestPayment","PROCEEDSFROMSUBTOMINOS":"ProceedsFromSubToMinoS","NETDECBUYBACKFIN":"NetDecBuyBackFin","OTHERFINANCEACTPAYMENT":"OtherFinanceActPayment","SPECIALITEMSFCOF":"SpecialItemsFCOF","ADJUSTMENTITEMSFCOF":"AdjustmentItemsFCOF","SUBTOTALFINANCECASHOUTFLOW":"SubtotalFinanceCashOutflow","ADJUSTMENTITEMSNFCF":"AdjustmentItemsNFCF","NETFINANCECASHFLOW":"NetFinanceCashFlow","EXCHANRATECHANGEEFFECT":"ExchanRateChangeEffect","OTHERITEMSEFFECTINGCE":"OtherItemsEffectingCE","ADJUSTMENTITEMSCE":"AdjustmentItemsCE","CASHEQUIVALENTINCREASE":"CashEquivalentIncrease","BEGINPERIODCASH":"BeginPeriodCash","OTHERITEMSEFFECTINGCEI":"OtherItemsEffectingCEI","ADJUSTMENTITEMSCEI":"AdjustmentItemsCEI","ENDPERIODCASHEQUIVALENT":"EndPeriodCashEquivalent","IFRECALCULATED":"IfRecalculated","DATAMARK":"DataMark","UPDATEMARK":"UpdateMark","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"PIT_IncomeState":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ACTPUBLTIME":"ActPublTime","BULLETINDATE":"BulletinDate","BULLETINTYPE":"BulletinType","INFOSOURCECODE":"InfoSourceCode","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","IFCOMPLETE":"IfComplete","ENTERPRISETYPE":"EnterpriseType","TOTALOPERATINGREVENUE":"TotalOperatingRevenue","OPERATINGREVENUE":"OperatingRevenue","NETINTERESTINCOME":"NetInterestIncome","INTERESTINCOME":"InterestIncome","INTERESTEXPENSE":"InterestExpense","PREMIUMSEARNED":"PremiumsEarned","PREMIUMSINCOME":"PremiumsIncome","REINSURANCEINCOME":"ReinsuranceIncome","REINSURANCE":"Reinsurance","UNEARNEDPREMIUMRESERVE":"UnearnedPremiumReserve","NETCOMMISSIONINCOME":"NetCommissionIncome","COMMISSIONINCOME":"CommissionIncome","COMMISSIONEXPENSE":"CommissionExpense","GUARANTEEINCOME":"GuaranteeIncome","OTHEROPERATINGREVENUE":"OtherOperatingRevenue","SPECIALITEMSOR":"SpecialItemsOR","ADJUSTMENTITEMSOR":"AdjustmentItemsOR","TOTALOPERATINGCOST":"TotalOperatingCost","TOTALOCINIMPAIRLOSS":"TotalOCInImpairLoss","TOTALOCNOINIMPAIRLOSS":"TotalOCNoInImpairLoss","OPERATINGPAYOUT":"OperatingPayout","REFUNDEDPREMIUMS":"RefundedPremiums","PREINSURRSRV":"PreInsurRSRV","EXTRACTFUTURERISK":"ExtractFutureRisk","WITHDRAWGUARANTEERESER":"WithdrawGuaranteeReser","GUARANTCOMPRSRV":"GuarantCompRSRV","NETCLAIMINCURRED":"NetClaimIncurred","COMPENSATIONEXPENSE":"CompensationExpense","AMORTIZATIONEXPENSE":"AmortizationExpense","NETPREMIUMRESERVE":"NetPremiumReserve","PREMIUMRESERVE":"PremiumReserve","AMORTIZATIONPREMIUMRESERVE":"AmortizationPremiumReserve","POLICYDIVIDENDPAYOUT":"PolicyDividendPayout","REINSURANCECOST":"ReinsuranceCost","OTHEROPERATINGCOST":"OtherOperatingCost","OPERATINGCOST":"OperatingCost","OPERATINGTAXSURCHARGES":"OperatingTaxSurcharges","OPERATINGEXPENSE":"OperatingExpense","TOTALADMINEXPENSE":"TotalAdminExpense","ADMINISTRATIONEXPENSE":"AdministrationExpense","OPERATINGANDADMINEXPENSE":"OperatingAndAdminExpense","AMORTIZATIONREINSURANCECOST":"AmortizationReinsuranceCost","RANDD":"RAndD","FINANCIALEXPENSE":"FinancialExpense","INTERESTFINEXP":"InterestFinExp","INTERESTINCOMEFIN":"InterestIncomeFin","EXPLORATIONCOST":"ExplorationCost","SPECIALITEMSTOC":"SpecialItemsTOC","ADJUSTMENTITEMSTOC":"AdjustmentItemsTOC","OTHERREVENUE":"OtherRevenue","INVESTINCOME":"InvestIncome","INVESTINCOMEASSOCIATES":"InvestIncomeAssociates","AMORTISEDCOSTINCOME":"AmortisedcostIncome","EXCHANGEINCOME":"ExchangeIncome","NETOPENHEDGEINCOME":"NetOpenHedgeIncome","FAIRVALUECHANGEINCOME":"FairValueChangeIncome","CREDITIMPAIRMENTP":"CreditImpairmentP","ASSETIMPAIRMENTLOSSP":"AssetImpairmentLossP","ASSETDEALINCOME":"AssetDealIncome","OTHERITEMSEFFECTINGOP":"OtherItemsEffectingOP","ADJUSTEDITEMSEFFECTINGOP":"AdjustedItemsEffectingOP","OPERATINGPROFIT":"OperatingProfit","NONOPERATINGINCOME":"NonoperatingIncome","NONOPERATINGEXPENSE":"NonoperatingExpense","NONCURRENTASSETSSDEALLOSS":"NonCurrentAssetssDealLoss","OTHERITEMSEFFECTINGTP":"OtherItemsEffectingTP","ADJUSTEDITEMSEFFECTINGTP":"AdjustedItemsEffectingTP","TOTALPROFIT":"TotalProfit","UNCERTAINEDINVESTMENTLOSSES":"UncertainedInvestmentLosses","INCOMETAXCOST":"IncomeTaxCost","OTHERITEMSEFFECTINGNP":"OtherItemsEffectingNP","ADJUSTEDITEMSEFFECTINGNP":"AdjustedItemsEffectingNP","NETPROFIT":"NetProfit","OPERSUSTNETP":"OperSustNetP","DISCONOPERNETP":"DisconOperNetP","NPPARENTCOMPANYOWNERS":"NPParentCompanyOwners","NPCPARENTCOMPANYOWNERS":"NPCParentCompanyOwners","NPOTHEREQINSTRUMENTS":"NPOtherEqinstruments","MINORITYPROFIT":"MinorityProfit","OTHERITEMSEFFECTINGNPP":"OtherItemsEffectingNPP","ADJUSTEDITEMSEFFECTINGNPP":"AdjustedItemsEffectingNPP","OTHERCOMPOSITEINCOME":"OtherCompositeIncome","OCIPARENTCOMPANYOWNERS":"OCIParentCompanyOwners","OCIMINORITYOWNERS":"OCIMinorityOwners","OTHERITEMSEFFECTINGCI":"OtherItemsEffectingCI","ADJUSTEDITEMSEFFECTINGCI":"AdjustedItemsEffectingCI","TOTALCOMPOSITEINCOME":"TotalCompositeIncome","CIPARENTCOMPANYOWNERS":"CIParentCompanyOwners","CICPARENTCOMPANYOWNERS":"CICParentCompanyOwners","CIOTHEREQINSTRUMENTS":"CIOtherEqinstruments","CIMINORITYOWNERS":"CIMinorityOwners","ADJUSTEDITEMSEFFECTINGPCI":"AdjustedItemsEffectingPCI","BASICEPS":"BasicEPS","DILUTEDEPS":"DilutedEPS","SPECIALFIELDREMARK":"SpecialFieldRemark","DATAMARK":"DataMark","UPDATEMARK":"UpdateMark","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"PIT_IncomeStateTTM":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ACTPUBLTIME":"ActPublTime","BULLETINDATE":"BulletinDate","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","IFCOMPLETE":"IfComplete","ENTERPRISETYPE":"EnterpriseType","TOTALOPERATINGREVENUE":"TotalOperatingRevenue","OPERATINGREVENUE":"OperatingRevenue","NETINTERESTINCOME":"NetInterestIncome","INTERESTINCOME":"InterestIncome","INTERESTEXPENSE":"InterestExpense","PREMIUMSEARNED":"PremiumsEarned","PREMIUMSINCOME":"PremiumsIncome","REINSURANCEINCOME":"ReinsuranceIncome","REINSURANCE":"Reinsurance","UNEARNEDPREMIUMRESERVE":"UnearnedPremiumReserve","NETCOMMISSIONINCOME":"NetCommissionIncome","COMMISSIONINCOME":"CommissionIncome","COMMISSIONEXPENSE":"CommissionExpense","GUARANTEEINCOME":"GuaranteeIncome","OTHEROPERATINGREVENUE":"OtherOperatingRevenue","SPECIALITEMSOR":"SpecialItemsOR","ADJUSTMENTITEMSOR":"AdjustmentItemsOR","TOTALOPERATINGCOST":"TotalOperatingCost","TOTALOCINIMPAIRLOSS":"TotalOCInImpairLoss","TOTALOCNOINIMPAIRLOSS":"TotalOCNoInImpairLoss","OPERATINGPAYOUT":"OperatingPayout","REFUNDEDPREMIUMS":"RefundedPremiums","PREINSURRSRV":"PreInsurRSRV","EXTRACTFUTURERISK":"ExtractFutureRisk","WITHDRAWGUARANTEERESER":"WithdrawGuaranteeReser","GUARANTCOMPRSRV":"GuarantCompRSRV","NETCLAIMINCURRED":"NetClaimIncurred","COMPENSATIONEXPENSE":"CompensationExpense","AMORTIZATIONEXPENSE":"AmortizationExpense","NETPREMIUMRESERVE":"NetPremiumReserve","PREMIUMRESERVE":"PremiumReserve","AMORTIZATIONPREMIUMRESERVE":"AmortizationPremiumReserve","POLICYDIVIDENDPAYOUT":"PolicyDividendPayout","REINSURANCECOST":"ReinsuranceCost","OTHEROPERATINGCOST":"OtherOperatingCost","OPERATINGCOST":"OperatingCost","OPERATINGTAXSURCHARGES":"OperatingTaxSurcharges","OPERATINGEXPENSE":"OperatingExpense","TOTALADMINEXPENSE":"TotalAdminExpense","ADMINISTRATIONEXPENSE":"AdministrationExpense","OPERATINGANDADMINEXPENSE":"OperatingAndAdminExpense","AMORTIZATIONREINSURANCECOST":"AmortizationReinsuranceCost","RANDD":"RAndD","FINANCIALEXPENSE":"FinancialExpense","INTERESTFINEXP":"InterestFinExp","INTERESTINCOMEFIN":"InterestIncomeFin","EXPLORATIONCOST":"ExplorationCost","SPECIALITEMSTOC":"SpecialItemsTOC","ADJUSTMENTITEMSTOC":"AdjustmentItemsTOC","OTHERREVENUE":"OtherRevenue","INVESTINCOME":"InvestIncome","INVESTINCOMEASSOCIATES":"InvestIncomeAssociates","AMORTISEDCOSTINCOME":"AmortisedcostIncome","EXCHANGEINCOME":"ExchangeIncome","NETOPENHEDGEINCOME":"NetOpenHedgeIncome","FAIRVALUECHANGEINCOME":"FairValueChangeIncome","CREDITIMPAIRMENTP":"CreditImpairmentP","ASSETIMPAIRMENTLOSSP":"AssetImpairmentLossP","ASSETDEALINCOME":"AssetDealIncome","OTHERITEMSEFFECTINGOP":"OtherItemsEffectingOP","ADJUSTEDITEMSEFFECTINGOP":"AdjustedItemsEffectingOP","OPERATINGPROFIT":"OperatingProfit","NONOPERATINGINCOME":"NonoperatingIncome","NONOPERATINGEXPENSE":"NonoperatingExpense","NONCURRENTASSETSSDEALLOSS":"NonCurrentAssetssDealLoss","OTHERITEMSEFFECTINGTP":"OtherItemsEffectingTP","ADJUSTEDITEMSEFFECTINGTP":"AdjustedItemsEffectingTP","TOTALPROFIT":"TotalProfit","UNCERTAINEDINVESTMENTLOSSES":"UncertainedInvestmentLosses","INCOMETAXCOST":"IncomeTaxCost","OTHERITEMSEFFECTINGNP":"OtherItemsEffectingNP","ADJUSTEDITEMSEFFECTINGNP":"AdjustedItemsEffectingNP","NETPROFIT":"NetProfit","OPERSUSTNETP":"OperSustNetP","DISCONOPERNETP":"DisconOperNetP","NPPARENTCOMPANYOWNERS":"NPParentCompanyOwners","NPCPARENTCOMPANYOWNERS":"NPCParentCompanyOwners","NPOTHEREQINSTRUMENTS":"NPOtherEqinstruments","MINORITYPROFIT":"MinorityProfit","OTHERITEMSEFFECTINGNPP":"OtherItemsEffectingNPP","ADJUSTEDITEMSEFFECTINGNPP":"AdjustedItemsEffectingNPP","OTHERCOMPOSITEINCOME":"OtherCompositeIncome","OCIPARENTCOMPANYOWNERS":"OCIParentCompanyOwners","OCIMINORITYOWNERS":"OCIMinorityOwners","OTHERITEMSEFFECTINGCI":"OtherItemsEffectingCI","ADJUSTEDITEMSEFFECTINGCI":"AdjustedItemsEffectingCI","TOTALCOMPOSITEINCOME":"TotalCompositeIncome","CIPARENTCOMPANYOWNERS":"CIParentCompanyOwners","CICPARENTCOMPANYOWNERS":"CICParentCompanyOwners","CIOTHEREQINSTRUMENTS":"CIOtherEqinstruments","CIMINORITYOWNERS":"CIMinorityOwners","ADJUSTEDITEMSEFFECTINGPCI":"AdjustedItemsEffectingPCI","IFRECALCULATED":"IfRecalculated","DATAMARK":"DataMark","UPDATEMARK":"UpdateMark","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"PIT_QCashFlowState":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","ACTPUBLTIME":"ActPublTime","BULLETINDATE":"BulletinDate","ENDDATE":"EndDate","IFMERGED":"IfMerged","IFADJUSTED":"IfAdjusted","IFCOMPLETE":"IfComplete","ENTERPRISETYPE":"EnterpriseType","GOODSSALESERVICERENDERCASH":"GoodsSaleServiceRenderCash","NETDEPOSITINCREASE":"NetDepositIncrease","NETBORROWINGFROMCENTRALBANK":"NetBorrowingFromCentralBank","NETBORROWINGFROMFINANCECO":"NetBorrowingFromFinanceCo","NETDECLOANANDADVANCE":"NetDecLoanAndAdvance","NETDECREASEINCBANDIB":"NetDecreaseInCBAndIB","NETORIGINALINSURANCECASH":"NetOriginalInsuranceCash","NETREINSURANCECASH":"NetReinsuranceCash","NETINSURERDEPOSITINVESTMENT":"NetInsurerDepositInvestment","NETINCBORFUNDS":"NetIncBorFunds","NETDECFUNDLENDING":"NetDecFundLending","NETDECFINANCIALASSET":"NetDecFinancialAsset","NETDECCAPRESBUSOPER":"NetDecCapResBusOper","NETBUYBACK":"NetBuyBack","NETCASHRECINVTS":"NetCashRecInVTS","NETCASHRECAGEUTS":"NetCashRecAgeUTS","NETDEALTRADINGASSETS":"NetDealTradingAssets","NETDECFINASSTRAPURP":"NetDecFinAssTraPurp","NETINCFINLIATRAPURP":"NetIncFinLiaTraPurp","INTERESTANDCOMMISSIONCASHIN":"InterestAndCommissionCashIn","TAXLEVYREFUND":"TaxLevyRefund","DRAWBACKLOANSCANCELED":"DrawBackLoansCanceled","OTHERCASHINRELATEDOPERATE":"OtherCashInRelatedOperate","SPECIALITEMSOCIF":"SpecialItemsOCIF","ADJUSTMENTITEMSOCIF":"AdjustmentItemsOCIF","SUBTOTALOPERATECASHINFLOW":"SubtotalOperateCashInflow","GOODSSERVICESCASHPAID":"GoodsServicesCashPaid","BFLAFVALONPLCHANGE":"BFLAFValOnPLChange","NETDECBORROWFROMCB":"NetDecBorrowFromCB","NETDECBORFROMFINANCECO":"NetDecBorFromFinanceCo","NETLOANANDADVANCEINCREASE":"NetLoanAndAdvanceIncrease","NETDEPOSITINCBANDIB":"NetDepositInCBAndIB","ORIGINALCOMPENSATIONPAID":"OriginalCompensationPaid","POLICYDIVIDENDCASHPAID":"PolicyDividendCashPaid","NETCASHFORREINSURANCE":"NetCashForReinsurance","NETDECINSURDPSTINVEST":"NetDecInsurDPSTInvest","NETDECBORROWINGCAPITAL":"NetDecBorrowingCapital","NETLENDCAPITAL":"NetLendCapital","NETINCFINANCIALASSET":"NetIncFinancialAsset","NETINCCAPRESBUSOPER":"NetIncCapResBusOper","NETDECOFBUYBACK":"NetDecOfBuyBack","NETCASHPAIDINVTS":"NetCashPaidInVTS","NETCASHPAYAGEUTS":"NetCashPayAgeUTS","NETDECDEALTRADEASSETS":"NetDecDealTradeAssets","NETINCFINASSTRAPURP":"NetIncFinAssTraPurp","NETDECFINLIATRAPURP":"NetDecFinLiaTraPurp","COMMISSIONCASHPAID":"CommissionCashPaid","STAFFBEHALFPAID":"StaffBehalfPaid","ALLTAXESPAID":"AllTaxesPaid","OPEANDADMEXPFORCASH":"OpeAndAdmExpForCash","OTHEROPERATECASHPAID":"OtherOperateCashPaid","SPECIALITEMSOCOF":"SpecialItemsOCOF","ADJUSTMENTITEMSOCOF":"AdjustmentItemsOCOF","SUBTOTALOPERATECASHOUTFLOW":"SubtotalOperateCashOutflow","ADJUSTMENTITEMSNOCF":"AdjustmentItemsNOCF","NETOPERATECASHFLOW":"NetOperateCashFlow","INVESTWITHDRAWALCASH":"InvestWithdrawalCash","INVESTPROCEEDS":"Investproceeds","FIXINTANOTHERASSETDISPOCASH":"FixIntanOtherAssetDispoCash","NETCASHDEALSUBCOMPANY":"NetCashDealSubCompany","OTHERCASHFROMINVESTACT":"OtherCashFromInvestAct","SPECIALITEMSICIF":"SpecialItemsICIF","ADJUSTMENTITEMSICIF":"AdjustmentItemsICIF","SUBTOTALINVESTCASHINFLOW":"SubtotalInvestCashInflow","FIXINTANOTHERASSETACQUICASH":"FixIntanOtherAssetAcquiCash","INVESTCASHPAID":"InvestCashPaid","NETINCCAPRESBUSINV":"NetIncCapResBusInv","IMPAWNEDLOANNETINCREASE":"ImpawnedLoanNetIncrease","NETCASHFROMSUBCOMPANY":"NetCashFromSubCompany","OTHERCASHTOINVESTACT":"OtherCashToInvestAct","SPECIALITEMSICOF":"SpecialItemsICOF","ADJUSTMENTITEMSICOF":"AdjustmentItemsICOF","SUBTOTALINVESTCASHOUTFLOW":"SubtotalInvestCashOutflow","ADJUSTMENTITEMSNICF":"AdjustmentItemsNICF","NETINVESTCASHFLOW":"NetInvestCashFlow","CASHFROMINVEST":"CashFromInvest","CASHFROMMINOSINVESTSUB":"CashFromMinoSInvestSub","CASHFROMBORROWING":"CashFromBorrowing","CASHFROMBONDSISSUE":"CashFromBondsIssue","CASHRECISSOTHEQUINS":"CashRecIssOthEquIns","NETBUYBACKFIN":"NetBuyBackFin","OTHERFINANCEACTCASH":"OtherFinanceActCash","SPECIALITEMSFCIF":"SpecialItemsFCIF","ADJUSTMENTITEMSFCIF":"AdjustmentItemsFCIF","SUBTOTALFINANCECASHINFLOW":"SubtotalFinanceCashInflow","BORROWINGREPAYMENT":"BorrowingRepayment","DIVIDENDINTERESTPAYMENT":"DividendInterestPayment","PROCEEDSFROMSUBTOMINOS":"ProceedsFromSubToMinoS","NETDECBUYBACKFIN":"NetDecBuyBackFin","OTHERFINANCEACTPAYMENT":"OtherFinanceActPayment","SPECIALITEMSFCOF":"SpecialItemsFCOF","ADJUSTMENTITEMSFCOF":"AdjustmentItemsFCOF","SUBTOTALFINANCECASHOUTFLOW":"SubtotalFinanceCashOutflow","ADJUSTMENTITEMSNFCF":"AdjustmentItemsNFCF","NETFINANCECASHFLOW":"NetFinanceCashFlow","EXCHANRATECHANGEEFFECT":"ExchanRateChangeEffect","OTHERITEMSEFFECTINGCE":"OtherItemsEffectingCE","ADJUSTMENTITEMSCE":"AdjustmentItemsCE","CASHEQUIVALENTINCREASE":"CashEquivalentIncrease","BEGINPERIODCASH":"BeginPeriodCash","OTHERITEMSEFFECTINGCEI":"OtherItemsEffectingCEI","ADJUSTMENTITEMSCEI":"AdjustmentItemsCEI","ENDPERIODCASHEQUIVALENT":"EndPeriodCashEquivalent","IFRECALCULATED":"IfRecalculated","DATAMARK":"DataMark","UPDATEMARK":"UpdateMark","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"QT_DailyQuote":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","PREVCLOSEPRICE":"PrevClosePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","TURNOVERDEALS":"TurnoverDeals"},"QT_HKDailyQuote":{"TRADINGDAY":"TradingDay","INNERCODE":"InnerCode","CLOSEPRICE":"ClosePrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","TURNOVERVALUE":"TurnoverValue","TURNOVERVOLUME":"TurnoverVolume","LOT":"Lot","OPENPRICE":"OpenPrice","CHANGE":"Change","PREVCLOSEPRICE":"PrevClosePrice","PERATIO":"PERatio","DIVIDENDYIELD":"DividendYield","BIDVOLUME":"BidVolume","ASKVOLUME":"AskVolume","BIDPRICE":"BidPrice","ASKPRICE":"AskPrice","CHANGEPCT":"ChangePCT","CURRENCY":"Currency","ANNUALHIGH":"AnnualHigh","ANNUALLOW":"AnnualLow","MONTHHIGH":"MonthHigh","MONTHLOW":"MonthLow","CURRENCYUNITCODE":"CurrencyUnitCode","MARK":"Mark","NEXPREVCLOSEPRICE":"NExPrevClosePrice"},"QT_HKDailyQuoteIndex":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","CLOSEPRICE":"ClosePrice","MINPRICECHG":"MinPriceChg","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","HKSTKSHARES":"HKStkShares","HKSTKMV":"HKStkMV","NOTHKSTKSHARES":"NotHKStkShares","ASHARES":"Ashares","BSHARES":"Bshares","TURNOVERRATE":"TurnoverRate","PERATIO":"PERatio","UPDATETIME":"UpdateTime","DIVIDENDRATIOFY":"DividendRatioFY","DIVIDENDRATIORW":"DividendRatioRW","LIMITEDSHARES":"LimitedShares","NEGOTIABLEMV":"NegotiableMV","INSERTTIME":"InsertTime","YVOLATILITY":"Yvolatility"},"QT_IndexQuote":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","PREVCLOSEPRICE":"PrevClosePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","TURNOVERDEALS":"TurnoverDeals","CHANGEPCT":"ChangePCT","NEGOTIABLEMV":"NegotiableMV"},"QT_OSIndexQuote":{"INDEXCODE":"IndexCode","TRADINGDAY":"TradingDay","REVEALINDICES":"RevealIndices","REVEALINSTICODE":"RevealInstiCode","TRANSCURRENCY":"TransCurrency","PREVCLOSEPRICE":"PrevClosePrice","OPENPRICE":"OpenPrice","HIGHPRICE":"HighPrice","LOWPRICE":"LowPrice","CLOSEPRICE":"ClosePrice","TURNOVERVOLUME":"TurnoverVolume","TURNOVERVALUE":"TurnoverValue","CHANGEOF":"ChangeOF","CHANGEPCT":"ChangePCT","UPDATETIME":"UpdateTime","INSERTTIME":"InsertTime"},"QT_PriceLimit":{"INNERCODE":"InnerCode","TRADINGDAY":"TradingDay","PREVCLOSEPRICE":"PrevClosePrice","PRICECEILING":"PriceCeiling","PRICEFLOOR":"PriceFloor","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","BUYNUMUNIT":"BuyNumUnit","SELLNUMUNIT":"SellNumUnit","LMTORDMIN":"LmtOrdMin","LMTORDMAX":"LmtOrdMax","MKTORDMIN":"MktOrdMin","MKTORDMAX":"MktOrdMax"},"QT_StockAdjustFactor":{"INNERCODE":"InnerCode","EXDIVIDATE":"ExDiviDate","ADJUSTINGFACTOR":"AdjustingFactor","UPDATETIME":"UpdateTime","INSERTTIME":"InsertTime"},"SecuMain":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","SECUCODE":"SecuCode","CHINAME":"ChiName","CHINAMEABBR":"ChiNameAbbr","ENGNAME":"EngName","ENGNAMEABBR":"EngNameAbbr","SECUABBR":"SecuAbbr","CHISPELLING":"ChiSpelling","SECUMARKET":"SecuMarket","SECUCATEGORY":"SecuCategory","LISTEDDATE":"ListedDate","LISTEDSECTOR":"ListedSector","LISTEDSTATE":"ListedState","EXTENDEDABBR":"ExtendedAbbr","EXTENDEDSPELLING":"ExtendedSpelling"},"US_CapEvents":{"INNERCODE":"InnerCode","SECUMARKET":"SecuMarket","EVENTTYPE":"EventType","EVENTSUPPLEMENTF":"EventSupplementF","EVENTCODE":"EventCode","IFCOMPLETE":"IFComplete","PUBDATE":"PubDate","RIGHTREGDATE":"RightRegDate","EFFECTIVEDATE":"EffectiveDate","EXDIVIDATE":"ExDiviDate","FIRSTDAYONEWSHARE":"FirstDayONewShare","RIGHTSTRANSFERDEADLINE":"RightsTransferDeadline","RIGHTSLASTTRADINGDAY":"RightsLastTradingday","SHARECHANGERATIOX":"SharechangeRatioX","SHARECHANGERATIOY":"SharechangeRatioY","ADJUSTMENTFACTOR":"AdjustmentFactor","ISSUEPRICE":"IssuePrice","ISSUEPRICECURRENCY":"IssuePriceCurrency","EXRIGHTLASTDAYPRICE":"ExRightLastDayPrice","ERLASTDAYPRICECURR":"ERLastDayPriceCurr","EXRIGHTSPRICE":"ExRightsPrice","EXRIGHTSPRICECURR":"ExRightsPriceCurr","NUMBEROFSTAGES":"NumberOfStages","FIRSTPAYMENTDATE":"FirstPaymentDate","FIRSTPAYMENTAMOUNT":"FirstPaymentAmount","COMPLEXEVENTSCOMP":"ComplexEventsComp","COMPLEVEISSBENCHMARK":"ComplEveIssBenchmark","COMPLEXEVENTSCATEGORYF":"ComplexEventsCategoryF","COMPEVEOSHARECHGRATIOX":"CompEveOShareChgRatioX","COMPEVEOSHARECHGRATIOY":"CompEveOShareChgRatioY","COMPEVEOISSUEPRICE":"CompEveOIssuePrice","COMPEVEOISSUEPRICECURR":"CompEveOIssuePriceCurr","COMPLEXEVENTSCATEGORYS":"ComplexEventsCategoryS","COMPEVESSHARECHGRATIOX":"CompEveSShareChgRatioX","COMPEVESSHARECHGRATIOY":"CompEveSShareChgRatioY","COMPEVESISSUEPRICE":"CompEveSIssuePrice","COMPEVESISSUEPRICECURR":"CompEveSIssuePriceCurr","EVENTSUPPLEMENTS":"EventSupplementS","RELATEDAINNERCODE":"RelatedAInnerCode","RELATEDBINNERCODE":"RelatedBInnerCode","RELATEDCINNERCODE":"RelatedCInnerCode","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"US_CodeRelationship":{"CODEDEFINE":"CodeDefine","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","SECUMARKET":"SecuMarket","LISTEDSTATE":"ListedState","RELATEDINNERCODE":"RelatedInnerCode","RELATEDMARKET":"RelatedMarket","RELATEDLISTEDSTATE":"RelatedListedState","EFFECTIVEDATE":"EffectiveDate","EXPIRYDATE":"ExpiryDate","IFEFFECTED":"IfEffected","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","SECUCODE":"SecuCode","RELATEDSECUCODE":"RelatedSecuCode"},"US_CompanyChanges":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","INFOSOURCEDES":"InfoSourceDes","EVENT":"Event","EVENTDES":"EventDes","EVENTTYPE":"EventType","EVENTTYPEDES":"EventTypeDes","BEFORECHANGE":"BeforeChange","AFTERCHANGE":"AfterChange","CHANGECAUSE":"ChangeCause","EFFECTIVEDATE":"EffectiveDate","EXPIRYDATE":"ExpiryDate","IFEFFECTED":"IfEffected","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"US_DailyQuote":{"TRADINGDAY":"TradingDay","INNERCODE":"InnerCode","OPEN":"Open","HIGH":"High","LOW":"Low","CLOSE":"Close","VOLUME":"Volume","MARKETCAP":"MarketCap","SHAREOST":"ShareOST","UPDATETIME":"UpdateTime","PREVCLOSEPRICE":"PrevClosePrice","CHANGEPCT":"ChangePCT","AVGPRICE":"AvgPrice","TURNOVERVALUE":"TurnoverValue","CHANGEOF":"ChangeOF"},"US_Dividend":{"INNERCODE":"InnerCode","BONUSTYPE":"BonusType","SECUMARKET":"SecuMarket","DIRDECIPUBLDATE":"DirDeciPublDate","RIGHTREGDATE":"RightRegDate","EXRIGHTDATE":"ExRightDate","DIVIDENDPAYABLEDATE":"DividendPayableDate","FISCALYEAR":"FiscalYear","DISREPORTTYPE":"DisReportType","SPECFISCALYEARMARK":"SpecFiscalYearMark","DIVIDENDPS":"DividendPS","DIVIDENDUNIT":"DividendUnit","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"US_ExgIndustry":{"COMPANYCODE":"CompanyCode","INFOPUBLDATE":"InfoPublDate","STANDARD":"Standard","INDUSTRY":"Industry","IFEXECUTED":"IfExecuted","EFFECTIVEDATE":"EffectiveDate","CANCELDATE":"CancelDate","FIRSTINDUSTRYCODE":"FirstIndustryCode","FIRSTINDUSTRYNAME":"FirstIndustryName","SECONDINDUSTRYCODE":"SecondIndustryCode","SECONDINDUSTRYNAME":"SecondIndustryName","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"US_IPOIssue":{"INNERCODE":"InnerCode","ISSUEPROCESS":"IssueProcess","CURRENCY":"Currency","ISSUEMETHOD":"IssueMethod","ISSUESECUTYPE":"IssueSecuType","ISSUEPRICECEILING":"IssuePriceCeiling","ISSUEPRICEFLOOR":"IssuePriceFloor","PLANNEDISSUEPRICE":"PlannedIssuePrice","PLANNEDISSUEVOL":"PlannedIssueVol","PLANNEDPROCEEDS":"PlannedProceeds","ISSUEPRICE":"IssuePrice","ISSUEVOL":"IssueVol","IPOPROCEEDS":"IPOProceeds","SECUCODE":"SecuCode","LISTEDDATE":"ListedDate","PREPAREDLISTEXCHANGE":"PreparedListExchange","UNDERWRITER":"UnderWriter","RAISINGMETHOD":"RaisingMethod","RAISINGPURPOSE":"RaisingPurpose","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","PROSPECTUSPUBLDATE":"ProspectusPublDate","PRICINGDATE":"PricingDate","PAYDATE":"PayDate","PLANNEDSHSELLVOL":"PlannedSHSellVol","PLANNEDNETPROCEEDS":"PlannedNetProceeds","SHSELLVOL":"SHSellVol","OVERALLOTOPTION":"OverAllotOption","IPONETPROCEEDS":"IPONetProceeds"},"US_SecuChanges":{"INNERCODE":"InnerCode","INFOPUBLDATE":"InfoPublDate","INFOSOURCE":"InfoSource","INFOSOURCEDES":"InfoSourceDes","EVENT":"Event","EVENTDES":"EventDes","EVENTTYPE":"EventType","EVENTTYPEDES":"EventTypeDes","BEFORECHANGE":"BeforeChange","AFTERCHANGE":"AfterChange","CHANGECAUSE":"ChangeCause","EFFECTIVEDATE":"EffectiveDate","EXPIRYDATE":"ExpiryDate","IFEFFECTED":"IfEffected","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"US_SecuMain":{"INNERCODE":"InnerCode","SECUCODE":"SecuCode","SECUABBR":"SecuAbbr","CHISPELLING":"ChiSpelling","SECUCATEGORY":"SecuCategory","SECUMARKET":"SecuMarket","LISTEDSECTOR":"ListedSector","LISTEDDATE":"ListedDate","LISTEDSTATE":"ListedState","COMPANYCODE":"CompanyCode","UPDATETIME":"UpdateTime","DELISTINGDATE":"DelistingDate","INSERTTIME":"InsertTime","ENGNAME":"EngName","CHINAME":"ChiName"},"US_SecuMarking":{"INNERCODE":"InnerCode","CURRENCY":"Currency","IFINITIALISSUE":"IfInitialIssue","ADRPROPORTION":"ADRProportion","NEWREPORTYEAR":"NewReportYear","LISTEDSTATE":"ListedState","IFDUALLISTING":"IfDuallisting","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"US_ShareStru":{"INNERCODE":"InnerCode","COMPANYCODE":"CompanyCode","ENDDATE":"EndDate","COMPTOTALSHARE":"CompTotalShare","COMPINSIDHLDSHARE":"CompInsidHldShare","COMPFREEFLOAT":"CompFreeFloat","SECUTOTALSHARE":"SecuTotalShare","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime"},"LC_StockArchives":{"COMPANYCODE":"CompanyCode","STATE":"State","SECRETARYBD":"SecretaryBD","SECUAFFAIRSREPR":"SecuAffairsRepr","AUTHREPRSBD":"AuthReprSBD","CONTACTTEL":"ContactTel","CONTACTFAX":"ContactFax","CONTACTEMAIL":"ContactEmail","REGADDR":"RegAddr","REGZIPCODE":"RegZipCode","OFFICEADDR":"OfficeAddr","OFFICEZIPCODE":"OfficeZipCode","CONTACTADDR":"ContactAddr","CONATACTZIPCODE":"ConatactZipCode","EMAIL":"Email","WEBSITE":"Website","DISCLOSUREWEBSITES":"DisclosureWebsites","DISCLOSUREPAPERS":"DisclosurePapers","ESTABLISHMENTDATE":"EstablishmentDate","IREGPLACE":"IRegPlace","LEGALREPR":"LegalRepr","GENERALMANAGER":"GeneralManager","LEGALCONSULTANT":"LegalConsultant","ACCOUNTINGFIRM":"AccountingFirm","INDUCSRC":"InduCSRC","BUSINESSMAJOR":"BusinessMajor","BUSINESSMINOR":"BusinessMinor","ASHAREABBR":"AShareAbbr","ASTOCKCODE":"AStockCode","BSHAREABBR":"BShareAbbr","BSTOCKCODE":"BStockCode","HSHAREABBR":"HShareAbbr","HSTOCKCODE":"HStockCode","BRIEFINTROTEXT":"BriefIntroText","CHINAME":"ChiName","BUSINESSREGNUMBER":"BusinessRegNumber","SECRETARYBDTEL":"SecretaryBDTel","SECRETARYBDFAX":"SecretaryBDFax","SECRETARYBDEMAIL":"SecretaryBDEmail","SECUAFFAIRSREPRTEL":"SecuAffairsReprTel","SECUAFFAIRSREPRFAX":"SecuAffairsReprFax","SECUAFFAIRSREPREMAIL":"SecuAffairsReprEmail","CITYCODE":"CityCode","CDRSHAREABBR":"CDRShareAbbr","CDRSTOCKCODE":"CDRStockCode","EXTENDEDABBR":"ExtendedAbbr","UNPROFITABLEMARK":"UnprofitableMark","SPECIALVOTEMARK":"SpecialVoteMark","VIEMARK":"VIEMark","REDCHIPMARK":"RedChipMark","REGAREA":"RegArea"},"LC_STIBStockArchives":{"COMPANYCODE":"CompanyCode","CHINAME":"ChiName","ENGNAME":"EngName","ESTABLISHMENTDATE":"EstablishmentDate","IREGPLACE":"IRegPlace","CREDITCODE":"CreditCode","LEGALPERSONREPR":"LegalPersonRepr","REGCAPITAL":"RegCapital","REGADDR":"RegAddr","PROVINCE":"Province","CITY":"City","REGAREA":"RegArea","GENERALMANAGER":"GeneralManager","SECRETARYBD":"SecretaryBD","SECRETARYBDTEL":"SecretaryBDTel","SECRETARYBDFAX":"SecretaryBDFax","SECRETARYBDEMAIL":"SecretaryBDEmail","OFFICEADDR":"OfficeAddr","OFFICEZIPCODE":"OfficeZipCode","CONTACTADDR":"ContactAddr","CONTACTZIP":"ContactZip","CONTACTTEL":"ContactTel","CONTACTFAX":"ContactFax","EMAIL":"Email","WEBSITE":"Website","BRIEFINTROTEXT":"BriefIntroText","INSERTTIME":"InsertTime","UPDATETIME":"UpdateTime","AEXTENDEDABBR":"AExtendedAbbr","UNPROFITABLEMARK":"UnprofitableMark","SPECIALVOTEMARK":"SpecialVoteMark","REDCHIPMARK":"RedChipMark","CURRENCYUNIT":"CurrencyUnit"}}''')
+
+
+#: 曾登记、现已退役的表 → 退役原因。--only 点名时要说清楚是"有意不导"而不是拼错,
+#: 否则会被当成笔误提示"是不是想写 Bond_Code", 反而误导。
+RETIRED_TABLES: dict[str, str] = {
+    "Bond_Deriv": "2026-09-15 用户裁定不再导出 —— 本地零消费 (无 matrix 类 / 无因子策略引用)。"
+                  "字典里定义仍在, 真要恢复就在 TABLES 里加回一行。",
+}
 
 
 def build_sql(table: str, year_col: str | None) -> str:
@@ -395,6 +411,239 @@ def build_null_sql(table: str, year_col: str) -> str:
     return f"SELECT * FROM {T(table)} WHERE {year_col} IS NULL"
 
 
+# =============================================================================
+# 增量 (-i N = 最近 N 个**交易日**)
+# =============================================================================
+#: 交易日历来源, 按顺序探测实例里第一个存在的 —— (表, 日期列, 附加条件)。
+#: 聚源有交易日专表; 拿不到就用行情表反推 ——「那天有行情」就是交易日, 结论一样。
+TRADING_DAY_SOURCES = (
+    ("QT_TradingDayNew", "TradingDate", "IfTradingDay = 1"),
+    ("QT_TradingDay", "TradingDate", "IfTradingDay = 1"),
+    ("QT_IndexQuote", "TradingDay", None),
+    ("QT_DailyQuote", "TradingDay", None),
+)
+
+#: 「这一行是什么时候变的」列, 按顺序取实例里存在的第一个。
+#:
+#: ★ 增量**必须**走这类列, 不能走分片列 (报告期/交易日)。实测 LC_Dividend 的
+#:   enddate 最大值是 2026-09-30 (未来的分红登记期) 而 xgrq 是导出当天 —— 按
+#:   enddate 开窗口, 既会漏掉「今天新披露的 2015 年报」, 又会捞进一堆没变过的行。
+#: ★ 落地的 138 张表实测: UPDATETIME 93 张 / XGRQ 45 张, 两者**恰好互补**,
+#:   并集 = 138。所以聚源这边一定挑得到, 落到下面的分片列兜底是理论分支。
+SINCE_COL_CANDIDATES = ("UPDATETIME", "XGRQ", "INSERTTIME", "INFOPUBLDATE")
+
+#: 增量分片在包里的落点。**独立目录**而不是混进 <表>/ —— 否则本地导入会把只含
+#: 最近几天的文件当成整年分片装进去, 静默截断一整年。目录名以 _ 开头, 即便误装
+#: 到 raw 也会被 StateIndex 扫描跳过。
+INCR_DIR = "_incremental"
+
+#: 行身份列。聚源 138 张表全部有 ID (实测首列 100% 是 id), 合并即按它 upsert。
+PRIMARY_KEY = "ID"
+
+_INCR_META: dict[str, dict] = {}     # 表 → {since_col, kind, indexed}; 写进 manifest
+
+
+def _table_exists(engine, table: str) -> bool:
+    """只取元数据, 不取行。探交易日历候选时不能用 _dbtypes_cached ——
+    那个在表不存在时会打一条「取列类型失败」告警, 探测失败是正常分支不该报警。"""
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f"SELECT * FROM {T(table)} WHERE 1=0")
+        return True
+    except Exception:                        # noqa: BLE001
+        return False
+
+
+def _day_bind(kind: str, day: datetime, width: int = 8):
+    """按列的真实类型给绑定值。
+
+    ★ 不要对列套函数 (TO_CHAR / TRUNC / REPLACE) —— 那会让索引失效, 增量查询
+      退化成全表扫描。所以是**绑定值去迁就列**, 不是列去迁就绑定值。
+    """
+    if kind == "date":
+        return datetime(day.year, day.month, day.day)
+    return day.strftime("%Y-%m-%d") if width >= 10 else day.strftime("%Y%m%d")
+
+
+def _varchar_date_width(engine, table: str, col: str) -> int:
+    """VARCHAR 日期列的存储宽度: 8 = 'YYYYMMDD', 10 = 'YYYY-MM-DD'。
+    取一行样本判定 —— 猜错方向会让比较结果整体错位。"""
+    try:
+        with engine.connect() as conn:
+            row = conn.exec_driver_sql(
+                f"SELECT {col} FROM {T(table)} WHERE {col} IS NOT NULL AND ROWNUM <= 1"
+            ).fetchone()
+        if row and row[0]:
+            return 10 if len(str(row[0]).strip()) >= 10 else 8
+    except Exception:                        # noqa: BLE001
+        pass
+    return 8
+
+
+def _nth_latest_trading_day(engine, n: int) -> datetime | None:
+    """最近 n 个交易日里**最早**的那一天。取不到返回 None。
+
+    ORDER BY + ROWNUM 而不是 FETCH FIRST —— 后者要 Oracle 12c, 聚源/万得这几个
+    实例都可能是 11.x。先用窄时间窗兜住扫描量, 窗口内凑不够 n 天 (长假/停市) 再放宽。
+    """
+    for tbl, col, extra in TRADING_DAY_SOURCES:
+        if not _table_exists(engine, tbl):
+            continue
+        kind = _dbtypes_cached(engine, tbl).get(col.upper())
+        if kind not in ("date", "str"):
+            continue
+        width = _varchar_date_width(engine, tbl, col) if kind == "str" else 8
+        today = datetime.now()
+        for span in (2, 4, 12):              # 窗口逐级放宽, 别一上来就扫全表
+            lo = _day_bind(kind, today - timedelta(days=n * span + 30), width)
+            hi = _day_bind(kind, today, width)
+            where = [f"{col} IS NOT NULL", f"{col} >= :lo", f"{col} <= :hi"]
+            if extra:
+                where.append(extra)
+            sql = (f"SELECT MIN(d), COUNT(*) FROM ("
+                   f"  SELECT d FROM ("
+                   f"    SELECT DISTINCT {col} AS d FROM {T(tbl)} WHERE {' AND '.join(where)}"
+                   f"    ORDER BY d DESC"
+                   f"  ) WHERE ROWNUM <= :n)")
+            try:
+                with engine.connect() as conn:
+                    got = conn.execute(text(sql), {"lo": lo, "hi": hi, "n": n}).fetchone()
+            except Exception as e:           # noqa: BLE001
+                _log(f"  ⚠ 交易日历 {tbl}.{col} 查询失败, 换下一个: "
+                     f"{type(e).__name__}: {str(e)[:80]}")
+                break
+            if not got or got[0] is None:
+                continue
+            day, cnt = got[0], int(got[1] or 0)
+            if cnt < n and span != 12:
+                continue                     # 窗口里交易日不够, 放宽再来
+            d = _year_of_day(day)
+            if d is None:
+                continue
+            _log(f"[增量] 交易日历取自 {tbl}.{col} —— 最近 {n} 个交易日实得 {cnt} 天, "
+                 f"起点 {d:%Y-%m-%d}")
+            return d
+    return None
+
+
+def _year_of_day(v) -> datetime | None:
+    """把日历查询返回值化成 datetime。DATE 列直接是 datetime; VARCHAR 列是
+    'YYYYMMDD' / 'YYYY-MM-DD' 字符串。"""
+    if isinstance(v, datetime):
+        return datetime(v.year, v.month, v.day)
+    s = str(v).strip().replace("-", "")
+    if len(s) >= 8 and s[:8].isdigit():
+        return datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))
+    return None
+
+
+def resolve_since(engine, trading_days: int | None, since_arg: str | None) -> datetime:
+    """确定增量窗口起点 (含)。
+
+    --since 显式给就用它; 否则按 N 个交易日回推。实例里找不到任何交易日历时
+    **不静默降级成 N 个自然日** —— 那会少覆盖约 4 成日历天数, 是漏数据。
+    改用 ceil(N*7/5)+5 个自然日, 宁可**多覆盖**: 合并是按主键 upsert 的,
+    多捞的行只是重写一遍, 少捞的行才是永久缺失。
+    """
+    if since_arg:
+        d = _year_of_day(since_arg)
+        if d is None:
+            sys.exit(f"错误: --since 格式不对 ({since_arg!r}), 要 YYYY-MM-DD 或 YYYYMMDD")
+        _log(f"[增量] 起点由 --since 指定: {d:%Y-%m-%d}")
+        return d
+    d = _nth_latest_trading_day(engine, trading_days)
+    if d is not None:
+        return d
+    days = -(-trading_days * 7 // 5) + 5
+    d = datetime.now() - timedelta(days=days)
+    d = datetime(d.year, d.month, d.day)
+    _log(f"[增量] ★ 实例里没找到可用的交易日历表 ({[s[0] for s in TRADING_DAY_SOURCES]}), "
+         f"改按 {days} 个自然日回推 (= {trading_days} 交易日向上放宽, 宁多勿少) "
+         f"→ 起点 {d:%Y-%m-%d}")
+    return d
+
+
+def _indexed_first_cols(engine) -> dict[str, set[str]]:
+    """每张表「有索引且是索引首列」的列 —— 增量条件落在它上面才走 range scan,
+    否则就是一次全表扫描。只读元数据, 一次查完不逐表往返。"""
+    out: dict[str, set[str]] = {}
+    try:
+        with engine.connect() as conn:
+            for tname, col in conn.exec_driver_sql(
+                    "SELECT table_name, column_name FROM ALL_IND_COLUMNS "
+                    "WHERE column_position = 1"):
+                out.setdefault(str(tname).upper(), set()).add(str(col).upper())
+    except Exception as e:                   # noqa: BLE001
+        _log(f"  ⚠ 索引元数据取不到 ({type(e).__name__}), 跳过「是否全表扫描」提示")
+    return out
+
+
+def _since_col_of(engine, table: str) -> tuple[str | None, str | None]:
+    """这张表用哪一列做增量条件。返回 (列名, 'date'|'str')。"""
+    kinds = _dbtypes_cached(engine, table)
+    if not kinds:
+        return None, None
+    for c in SINCE_COL_CANDIDATES:
+        if kinds.get(c) in ("date", "str"):
+            return c, kinds[c]
+    ycol = (TABLES.get(table, {}).get("year_col") or "").upper()
+    if ycol and kinds.get(ycol) in ("date", "str"):
+        _log(f"  ⚠ {table}: 没有任何更新时间列, 增量退化到分片列 {ycol} —— "
+             f"窗口落在业务日期而不是「这行什么时候变的」, "
+             f"今天新披露的旧日期数据会漏掉。")
+        return ycol, kinds[ycol]
+    return None, None
+
+
+def build_incr_sql(table: str, col: str) -> str:
+    """整张表按更新时间开窗, 其余一个条件都不加 —— 与全量 SELECT * 同源同列。"""
+    return f"SELECT * FROM {T(table)} WHERE {col} >= :since"
+
+
+def run_incr_task(engine, table: str, since: datetime, staging: Path,
+                  idx_cols: dict[str, set[str]], dry_run: bool = False):
+    """跑一张表的增量。返回 (相对路径, 行数); 失败返回 None 并记失败日志。"""
+    if _STOP.is_set():
+        return None
+    out = staging / INCR_DIR / f"{table}.parquet"
+    rel = str(out.relative_to(staging))
+    if dry_run:
+        print(f"  [DRY-RUN] {table}: "
+              f"{build_incr_sql(table, '<' + '|'.join(SINCE_COL_CANDIDATES) + '>')}")
+        return rel, 0
+    col, kind = _since_col_of(engine, table)
+    if col is None:
+        with _LOCK:
+            capture_failure(
+                engine, f"{table}[incr]", f"SELECT * FROM {T(table)} WHERE <更新时间列> >= :since",
+                RuntimeError("这张表没有任何可用作增量条件的日期列 "
+                             f"(找过 {SINCE_COL_CANDIDATES} 和分片列) —— 本表本轮未导出, "
+                             "要更新它只能全量重导"),
+                staging)
+        _log(f"  ✗ {table}: 找不到增量条件列, 跳过 (要更新它得全量重导)")
+        return None
+    width = _varchar_date_width(engine, table, col) if kind == "str" else 8
+    sql = build_incr_sql(table, col)
+    params = {"since": _day_bind(kind, since, width)}
+    indexed = col.upper() in idx_cols.get(table.upper(), set())
+    with _LOCK:
+        _INCR_META[table] = {"since_col": col.lower(), "kind": kind, "indexed": indexed}
+    t0 = time.time()
+    try:
+        n = _save(engine, sql, params, table, out, TABLES[table].get("chunksize") or 300000)
+    except KeyboardInterrupt:
+        out.unlink(missing_ok=True)
+        return None
+    except Exception as e:                   # noqa: BLE001
+        with _LOCK:
+            capture_failure(engine, f"{table}[incr]", sql, e, staging)
+        _log(f"  ✗ {table} [增量] 失败: {type(e).__name__}: {str(e)[:100]}")
+        return None
+    _log(f"  ✓ {table} [增量 {col}{'' if indexed else ' ·全表扫描'}] "
+         f"{n:,} 行 ({time.time()-t0:.1f}s)")
+    return rel, n
+
+
 def _rows_of(path: Path) -> int:
     """已存在分片的真实行数 —— --resume 跳过时要拿它填 manifest, 不能记 0。"""
     try:
@@ -405,14 +654,26 @@ def _rows_of(path: Path) -> int:
 
 
 def _rename(df: pd.DataFrame, table: str) -> pd.DataFrame:
-    """库返回的列名是全大写, 按字典驼峰重命名。不动列的顺序和数量。"""
-    m = COLUMN_RENAME.get(table)
-    if not m:
-        return df
-    up = {c.upper(): c for c in df.columns}
-    ren = {up[k.upper()]: v for k, v in m.items() if k.upper() in up}
+    """列名一律小写 (用户 2026-09-15 裁定, 适用 raw 全部数据源)。
+
+    为什么统一成小写而不是跟字典的写法走:
+      字典里同一个语义有三种写法 —— 聚源是驼峰 (InfoPublDate)、Wind 是全大写下划线
+      (S_INFO_WINDCODE)、米筐有 camelCase 尾巴 (operating_payoutTTM)。而 Oracle 返回的
+      又是全大写、SQLAlchemy 再折成小写。跨源消费时"这一列到底怎么拼"要一张表一张表地记,
+      是纯粹的心智负担。统一小写之后, 消费端不必再猜大小写。
+      gogoal / mkt 的导出本来就是这么做的, 这次把 gild / wind 也对齐。
+
+    ★ 只动列名大小写, 不动顺序、不动数量。
+    """
+    ren = {c: c.lower() for c in df.columns if c != c.lower()}
     return df.rename(columns=ren) if ren else df
 
+
+#: 写 parquet 的临时后缀。先写 `<名>.__writing__` 再原子改名 ——
+#: 按年分片的 --resume 是靠"这一年的文件在不在"判断的, 写到一半被杀留下的半截文件
+#: 会被当成"已导完"直接跳过, 那一年就静默少了数据。_save_scan_split 早就这么做了,
+#: 按年分片这条路径一直没有。
+_WRITING = ".__writing__"
 
 def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
     """流式读取 + 流式写入 parquet，内存占用 ≈ 1 chunk。"""
@@ -420,6 +681,7 @@ def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
     import pyarrow.parquet as pq
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(out_path.name + _WRITING)
     writer = None
     schema = None
     total_rows = 0
@@ -427,28 +689,48 @@ def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
         for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
             if _STOP.is_set():
                 raise KeyboardInterrupt("用户中断")
-            chunk = _rename(chunk, dataset["_table"])
-            table = pa.Table.from_pandas(chunk, preserve_index=False)
+            # ★ 按年分片路径也要按库类型校正 —— 这段原先只做在 _save_scan_split 里,
+            #   而默认模式是按年分片: 某一年首个 chunk 该列全 NULL 就被推成 null 类型
+            #   提升为 float64, 后续 chunk 出现真实日期时 cast 报
+            #   "Unsupported cast from timestamp[us] to double"。
+            #   C_EX_Stock / C_EX_TargetPrice 2026-09-10 整表导不出来就是这个。
+            dbt = _dbtypes_cached(engine, dataset["_table"])
+            chunk = _coerce_by_db_types(_rename(chunk, dataset["_table"]), dbt)
             if schema is None:
-                # 首个 chunk: 将 null 类型列提升为 float64，固定 schema
-                fields = []
-                for field in table.schema:
-                    if pa.types.is_null(field.type):
-                        fields.append(pa.field(field.name, pa.float64(), nullable=True))
-                    else:
-                        fields.append(field)
-                schema = pa.schema(fields, metadata=table.schema.metadata)
-                table = table.cast(schema)
-                writer = pq.ParquetWriter(str(out_path), schema, compression="zstd")
+                schema = _schema_from_db(chunk, dbt)     # 首选: 按库类型定死
+            if schema is not None:
+                try:
+                    table = pa.Table.from_pandas(chunk, schema=schema, preserve_index=False)
+                except Exception as e:       # noqa: BLE001
+                    raise RuntimeError(
+                        f"{dataset['_table']}: 这一片的数据装不进已定的 schema。"
+                        f"{'库列类型取不到, 退回了按首片数据猜类型的老路 (见上面的「取列类型失败」告警) —— 只要库类型能取到就不会走到这里' if _dbtypes_cached(engine, dataset['_table']) == {} else '库类型与实际数据不符, 把这条报错发我'}"
+                        f"。原始错误: {type(e).__name__}: {str(e)[:200]}") from e
             else:
-                # 后续 chunk: cast 到固定 schema（处理 null↔double 漂移）
+                table = pa.Table.from_pandas(chunk, preserve_index=False)
+            if writer is None:
+                if schema is None:
+                    # 退路: 库类型拿不到时才靠首片推断 (null 列提升为 float64)
+                    fields = [pa.field(f.name, pa.float64(), nullable=True)
+                              if pa.types.is_null(f.type) else f for f in table.schema]
+                    schema = pa.schema(fields, metadata=table.schema.metadata)
+                    table = table.cast(schema)
+                writer = pq.ParquetWriter(str(tmp_path), schema, compression="zstd")
+            elif table.schema != schema:
                 table = table.cast(schema)
             writer.write_table(table)
             total_rows += len(chunk)
             print(f".", end="", flush=True)
+    except BaseException:
+        if writer is not None:
+            writer.close()
+            writer = None
+        tmp_path.unlink(missing_ok=True)
+        raise
     finally:
         if writer is not None:
             writer.close()
+    tmp_path.replace(out_path)
     return total_rows
 
 
@@ -467,19 +749,57 @@ def _db_column_types(engine, table: str) -> dict[str, str]:
         with engine.connect() as conn:
             res = conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
             desc = res.cursor.description
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        # 不静默: 拿不到类型 = 下面整套"按库类型定 schema"全部失效, 退回靠 chunk
+        # 内容猜 —— 那正是 2026-09-09 那次 C_EX_Stock 导不出来的老路。
+        _log(f"  ⚠ {table}: 取列类型失败, 本表退回按数据推断 schema "
+             f"({type(e).__name__}: {str(e)[:100]})")
         return {}
     out = {}
     for col in desc or []:
         name, tcode = col[0], col[1]
+        prec = col[4] if len(col) > 4 else None
+        scale = col[5] if len(col) > 5 else None
         t = str(tcode).upper()
         if "DATE" in t or "TIMESTAMP" in t:
             out[name.upper()] = "date"
         elif "NUMBER" in t or "FLOAT" in t or "BINARY_DOUBLE" in t or "BINARY_FLOAT" in t:
-            out[name.upper()] = "num"
+            # 整数型 (标度 0) 落 int64, 带小数的落 double —— 与已落地的 126 张一致
+            intish = (scale in (0, None)) and (prec is None or prec <= 19)
+            out[name.upper()] = "int" if intish and "NUMBER" in t else "num"
         else:
             out[name.upper()] = "str"
     return out
+
+
+def _arrow_type(kind: str):
+    import pyarrow as pa
+    return {"date": pa.timestamp("us"), "int": pa.int64(),
+            "num": pa.float64(), "str": pa.large_string()}.get(kind)
+
+
+def _schema_from_db(df, dbtypes: dict):
+    """按**库里的列类型**定 arrow schema, 而不是靠这一片数据长什么样去猜。
+
+    ★ 为什么必须这样: 按年分片是每年独立写的, 某一年某列恰好全空就会被推成
+      null/double, 另一年有值则是 timestamp/int64 —— 同一张表的分片之间类型打架,
+      整目录读就炸 (`Unsupported cast from timestamp[us] to double`)。
+      已落地数据里能直接看到: 9-09 那批按年导的 5 张表全都有跨年漂移,
+      9-10 走一次扫描(单一 schema)的 126 张一张都没有。
+      库类型是全表唯一的事实, 据它定 schema, 分片之间天生一致。
+
+    拿不到库类型时返回 None, 调用方退回原来的推断逻辑 (不因为取不到类型就不导)。
+    """
+    import pyarrow as pa
+    if not dbtypes:
+        return None
+    fields = []
+    for c in df.columns:
+        t = _arrow_type(dbtypes.get(str(c).upper()))
+        if t is None:                       # 库里没有这列 (理论上不会), 交给推断
+            return None
+        fields.append(pa.field(str(c), t, nullable=True))
+    return pa.schema(fields)
 
 
 def _coerce_by_db_types(df, dbtypes: dict):
@@ -502,6 +822,26 @@ def _coerce_by_db_types(df, dbtypes: dict):
             df[c] = df[c].astype("string")
     return df
 
+
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
+
+
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
 
 def _save_scan_split(engine, table, ycol, staging, chunksize):
     """**一次全表扫描**, 边读边按年份把行分流到各自的 parquet —— 分年导出的替代。
@@ -589,6 +929,44 @@ def _save_scan_split(engine, table, ycol, staging, chunksize):
         "finished_at": datetime.now().isoformat(timespec="seconds"),
     }, ensure_ascii=False), encoding="utf-8")
     return out
+
+
+def _resolve_tables(names: list[str], what: str) -> list[str]:
+    """把命令行给的表名解析成 TABLES 的键。名字不认识就**报错退出**。
+
+    原来只打一行 WARNING 然后继续 —— 拼错一个表名的后果是"导了 0 张表,
+    退出码 0", 而这条 WARNING 早被后面几千行分片日志冲走了。
+    另外允许用裸表名指代带 schema 前缀的键 (COPTIONIMPLIEDVOLATILITY
+    ↔ WIND.COPTIONIMPLIEDVOLATILITY), 并且大小写不敏感。
+    """
+    import difflib
+    index: dict[str, str] = {}
+    for key in TABLES:
+        index[key.lower()] = key
+        index[key.rpartition(".")[2].lower()] = key
+    retired = {k.lower(): (k, v) for k, v in RETIRED_TABLES.items()}
+    out, bad = [], []
+    for n in names:
+        hit = index.get(n.lower())
+        (out.append(hit) if hit else bad.append(n))
+    if bad:
+        gone = [n for n in bad if n.lower() in retired]
+        if gone:
+            print(f"错误: {what} 里有 {len(gone)} 个**已退役**的表:")
+            for n in gone:
+                name, why = retired[n.lower()]
+                print(f"    {name}: {why}")
+        rest = [n for n in bad if n.lower() not in retired]
+        if not rest:
+            sys.exit(2)
+        print(f"错误: {what} 里有 {len(rest)} 个未登记的表: {rest}")
+        for n in rest:
+            near = difflib.get_close_matches(n.lower(), index, n=3, cutoff=0.6)
+            if near:
+                print(f"    {n} → 是不是想写 {sorted({index[x] for x in near})}?")
+        print("    用 --list 看全部已登记的表")
+        sys.exit(2)
+    return list(dict.fromkeys(out))
 
 
 def _parse_years(spec: str) -> list[int]:
@@ -727,11 +1105,18 @@ def capture_failure(engine, name, sql, err, staging):
     print(f"  [已捕获失败结构 → _failures/{name}.json"
           + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
 
-def create_manifest(staging, file_results, incremental=False, lookback_days=None):
+def create_manifest(staging, file_results, incremental=False, lookback_days=None,
+                    since=None, year_cols=None):
     manifest = {
         "export_time": datetime.now().isoformat(),
         "incremental": incremental,
-        "lookback_days": lookback_days if incremental else None,
+        # ★ 单位是**交易日**不是自然日 (用户 2026-09-16 定)。本地合并侧只认
+        #   since/primary_key/year_cols 三项, lookback_trading_days 是给人看的。
+        "lookback_trading_days": lookback_days if incremental else None,
+        "since": since.strftime("%Y-%m-%d") if (incremental and since) else None,
+        "primary_key": PRIMARY_KEY.lower() if incremental else None,
+        # 合并时要靠它把增量行分回各年份分片 —— 增量条件是更新时间, 一行可能属于任何一年
+        "year_cols": year_cols or {},
         "incr_meta": dict(_INCR_META) if incremental else {},
         "datasets": {},
         "files": [],
@@ -739,11 +1124,18 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         "total_size": 0,
     }
     for rel_path, rows in file_results:
+        # ★ manifest 里的 path 一律写正斜杠 —— 导出脚本跑在 Windows 上时
+        #   str(Path.relative_to()) 产出反斜杠, 而 tar 里始终是正斜杠, 本地导入侧
+        #   逐个判 MISSING (2026-09-17 wind 那轮 1696/1696 全挂, 整包装不进去)。
+        rel_path = str(rel_path).replace("\\", "/")
         full_path = staging / rel_path
         if not full_path.exists():
             continue
         size = full_path.stat().st_size
-        ds_name = rel_path.split("/")[0]
+        # 增量包所有文件都在 _incremental/ 下, 按目录归组就只剩一个组, 看不出哪张表
+        # 有变动 —— 按文件名 (= 表名) 归组才有信息量。
+        ds_name = (Path(rel_path).stem if incremental and rel_path.startswith(INCR_DIR + "/")
+                   else rel_path.split("/")[0])
         if ds_name not in manifest["datasets"]:
             manifest["datasets"][ds_name] = {"files": 0, "rows": 0, "size": 0}
         manifest["datasets"][ds_name]["files"] += 1
@@ -757,9 +1149,29 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     return manifest
 
+def _warn_foreign_parts(output: Path, base: str) -> None:
+    """同目录里有**别轮**导出留下的分片就吼一声。
+
+    ★ 2026-09-15 教训: 包名原来写死成 `<源>_export.partNNN.bin` 不带时间戳,
+      两轮导出落在同一个 output 目录会**同名互相覆盖**。实际后果: C_EX_Stock 那轮的
+      part001-017 覆盖了 9 表包的同名分片, 9 表包从此永远拼不起来 (gzip 在 017 处
+      报 data stream error), 白折腾了好几轮传输。现在包名带时间戳, 不会再撞;
+      这里再补一道提示, 免得旧分片混在里面让人误以为是同一个包。
+    """
+    others = sorted({p.name.split(".part")[0] for p in output.glob("*.part*.bin")
+                     if not p.name.startswith(base)})
+    if others:
+        print(f"  ⚠ {output} 里还有别轮导出的分片: {others}")
+        print(f"    本轮是 {base}.partNNN.bin —— 搬运时**按前缀分开**, 不同轮的分片"
+              f"拼在一起会 gzip 报错")
+
+
 def package_and_split(staging, output, max_bytes):
     output.mkdir(parents=True, exist_ok=True)
-    tar_gz_path = output / "gild_export.tar.gz"
+    # 包名带时间戳 —— 见 _warn_foreign_parts 的注释, 不带的话两轮导出会同名互相覆盖
+    base = f"gild_export_{datetime.now():%Y%m%d_%H%M%S}"
+    _warn_foreign_parts(output, base)
+    tar_gz_path = output / f"{base}.tar.gz"
     print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
     t0 = time.time()
     with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
@@ -779,7 +1191,7 @@ def package_and_split(staging, output, max_bytes):
             chunk = f.read(max_bytes)
             if not chunk:
                 break
-            part_path = output / f"gild_export.part{i:03d}.bin"
+            part_path = output / f"{base}.part{i:03d}.bin"
             with open(part_path, "wb") as pf:
                 pf.write(chunk)
             print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
@@ -893,6 +1305,70 @@ def run_bench(engine, tables, arraysize_list, rows=200_000):
             event.remove(engine, "before_cursor_execute", _tmp)
 
 
+#: 起点探测结果的缓存文件 (落在 staging 里)。
+#: `SELECT MIN(日期列) FROM 表` 在没有索引的大表上就是一次全表扫描, 74 张分年表
+#: 每次 --resume 都重来一遍 —— 屏幕停在"[探测] …"很久不动, 看起来就像从头跑。
+#: 起点是表的历史左端, 续跑期间不会变, 缓存即可。
+PROBE_CACHE = "_probe.json"
+
+
+def _load_probe_cache(staging: Path) -> dict[str, int]:
+    f = staging / PROBE_CACHE
+    if not f.exists():
+        return {}
+    try:
+        raw = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:                        # noqa: BLE001
+        return {}
+    return {k: int(v) for k, v in raw.items() if isinstance(v, int) or str(v).isdigit()}
+
+
+def _save_probe_cache(staging: Path, starts: dict) -> None:
+    keep = {k: v for k, v in starts.items() if isinstance(v, int)}
+    if not keep:
+        return
+    staging.mkdir(parents=True, exist_ok=True)
+    f = staging / PROBE_CACHE
+    tmp = f.with_name(f.name + _WRITING)
+    tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)
+
+
+#: 配置的年份列在这个实例上不存在时, 按这个顺序找替代 (聚源的常见写法)。
+#: 本地数据字典比实例新是常态 —— wind 侧已两次撞上 (ChinaMutualFundShare.END_DT
+#: 字典里有、实例报 ORA-00904; AShareDescription 少 IS_DELISTED)。聚源同理,
+#: 且这次要导的 9 张科创板/资金流表从没实测过, 更需要兜底。
+YEAR_COL_FALLBACKS = (
+    "TRADINGDAY", "TRADINGDATE", "TRADEDATE", "ENDDATE", "INFOPUBLDATE",
+    "PUBLDATE", "EXDIVIDATE", "REPORTDATE", "STATDATE", "EFFECTIVEDATE",
+    "DECLAREDATE", "INDATE", "INSERTTIME", "UPDATETIME",
+)
+
+
+def _effective_year_col(engine, table: str, want: str | None) -> str | None:
+    """这个实例上真正能用的年份列。
+
+    只看元数据 (`SELECT * WHERE 1=0`, 已按表缓存), 不扫表。配置的列在就用配置的;
+    不在就按 YEAR_COL_FALLBACKS 挑一个存在的; 都没有就退化成整表一片 ——
+    整表一片也比"整张表不导"强, 但要吼一声, 因为大表整片就是一次全表扫描。
+    """
+    if not want:
+        return None
+    cols = _dbtypes_cached(engine, table)
+    if not cols:                             # 元数据拿不到就别乱改, 按配置走
+        return want
+    if want.upper() in cols:
+        return want
+    for alt in YEAR_COL_FALLBACKS:
+        if alt in cols:
+            _log(f"  ⚠ {table}: 配置的年份列 {want} 在本实例不存在, 改用 {alt} "
+                 f"(本地数据字典版本比实例新)")
+            return alt
+    _log(f"  ★ {table}: 配置的年份列 {want} 不存在, 也找不到任何可用日期列 "
+         f"({sorted(cols)[:6]}…) —— 退化成整表一片, 这是一次全表扫描")
+    return None
+
+
 def plan_tasks(engine, targets, staging, year_end, only_years=None,
                dry_run=False, resume=False, workers=1, scan_split=True):
     """把 131 张表摊平成**分片级**任务列表 [(表, 年份|None), ...]。
@@ -907,7 +1383,27 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
     need_probe = [] if scan_split and not only_years else [
         t for t in targets if TABLES[t].get("year_col") and not only_years]
 
+    # 年份列按实例校正 (只读元数据), 放在探测之前 —— 列都不存在就别费那次全表扫描
+    ycols: dict[str, str | None] = {}
+    if need_probe and not dry_run:
+        for t in need_probe:
+            eff = _effective_year_col(engine, t, TABLES[t].get("year_col"))
+            ycols[t] = eff
+            # 写回 TABLES: run_task 建 SQL、_task_path 起 NULL 片文件名、
+            # _save_scan_split 找分流列读的都是它, 只改 plan 会对不上
+            TABLES[t]["year_col"] = eff
+        need_probe = [t for t in need_probe if ycols[t]]
+
     starts: dict[str, int | None] = {}
+    if not dry_run:
+        # --resume 复用上一轮的探测结果 —— 起点是表的历史左端, 续跑期间不会变,
+        # 而每次重探在无索引大表上就是一次全表扫描 × 表数。
+        cached = _load_probe_cache(staging) if resume else {}
+        hit = [t for t in need_probe if t in cached]
+        if hit:
+            print(f"[探测] 复用上一轮结果 {len(hit)} 张 (--resume)")
+            starts.update({t: cached[t] for t in hit})
+            need_probe = [t for t in need_probe if t not in cached]
     if need_probe and not dry_run:
         print(f"[探测] {len(need_probe)} 张分年表的起点 (并发 {workers})...", flush=True)
         with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -915,13 +1411,24 @@ def plan_tasks(engine, targets, staging, year_end, only_years=None,
                     for t in need_probe}
             for f in as_completed(futs):
                 starts[futs[f]] = f.result()
+        _save_probe_cache(staging, starts)
         bad = [t for t, y in starts.items() if y is None]
         if bad:
-            print(f"  ✗ {len(bad)} 张表探测失败, 跳过: {bad[:6]}")
+            # 只 print 一行是不够的: 探测失败等于整张表不导, 而屏幕会被后面几千行
+            # 分片日志冲走, 最后 manifest 里少了表也没人知道。记进 _FAILURES,
+            # 让它出现在 _failures/SUMMARY.md 和收尾的失败汇总里。
+            print(f"  ✗ {len(bad)} 张表探测起点失败, 整表跳过: {bad}")
+            for t in bad:
+                capture_failure(
+                    engine, f"{t}[probe]",
+                    f"SELECT MIN({TABLES[t].get('year_col')}) FROM {T(t)}",
+                    RuntimeError("探测数据起点失败 (表不存在/无权限/日期列名不对), "
+                                 "不猜起点以免静默截断 —— 本表整张未导出"),
+                    staging)
 
     for table in targets:
         spec = TABLES[table]
-        ycol = spec.get("year_col")
+        ycol = ycols.get(table, spec.get("year_col")) if not dry_run else spec.get("year_col")
         if not ycol:
             plan.append((table, None))
             continue
@@ -1024,14 +1531,39 @@ def run_task(engine, table, year, staging, dry_run=False):
     return rel, n
 
 
+def _year_of(v) -> int | None:
+    """把 MIN(日期列) 的返回值化成年份。
+
+    ★ 两种真身都要认: 聚源的日期列是 Oracle DATE (驱动返回 datetime, 有 .year),
+      Wind 的是 VARCHAR2(8) 的 'YYYYMMDD' 字符串 (没有 .year)。
+      原来直接写 v.year, 放到 Wind 上会抛 AttributeError 被下面的 except 吞掉、
+      返回 None, 于是**每一张分年表都被判成"探测失败"整表跳过** —— 正是
+      2026-09-11 那轮 21 个数据集无声消失的同一种死法。
+    """
+    if v is None:
+        return None
+    if hasattr(v, "year"):
+        return int(v.year)
+    m = re.match(r"\s*(\d{4})", str(v))
+    if not m:
+        return None
+    y = int(m.group(1))
+    return y if 1900 <= y <= 2100 else None      # 明显不是年份就当没探到, 不硬用
+
+
 def _probe_min_year_of(engine, table, ycol):
     """MIN(日期列) 的年份 —— 起点去库里问, 不写死也不猜。"""
     try:
         with engine.connect() as conn:
             v = conn.execute(text(f"SELECT MIN({ycol}) FROM {T(table)}")).scalar()
-        return v.year if v is not None else None
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        # 不静默: 探测失败 = 整张表不导, 原因必须能看见
+        _log(f"  ✗ {table} 探测起点失败: {type(e).__name__}: {str(e)[:120]}")
         return None
+    y = _year_of(v)
+    if y is None:
+        _log(f"  ✗ {table} 探测起点失败: MIN({ycol}) = {v!r}, 解析不出年份")
+    return y
 
 
 def write_failure_log(staging):
@@ -1057,11 +1589,94 @@ def write_failure_log(staging):
     print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
 
 
+def run_incremental(engine, targets, trading_days: int, args) -> int:
+    """增量导出: 每张表一个 _incremental/<表>.parquet。
+
+    与全量的区别只有 WHERE —— 列还是 SELECT *, 类型还是按库定 schema, 所以产出的
+    parquet 与全量分片**逐列同型**, 合并时不会引入跨年类型漂移。
+    """
+    since = (resolve_since(engine, trading_days, args.since)
+             if not args.dry_run else datetime.now() - timedelta(days=trading_days * 2))
+    idx_cols = {} if args.dry_run else _indexed_first_cols(engine)
+    (STAGING_DIR / INCR_DIR).mkdir(parents=True, exist_ok=True)
+    print(f"[增量] {len(targets)} 张表, 窗口 {since:%Y-%m-%d} 起 "
+          f"({trading_days} 个交易日), 并发 {args.workers} → {STAGING_DIR / INCR_DIR}")
+
+    results: list[tuple[str, int]] = []
+    t0 = time.time()
+    if args.dry_run:
+        for t in targets:
+            r = run_incr_task(None, t, since, STAGING_DIR, idx_cols, True)
+            if r:
+                results.append(r)
+        print(f"\n[DRY-RUN] 将产出 {len(results)} 个增量文件")
+        return 0
+
+    ex = ThreadPoolExecutor(max_workers=args.workers)
+    interrupted = False
+    try:
+        futs = {ex.submit(run_incr_task, engine, t, since, STAGING_DIR, idx_cols): t
+                for t in targets}
+        for i, f in enumerate(as_completed(futs), 1):
+            try:
+                r = f.result()
+            except KeyboardInterrupt:
+                r = None
+            except Exception as e:           # noqa: BLE001
+                _log(f"  ✗ {futs[f]} worker 异常: {type(e).__name__}: {e}")
+                r = None
+            if r:
+                results.append(r)
+            if i % 20 == 0 or i == len(futs):
+                _log(f"  ── {i}/{len(futs)} 张表, 已用 {(time.time()-t0)/60:.1f} 分")
+            if _STOP.is_set():
+                interrupted = True
+                break
+    except KeyboardInterrupt:
+        interrupted = True
+        _STOP.set()
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
+
+    write_failure_log(STAGING_DIR)
+    if interrupted:
+        print(f"\n[已中断] 完成 {len(results)} 张表。**不打包** —— "
+              f"半截的增量包装到本地会让没导到的表停在旧数据上, 而 manifest 看着是成功的。")
+        return 130
+
+    # 0 行的表不留空文件: 留着只会让本地合并空转, 也让「这张表这轮有没有变动」看不出来
+    kept: list[tuple[str, int]] = []
+    for rel, n in results:
+        if n:
+            kept.append((rel, n))
+        else:
+            (STAGING_DIR / rel).unlink(missing_ok=True)
+            _INCR_META.pop(Path(rel).stem, None)
+    print(f"\n[小计] {len(kept)} 张表有变动 / {sum(n for _, n in kept):,} 行 "
+          f"(另有 {len(results)-len(kept)} 张窗口内无变动), 耗时 {(time.time()-t0)/60:.1f} 分")
+    if not kept:
+        print("[完成] 窗口内一行都没变, 不打包。")
+        return 0
+    ycols = {t: (TABLES[t].get("year_col") or "").lower() or None for t in targets}
+    create_manifest(STAGING_DIR, kept, incremental=True, lookback_days=trading_days,
+                    since=since, year_cols=ycols)
+    parts = package_and_split(STAGING_DIR, OUTPUT_DIR, args.max_mb * 1024 * 1024)
+    print(f"\n[完成] {len(parts)} 个文件 → {OUTPUT_DIR}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="+", help="只导指定表 (表名, 非数据集名)")
     ap.add_argument("--exclude", nargs="+")
     ap.add_argument("--years", metavar="SPEC", help="只导指定年份, 如 2020-2024 或 1995,2003")
+    ap.add_argument("-i", "--incremental", type=int, nargs="?", const=10, metavar="N",
+                    help="增量模式: 只导最近 N 个**交易日**内变动过的行 (默认 10)。"
+                         "条件落在每张表的更新时间列 (UPDATETIME/XGRQ), 不是分片列 —— "
+                         "所以今天新披露的旧年份数据也会带出来。"
+                         "产出 _incremental/<表>.parquet, 本地 gild_import 按主键 upsert 合并。")
+    ap.add_argument("--since", metavar="YYYY-MM-DD",
+                    help="直接指定增量窗口起点 (含), 跳过交易日历回推; 与 -i 二选一")
     ap.add_argument("--resume", action="store_true", help="跳过 staging 里已存在的分片")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -1092,12 +1707,12 @@ def main():
 
     targets = list(TABLES)
     if args.only:
-        bad = [t for t in args.only if t not in TABLES]
-        if bad:
-            print(f"WARNING: 未登记的表 {bad}")
-        targets = [t for t in args.only if t in TABLES]
+        targets = _resolve_tables(args.only, "--only")
     if args.exclude:
-        targets = [t for t in targets if t not in args.exclude]
+        drop = set(_resolve_tables(args.exclude, "--exclude"))
+        targets = [t for t in targets if t not in drop]
+    if not targets:
+        sys.exit("错误: 筛选之后一张表都不剩 —— 不做空跑 (空跑会产出一个空包)")
     only_years = _parse_years(args.years) if args.years else None
 
     if not args.resume and STAGING_DIR.exists():
@@ -1132,6 +1747,16 @@ def main():
     if args.bench_year is not None:
         run_bench_year(engine, args.bench_year or ["QT_DailyQuote"], args.bench_year_at)
         return 0
+
+    incr_days = args.incremental
+    if args.since and incr_days is None:
+        incr_days = 0                        # --since 单用也算增量模式
+    if incr_days is not None and (args.years or args.scan):
+        sys.exit("错误: -i/--since 与 --years/--scan 不能同时用 —— "
+                 "增量是按更新时间开窗, 与按年份分片是两条互斥的取数路径")
+
+    if incr_days is not None:
+        return run_incremental(engine, targets, incr_days, args)
 
     plan = plan_tasks(engine, targets, STAGING_DIR, args.year_end,
                       only_years, args.dry_run, args.resume, args.workers,

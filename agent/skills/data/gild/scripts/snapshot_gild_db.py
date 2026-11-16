@@ -5,8 +5,11 @@
     python3 snapshot_gild_db.py --quick            # 跳过校验和 (少几次全表扫描)
     python3 snapshot_gild_db.py --only LC_Dividend SecuMain
     python3 snapshot_gild_db.py --resume           # 跳过已抓到的表, 断点续跑
+    python3 snapshot_gild_db.py --inventory        # ★导出前先跑这个 (只读字典视图, 不扫业务表)
 
-产物: gild_db_snapshot.json  (搬回本机, 用 diff_gild_new.py 与 .data/raw/gild_new 对账)
+产物:
+  gild_db_snapshot.json   行数/校验和快照 (搬回本机, 用 diff_gild_new.py 与落地数据对账)
+  gild_db_inventory.json  --inventory 产出: 实例真实的表/列/中文注释/主键/索引清单
 
 自包含: 只依赖 oracledb + 标准库, 不 import 项目任何模块 —— 可以单独拷到 gild 环境跑。
 连接串优先级: --conn-str > 环境变量 GILD_CONN_STR > 同目录 gild_export_config.json
@@ -31,8 +34,10 @@ for _s in (sys.stdout, sys.stderr):
 
 try:
     import oracledb
-except ImportError:
-    sys.exit("需要 oracledb: pip install oracledb")
+except ImportError:                      # noqa: BLE001
+    # 不在这里 sys.exit —— 那样连 `--help` 都要装驱动才能看,
+    # 而写命令行的机器 (mac) 和真正连库的机器 (Windows) 往往不是同一台。
+    oracledb = None
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "gild_db_snapshot.json"
@@ -214,6 +219,158 @@ def snap_table(cur, tbl, ycol, quick):
     return rec
 
 
+
+# ── inventory: 账号能看见的**全部**表/列/中文注释/主键/索引 ──────────────────
+#    只读数据字典视图, 不扫任何业务表 —— 几秒到几分钟, 产出就是"这个实例真实
+#    长什么样"。
+#
+#    为什么 gild 也要有它 (2026-09-15): 上一轮 gild 导出来回折腾一周, 根因是
+#    "该导哪些表 / 每张表该有哪些列"只能靠本地那份聚源字典, 而字典与实例并不
+#    一致 —— ED_ProducerPIForMP 字典有实例没有, 另有 6 张表实例比字典少列。
+#    这些只有在导完、落地、对账之后才暴露。先跑一次 --inventory 就能在导出前
+#    把清单对齐到实例本身, 不必用一整轮导出去试。
+_SYS_OWNERS = (
+    "SYS", "SYSTEM", "OUTLN", "DBSNMP", "APPQOSSYS", "AUDSYS", "CTXSYS",
+    "DVSYS", "DBSFWUSER", "GGSYS", "ANONYMOUS", "XDB", "WMSYS", "GSMADMIN_INTERNAL",
+    "OJVMSYS", "ORDDATA", "ORDSYS", "MDSYS", "OLAPSYS", "LBACSYS", "REMOTE_SCHEDULER_AGENT",
+    "DIP", "ORACLE_OCM", "SYSBACKUP", "SYSDG", "SYSKM", "SYSRAC", "SI_INFORMTN_SCHEMA",
+    "ORDPLUGINS", "MDDATA", "XS$NULL", "PUBLIC",
+)
+
+
+def _owner_clause(owners: list[str] | None, alias: str = "") -> tuple[str, dict]:
+    a = f"{alias}." if alias else ""
+    if owners:
+        binds = {f"o{i}": o.upper() for i, o in enumerate(owners)}
+        ph = ", ".join(f":{k}" for k in binds)
+        return f"{a}owner IN ({ph})", binds
+    ph = ", ".join(f"'{o}'" for o in _SYS_OWNERS)
+    return f"{a}owner NOT IN ({ph})", {}
+
+
+def _fetch_all(cur, sql, binds):
+    cur.execute(sql, **binds) if binds else cur.execute(sql)
+    return cur.fetchall()
+
+
+def inventory(cur, owners: list[str] | None) -> dict:
+    where, binds = _owner_clause(owners)
+    out: dict = {}
+
+    # ① 表清单 (num_rows 来自统计信息, 可能陈旧或为空 —— 只作量级参考, 不当事实)
+    for owner, tname, nrows in _fetch_all(cur, f"""
+            SELECT owner, table_name, num_rows FROM ALL_TABLES WHERE {where}
+            ORDER BY owner, table_name""", binds):
+        out[f"{owner}.{tname}"] = {
+            "owner": owner, "table": tname,
+            "num_rows_stat": int(nrows) if nrows is not None else None,
+            "columns": [], "pk": [], "indexes": {},
+        }
+    n_tab = len(out)
+
+    # 视图也要 —— 有一部分对象是视图, ALL_TABLES 取不到, 漏了就等于"字典里没有"
+    try:
+        for owner, vname in _fetch_all(cur, f"""
+                SELECT owner, view_name FROM ALL_VIEWS WHERE {where}
+                ORDER BY owner, view_name""", binds):
+            out.setdefault(f"{owner}.{vname}", {
+                "owner": owner, "table": vname, "kind": "view",
+                "num_rows_stat": None, "columns": [], "pk": [], "indexes": {},
+            })
+    except Exception as e:                    # noqa: BLE001
+        print(f"  视图抓取失败 (不影响其余): {type(e).__name__}: {str(e)[:80]}")
+    print(f"  表 {n_tab} 张 + 视图 {len(out) - n_tab} 个")
+
+    # ② 列 (一次全取, 不逐表往返)
+    n = 0
+    for owner, tname, col, dtype, dlen, prec, scale, nullable, cid in _fetch_all(cur, f"""
+            SELECT owner, table_name, column_name, data_type, data_length,
+                   data_precision, data_scale, nullable, column_id
+            FROM ALL_TAB_COLUMNS WHERE {where}
+            ORDER BY owner, table_name, column_id""", binds):
+        rec = out.get(f"{owner}.{tname}")
+        if rec is None:
+            continue
+        rec["columns"].append({
+            "seq": int(cid) if cid is not None else None, "name": col, "type": dtype,
+            "len": int(dlen) if dlen is not None else None,
+            "prec": int(prec) if prec is not None else None,
+            "scale": int(scale) if scale is not None else None,
+            "null": nullable,
+        })
+        n += 1
+    print(f"  列 {n:,} 个")
+
+    # ③ 中文注释 —— 表/列注释就是数据字典的中文名, 有它就不必再抄字典 PDF
+    try:
+        for owner, tname, cmt in _fetch_all(cur, f"""
+                SELECT owner, table_name, comments FROM ALL_TAB_COMMENTS
+                WHERE {where} AND comments IS NOT NULL""", binds):
+            if (r := out.get(f"{owner}.{tname}")) is not None:
+                r["comment"] = cmt
+        cc = 0
+        cmap: dict = {}
+        for owner, tname, col, cmt in _fetch_all(cur, f"""
+                SELECT owner, table_name, column_name, comments FROM ALL_COL_COMMENTS
+                WHERE {where} AND comments IS NOT NULL""", binds):
+            cmap.setdefault(f"{owner}.{tname}", {})[col] = cmt
+            cc += 1
+        for k, m in cmap.items():
+            r = out.get(k)
+            if r is None:
+                continue
+            for c in r["columns"]:
+                if (t := m.get(c["name"])):
+                    c["comment"] = t
+        print(f"  列注释 {cc:,} 条")
+    except Exception as e:                    # noqa: BLE001
+        print(f"  注释抓取失败 (不影响其余): {type(e).__name__}: {str(e)[:80]}")
+
+    # ④ 主键
+    try:
+        for owner, tname, col, pos in _fetch_all(cur, f"""
+                SELECT c.owner, c.table_name, cc.column_name, cc.position
+                FROM ALL_CONSTRAINTS c
+                JOIN ALL_CONS_COLUMNS cc
+                  ON c.owner = cc.owner AND c.constraint_name = cc.constraint_name
+                WHERE c.constraint_type = 'P' AND {where.replace('owner', 'c.owner')}
+                ORDER BY c.owner, c.table_name, cc.position""", binds):
+            if (r := out.get(f"{owner}.{tname}")) is not None:
+                r["pk"].append(col)
+    except Exception as e:                    # noqa: BLE001
+        print(f"  主键抓取失败 (不影响其余): {type(e).__name__}: {str(e)[:80]}")
+
+    # ⑤ 索引首列 —— 选年份分片列时决定走不走 range scan, 直接影响导出耗时
+    try:
+        for owner, tname, iname, col, pos in _fetch_all(cur, f"""
+                SELECT table_owner, table_name, index_name, column_name, column_position
+                FROM ALL_IND_COLUMNS WHERE {where.replace('owner', 'table_owner')}
+                ORDER BY table_owner, table_name, index_name, column_position""", binds):
+            if (r := out.get(f"{owner}.{tname}")) is not None:
+                r["indexes"].setdefault(iname, []).append(col)
+    except Exception as e:                    # noqa: BLE001
+        print(f"  索引抓取失败 (不影响其余): {type(e).__name__}: {str(e)[:80]}")
+
+    return out
+
+
+def _connect(params):
+    """thin 连不上老服务端 (DPY-3010) 时自动切 thick 重连。"""
+    try:
+        return oracledb.connect(**params)
+    except Exception as _e:                   # noqa: BLE001
+        if "DPY-3010" not in str(_e):
+            raise
+        print("[连接] 服务端版本较老, thin 模式不支持 → 切 thick 模式", flush=True)
+        oracledb.init_oracle_client()
+        return oracledb.connect(**params)
+
+
+def _require_oracledb() -> None:
+    if oracledb is None:
+        sys.exit("需要 oracledb: pip install oracledb")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--conn-str", help="oracledb 原生连接串, 如 user/pwd@host:1521/service")
@@ -223,13 +380,35 @@ def main() -> int:
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--inventory", action="store_true",
+                    help="只读数据字典视图, 列出账号可见的全部表/列/中文注释/主键/索引, "
+                         "不扫任何业务表。产出 gild_db_inventory.json —— "
+                         "导出前先跑它, 表清单与列清单以实例为准, 不以本地字典为准")
+    ap.add_argument("--owner", nargs="*",
+                    help="限定 schema (如 --owner JYDB); 不给则排除 Oracle 系统 schema 后全取")
     args = ap.parse_args()
+    _require_oracledb()
 
     if os.path.isdir(ORACLE_CLIENT_DIR):
         try:
             oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
         except Exception:  # noqa: BLE001
             pass
+
+    if args.inventory:
+        inv_out = Path(args.out) if args.out != str(OUT) else HERE / "gild_db_inventory.json"
+        conn = _connect(resolve_conn(args.conn_str, args.config))
+        cur = conn.cursor()
+        t0 = time.time()
+        print(f"[inventory] 读数据字典视图 (不扫业务表) "
+              f"owner={args.owner or '全部非系统 schema'}")
+        inv = inventory(cur, args.owner)
+        cur.close(); conn.close()
+        inv_out.write_text(json.dumps(inv, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"\n[完成] {len(inv)} 张表, 耗时 {time.time()-t0:.0f}s "
+              f"→ {inv_out} ({inv_out.stat().st_size/1024/1024:.1f} MB)")
+        print("把这个 JSON 搬回本机 —— 它是 gild 表清单与 harness 字段的唯一依据")
+        return 0
 
     out = Path(args.out)
     done = {}
@@ -243,16 +422,7 @@ def main() -> int:
     print(f"目标 {len(targets)} 张表, 待抓 {len(todo)} 张 "
           f"({'quick' if args.quick else '含校验和'})")
 
-    params = resolve_conn(args.conn_str, args.config)
-    try:
-        conn = oracledb.connect(**params)
-    except Exception as _e:
-        if "DPY-3010" not in str(_e):
-            raise
-        # 老服务端: thin 模式不支持 (wind 库实测), 切 thick 重连
-        print("[连接] 服务端版本较老, thin 模式不支持 → 切 thick 模式", flush=True)
-        oracledb.init_oracle_client()
-        conn = oracledb.connect(**params)
+    conn = _connect(resolve_conn(args.conn_str, args.config))
     cur = conn.cursor()
     t0 = time.time()
     for i, tbl in enumerate(todo, 1):

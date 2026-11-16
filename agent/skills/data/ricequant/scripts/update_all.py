@@ -122,7 +122,7 @@ SKIP_PATTERNS = [
     "cn_cs_audit_opinion",        # get_audit_opinion 用 start_quarter, 不是 start_date
     "cn_cs_consensus_indicator",  # get_consensus_indicator 需 fiscal_year 必填
     "cn_cs_dividend_amount",      # get_dividend_amount 无 start_date 入参 (一次拉全)
-    "cn_cs_dividend",             # 历史 quarter 列 dtype 与米筐返回冲突, 需深度处理
+    # cn_cs_dividend: 通用模板下 quarter 列类型冲突, 改走 pipeline 全历史合并 (PIPELINE_FULL_MERGE_DATASETS)
     "cn_cs_industry_change",      # get_industry_change(industry, source, ...) 按行业类别, 非时段
     "cn_cs_symbol_change",        # get_symbol_change_info(codes, market) 无时段, snapshot 类
     # cn_cs_forecast / cn_cs_performance: 已切 PIT 模式, 走 pipeline 增量更新 (pit_rolling_backfill)
@@ -190,12 +190,38 @@ PIPELINE_PIT_DATASETS = [
     "cn_cs_forecast",
 ]
 
+# 同属 pipeline 委派档, 但不走 pipeline 的增量水位, 而是每次「全历史拉取 + 按注册主键合并写」。
+# 适用于日期列带未来值的事件表: 分红的除权日是预告出来的, 最大值常在今天之后,
+# 用它做水位会从未来起步、什么都拉不到; 且已公告事件的字段会被供应商事后修订。
+# 这类表体量小 (分红全历史 5 万行, 约 3 分钟), 全量合并最稳 —— 既有行按主键覆盖, 不丢不压。
+PIPELINE_FULL_MERGE_DATASETS = [
+    "cn_cs_dividend",
+]
+
 
 # ─── Schema 推断 ─────────────────────────────────────────────────────
 
 def _latest_parquet(dataset_dir: Path) -> Path | None:
     files = sorted(dataset_dir.glob("*.parquet"))
     return files[-1] if files else None
+
+
+_REGISTERED_DATASETS: dict | None = None
+
+
+def _registered_cfg(dataset_name: str) -> dict:
+    """pipeline config 里该数据集**显式声明**的配置 (不含 defaults 段的兜底值)。"""
+    global _REGISTERED_DATASETS
+    if _REGISTERED_DATASETS is None:
+        _REGISTERED_DATASETS = {}
+        if yaml is not None and PIPELINE_CONFIG.exists():
+            with open(PIPELINE_CONFIG, encoding="utf-8") as f:
+                _REGISTERED_DATASETS = (yaml.safe_load(f) or {}).get("datasets") or {}
+    return _REGISTERED_DATASETS.get(dataset_name) or {}
+
+
+def _registered_dedup_keys(dataset_name: str) -> list[str]:
+    return list(_registered_cfg(dataset_name).get("dedup_keys") or ())
 
 
 def _infer_meta(dataset_name: str, dataset_dir: Path) -> dict | None:
@@ -222,6 +248,12 @@ def _infer_meta(dataset_name: str, dataset_dir: Path) -> dict | None:
         if cand in cols:
             date_col = cand
             break
+    if date_col is None:
+        # 日期列名不在通用候选里的数据集 (tradedate / change_date / ex_dividend_date):
+        # 认不出日期列, 增量会落到 data.parquet 且只按标的去重 (每标的剩 1 行), 年文件停更。
+        reg_date = _registered_cfg(dataset_name).get("date_col")
+        if reg_date in cols:
+            date_col = reg_date
 
     dedup_keys = []
     if "secu_code" in cols:
@@ -230,6 +262,13 @@ def _infer_meta(dataset_name: str, dataset_dir: Path) -> dict | None:
         dedup_keys.append("index_id")
     if date_col and date_col not in dedup_keys:
         dedup_keys.append(date_col)
+
+    # 事件型数据集一个 (标的, 日期) 下有多行 (龙虎榜: 异常类型 × 买卖榜 × 排名)。
+    # 只按推断出的 (标的, 日期) 去重会把它们压成 1 行 —— 注册表显式声明了主键
+    # 且这些列在落地文件里都存在时, 一律以注册表为准 (推断只是没有声明时的兜底)。
+    registered = _registered_dedup_keys(dataset_name)
+    if registered and all(k in cols for k in registered):
+        dedup_keys = registered
 
     last_date = None
     if date_col:
@@ -296,7 +335,7 @@ def _classify(dataset: str) -> str:
         return "factor"
     if dataset in FINANCIAL_DATASETS:
         return "financial"
-    if dataset in PIPELINE_PIT_DATASETS:
+    if dataset in PIPELINE_PIT_DATASETS or dataset in PIPELINE_FULL_MERGE_DATASETS:
         return "pipeline_pit"
     if dataset in GENERIC_BY_SYMBOLS:
         return "generic_by_symbols"
@@ -465,7 +504,7 @@ def _update_generic_per_symbol(dataset: str, force: bool, meta: dict) -> dict:
 
 
 def _update_pipeline_pit(dataset: str) -> dict:
-    """PIT 滚动日期数据集 — 委派给 pipeline 增量更新。"""
+    """委派给 pipeline: PIT 滚动日期数据集走增量更新; 全历史合并类走 run_dataset(force)。"""
     from rq_fetcher import _new_stats
     stats = _new_stats()
     print(f"\n────── [pipeline_pit] {dataset} ──────")
@@ -474,7 +513,11 @@ def _update_pipeline_pit(dataset: str) -> dict:
         sys.path.insert(0, str(PROJECT_ROOT))
         from data.pipeline.sources.ricequant.pipeline import RqPipeline
         pipeline = RqPipeline()
-        result = pipeline.update_dataset(dataset)
+        if dataset in PIPELINE_FULL_MERGE_DATASETS:
+            # merge 写 (不 replace): 历史行保留, 同主键以新值覆盖
+            result = pipeline.run_dataset(dataset, force=True)
+        else:
+            result = pipeline.update_dataset(dataset)
         rows = result.get("rows", 0)
         stats["ok"] += 1
         stats["rows_written"] += rows

@@ -1,227 +1,126 @@
-"""gild cn_eq_stock_quote_1d dataset — 声明式契约直译迁移 (2026-07-03 全量 class 化)。
+"""gild A 股个股日行情 matrix (单类多产出)。
 
-由 declarative_specs 代码生成器直译落地: 每类的 form/fields_spec/loader/raw 装载与
-原 matrix_contract build 节逐字段一致 (raw_direct 声明式, 不覆盖 build(), runner 与
-旧契约路径走同一 load_raw_frame + convert 管线 — 行为等价由管线同一性保证, 并经
-抽样逐字节 parity 加固)。契约: gild_stock_quote_1d_direct_fields。
+2026-09-15 迁移: raw 从上一代业务宽表 ``gild_legacy/cn_eq_stock_quote_1d`` 改为
+聚源原表镜像 ``QT_DailyQuote`` (主板/创业板) ∪ ``LC_STIBDailyQuote`` (科创板)
++ ``SecuMain`` (代码轴)。
+
+上一代宽表在导出侧做了三件事, 现在全部挪进 ``build()``:
+  · 两张行情表的 UNION —— 科创板 688/689 在独立表里, 漏了就整片丢
+  · JOIN SecuMain 拿 secu_code —— 原表主键是 InnerCode
+  · 列名 ClosePrice → close_price 之类的业务命名
+
+★ QT_DailyQuote 收的是**全资产** (股票/债券/基金/指数, 2023 年 874 万行里只有
+  108 万行是 A 股), 靠 SecuMain 的 SecuCategory/SecuMarket 筛出 A 股 —— 这一步
+  漏了会把债券基金一起 pivot 进来。
+
+产物 (OTV, ann==biz=trading_day): gild_cn_eq_stock_quote_1d_{close_price,
+high_price, low_price, prev_close, turnover_value, turnover_volume}
 """
 
 from __future__ import annotations
 
-from quant_core.matrix import BaseMatrix, MatrixDependency
+import pandas as pd
+
+from matrix.gild.cn_identity import a_share_code_map
+from quant_core.matrix import BaseMatrix, MatrixDependency, MatrixOutput
+from quant_core.matrix.form_handlers.otv_handler import OTVHandler
+from quant_core.matrix.symbol_normalize import normalize_columns
+
+_MAIN = ".data/raw/gild/QT_DailyQuote"
+_STIB = ".data/raw/gild/LC_STIBDailyQuote"
+_SECU = ".data/raw/gild/SecuMain"
+
+#: 聚源字典原名 → 上一代 matrix 字段名。产物名沿用后者, 不改。
+_FIELDS: tuple[tuple[str, str], ...] = (
+    ("closeprice", "close_price"),
+    ("highprice", "high_price"),
+    ("lowprice", "low_price"),
+    ("prevcloseprice", "prev_close"),
+    ("turnovervalue", "turnover_value"),
+    ("turnovervolume", "turnover_volume"),
+)
+_QUOTE_COLS = ("innercode", "tradingday", *(src for src, _ in _FIELDS))
+_SECU_COLS = ("innercode", "secucode", "secumarket", "secucategory")
 
 
-class GildCnEqStockQuote1dClosePriceMatrix(BaseMatrix):
+def _output(field: str) -> MatrixOutput:
+    src = dict((dst, s) for s, dst in _FIELDS)[field]
+    return MatrixOutput(
+        matrix_name=f"gild_cn_eq_stock_quote_1d_{field}",
+        fields_spec={"field": field},
+        md_overrides={
+            "matrix_source": f"gild.QT_DailyQuote ∪ LC_STIBDailyQuote — {src}",
+            "raw_fields": ["innercode", "tradingday", src],
+            "extract_snippet": (
+                "union QT_DailyQuote + LC_STIBDailyQuote; join SecuMain "
+                "(SecuCategory=1, SecuMarket 83/90) for secu_code; "
+                f"pivot TradingDay x secu_code -> {src}"
+            ),
+        },
+    )
+
+
+class GildCnEqStockQuote1dMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_quote_1d_close_price"
     source = "gild"
     author = "panyue"
     form = "OTV"
-    raw_dataset = "gild_cn_eq_stock_quote_1d"
-    raw_cache_dir = "gild/cn_eq_stock_quote_1d"
-    matrix_source = "gild.cn_eq_stock_quote_1d - close_price"
+    raw_cache_dir = "gild/QT_DailyQuote"
+    matrix_source = "gild.QT_DailyQuote ∪ LC_STIBDailyQuote — A 股日行情 6 字段"
     transform_desc = "OTV dual index (ann==biz=trading_day); direct stock quote field pivot"
-    scope = "A 股全市场 (沪深，不含北交所)"
-    adjusted = "不复权；adj_factor 为比例复权因子字段本身"
+    scope = "A 股全市场 (沪深主板/创业板/科创板; SecuMain SecuCategory=1 且 SecuMarket 83/90, 不含北交所与 B 股)"
+    adjusted = "不复权"
     frequency = "1d"
-    known_limitations = ("adj_factor 由离线 merge 注入；最新 incr 包可能缺 adj_factor，loader 会保留年度分区中的有效值。", "不含北交所和 B 股。")
-    fields_spec = {
-        "date_col": "trading_day",
-        "ann_date_col": "trading_day",
-        "biz_date_col": "trading_day",
-        "symbol_col": "secu_code",
-        "field": "close_price",
-    }  # noqa: RUF012
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "incremental_with_overlap",
-        "overlap_days": 10,
-        "select_columns": ["trading_day", "secu_code", "close_price"],
-        "dropna_subset": ["close_price"],
-    }  # noqa: RUF012
+    known_limitations = (
+        "不含北交所和 B 股 —— 与上一代口径一致; 北交所数据在 raw 里有 (SecuMarket=18), "
+        "纳入属 universe 变更, 需单独决策。",
+        "复权因子不在本组产物内 (adj_factor / open_price 两个 matrix 已退役)。",
+    )
+    # ★ outputs 内联字面量调用 (AST 分派/投影按产出名命中的前提, 禁改回生成式)
+    outputs = (
+        _output("close_price"),
+        _output("high_price"),
+        _output("low_price"),
+        _output("prev_close"),
+        _output("turnover_value"),
+        _output("turnover_volume"),
+    )
     dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
-            ref_type="raw",
-            fields=("secu_code", "trading_day", "close_price"),
-        ),
+        MatrixDependency(ref=_MAIN, ref_type="raw", fields=_QUOTE_COLS),
+        MatrixDependency(ref=_STIB, ref_type="raw", fields=_QUOTE_COLS),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_COLS),
     )
 
+    def build(self, ctx):
+        main_dep, stib_dep, secu_dep = self.dependencies
+        parts = []
+        for dep in (main_dep, stib_dep):
+            parts.append(ctx.load_raw(dep, loader={"select_columns": list(dep.fields)}))
+        quote = pd.concat(parts, ignore_index=True)
+        secu = ctx.load_raw(secu_dep, loader={"select_columns": list(secu_dep.fields)})
+        codes = a_share_code_map(secu)   # 默认含科创板 CDR (九号公司 689009)
 
-class GildCnEqStockQuote1dHighPriceMatrix(BaseMatrix):
-    matrix_name = "gild_cn_eq_stock_quote_1d_high_price"
-    source = "gild"
-    author = "panyue"
-    form = "OTV"
-    raw_dataset = "gild_cn_eq_stock_quote_1d"
-    raw_cache_dir = "gild/cn_eq_stock_quote_1d"
-    matrix_source = "gild.cn_eq_stock_quote_1d - high_price"
-    transform_desc = "OTV dual index (ann==biz=trading_day); direct stock quote field pivot"
-    scope = "A 股全市场 (沪深，不含北交所)"
-    adjusted = "不复权；adj_factor 为比例复权因子字段本身"
-    frequency = "1d"
-    known_limitations = ("adj_factor 由离线 merge 注入；最新 incr 包可能缺 adj_factor，loader 会保留年度分区中的有效值。", "不含北交所和 B 股。")
-    fields_spec = {
-        "date_col": "trading_day",
-        "ann_date_col": "trading_day",
-        "biz_date_col": "trading_day",
-        "symbol_col": "secu_code",
-        "field": "high_price",
-    }  # noqa: RUF012
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "incremental_with_overlap",
-        "overlap_days": 10,
-        "select_columns": ["trading_day", "secu_code", "high_price"],
-        "dropna_subset": ["high_price"],
-    }  # noqa: RUF012
-    dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
-            ref_type="raw",
-            fields=("secu_code", "trading_day", "high_price"),
-        ),
-    )
+        quote["secu_code"] = quote["innercode"].map(codes)
+        quote = quote[quote["secu_code"].notna()]
+        quote["trading_day"] = pd.to_datetime(quote["tradingday"], errors="coerce").dt.normalize()
+        quote = quote.dropna(subset=["trading_day"])
+        for src, dst in _FIELDS:
+            quote[dst] = pd.to_numeric(quote[src], errors="coerce")
 
-
-class GildCnEqStockQuote1dLowPriceMatrix(BaseMatrix):
-    matrix_name = "gild_cn_eq_stock_quote_1d_low_price"
-    source = "gild"
-    author = "panyue"
-    form = "OTV"
-    raw_dataset = "gild_cn_eq_stock_quote_1d"
-    raw_cache_dir = "gild/cn_eq_stock_quote_1d"
-    matrix_source = "gild.cn_eq_stock_quote_1d - low_price"
-    transform_desc = "OTV dual index (ann==biz=trading_day); direct stock quote field pivot"
-    scope = "A 股全市场 (沪深，不含北交所)"
-    adjusted = "不复权；adj_factor 为比例复权因子字段本身"
-    frequency = "1d"
-    known_limitations = ("adj_factor 由离线 merge 注入；最新 incr 包可能缺 adj_factor，loader 会保留年度分区中的有效值。", "不含北交所和 B 股。")
-    fields_spec = {
-        "date_col": "trading_day",
-        "ann_date_col": "trading_day",
-        "biz_date_col": "trading_day",
-        "symbol_col": "secu_code",
-        "field": "low_price",
-    }  # noqa: RUF012
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "incremental_with_overlap",
-        "overlap_days": 10,
-        "select_columns": ["trading_day", "secu_code", "low_price"],
-        "dropna_subset": ["low_price"],
-    }  # noqa: RUF012
-    dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
-            ref_type="raw",
-            fields=("secu_code", "trading_day", "low_price"),
-        ),
-    )
-
-
-class GildCnEqStockQuote1dPrevCloseMatrix(BaseMatrix):
-    matrix_name = "gild_cn_eq_stock_quote_1d_prev_close"
-    source = "gild"
-    author = "panyue"
-    form = "OTV"
-    raw_dataset = "gild_cn_eq_stock_quote_1d"
-    raw_cache_dir = "gild/cn_eq_stock_quote_1d"
-    matrix_source = "gild.cn_eq_stock_quote_1d - prev_close"
-    transform_desc = "OTV dual index (ann==biz=trading_day); direct stock quote field pivot"
-    scope = "A 股全市场 (沪深，不含北交所)"
-    adjusted = "不复权；adj_factor 为比例复权因子字段本身"
-    frequency = "1d"
-    known_limitations = ("adj_factor 由离线 merge 注入；最新 incr 包可能缺 adj_factor，loader 会保留年度分区中的有效值。", "不含北交所和 B 股。")
-    fields_spec = {
-        "date_col": "trading_day",
-        "ann_date_col": "trading_day",
-        "biz_date_col": "trading_day",
-        "symbol_col": "secu_code",
-        "field": "prev_close",
-    }  # noqa: RUF012
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "incremental_with_overlap",
-        "overlap_days": 10,
-        "select_columns": ["trading_day", "secu_code", "prev_close"],
-        "dropna_subset": ["prev_close"],
-    }  # noqa: RUF012
-    dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
-            ref_type="raw",
-            fields=("secu_code", "trading_day", "prev_close"),
-        ),
-    )
-
-
-class GildCnEqStockQuote1dTurnoverValueMatrix(BaseMatrix):
-    matrix_name = "gild_cn_eq_stock_quote_1d_turnover_value"
-    source = "gild"
-    author = "panyue"
-    form = "OTV"
-    raw_dataset = "gild_cn_eq_stock_quote_1d"
-    raw_cache_dir = "gild/cn_eq_stock_quote_1d"
-    matrix_source = "gild.cn_eq_stock_quote_1d - turnover_value"
-    transform_desc = "OTV dual index (ann==biz=trading_day); direct stock quote field pivot"
-    scope = "A 股全市场 (沪深，不含北交所)"
-    adjusted = "不复权；adj_factor 为比例复权因子字段本身"
-    frequency = "1d"
-    known_limitations = ("adj_factor 由离线 merge 注入；最新 incr 包可能缺 adj_factor，loader 会保留年度分区中的有效值。", "不含北交所和 B 股。")
-    fields_spec = {
-        "date_col": "trading_day",
-        "ann_date_col": "trading_day",
-        "biz_date_col": "trading_day",
-        "symbol_col": "secu_code",
-        "field": "turnover_value",
-    }  # noqa: RUF012
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "incremental_with_overlap",
-        "overlap_days": 10,
-        "select_columns": ["trading_day", "secu_code", "turnover_value"],
-        "dropna_subset": ["turnover_value"],
-    }  # noqa: RUF012
-    dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
-            ref_type="raw",
-            fields=("secu_code", "trading_day", "turnover_value"),
-        ),
-    )
-
-
-class GildCnEqStockQuote1dTurnoverVolumeMatrix(BaseMatrix):
-    matrix_name = "gild_cn_eq_stock_quote_1d_turnover_volume"
-    source = "gild"
-    author = "panyue"
-    form = "OTV"
-    raw_dataset = "gild_cn_eq_stock_quote_1d"
-    raw_cache_dir = "gild/cn_eq_stock_quote_1d"
-    matrix_source = "gild.cn_eq_stock_quote_1d - turnover_volume"
-    transform_desc = "OTV dual index (ann==biz=trading_day); direct stock quote field pivot"
-    scope = "A 股全市场 (沪深，不含北交所)"
-    adjusted = "不复权；adj_factor 为比例复权因子字段本身"
-    frequency = "1d"
-    known_limitations = ("adj_factor 由离线 merge 注入；最新 incr 包可能缺 adj_factor，loader 会保留年度分区中的有效值。", "不含北交所和 B 股。")
-    fields_spec = {
-        "date_col": "trading_day",
-        "ann_date_col": "trading_day",
-        "biz_date_col": "trading_day",
-        "symbol_col": "secu_code",
-        "field": "turnover_volume",
-    }  # noqa: RUF012
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "incremental_with_overlap",
-        "overlap_days": 10,
-        "select_columns": ["trading_day", "secu_code", "turnover_volume"],
-        "dropna_subset": ["turnover_volume"],
-    }  # noqa: RUF012
-    dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_quote_1d",
-            ref_type="raw",
-            fields=("secu_code", "trading_day", "turnover_volume"),
-        ),
-    )
+        symbols = sorted(quote["secu_code"].drop_duplicates().astype(str))
+        handler = OTVHandler()
+        frames: dict[str, pd.DataFrame] = {}
+        for out in self.outputs:
+            field = out.fields_spec["field"]
+            # 与上一代 loader 的 dropna_subset=[field] 一致: 该字段为空的行不进 pivot
+            sub = quote.dropna(subset=[field])
+            wide = handler.fit(sub, {
+                "date_col": "trading_day",
+                "ann_date_col": "trading_day",
+                "biz_date_col": "trading_day",
+                "symbol_col": "secu_code",
+                "field": field,
+                "symbols": symbols,
+            })
+            frames[out.matrix_name] = normalize_columns(wide, "stock")
+        return frames

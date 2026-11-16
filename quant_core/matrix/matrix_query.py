@@ -854,7 +854,41 @@ class MatrixAdapter:
         upto = None
         if T is not None and self._index_nlevels(name, path) >= 2:
             upto = pd.Timestamp(T)
-        df = self._read_frame(name, path, upto=upto)
+        # ★ 列裁剪下推 (2026-09-18): 调用方指定了列时, 把列集下推到 parquet 读取层,
+        # 不再"整块读进来再 reindex"。宽矩阵上是数量级差别 —— 全指数收盘矩阵
+        # (21118 × 12716) 取单列实测 85.7s → 24.4s。
+        # 安全网: 下推结果缺列 (物理列名与对外列名不一致 / 该列本就不存在 / 存储层
+        # 不支持裁剪) 一律退回整块读, 交给下方原有的 reindex 兜底 —— 缺失列仍是全 NaN
+        # 列, 行为与改前逐格一致。
+        # 互斥: as_industry_dummy / pit_anchor_matrix 会重构列轴, 不下推。
+        pushdown_columns: list[str] | None = None
+        _requested = columns or universe
+        if _requested and pit_anchor_matrix is None and not as_industry_dummy:
+            _cat = parse_asset_cat(name)
+            pushdown_columns = [normalize_symbol(c, _cat) for c in _requested]
+            # 先用末日文件的 schema (只读元数据, 不读数据) 判一次交集: 一列都不沾就别试,
+            # 直接整块读 —— 省掉"下推白读一次再整块重读"的双倍代价。
+            # 末日文件的列集是启发式 (只在早年出现过的退市票可能不在其中), 判错的代价
+            # 只是没加速: 走的仍是整块读这条现行路径, 结果不受影响。
+            # 物理列名与对外列名不是一套 (出口翻译) 时交集也为空, 同样直接整块读。
+            try:
+                _physical = set(store.last_file_columns(path))
+            except Exception:
+                _physical = None
+            if _physical is not None and not _physical.intersection(pushdown_columns):
+                pushdown_columns = None
+        try:
+            df = self._read_frame(name, path, upto=upto, columns=pushdown_columns)
+            # 只要命中了任意一列就走下推结果: 下方的 reindex 会把没命中的列补成全 NaN 列,
+            # 与整块读再 reindex 逐格等价 (回测常把整份 score 的股票列表传进来, 其中总有
+            # 若干退市票不在行情矩阵里 —— 这是常态, 不该因此退回整块读)。
+            # 一列都没命中才退回: 说明物理列名与对外列名不是一套 (出口翻译), 下推无从匹配。
+            if pushdown_columns and len(df.columns) == 0:
+                df = self._read_frame(name, path, upto=upto)
+        except Exception:
+            if pushdown_columns is None:
+                raise
+            df = self._read_frame(name, path, upto=upto)
         event_state_snapshot = self._event_state_snapshot(name, path)
         self._warn_non_pit(name, path)
 
@@ -1183,7 +1217,7 @@ class MatrixAdapter:
 
     # ────────────────────────────────────────────────────────────────
     # ★ Factor score 加载 (PIT 安全)
-    #   因子 score 存于 .data/factor/result/<cat>/<name>/score.parquet,
+    #   因子 score 存于 .data/factor/result/<factor_code>/score.parquet,
     #   列=股票代码 (ricequant 格式), 行=日期 (DatetimeIndex)。
     #   ann_date = biz_date = score_date (因子分数无公告延迟)。
     # ────────────────────────────────────────────────────────────────
@@ -1205,7 +1239,9 @@ class MatrixAdapter:
         Parameters
         ----------
         factor_key : str
-            ``"<category>/<factor_code>"`` e.g. ``"profit/gpm_ttm"``.
+            ``"<factor_code>"`` e.g. ``"gpm_ttm"``. A legacy
+            ``"<category>/<factor_code>"`` form still resolves (the category
+            segment is dropped) — result paths are flat since 2026-09-18.
         T : str or pd.Timestamp, optional
             PIT cutoff — only rows with ``date <= T`` are returned.
         dates : pd.DatetimeIndex or list[str], optional
@@ -1221,11 +1257,10 @@ class MatrixAdapter:
         """
         from quant_core.runtime.paths import factor_result_root
 
-        parts = factor_key.split("/", 1)
-        if len(parts) != 2:
-            raise ValueError(f"factor_key 必须为 '<category>/<factor_code>' 格式, 收到: {factor_key!r}")
-        cat, name = parts
-        score_path = factor_result_root() / cat / name.lower() / "score.parquet"
+        name = factor_key.strip().strip("/").rsplit("/", 1)[-1]
+        if not name:
+            raise ValueError(f"factor_key 不能为空, 收到: {factor_key!r}")
+        score_path = factor_result_root() / name.lower() / "score.parquet"
         if not score_path.exists():
             raise FileNotFoundError(f"因子 score 不存在: {score_path}")
 

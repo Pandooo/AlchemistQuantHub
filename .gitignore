@@ -30,14 +30,13 @@ web/frontend/dist/
 
 # 配置 (本地, gitignored; example 入库)
 config/settings.yaml
+# 配置备份也含明文凭据 (settings.yaml.bak-* 等), 一并挡住
+config/*.bak
+config/*.bak-*
 config/schedule.yaml
 config/settings.*.yaml
 config/secrets.yaml
 config/auto_compute.yaml
-config/featurize.yaml
-data/pipeline/sources/remote_factor/config.yaml
-config/autodl.yaml
-config/featurize_ssh.yaml
 !config/settings.example.yaml
 
 .claude

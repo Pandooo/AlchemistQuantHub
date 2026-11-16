@@ -58,38 +58,71 @@ class BadFile(Exception):
     """CSV 结构不符合预期; 当日该标的跳过并计入 qc。"""
 
 
+def _sanitize_csv(raw: bytes) -> bytes:
+    """无损修掉归档里两种整天解析失败的形态 —— 只在首次解析抛错后才走这条路。
+
+    · **GBK 编码** (2020-08-03 全天 2234 个标的): 证券名称等列是 GBK 中文,
+      pyarrow 的 string 列要求 UTF-8, 报 "CSV conversion error: invalid UTF8 data"。
+      实测该日 CSV 用 GBK 可完整解码, 表头与数据行都正常, 转码即可救回。
+    · **NUL 填充行** (2021-07-06 87% 的标的): 行内被空字节填满, 报
+      "Expected N columns, got 1"。这些是坏行而非坏文件, 丢行保文件。
+
+    两者都不改动任何有效数值 —— 前者只换字符编码, 后者只删本就无法解析的整行。
+    """
+    if b"\x00" in raw:
+        raw = b"\n".join(ln for ln in raw.split(b"\n") if ln.strip(b"\x00\r"))
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raw = raw.decode("gbk", errors="replace").encode("utf-8")
+    return raw
+
+
 def _read_csv(raw: bytes, need: dict[int, str]) -> dict[str, pa.Array]:
     """按列下标读 CSV。
 
     归档内同一份数据存在两种行尾: 2017–2023 每行带尾逗号 (多出一空列),
     2024 起无尾逗号。列数从表头实测, 不写死。
+
+    首次解析失败时走一次 `_sanitize_csv` 再试 (GBK 编码 / NUL 填充行), 正常路径零开销。
     """
     if not raw:
         return {}
-    nl = raw.find(b"\n")
-    if nl < 0:
-        return {}
-    # 列数从**第一行数据**取, 不从表头取: 行尾逗号在归档里有三种形态 ——
-    # 2017–2022 表头与数据行都带 (多一空列)、2024 起都不带、**2020 表头带而数据行不带**。
-    # 按表头数会在 2020 上报 "Expected 11 columns, got 10", 全天 2183 个标的全部解析失败。
-    nl2 = raw.find(b"\n", nl + 1)
-    first_row = raw[nl + 1: nl2 if nl2 > 0 else len(raw)].rstrip(b"\r")
-    if not first_row:
-        return {}
-    ncol = first_row.count(b",") + 1
-    if ncol <= max(need):
-        raise BadFile(f"列数 {ncol} 不足, 需要下标 {max(need)}")
-    names = [f"c{i}" for i in range(ncol)]
-    tbl = pc.read_csv(
-        io.BytesIO(raw),
-        read_options=pc.ReadOptions(column_names=names, skip_rows=1, block_size=1 << 24),
-        parse_options=pc.ParseOptions(newlines_in_values=False),
-        convert_options=pc.ConvertOptions(
-            column_types={n: pa.string() for n in names},
-            include_columns=[f"c{i}" for i in sorted(need)],
-        ),
-    )
-    return {need[i]: tbl.column(f"c{i}") for i in need}
+    for attempt in (0, 1):
+        if attempt:
+            raw = _sanitize_csv(raw)
+        nl = raw.find(b"\n")
+        if nl < 0:
+            return {}
+        # 列数从**第一行数据**取, 不从表头取: 行尾逗号在归档里有三种形态 ——
+        # 2017–2022 表头与数据行都带 (多一空列)、2024 起都不带、**2020 表头带而数据行不带**。
+        # 按表头数会在 2020 上报 "Expected 11 columns, got 10", 全天 2183 个标的全部解析失败。
+        nl2 = raw.find(b"\n", nl + 1)
+        first_row = raw[nl + 1: nl2 if nl2 > 0 else len(raw)].rstrip(b"\r")
+        if not first_row:
+            return {}
+        ncol = first_row.count(b",") + 1
+        if ncol <= max(need):
+            if attempt:
+                raise BadFile(f"列数 {ncol} 不足, 需要下标 {max(need)}")
+            continue
+        names = [f"c{i}" for i in range(ncol)]
+        try:
+            tbl = pc.read_csv(
+                io.BytesIO(raw),
+                read_options=pc.ReadOptions(column_names=names, skip_rows=1, block_size=1 << 24),
+                parse_options=pc.ParseOptions(newlines_in_values=False),
+                convert_options=pc.ConvertOptions(
+                    column_types={n: pa.string() for n in names},
+                    include_columns=[f"c{i}" for i in sorted(need)],
+                ),
+            )
+        except pa.ArrowInvalid:
+            if attempt:
+                raise
+            continue
+        return {need[i]: tbl.column(f"c{i}") for i in need}
+    return {}
 
 
 def _as_int(arr: pa.Array, stats: dict | None = None, name: str = "") -> np.ndarray:
@@ -156,8 +189,9 @@ def hhmmssmmm_to_ms(t: np.ndarray) -> np.ndarray:
 class SymbolEvents:
     """一个标的一天的全部事件, 已按撮合先后排序。
 
-    ``ref_buy`` / ``ref_sell`` 只在深市 TRADE 行有意义 (指向成交双方的委托号);
-    沪市 TRADE 行的 ``side`` 存**被动方**方向, ref 两列恒为 0。
+    ``ref_buy`` / ``ref_sell`` 指向成交双方的委托号。深市始终填充; 沪市仅当
+    ``build_sh(..., with_trade_refs=True)`` 时填充, 否则恒为 0 (撤单对走默认路径)。
+    沪市 TRADE 行的 ``side`` 存**被动方**方向。
     """
 
     symbol: str
@@ -289,12 +323,24 @@ def build_sz(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     return ev
 
 
-def build_sh(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
-    """沪市: 新增与撤单同在逐笔委托 (A/D), 成交单独一表, 按毫秒 + 类别定序。"""
+def build_sh(symbol: str, order_raw: bytes, trade_raw: bytes,
+             with_trade_refs: bool = False) -> SymbolEvents:
+    """沪市: 新增与撤单同在逐笔委托 (A/D), 成交单独一表, 按毫秒 + 类别定序。
+
+    ``with_trade_refs=True`` 时额外取成交表的「叫卖序号 / 叫买序号」(第 10/11 列)
+    填入 ``ref_sell`` / ``ref_buy`` —— 订单对管线据此把成交归属到委托。撤单对不需要
+    (撤单量直接取 ``D`` 行), 故**默认关**, 保证既有产物逐字节不变。
+
+    注意沪市委托流只含**进簿**委托: 成交里约 45% 的主动方委托号在委托流中找不到
+    (它们吃单即成交, 从不进簿), 这是撮合语义不是数据缺陷。
+    """
     stats: dict = {"orders": 0, "trades": 0, "cancels": 0,
                    "status_rows": 0, "same_ms_cross_table": 0}
     o = _read_csv(order_raw, {3: "t", 5: "oid", 6: "otype", 7: "code", 8: "px", 9: "qty"})
-    t = _read_csv(trade_raw, {3: "t", 7: "bs", 8: "px", 9: "qty"})
+    _tneed = {3: "t", 7: "bs", 8: "px", 9: "qty"}
+    if with_trade_refs:
+        _tneed.update({10: "sell_id", 11: "buy_id"})
+    t = _read_csv(trade_raw, _tneed)
     if not o:
         return _empty(symbol, "SH", stats)
 
@@ -317,9 +363,15 @@ def build_sh(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
         t_qy = _as_int(t["qty"], stats, "trade.qty")
         # BS标志 = 主动方; 被动方是它的反向, 只有被动方在簿内
         t_passive = np.where(_as_chr(t["bs"]) == "B", SELL, BUY).astype(np.int8)
+        if with_trade_refs:
+            t_sell = _as_int(t["sell_id"], stats, "trade.sell_id")
+            t_buy = _as_int(t["buy_id"], stats, "trade.buy_id")
+        else:
+            t_sell = t_buy = np.zeros(t_t.size, np.int64)
     else:
         t_t = t_px = t_qy = np.empty(0, np.int64)
         t_passive = np.empty(0, np.int8)
+        t_sell = t_buy = np.empty(0, np.int64)
     stats["trades"] = int(t_t.size)
 
     n_add, n_trd, n_cnl = int(is_add.sum()), int(t_t.size), int(is_del.sum())
@@ -332,13 +384,15 @@ def build_sh(symbol: str, order_raw: bytes, trade_raw: bytes) -> SymbolEvents:
     price = np.concatenate([o_px[is_add], t_px, o_px[is_del]])
     qty = np.concatenate([o_qy[is_add], t_qy, o_qy[is_del]])
     otype = np.concatenate([o_ty[is_add], np.full(n_trd, "", "U1"), o_ty[is_del]])
-    zeros = np.zeros(n_add + n_trd + n_cnl, np.int64)
+    _pad_a, _pad_c = np.zeros(n_add, np.int64), np.zeros(n_cnl, np.int64)
+    ref_buy = np.concatenate([_pad_a, t_buy, _pad_c])
+    ref_sell = np.concatenate([_pad_a, t_sell, _pad_c])
     # 文件内序作稳定次键, 保住同毫秒同表的原始先后
     within = np.concatenate([np.arange(n_add), np.arange(n_trd), np.arange(n_cnl)])
 
     ix = np.lexsort((within, kind, time_ms))
     ev = SymbolEvents(symbol, "SH", kind[ix], time_ms[ix], oid[ix], side[ix],
-                      price[ix], qty[ix], otype[ix], zeros, zeros.copy(), stats)
+                      price[ix], qty[ix], otype[ix], ref_buy[ix], ref_sell[ix], stats)
     if n_trd and (n_add or n_cnl):
         stats["same_ms_cross_table"] = int(
             np.isin(t_t, np.unique(o_t[is_add | is_del])).sum())
@@ -365,7 +419,8 @@ def detect_format(order_raw: bytes, probe_rows: int = 40) -> str:
 
 
 def build(symbol: str, order_raw: bytes, trade_raw: bytes,
-          exchange: str | None = None) -> SymbolEvents:
+          exchange: str | None = None,
+          with_trade_refs: bool = False) -> SymbolEvents:
     """分派到对应交易所的归一逻辑。
 
     ``exchange`` 由调用方按**代码前缀**推定 (见 `universe.exchange_of`);
@@ -379,7 +434,7 @@ def build(symbol: str, order_raw: bytes, trade_raw: bytes,
     if ex == "SZ":
         ev = build_sz(symbol, order_raw, trade_raw)
     elif ex == "SH":
-        ev = build_sh(symbol, order_raw, trade_raw)
+        ev = build_sh(symbol, order_raw, trade_raw, with_trade_refs)
     else:
         raise BadFile(f"无法判定交易所: {symbol} (推定={exchange} 实测={detected})")
     if mismatch:

@@ -159,12 +159,58 @@ class MyMatrix(BaseMatrix):
 
 三个逃生口 (类属性), **只在明确知道后果时用**:
 
-- `pit_strict = False` — 整个关掉 (存量类迁移用)
+- `pit_strict = False` — 整个关掉 (存量类迁移用); **事件长表类也用它** (拆股/分红/回购事件流 —— 回测引擎读取端按 `order_book_id` / `symbol` 列识别长表, 改成宽表会让除权事件静默失效)
 - `pit_allow_nat_ann = True` — 上游确有瑕疵且要保真落盘 (store 有 NAT_DAY 哨兵)
 - `pit_check_ann_ge_biz = False` — 预告类数据可能合法地公告早于报告期
 
 测试见 `tests/matrix/test_pit_contract.py` (契约本身) 与
 `tests/matrix/test_pit_gate_in_execute.py` (落盘拦截, 含"被拦住就不该留下任何产物")。
+
+## wind 迁移收尾 (2026-09-18)
+
+上一代 wind raw (`wind_legacy`) 已退役删除, 依赖它的 matrix 按用户裁定收敛为两类:
+
+**保留并已迁到新原表镜像 (3 个类 / 6 个 matrix)** —— 全部 `--force` 重建过, 覆盖到 2026-09-14:
+
+| matrix | 新上游原表 | 片数 / 列数 |
+|---|---|---|
+| `wind_cn_eq_index_mktinfo_1d_s_dq_{low,high,open}` | `wind/AIndexEODPrices` | 212 / 3,557 |
+| `wind_cn_eq_index_mktinfo_1d_s_dq_preclose` | 同上 | 219 / 6,984 |
+| `wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_close` | `wind/AIndexWindIndustriesEOD` | 294 / 5,732 |
+| `wind_cn_eq_index_1d_s_dq_close` | 上面两张的并集 | 294 / 12,716 |
+
+**已删除 (12 个类 / 65 个 matrix)** —— 类与产物都删了, 等消费侧真要用时再基于新 wind 原表镜像重建:
+
+`legacy_whf_factors_daily` (28) · `cn_eq_stock_valinfo_1d` (9) · `cn_eq_stock_fininfo_pit` (6) ·
+`cn_eq_stock_express_notice_pit` (5) · `cn_eq_stock_consensus_rolling_180d` (4) ·
+`cn_eq_stock_consensus_rolling_legacy` (4) · `cn_eq_stock_profitnotice` (3) ·
+`cn_fund_stock_portfolio` (2) · `cn_eq_index_wanda_1d` (1) · `cn_eq_stock_fininfo_events` (1) ·
+`cn_eq_stock_profitexpress` (1) · `cn_eq_stock_repo` (1)
+
+下游引用这些 matrix 的 7 个文件已就地加了说明 (factor/strategy 的 SPEC 与代码、
+`matrix/gild/` 两个类)。
+
+### 重建时必看的两条
+
+**① 旧口径的列轴本身是错的, 不要照抄旧名字重建。** 上一代 raw 是按需求 JOIN/裁剪出来的,
+`cn_eq_index_mktinfo_1d` 旧列轴 3,541 个指数里有 12 个在新原表镜像里根本不存在 ——
+用户 2026-09-18 裁定: 那 12 个不知道怎么混进来的, 以前消费的就是错数据。
+
+**② 过滤条件从导出层挪到了消费层, 不补就会静默变样。** 典型例子: 已删的
+`cn_eq_index_wanda_1d` 声明自己是"单指数 matrix (881001.WI)", 但 loader 里一个过滤都没有 ——
+因为旧 raw 在**导出时**就 `WHERE` 掉只剩这一个指数了。新的 `AIndexWindIndustriesEOD` 是整表
+镜像 (5,732 个代码), 直接迁过去这个"单指数 matrix"会悄悄变成全行业指数矩阵且不报错。
+重建任何一个旧 matrix 前, 先去 git 历史里看它对应的旧 export SQL 有没有 WHERE。
+
+**③ `raw_dataset` 才是解析 raw 路径的字段。** 改了 `raw_cache_dir` 和 `ref=` 而没改
+`raw_dataset`, build 仍会按旧 registry 条目找路径并报"raw 目录无 parquet"。新 wind 的
+81 张表已入 raw_registry (`bin/build_raw_harness.py --source wind --emit-registry`),
+名字形如 `wind_aindexeodprices`。
+
+> raw_registry 里还留着 41 条指向旧 wind 数据集的条目 (`cache_dir = wind/cn_eq_*`),
+> 那些目录已不存在 —— 属待清理项, 目前不影响已迁的 3 个类。
+
+---
 
 ## 三步飞轮 (映射 auto-data)
 
@@ -286,6 +332,7 @@ FMP security master/profile 静态轴 (身份判定职能已移交 gild, 仅供�
 
 * `fmp_us_all_market_trading_calendar_1d_is_open` —— 交易日历, 无 symbol 维度 (它是池层 index 来源)
 * `fmp_global_benchmark_*` (9 个) —— 指数基准, 与正股池是不同资产轴
+* `fmp_global_multiasset_eod_1d_*` (5 个, 2026-11-16) —— 显式跨资产清单 (金银油铜/外汇/加密/韩港/美股 ADR), 混合交易日历, 不套正股池契约
 
 ### clean 链 R1 已关闭 (SPEC 0.3.41 裁定)
 

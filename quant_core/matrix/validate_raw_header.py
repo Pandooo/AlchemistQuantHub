@@ -38,11 +38,23 @@ class MatrixSchema:
     state_semantics: str | None = None
     vendor_computed: bool = False
     field_roles: dict[str, str] = field(default_factory=dict)
+    # ── member / 区间型表 (2026-09-18) ───────────────────────────────
+    #: 这张表**当前**的物理形态。interval = 一行一段区间 (指数成分/行业分类/
+    #: 板块归属这类), daily = 已经是逐日。区间表的 ann/biz/symbol 是展开之后才有的,
+    #: 写在区间表头上只会误导, 所以对 interval 不做那三项校验。
+    storage: str = "daily"
+    #: 区间 → 逐日 的中间层声明 {to, calendar, grain, persist}; 该层不持久化。
+    expand: dict[str, Any] = field(default_factory=dict)
+    #: 下游可选结构 (代码 pk 放在 matrix 的哪个位置), 见 matrix_schema_spec.md 2b。
+    downstream_layouts: tuple[str, ...] = ()
 
 
 _REQUIRED_FIELDS_TIME_SERIES = {"ann_date_col", "biz_date_col", "symbol_col", "form"}
 _REQUIRED_FIELDS_SNAPSHOT = {"symbol_col", "form"}
 _VALID_FORMS = {"OV", "OTV", "OOTV", "OTTV", "OTIV", "INDEX", "PENDING"}
+_VALID_STORAGE = {"daily", "interval"}
+_VALID_LAYOUTS = {"a_primary_per_matrix", "b_rank_third_index", "c_dual_column_index"}
+_VALID_GRAIN = {"change_days", "all_trading_days"}
 
 
 def _role(schema: dict[str, Any], role_name: str, *legacy_keys: str) -> str:
@@ -95,6 +107,9 @@ def parse_header(readme_path: str | Path) -> MatrixSchema | None:
             state_semantics=schema.get("state_semantics"),
             vendor_computed=bool(schema.get("vendor_computed", False)),
             field_roles={str(k): str(v) for k, v in field_roles.items()},
+            storage=str(schema.get("storage") or "daily"),
+            expand=dict(schema.get("expand") or {}),
+            downstream_layouts=tuple(schema.get("downstream_layouts") or ()),
         )
     return MatrixSchema(
         ann_date_col=_role(schema, "ann_date", "ann_date_col"),
@@ -116,6 +131,9 @@ def parse_header(readme_path: str | Path) -> MatrixSchema | None:
         state_semantics=schema.get("state_semantics"),
         vendor_computed=bool(schema.get("vendor_computed", False)),
         field_roles={str(k): str(v) for k, v in field_roles.items()},
+        storage=str(schema.get("storage") or "daily"),
+        expand=dict(schema.get("expand") or {}),
+        downstream_layouts=tuple(schema.get("downstream_layouts") or ()),
     )
 
 
@@ -138,6 +156,39 @@ def validate_header(readme_path: str | Path) -> MatrixSchema:
     errors = []
     if schema.form not in _VALID_FORMS:
         errors.append(f"form={schema.form!r} 不合法, 取值: {_VALID_FORMS}")
+    if schema.storage not in _VALID_STORAGE:
+        errors.append(f"storage={schema.storage!r} 不合法, 取值: {sorted(_VALID_STORAGE)}")
+
+    if schema.storage == "interval":
+        # 区间表: 校验「主代码 / 成分代码 / 区间起」与展开声明, **不**校验
+        # ann/biz/symbol —— 那三项是展开之后才有的, 见 matrix_schema_spec.md 2b
+        if not schema.object1_col:
+            errors.append("storage=interval 需要 field_roles.object1 (主代码)")
+        if not schema.start_date_col:
+            errors.append("storage=interval 需要 field_roles.start_date (区间起)")
+        if not schema.object2_col and schema.state_semantics != "interval_state":
+            errors.append("storage=interval 需要 field_roles.object2 (成分代码); "
+                          "单代码的区间状态表请显式写 state_semantics: interval_state")
+        exp = schema.expand or {}
+        if not exp.get("calendar"):
+            errors.append("storage=interval 需要 expand.calendar (用哪本交易日历展开)")
+        if exp.get("grain") not in _VALID_GRAIN:
+            errors.append(f"expand.grain={exp.get('grain')!r} 不合法, "
+                          f"取值: {sorted(_VALID_GRAIN)}")
+        if not schema.downstream_layouts:
+            errors.append("storage=interval 需要 downstream_layouts 至少一项, "
+                          f"取值: {sorted(_VALID_LAYOUTS)}")
+        bad = [x for x in schema.downstream_layouts if x not in _VALID_LAYOUTS]
+        if bad:
+            errors.append(f"downstream_layouts 有非法取值 {bad}, "
+                          f"取值: {sorted(_VALID_LAYOUTS)}")
+        if errors:
+            raise ValueError(
+                f"[validate_raw_header] {readme_path} header 不合规:\n"
+                + "\n".join(f"  - {e}" for e in errors)
+            )
+        return schema
+
     if schema.form in {"INDEX", "PENDING"}:
         if errors:
             raise ValueError(

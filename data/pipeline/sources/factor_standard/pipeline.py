@@ -93,7 +93,8 @@ _SHARED_BACKTEST_OUTPUT_ITEMS = {
 }
 
 _POOL_BENCHMARKS = {
-    "all_market": {"benchmark": "881001.WI", "benchmark_field": "wind_cn_eq_index_wanda_1d_s_dq_close"},
+    # 2026-09-18: wanda 单指数 matrix 已删, 改指同源全指数收盘矩阵 (含同一条 881001.WI)
+    "all_market": {"benchmark": "881001.WI", "benchmark_field": "wind_cn_eq_index_1d_s_dq_close"},
     "000985.xshg": {"benchmark": "000985.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
     "932000.indx": {"benchmark": "932000.INDX", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
     "000852.xshg": {"benchmark": "000852.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
@@ -438,9 +439,8 @@ class FactorStandardPipeline:
 
     def _cache_dir_for(self, entry: dict) -> Path:
         """约定派生 cache 目录: paths.cache.factor/{style}/{factor_code_lower}/."""
-        category = entry.get("style") or entry.get("category") or "other"
         name = str(entry.get("factor_code") or entry.get("name") or "").lower()
-        return self.cache_root / category / name
+        return self.cache_root / name   # result 域自 2026-09-18 起扁平
 
     @staticmethod
     def _withdrawn_reason(entry: dict) -> str:
@@ -3100,7 +3100,7 @@ class FactorStandardPipeline:
         if check_orphans and not factor_code:
             orphans = self.detect_orphan_caches()
             if orphans:
-                out["_orphan_caches"] = [str(p.relative_to(self.cache_root.parent.parent)) for p in orphans]
+                out["_orphan_caches"] = [str(p.relative_to(self.cache_root.parent)) for p in orphans]
         for code in codes:
             entry = self._find_entry(code)
             if entry is None:

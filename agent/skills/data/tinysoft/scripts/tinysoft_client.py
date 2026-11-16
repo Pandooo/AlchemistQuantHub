@@ -51,7 +51,7 @@ class TinySoftError(RuntimeError):
 
 @dataclass
 class HistoryConfig:
-    server: str = "tsl.tinysoft.com"
+    server: str = "tsl.tinysoft.com.cn"
     port: int = 443
     username: str = ""
     password: str = ""
@@ -101,7 +101,7 @@ def history_config(cfg: dict[str, Any] | None = None) -> HistoryConfig:
     cfg = cfg or load_config()
     h = cfg.get("history") or {}
     return HistoryConfig(
-        server=str(h.get("server") or "tsl.tinysoft.com"),
+        server=str(h.get("server") or "tsl.tinysoft.com.cn"),
         port=int(h.get("port") or 443),
         username=str(h.get("username") or ""),
         password=str(h.get("password") or ""),
@@ -159,10 +159,14 @@ class TinySoftClient:
         else:
             client = pyTSL.Client(self.hc.username, self.hc.password, self.hc.server, self.hc.port)
 
+        # pyTSL 文档 5.2.2: login() 成功返回 1, 失败返回 0 (不是 0=成功的 C 约定)
         rc = client.login()
-        if rc is False or (isinstance(rc, int) and rc != 0):
+        if not rc:
             err = getattr(client, "last_error", lambda: "unknown")()
-            raise TinySoftError(f"天软登录失败 (rc={rc}): {err}")
+            raise TinySoftError(
+                f"天软登录失败 (rc={rc}): {err}\n"
+                "  err=[0, ''] 时多半是服务器地址错 — 官方深圳集群是 tsl.tinysoft.com.cn (带 .cn)"
+            )
         self._client = client
         return client
 

@@ -199,7 +199,8 @@ def register_factor_to_pipeline(
 
     cache_inputs = parse_cache_inputs(factor_py)
     incremental_ready = check_incremental_ready(factor_py)
-    style = meta.get("category") or tags.get("style") or standard_path.parent.parent.name
+    # category 是纯标注 (2026-09-18 起不再从目录层推断)
+    style = meta.get("category") or tags.get("style") or ""
     category = meta.get("category") or tags.get("category") or style
 
     entry: dict[str, Any] = {

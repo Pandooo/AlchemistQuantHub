@@ -79,12 +79,30 @@ _SPLIT_RAW = ".data/raw/fmp/global_split_event"
 _SPLIT_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_history"}
 _SPLIT_FIELDS = ("symbol", "date", "numerator", "denominator")
 
-_GILD_RAW = ".data/raw/gild/us_eq_stock_quote_1d"
+_GILD_RAW = ".data/raw/gild/US_DailyQuote"
 _GILD_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_history"}
-_GILD_FIELDS = (
+#: 原表只记 InnerCode —— 2026-09-16 换到原表镜像后, ticker / 市场 / 证券类别
+#: 这三列改由 US_SecuMain 在构建层 join 出来 (上一代是导出侧 JOIN)。
+_GILD_FIELDS = ("innercode", "tradingday", "open", "high", "low", "close")
+
+_SECU_RAW = ".data/raw/gild/US_SecuMain"
+_SECU_LOADER = {"type": "ParquetPartitionLoader", "mode": "full_snapshot"}
+_SECU_FIELDS = ("innercode", "secucode", "secumarket", "secucategory")
+
+#: gild_price_panels 认的列 —— join 之后的形状, 与上一代 raw 逐列一致
+_PANEL_COLS = (
     "secucode", "secumarket", "secucategory", "tradingday",
     "open", "high", "low", "close",
 )
+
+
+def attach_us_identity(quote: pd.DataFrame, secu: pd.DataFrame) -> pd.DataFrame:
+    """US_DailyQuote (只有 InnerCode) + US_SecuMain → 补上 ticker / 市场 / 类别。"""
+    meta = secu.loc[:, list(_SECU_FIELDS)].drop_duplicates("innercode")
+    out = quote.merge(meta, on="innercode", how="inner")
+    if out.empty:
+        raise MatrixBuildError("US_DailyQuote 与 US_SecuMain 的 InnerCode 无交集")
+    return out.loc[:, list(_PANEL_COLS)]
 
 MAIN_BOARD_MARKETS = (76, 77, 78)
 UNIVERSE_CATEGORIES = (74,)   # 仅普通股 (ADR 已撤回, 见 gild 域说明)
@@ -115,7 +133,7 @@ def gild_price_panels(
     同 secucode 跨交易所重码时取排序后首条 —— 聚源业务主键含 secumarket, 但 FMP 轴
     只有 ticker, 无法表达跨所并存; 主板内同代码并存极少见, 取首条并记入限制。
     """
-    frame = raw.loc[:, list(_GILD_FIELDS)].copy()
+    frame = raw.loc[:, list(_PANEL_COLS)].copy()
     frame = frame[
         frame["secumarket"].isin(MAIN_BOARD_MARKETS)
         & frame["secucategory"].isin(UNIVERSE_CATEGORIES)
@@ -340,7 +358,7 @@ class FmpUsAcsEodGildRepairedMatrix(BaseMatrix):
     owner_code = "matrix/fmp/us_acs_gild_repair.py"
     rebuild_hint = (
         "先重建 fmp_us_acs_eod_clean_1d_{open,high,low,close} 并确保 "
-        ".data/raw/gild/us_eq_stock_quote_1d 就绪; 六个产出同源, 必须一起重建"
+        ".data/raw/gild/US_DailyQuote 就绪; 六个产出同源, 必须一起重建"
     )
     scope = "FMP 美股 EOP 证券轴; 池层四价的上游 (取代直接消费 clean 四价)"
     adjusted = (
@@ -364,6 +382,7 @@ class FmpUsAcsEodGildRepairedMatrix(BaseMatrix):
         MatrixDependency(ref=_CLEAN_HIGH, ref_type="matrix", fields=("high",)),
         MatrixDependency(ref=_CLEAN_LOW, ref_type="matrix", fields=("low",)),
         MatrixDependency(ref=_GILD_RAW, ref_type="raw", fields=_GILD_FIELDS),
+        MatrixDependency(ref=_SECU_RAW, ref_type="raw", fields=_SECU_FIELDS),
         MatrixDependency(ref=_SPLIT_RAW, ref_type="raw", fields=_SPLIT_FIELDS),
     )
 
@@ -380,10 +399,13 @@ class FmpUsAcsEodGildRepairedMatrix(BaseMatrix):
             ctx.load_matrix(_CLEAN_OPEN, keep_ann=True),
             ctx.load_matrix(_CLEAN_HIGH, keep_ann=True),
             ctx.load_matrix(_CLEAN_LOW, keep_ann=True),
-            ctx.load_raw(
-                self._raw_dependency(_GILD_RAW),
-                loader=_GILD_LOADER,
-                date_col="tradingday",
+            attach_us_identity(
+                ctx.load_raw(
+                    self._raw_dependency(_GILD_RAW),
+                    loader=_GILD_LOADER,
+                    date_col="tradingday",
+                ),
+                ctx.load_raw(self._raw_dependency(_SECU_RAW), loader=_SECU_LOADER),
             ),
             ctx.load_raw(
                 self._raw_dependency(_SPLIT_RAW),
@@ -395,7 +417,7 @@ class FmpUsAcsEodGildRepairedMatrix(BaseMatrix):
 
 __all__ = [
     "FmpUsAcsEodGildRepairedMatrix",
+    "attach_us_identity",
     "build_repair_views",
     "gild_price_panels",
-    "resolve_scale_factor",
 ]

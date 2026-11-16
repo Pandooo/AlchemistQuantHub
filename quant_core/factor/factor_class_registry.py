@@ -1,7 +1,7 @@
 """FactorClassRegistry — 因子类发现与加载索引。
 
 扫描两条路径加载 Factor 类:
-- standard: {paths.factor.code}/<category>/<name>/latest/factor.py (默认只取活跃版本, 即 .data/factor/code/)
+- standard: {paths.factor.code}/<factor_code>/latest/factor.py (默认只取活跃版本, 即 .data/factor/code/)
 - research: factor/<user>/<name>/exploration/factor.py
             或 factor/<user>/<name>/factor.py
 
@@ -90,23 +90,17 @@ class FactorEntry:
 
     @property
     def cache_dir(self) -> Path:
-        """标准化后的结果路径 ({paths.factor.result}/<category>/<factor_code_lower>/).
+        """标准化后的结果路径 ({paths.factor.result}/<factor_code_lower>/).
 
         ★ 由 FactorRunner data_loader 用于解析 Dependency("<factor_code>") 的存储位置.
         路径由 config/settings.yaml paths.factor.result 配置, 默认 .data/factor/result.
 
         路径计算策略:
-        - category: standard entries 优先用 code 域目录的 cat (path 相对 code root 解析); research entries 用 cls.category
         - factor_code: lowercase 避免 macOS APFS case 冲突
+        - 2026-09-18 起 result 域与 code 域同为扁平结构 (无 barra 分类层),
+          category 降级为纯标注元数据, 不参与路径构造
         """
-        cat = self.category  # fallback
-        try:
-            rel = Path(self.path).resolve().relative_to(factor_code_root().resolve())
-            if rel.parts:
-                cat = rel.parts[0]
-        except ValueError:
-            pass
-        return factor_result_root() / cat / self.factor_code.lower()
+        return factor_result_root() / self.factor_code.lower()
 
 
 def load_factor_module(file_path: str | Path) -> types.ModuleType:
@@ -380,12 +374,12 @@ class FactorClassRegistry:
         *,
         include_inactive_versions: bool = False,
     ) -> list[FactorEntry]:
-        """扫描当前 standard 结构: {paths.factor.code}/<category>/<name>/v{N}/factor.py.
+        """扫描当前 standard 结构: {paths.factor.code}/<factor_code>/v{N}/factor.py.
 
         默认只扫描每个包的 latest 活跃版本; 历史 v{N} 目录保留在文件系统中,
         但不进入默认注册表, 避免同一 factor_code 在 standard source 内重复。
         需要审计历史版本时可显式 include_inactive_versions=True。
-        兼容旧扁平结构 <category>/<name>/factor.py, 但不提示迁移。
+        2026-09-18 起无 barra 分类层; 无版本子目录的老包 (<factor_code>/factor.py) 仍可读。
         """
         entries: list[FactorEntry] = []
         factor_paths = (
@@ -397,14 +391,19 @@ class FactorClassRegistry:
             try:
                 rel = factor_py.relative_to(root)
                 parts = rel.parts
-                if len(parts) == 4:
-                    category, name_or_code, version, _ = parts
+                if len(parts) == 3:
+                    name_or_code, version, _ = parts
                     is_flat_legacy = False
-                elif len(parts) == 3:
-                    category, name_or_code, _ = parts
-                    version = "v1"  # v2 路径无 version 子目录
+                elif len(parts) == 2:
+                    name_or_code, _ = parts
+                    version = "v1"  # 无 version 子目录的老包
                     is_flat_legacy = True
                 else:
+                    warnings.warn(
+                        f"[FactorClassRegistry] 跳过 {factor_py}: 不是 <factor_code>/v{{N}}/factor.py 结构 "
+                        f"(2026-09-18 已去掉 barra 分类层, 存量包需迁移)",
+                        stacklevel=2,
+                    )
                     continue
                 # 多因子加载 (v2 支持单 factor.py 多 class, 但 standard 入库应拆散)
                 try:
@@ -413,8 +412,8 @@ class FactorClassRegistry:
                     classes = [load_factor_class(factor_py)]
                 if is_flat_legacy and len(classes) > 1:
                     warnings.warn(
-                        f"[FactorClassRegistry] standard 扁平路径 {factor_py} 含 {len(classes)} 个 Factor 类; "
-                        f"新增标准包应使用 <cat>/<factor_code>/v{{N}}/ 独立目录",
+                        f"[FactorClassRegistry] standard 无版本路径 {factor_py} 含 {len(classes)} 个 Factor 类; "
+                        f"新增标准包应使用 <factor_code>/v{{N}}/ 独立目录",
                         stacklevel=2,
                     )
                 for cls in classes:
@@ -423,7 +422,7 @@ class FactorClassRegistry:
                         FactorEntry(
                             factor_code=cls.factor_code or name_or_code.upper(),
                             factor_name=cls.factor_name or name_or_code,
-                            category=cls.category or category,
+                            category=cls.category or "",
                             version=version,
                             source="standard",
                             user=cls.author or "unknown",
@@ -500,48 +499,48 @@ def _entry_from_class(
 def _active_standard_factor_paths(root: Path) -> list[Path]:
     """返回每个 standard 包的活跃 factor.py。
 
-    standard 包以 ``<style>/<factor_name>/latest`` 作为活跃版本指针; 若旧包
-    没有 latest, 则保守选择最大 ``v{N}``。历史版本目录仍保留, 但不参与默认
-    注册, 否则同一 factor_code 的多个版本会被误判为同 source 重复。
+    standard 包以 ``<factor_code>/latest`` 作为活跃版本指针; 若旧包没有 latest,
+    则保守选择最大 ``v{N}``。历史版本目录仍保留, 但不参与默认注册, 否则同一
+    factor_code 的多个版本会被误判为同 source 重复。
+
+    2026-09-18 起 code 域是扁平结构 (root 下直接是 <factor_code>/), 不再有
+    barra 分类层。
     """
     paths: list[Path] = []
     seen: set[Path] = set()
-    for style_dir in sorted(root.iterdir()):
-        if not style_dir.is_dir() or style_dir.name.startswith("_"):
+    for package_dir in sorted(root.iterdir()):
+        if not package_dir.is_dir() or package_dir.name.startswith("_"):
             continue
-        for package_dir in sorted(style_dir.iterdir()):
-            if not package_dir.is_dir() or package_dir.name.startswith("_"):
-                continue
 
-            legacy_factor = package_dir / "factor.py"
-            if legacy_factor.exists():
-                resolved = legacy_factor.resolve()
-                if resolved not in seen:
-                    paths.append(legacy_factor)
-                    seen.add(resolved)
-                continue
+        legacy_factor = package_dir / "factor.py"
+        if legacy_factor.exists():
+            resolved = legacy_factor.resolve()
+            if resolved not in seen:
+                paths.append(legacy_factor)
+                seen.add(resolved)
+            continue
 
-            latest = package_dir / "latest"
-            active_dir: Path | None = None
-            if latest.is_symlink() or latest.exists():
-                active_dir = latest.resolve()
-            else:
-                versions = [
-                    p for p in package_dir.iterdir()
-                    if p.is_dir() and p.name.startswith("v")
-                ]
-                if versions:
-                    active_dir = min(versions, key=lambda p: _version_sort_key(p.name))
-            if active_dir is None:
-                continue
-            factor_py = active_dir / "factor.py"
-            if not factor_py.exists():
-                continue
-            resolved = factor_py.resolve()
-            if resolved in seen:
-                continue
-            paths.append(factor_py)
-            seen.add(resolved)
+        latest = package_dir / "latest"
+        active_dir: Path | None = None
+        if latest.is_symlink() or latest.exists():
+            active_dir = latest.resolve()
+        else:
+            versions = [
+                p for p in package_dir.iterdir()
+                if p.is_dir() and p.name.startswith("v")
+            ]
+            if versions:
+                active_dir = min(versions, key=lambda p: _version_sort_key(p.name))
+        if active_dir is None:
+            continue
+        factor_py = active_dir / "factor.py"
+        if not factor_py.exists():
+            continue
+        resolved = factor_py.resolve()
+        if resolved in seen:
+            continue
+        paths.append(factor_py)
+        seen.add(resolved)
     return paths
 
 

@@ -119,6 +119,12 @@ TEAM 框架把行业轮动信号拆为四类主体行为: Trading(市场交易),
 
 本节仅用于 SPEC.4/SPEC.5 机器校验, 不代表新增策略参数.
 
+
+> ⚠ **上游 matrix 已删除 (2026-09-18)**: `wind_cn_eq_stock_valinfo_1d_s_dq_mv`, `wind_cn_fund_portfolio_quarterly_t_leading_score`, `wind_cn_fund_stock_portfolio_ootv_long`
+> 这些 matrix 原本建自上一代 wind raw (`wind_legacy`), 那份 raw 已退役删除, matrix 类与产物
+> 一并移除。**需要这些数据就基于新的 wind 原表镜像 (`.data/raw/wind/`, 90 张表) 重建 matrix**
+> —— 不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 在导出时做过 WHERE 裁剪)。
+> 重建方法见 `matrix/README.md` 与 `agent/skills/data/wind/SKILL.md`。
 | matrix unique_name | 角色 | 当前状态 |
 |---|---|---|
 | `ricequant_cn_eq_stock_turnover_1d_month` | 股票近月换手率 | HIT |

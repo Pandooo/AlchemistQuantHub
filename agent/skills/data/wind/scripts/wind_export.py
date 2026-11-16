@@ -1,64 +1,135 @@
 #!/usr/bin/env python3
-"""Wind 金融数据库一键导出脚本（自包含，单文件部署）。
+"""Wind 落地库导出 — 按数据字典**原表原样**搬运 (自包含单文件, 在 Wind Oracle 环境执行)。
 
-> AQH 内置 (2026-05-12 从 AlchemistAutoQuant 物理迁移)
-> 配套位置: agent/plugins/common/auto-data/skills/wind/scripts/wind_export.py
-> 本机导入侧: agent/plugins/common/auto-data/skills/wind/scripts/wind_import.py + wind_merge_incr.py
-> 远端导出 → 邮件搬运 tar.gz → AQH 本地 wind_import → .data/raw/wind/
+这个脚本只做一件事: `SELECT * FROM <表>`。没有 JOIN、没有列裁剪、没有行过滤、
+不改列名 —— 那些都是上一代 export 的东西, 已全部删除。
 
-将此文件复制到 Wind 数据库 (Oracle 11.x) 可达的环境中执行 (非 AQH 本机)。
-Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运。
+为什么推翻上一代 (用户 2026-09-15 裁定):
+  上一代 raw 是**按需求**组织的: 目录名按业务取 (cn_eq_index_mktinfo_1d),
+  SQL 按当时的用途裁列、过滤、JOIN。代价在对账时集中暴露:
+    · index_eod_wanda = AIndexWindIndustriesEOD 过滤 881001.WI 再 JOIN 估值表 ——
+      同一张原表被拆成两个数据集, 其中一个只有一个代码
+    · 885001.WI (偏股混合型基金指数) 在任何数据集里都是 0 行 —— 它在 CMFIndexEOD,
+      而那张表因为"当时没人要"从没导过
+    · strange_trade 的 LIKE '%.SH' 把其它后缀一并挡了
+    · 9 个数据集导出时就裁了列 (AShareEODPrices 只取 22/25 列)
+    · _post_process 小写列名并把 S_INFO_WINDCODE 改成 wind_code, 与字典对不上
+  结论: 原始表怎么长的就怎么落, 需要什么在消费层自己筛。**这是本脚本存在的全部理由。**
 
-Wind 表直接包含 S_INFO_WINDCODE，无需 JOIN SecuMain，SQL 均为简单 SELECT。
+表清单来自本地 Wind 数据字典 (89 张, browse_winddict.py extract-all 提取),
+剔除债券 5 张与 AShareL2Indicators (用户 2026-09-15 定), 另补 7 张字典未收录
+但实例确实存在的表 (期权三表 / 融资融券 / 龙虎榜 / 回购 / 滚动一致预期)。
 
-依赖 (仅在远端 Oracle 服务器侧): pip install oracledb sqlalchemy pandas pyarrow
+★ 分片列都是 VARCHAR2 的 'YYYYMMDD' 字符串 (字典实测 53 张分片表无一例外),
+  所以绑定值是字符串而不是 datetime —— 与聚源那边不同, 见 _year_binds。
 
 用法:
     python3 wind_export.py --list
-    python3 wind_export.py --only stock_basic eod_prices bs is cf
-    python3 wind_export.py --only index_all --year-start 2000
-    python3 wind_export.py --only legacy_single_factors_daily --year-start 2000
-    python3 wind_export.py --only bs is cf --year-start 2015
-    python3 wind_export.py --dry-run --only stock_basic
-    python3 wind_export.py --max-mb 40
+    python3 wind_export.py                      # 全部
+    python3 wind_export.py --only AShareEODPrices CMFIndexEOD
+    python3 wind_export.py --years 2020-2024    # 只补某几年 (分年表)
+    python3 wind_export.py --resume             # 断点续跑, 跳过已导出的文件
 
-    # 增量模式 — 仅导出最近 N 天 (默认 10):
-    python3 wind_export.py --incremental
-    python3 wind_export.py -i 30                         # 最近 30 天
-    python3 wind_export.py -i 30 --only eod_prices bs is cf
-    python3 wind_export.py -i 30 --only index_all
-    # 注: year_range 类型 (TRADE_DT VARCHAR8) 走 TRADE_DT >= TO_CHAR(SYSDATE-N,'YYYYMMDD') 真正增量
-    #     year_substr 类型 (REPORT_PERIOD 报告期) 退化为重拉本年, 因为财报数据按报告期编排
+依赖 (仅远端): pip install oracledb sqlalchemy pandas pyarrow
+凭据: 与 snapshot_wind_db.py 共用 wind_export_config.json / WIND_ORACLE_* 环境变量
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import re
 import os
+import re
 import shutil
 import sys
 import tarfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import traceback
-from datetime import datetime
-import pathlib
+from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import pandas as pd
 
-# =============================================================================
-# 配置区
-# =============================================================================
-# Oracle Thick Mode (需要 Oracle Instant Client)
-ORACLE_CLIENT_DIR = None  # 如需指定: "/path/to/oracle/client"
+try:
+    import oracledb
+    from sqlalchemy import create_engine, text
+    _HAS_ORACLE = True
+except ImportError:
+    oracledb = None
+    create_engine = None
+    text = None
+    _HAS_ORACLE = False
 
-# Wind 数据库连接 (Oracle 11.x)
-# 凭据一律外置 —— 2026-09-09 之前这里硬编码着账号密码, 而本文件在 git 里。
-# ⚠ git 历史里仍有旧的明文凭据, 需单独轮换, 改这个文件删不掉历史。
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+# =============================================================================
+# 配置
+# =============================================================================
+
+# ★ thin vs thick (2026-09-11 wind 实测): python-oracledb 默认 thin 模式 (纯 Python,
+# 不需要客户端), 但它**不支持较老的 Oracle 服务端**, 会报 DPY-3010。
+# 这里的 init 只在客户端目录存在时才执行 —— 在没有该目录的机器 (如 Windows) 上
+# 会静默留在 thin 模式, 遇到老服务端就连不上。故连接处再做一次失败回退。
+ORACLE_CLIENT_DIR = os.environ.get(
+    "ORACLE_CLIENT_DIR", "/Volumes/panyue_ssd/oracle/instantclient_23_3")
+if _HAS_ORACLE and os.path.isdir(ORACLE_CLIENT_DIR):
+    try:
+        oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
+    except Exception:  # noqa: BLE001
+        pass
+
+YEAR_END = datetime.now().year + 1
+OUTPUT_DIR = Path("./wind_packages")
+STAGING_DIR = Path("./wind_staging")
+MAX_MB = 48
+TABLE_SCHEMA = ""          # 不用全局前缀: 需要 WIND. 的表把前缀写进 TABLES 的键
+_FAILURES: list[dict] = []
+#: 并行时护住 _FAILURES 追加与 print —— 多 worker 同时输出会把行搅在一起
+#: scan 模式的完成标记文件名 —— --resume 判断"这张表导完了没"的唯一依据
+SCAN_DONE = "_scan_done.json"
+_LOCK = threading.Lock()
+#: Ctrl+C 后置位。worker 在每个任务、每个 chunk 边界检查它主动退出 ——
+#: 单靠 KeyboardInterrupt 是不够的: 它只送到主线程, 而 worker 阻塞在
+#: pandas.read_sql 的 C 层, 且 ThreadPoolExecutor 退出 with 块时会
+#: shutdown(wait=True) 等完剩下的两千多个任务。
+_STOP = threading.Event()
+
+
+def _install_sigint():
+    """第一次 Ctrl+C 优雅停, 第二次强杀。"""
+    import signal
+
+    def handler(sig, frame):  # noqa: ANN001, ARG001
+        if _STOP.is_set():
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出。分片是先写 .__writing__ 再原子改名的, "
+                  "所以不会留下半成品成品名; --resume 按分片续跑, 没写完的那片下次重来",
+                  flush=True)
+            os._exit(130)
+        _STOP.set()
+        print("\n[中断] 收到 Ctrl+C —— 正在跑的分片会在下一个 chunk 边界停下, "
+              "已完成的表保留。再按一次立即强退。", flush=True)
+
+    try:
+        signal.signal(signal.SIGINT, handler)
+    except Exception:  # noqa: BLE001
+        pass          # 非主线程 / 某些环境不支持, 退化成默认行为
+
+
+def _log(msg: str) -> None:
+    with _LOCK:
+        print(msg, flush=True)
+
+
+def T(name: str) -> str:
+    return f"{TABLE_SCHEMA}{name}" if TABLE_SCHEMA else name
+
+
 CONFIG_FILE_NAME = "wind_export_config.json"   # 与本脚本同目录 / CWD, 模板见 .example
 CONFIG_PATH_ENV = "WIND_EXPORT_CONFIG"         # 显式指定配置文件路径
 DEFAULT_ORACLE_PORT = 1521
@@ -92,7 +163,7 @@ _CONN_HINT = f"""Wind Oracle 连接凭据未配置。任选一种 (优先级从�
 
 def _read_json_config(path: Path) -> dict:
     if not path.exists():
-        raise FileNotFoundError(f"聚源导出配置文件不存在: {path}")
+        raise FileNotFoundError(f"Wind 导出配置文件不存在: {path}")
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"配置文件顶层必须是 JSON object: {path}")
@@ -155,1248 +226,462 @@ def resolve_conn_str(conn_str: str | None = None, config_path: str | None = None
     )
 
 
-# 年份范围 (时序数据按年导出)
-YEAR_END = datetime.now().year + 1
-
-# 输出
-OUTPUT_DIR = Path("./wind_packages")
-STAGING_DIR = Path("./wind_staging")
-MAX_MB = 48  # 每包上限 (MB)，留 2MB headroom
-
-_INCR_META: dict[str, dict] = {}  # 增量元数据 (export_incremental 填充, create_manifest 读取)
-
-# Wind 内部管理字段 — 导出时剔除 (大小写不敏感)
-WIND_DROP_COLS = {"OBJECT_ID", "OPDATE", "OPMODE", "SEC_ID"}
-
-# VARCHAR(8) 日期列后缀 — 自动转 datetime
-DATE_COL_SUFFIXES = ("_DT", "_DATE", "_LISTDATE", "_DELISTDATE")
-
-
 # =============================================================================
-# 工具函数
+# 要搬的表 —— 唯一需要维护的地方
 # =============================================================================
-def _convert_dates(df: pd.DataFrame) -> pd.DataFrame:
-    """将 Wind VARCHAR(8) 'YYYYMMDD' 日期列转为 datetime。"""
-    for col in df.columns:
-        col_upper = col.upper()
-        if any(col_upper.endswith(sfx) for sfx in DATE_COL_SUFFIXES):
-            if df[col].dtype == object:
-                df[col] = pd.to_datetime(df[col], format="%Y%m%d", errors="coerce")
-    return df
-
-
-
-# ★ 按年/按季的日期条件一律用**半开区间**, 不用 SUBSTR(col,1,4)=:year (2026-09-10):
-#   对列套函数会让索引失效, 每个分片都退化成一次全表扫描, DBA 会告警。
-#   这些日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字典序即时间序, 字符串比较照样 sargable。
-#   参数用 'YYYYMMDD' 字符串: y0='20240101' y1='20250101' / q0='20240101' q1='20240401'。
-# =============================================================================
-# SQL 定义
-# =============================================================================
-def _sql_stock_basic():
-    # 注: IS_PROFITLISTING 在部分 Wind 库版本未上线 (ORA-00904), 已移除以保证兼容性。
-    # 该字段语义: 判断证券上市时是否已实现盈利 (0/1), 不影响主流程。
-    return """
-SELECT S_INFO_WINDCODE, S_INFO_CODE, S_INFO_NAME, S_INFO_COMPNAME, S_INFO_COMPNAMEENG,
-       S_INFO_EXCHMARKET, S_INFO_LISTBOARD, IS_SHSC,
-       S_INFO_LISTDATE, S_INFO_DELISTDATE,
-       S_INFO_PINYIN, CRNCY_CODE, S_INFO_COMPCODE
-FROM AShareDescription
-ORDER BY S_INFO_WINDCODE"""
-
-
-def _sql_eod_prices():
-    return """
-SELECT S_INFO_WINDCODE, TRADE_DT,
-       S_DQ_PRECLOSE, S_DQ_OPEN, S_DQ_HIGH, S_DQ_LOW, S_DQ_CLOSE,
-       S_DQ_CHANGE, S_DQ_PCTCHANGE, S_DQ_VOLUME, S_DQ_AMOUNT,
-       S_DQ_ADJPRECLOSE, S_DQ_ADJOPEN, S_DQ_ADJHIGH, S_DQ_ADJLOW,
-       S_DQ_ADJCLOSE, S_DQ_ADJFACTOR, S_DQ_AVGPRICE,
-       S_DQ_TRADESTATUS, S_DQ_TRADESTATUSCODE, S_DQ_LIMIT, S_DQ_STOPPING
-FROM AShareEODPrices
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY S_INFO_WINDCODE, TRADE_DT"""
-
-
-def _sql_bs():
-    return """
-SELECT * FROM AShareBalanceSheet
-WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
-ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
-
-
-def _sql_is():
-    return """
-SELECT * FROM AShareIncome
-WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
-ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
-
-
-def _sql_cf():
-    return """
-SELECT * FROM AShareCashFlow
-WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
-ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
-
-
-def _sql_fin_indicator():
-    return """
-SELECT * FROM AShareFinancialIndicator
-WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
-ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
-
-
-def _sql_eod_derivative():
-    return """
-SELECT * FROM AShareEODDerivativeIndicator
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY S_INFO_WINDCODE, TRADE_DT"""
-
-
-def _sql_fin_derivative():
-    """A股财务衍生指标 (AShareFinancialderivative) — 含 FCFF/FCFE/EBIT/营运资金等。
-
-    表 DDL 关键点（与 bs/is/cf 不同）:
-    - 无 REPORT_PERIOD 字段，用 ENDDATE VARCHAR2(8) 作为截止日期
-    - 无 S_INFO_WINDCODE，仅有 S_INFO_COMPCODE (VARCHAR2(10))，本地 JOIN stock_basic 取 wind_code
-    - INTERVAL_LENGTH 区分报告期类型 (3/6/9/12 → 季/中/三季/年报)
-    - 物理主键 OBJECT_ID，语义唯一键 COMPCODE+BEGINDATE+ENDDATE+STATEMENT_TYPE+REPORT_TYPE
-    """
-    return """
-SELECT * FROM AShareFinancialderivative
-WHERE ENDDATE >= :y0 AND ENDDATE < :y1
-ORDER BY S_INFO_COMPCODE, ENDDATE, STATEMENT_TYPE, REPORT_TYPE"""
-
-
-def _sql_capitalization():
-    return """
-SELECT * FROM AShareCapitalization
-ORDER BY S_INFO_WINDCODE, CHANGE_DT"""
-
-
-def _sql_freefloat():
-    return """
-SELECT * FROM AShareFreeFloat
-ORDER BY S_INFO_WINDCODE, CHANGE_DT"""
-
-
-def _sql_dividend():
-    # 该表实际字段 EX_DT (除权除息日, VARCHAR8) — 非 EX_DATE; ANN_DT 为最新公告日
-    return """
-SELECT * FROM AShareDividend
-ORDER BY S_INFO_WINDCODE, EX_DT"""
-
-
-def _sql_industries():
-    return """
-SELECT * FROM AShareIndustriesClass
-ORDER BY S_INFO_WINDCODE, ENTRY_DT"""
-
-
-def _sql_consensus():
-    return """
-SELECT * FROM AShareConsensusData
-WHERE EST_DT >= :y0 AND EST_DT < :y1
-ORDER BY S_INFO_WINDCODE, EST_DT, EST_REPORT_DT"""
-
-
-def _sql_consensus_rolling():
-    """A股滚动一致预测全表 (AShareConsensusRollingData).
-
-    旧基础因子池使用该表的 ROLLING_TYPE='YOY'/'YOY2' 生成 Wind FY1/FY2
-    净利润/营收同比预测。这里导出全表，不只取旧因子当前用到的列，避免再次
-    因精简字段造成信息降维。
-    """
-    return """
-SELECT * FROM AShareConsensusRollingData
-WHERE EST_DT >= :y0 AND EST_DT < :y1
-ORDER BY S_INFO_WINDCODE, EST_DT, ROLLING_TYPE"""
-
-
-def _sql_profit_express():
-    return """
-SELECT * FROM AShareProfitExpress
-WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
-ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
-
-
-def _sql_profit_notice():
-    return """
-SELECT * FROM AShareProfitNotice
-WHERE S_PROFITNOTICE_PERIOD >= :y0 AND S_PROFITNOTICE_PERIOD < :y1
-ORDER BY S_INFO_WINDCODE, S_PROFITNOTICE_DATE, S_PROFITNOTICE_PERIOD"""
-
-
-def _sql_stock_repo():
-    """A股股份回购 (ASHARESTOCKREPO, 2026-06-11 接入, 交叉验证米筐/聚源).
-
-    EVENT_ID=事件级关联键; STATUS=进度类型代码; STOCK_REPO_OBJECTIVE_CODE=
-    结构化回购目的码; REPURCHASE_FUNDS_RATIO/SHARES_RATIO=占预计比例 (完成率);
-    枚举解码走 ASHARETYPECODE (type_code 数据集)。事件表全量小, snapshot。
-    """
-    return """
-SELECT OBJECT_ID, S_INFO_WINDCODE, EVENT_ID,
-    ANN_DT, END_DT, EXP_DT, STATUS,
-    QTY, AMT, S_DQ_HIGH, S_DQ_LOW, CRNCY_CODE,
-    STOCK_REPO_OBJECTIVE_CODE, S_SHARE_LSTTYPECODE,
-    TOTAL_SHARE_RATIO, REPURCHASE_FUNDS_RATIO, REPURCHASE_SHARES_RATIO,
-    EXP_QTY, OPDATE
-FROM ASHARESTOCKREPO
-ORDER BY ANN_DT, S_INFO_WINDCODE"""
-
-
-def _sql_type_code():
-    """Wind 全库类型码字典 (ASHARETYPECODE) — 解码 STATUS/OBJECTIVE_CODE 等枚举。"""
-    return """
-SELECT * FROM ASHARETYPECODE
-ORDER BY S_TYPCODE"""
-
-
-def _sql_index_basic():
-    return """
-SELECT * FROM AIndexDescription
-ORDER BY S_INFO_WINDCODE"""
-
-
-def _sql_index_eod():
-    return """
-SELECT * FROM AIndexEODPrices
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY S_INFO_WINDCODE, TRADE_DT"""
-
-
-def _sql_index_members():
-    return """
-SELECT * FROM AIndexMembers
-ORDER BY S_INFO_WINDCODE, S_CON_WINDCODE"""
-
-
-def _sql_index_valuation():
-    return """
-SELECT * FROM AIndexValuation
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY S_INFO_WINDCODE, TRADE_DT"""
-
-
-def _sql_index_wind_industries_eod():
-    """Wind 行业/自编指数全量日行情。
-
-    raw 层保持供应商原表结构；总市值等估值字段从 AIndexValuation
-    单独导出，消费层按需 JOIN。
-    """
-    return """
-SELECT * FROM AIndexWindIndustriesEOD
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY S_INFO_WINDCODE, TRADE_DT"""
-
-
-def _sql_index_members_wind():
-    """万得自编指数成分全量快照。"""
-    return """
-SELECT * FROM AIndexMembersWIND
-ORDER BY F_INFO_WINDCODE, S_CON_WINDCODE, S_CON_INDATE"""
-
-
-def _sql_index_eod_wanda():
-    """LEGACY: 万得全A (881001.WI) 日行情 + 总市值。
-
-    新维护入口使用 index_wind_industries_eod / index_all；该数据集仅为旧消费方兼容。
-    换手率 = s_dq_amount / mv_total。
-    """
-    return """
-SELECT a.S_INFO_WINDCODE, a.TRADE_DT,
-       a.S_DQ_PRECLOSE, a.S_DQ_OPEN, a.S_DQ_HIGH, a.S_DQ_LOW, a.S_DQ_CLOSE,
-       a.S_DQ_CHANGE, a.S_DQ_PCTCHANGE, a.S_DQ_VOLUME, a.S_DQ_AMOUNT,
-       b.MV_TOTAL
-FROM AIndexWindIndustriesEOD a
-LEFT JOIN AIndexValuation b
-  ON a.S_INFO_WINDCODE = b.S_INFO_WINDCODE AND a.TRADE_DT = b.TRADE_DT
-WHERE a.S_INFO_WINDCODE = '881001.WI'
-  AND a.TRADE_DT >= :year_start AND a.TRADE_DT <= :year_end
-ORDER BY a.TRADE_DT"""
-
-
-def _sql_hk_stock_basic():
-    """港股基本信息 (HKShareDescription) — OV 结构，直接含 S_INFO_WINDCODE。"""
-    return """
-SELECT * FROM HKShareDescription
-ORDER BY S_INFO_WINDCODE"""
-
-
-def _sql_hk_bs():
-    """港股资产负债表 (HKGSDBalanceSheet).
-
-    主键: S_INFO_COMPCODE + REPORT_PERIOD + REPORT_TYPE + STATEMENT_TYPE
-    注意: 无 S_INFO_WINDCODE, 下游 JOIN hk_eq_stock_basicinfo 取 wind_code.
-    """
-    return """
-SELECT * FROM HKGSDBalanceSheet
-WHERE REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1
-ORDER BY S_INFO_COMPCODE, REPORT_PERIOD, REPORT_TYPE, STATEMENT_TYPE"""
-
-
-def _sql_hk_is():
-    """港股损益表 (HKGSDIncome).
-
-    主键: S_INFO_COMPCODE + BEGIN_DT + END_DT + REPORT_TYPE + STATEMENT_TYPE
-    按 END_DT 年份切分. 无 S_INFO_WINDCODE.
-    """
-    return """
-SELECT * FROM HKGSDIncome
-WHERE END_DT >= :y0 AND END_DT < :y1
-ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
-
-
-def _sql_hk_cf():
-    """港股现金流量表 (HKGSDCashFlow).
-
-    主键: S_INFO_COMPCODE + BEGIN_DT + END_DT + REPORT_TYPE + STATEMENT_TYPE
-    按 END_DT 年份切分. 无 S_INFO_WINDCODE.
-    """
-    return """
-SELECT * FROM HKGSDCashFlow
-WHERE END_DT >= :y0 AND END_DT < :y1
-ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
-
-
-def _sql_fund_basic():
-    return """
-SELECT * FROM ChinaMutualFundDescription
-ORDER BY F_INFO_WINDCODE"""
-
-
-def _sql_fund_nav():
-    return """
-SELECT * FROM ChinaMutualFundNAV
-WHERE PRICE_DATE >= :year_start AND PRICE_DATE <= :year_end
-ORDER BY F_INFO_WINDCODE, PRICE_DATE"""
-
-
-def _sql_fund_stock_portfolio():
-    return """
-SELECT * FROM ChinaMutualFundStockPortfolio
-WHERE F_PRT_ENDDATE >= :y0 AND F_PRT_ENDDATE < :y1
-ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE, S_INFO_STOCKWINDCODE"""
-
-
-def _sql_fund_asset_portfolio():
-    return """
-SELECT * FROM ChinaMutualFundAssetPortfolio
-WHERE F_PRT_ENDDATE >= :y0 AND F_PRT_ENDDATE < :y1
-ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE"""
-
-
-def _sql_stock_moneyflow_1d():
-    """A股资金流向 (AShareMoneyFlow) — 按年导出, 含主动买卖 *_ACT 字段.
-
-    字段说明:
-    - BUY/SELL_VALUE_*_ORDER 系列: 买卖金额 (万元), 含主动+被动
-    - BUY/SELL_VALUE_*_ORDER_ACT 系列: 买卖金额 (万元), 仅主动委买 (口径 C 核心)
-    - BUY/SELL_VOLUME_*_ORDER 系列: 成交量 (手), 含主动+被动
-    - BUY/SELL_VOLUME_*_ORDER_ACT 系列: 成交量 (万股), 仅主动 (单位与基础不同!)
-    - TOT_VOLUME_BID / TOT_VOLUME_ASK 有值率 0%, 已排除
-    - OBJECT_ID / OPDATE / OPMODE / SEC_ID 由 _post_process 自动剔除
-
-    主键: S_INFO_WINDCODE + TRADE_DT
-    分区: by_year (按 TRADE_DT 年份, year_range 方案)
-    数据量: ~120万行/年
-    """
-    return """
-SELECT S_INFO_WINDCODE, TRADE_DT,
-       BUY_VALUE_EXLARGE_ORDER,    SELL_VALUE_EXLARGE_ORDER,
-       BUY_VALUE_LARGE_ORDER,      SELL_VALUE_LARGE_ORDER,
-       BUY_VALUE_MED_ORDER,        SELL_VALUE_MED_ORDER,
-       BUY_VALUE_SMALL_ORDER,      SELL_VALUE_SMALL_ORDER,
-       BUY_VOLUME_EXLARGE_ORDER,   SELL_VOLUME_EXLARGE_ORDER,
-       BUY_VOLUME_LARGE_ORDER,     SELL_VOLUME_LARGE_ORDER,
-       BUY_VOLUME_MED_ORDER,       SELL_VOLUME_MED_ORDER,
-       BUY_VOLUME_SMALL_ORDER,     SELL_VOLUME_SMALL_ORDER,
-       TRADES_COUNT,
-       BUY_TRADES_EXLARGE_ORDER,   SELL_TRADES_EXLARGE_ORDER,
-       BUY_TRADES_LARGE_ORDER,     SELL_TRADES_LARGE_ORDER,
-       BUY_TRADES_MED_ORDER,       SELL_TRADES_MED_ORDER,
-       BUY_TRADES_SMALL_ORDER,     SELL_TRADES_SMALL_ORDER,
-       VOLUME_DIFF_SMALL_TRADER,       VOLUME_DIFF_SMALL_TRADER_ACT,
-       VOLUME_DIFF_MED_TRADER,         VOLUME_DIFF_MED_TRADER_ACT,
-       VOLUME_DIFF_LARGE_TRADER,       VOLUME_DIFF_LARGE_TRADER_ACT,
-       VOLUME_DIFF_INSTITUTE,          VOLUME_DIFF_INSTITUTE_ACT,
-       VALUE_DIFF_SMALL_TRADER,        VALUE_DIFF_SMALL_TRADER_ACT,
-       VALUE_DIFF_MED_TRADER,          VALUE_DIFF_MED_TRADER_ACT,
-       VALUE_DIFF_LARGE_TRADER,        VALUE_DIFF_LARGE_TRADER_ACT,
-       VALUE_DIFF_INSTITUTE,           VALUE_DIFF_INSTITUTE_ACT,
-       S_MFD_INFLOWVOLUME,             NET_INFLOW_RATE_VOLUME,
-       S_MFD_INFLOW_OPENVOLUME,        OPEN_NET_INFLOW_RATE_VOLUME,
-       S_MFD_INFLOW_CLOSEVOLUME,       CLOSE_NET_INFLOW_RATE_VOLUME,
-       S_MFD_INFLOW,                   NET_INFLOW_RATE_VALUE,
-       S_MFD_INFLOW_OPEN,              OPEN_NET_INFLOW_RATE_VALUE,
-       S_MFD_INFLOW_CLOSE,             CLOSE_NET_INFLOW_RATE_VALUE,
-       MONEYFLOW_PCT_VOLUME,           OPEN_MONEYFLOW_PCT_VOLUME,
-       CLOSE_MONEYFLOW_PCT_VOLUME,     MONEYFLOW_PCT_VALUE,
-       OPEN_MONEYFLOW_PCT_VALUE,       CLOSE_MONEYFLOW_PCT_VALUE,
-       S_MFD_INFLOWVOLUME_LARGE_ORDER, NET_INFLOW_RATE_VOLUME_L,
-       S_MFD_INFLOW_LARGE_ORDER,       NET_INFLOW_RATE_VALUE_L,
-       MONEYFLOW_PCT_VOLUME_L,         MONEYFLOW_PCT_VALUE_L,
-       S_MFD_INFLOW_OPENVOLUME_L,      OPEN_NET_INFLOW_RATE_VOLUME_L,
-       S_MFD_INFLOW_OPEN_LARGE_ORDER,  OPEN_NET_INFLOW_RATE_VALUE_L,
-       OPEN_MONEYFLOW_PCT_VOLUME_L,    OPEN_MONEYFLOW_PCT_VALUE_L,
-       S_MFD_INFLOW_CLOSEVOLUME_L,     CLOSE_NET_INFLOW_RATE_VOLUME_L,
-       S_MFD_INFLOW_CLOSE_LARGE_ORDER, CLOSE_NET_INFLOW_RATE_VALU_L,
-       CLOSE_MONEYFLOW_PCT_VOLUME_L,   CLOSE_MONEYFLOW_PCT_VALUE_L,
-       BUY_VALUE_EXLARGE_ORDER_ACT,    SELL_VALUE_EXLARGE_ORDER_ACT,
-       BUY_VALUE_LARGE_ORDER_ACT,      SELL_VALUE_LARGE_ORDER_ACT,
-       BUY_VALUE_MED_ORDER_ACT,        SELL_VALUE_MED_ORDER_ACT,
-       BUY_VALUE_SMALL_ORDER_ACT,      SELL_VALUE_SMALL_ORDER_ACT,
-       BUY_VOLUME_EXLARGE_ORDER_ACT,   SELL_VOLUME_EXLARGE_ORDER_ACT,
-       BUY_VOLUME_LARGE_ORDER_ACT,     SELL_VOLUME_LARGE_ORDER_ACT,
-       BUY_VOLUME_MED_ORDER_ACT,       SELL_VOLUME_MED_ORDER_ACT,
-       BUY_VOLUME_SMALL_ORDER_ACT,     SELL_VOLUME_SMALL_ORDER_ACT
-FROM AShareMoneyFlow
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY S_INFO_WINDCODE, TRADE_DT"""
-
-
-def _sql_opt_valuation_1d():
-    """中国期权估值 (WINDCHINAOPTIONVALUATION) + 合约静态 (CHINAOPTIONDESCRIPTION) JOIN — 按年导出.
-
-    设计目标: 一次性拿到每个期权合约每日的 IV + 5 希腊字母 + 理论价, 并绑定
-              合约静态信息 (行权价/到期日/认购认沽/标的系列). 用于 dim4 的 ATM
-              合约 IV 直取 + 精准 Delta 筛选, 取代 BSM 反算路径.
-
-    字段说明 (JOIN 后的宽表):
-    - TRADE_DT               交易日 (VARCHAR YYYYMMDD)
-    - S_INFO_WINDCODE        月合约 Wind 代码 (如 510050C2508M02950.SH)
-    - S_INFO_SCCODE          期权 Wind 代码 (标的系列, 如 510050.SH 对应 50ETF 期权系列)
-    - S_INFO_CALLPUT         合约类别 (1=认购/Call 2=认沽/Put, 待内网校验)
-    - S_INFO_STRIKEPRICE     行权价格
-    - S_INFO_MATURITYDATE    到期日 (YYYYMMDD)
-    - S_INFO_MONTH           交割月份 (YYYYMM)
-    - S_INFO_COUNIT          合约单位 (张/手对应的标的数量)
-    - ADJ_SIGN               合约调整标志 (A=已调整, 未调整为空)
-    - W_ANAL_UNDERLYINGIMPLIEDVOL  隐含波动率 (十进制, 单位待内网核验)
-    - THEORE_PRICE           理论价格
-    - W_ANAL_DELTA           Delta
-    - W_ANAL_GAMMA           Gamma
-    - W_ANAL_VEGA            Vega
-    - W_ANAL_THETA           Theta
-    - W_ANAL_RHO             Rho
-
-    主键: (wind_code, trade_dt)  -- 单合约单日唯一
-    分区: by_year (按 TRADE_DT 年份)
-    起始: 2015-02-09 (50ETF 期权上市首日, 与 gild opt_quote_1d 对齐)
-    数据量估算: ~300k 行/年 (ETF+股指期权合约数 × 年交易日)
-    """
-    return """
-SELECT
-    v.TRADE_DT                           AS trade_dt,
-    v.S_INFO_WINDCODE                    AS s_info_windcode,
-    d.S_INFO_SCCODE                      AS sccode,
-    d.S_INFO_NAME                        AS name,
-    d.S_INFO_CALLPUT                     AS callput,
-    d.S_INFO_STRIKEPRICE                 AS strike_price,
-    d.S_INFO_MATURITYDATE                AS maturity_date,
-    d.S_INFO_MONTH                       AS maturity_month,
-    d.S_INFO_FTDATE                      AS first_trade_date,
-    d.S_INFO_LASTTRADINGDATE             AS last_trading_date,
-    d.S_INFO_EXERCISINGEND               AS exercising_end,
-    d.S_INFO_EXCODE                      AS excode,
-    d.S_INFO_EXNAME                      AS exname,
-    d.S_INFO_COUNIT                      AS contract_unit,
-    d.ADJ_SIGN                           AS adj_sign,
-    v.W_ANAL_UNDERLYINGIMPLIEDVOL        AS iv,
-    v.THEORE_PRICE                       AS theore_price,
-    v.W_ANAL_DELTA                       AS delta,
-    v.W_ANAL_GAMMA                       AS gamma,
-    v.W_ANAL_VEGA                        AS vega,
-    v.W_ANAL_THETA                       AS theta,
-    v.W_ANAL_RHO                         AS rho
-FROM WIND.WINDCHINAOPTIONVALUATION v
-LEFT JOIN WIND.CHINAOPTIONDESCRIPTION d
-    ON v.S_INFO_WINDCODE = d.S_INFO_WINDCODE
-WHERE v.TRADE_DT >= :year_start AND v.TRADE_DT <= :year_end
-ORDER BY v.TRADE_DT, v.S_INFO_WINDCODE"""
-
-
-def _sql_opt_iv_1d():
-    """中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY) — 按年导出.
-
-    字段说明:
-    - CONTRACT_ID        期权合约内部 ID
-    - S_INFO_SCCODE      标准合约代码 (如 10000001.SH)
-    - VOLATILITY_TYPE    波动率类型 (NUMBER(9,0), 枚举待内网确认)
-    - TERM               期限字符串 (VARCHAR, 如 '30D' / '60D' / '90D')
-    - W_ANAL_UNDERLYINGIMPLIEDVOL  隐含波动率 (NUMBER(20,4), 单位待确认: 小数 or 百分比)
-    - APPLY_MODEL        定价模型 (VARCHAR, 枚举待内网确认)
-    - SOURCE1            数据来源 (VARCHAR, 枚举待内网确认)
-    - TRADE_DT           交易日 YYYYMMDD
-    - OBJECT_ID / OPDATE / OPMODE 由 _post_process 自动剔除
-
-    主键: (S_INFO_SCCODE, VOLATILITY_TYPE, TERM, TRADE_DT)
-    分区: by_year (按 TRADE_DT 年份, year_range 方案)
-    起始: 2015-02-09 (50ETF 期权上市首日)
-    数据量: 估算数万~数十万行/年 (取决于品种覆盖和 TERM×VOLATILITY_TYPE 组合数)
-    """
-    return """
-SELECT CONTRACT_ID, S_INFO_SCCODE, VOLATILITY_TYPE, TERM,
-       W_ANAL_UNDERLYINGIMPLIEDVOL, APPLY_MODEL, SOURCE1, TRADE_DT
-FROM WIND.COPTIONIMPLIEDVOLATILITY
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY TRADE_DT, CONTRACT_ID, VOLATILITY_TYPE, TERM"""
-
-
-def _sql_margintrade():
-    """A股融资融券余量 (AShareMarginTrade) — 个股级日频, 2010-03-31 起.
-
-    用途:
-    - dim1 情绪维度账户数还原: 日频 S_MARGIN_TRADINGBALANCE 聚合全市场 -> M(t)
-      与 iFinD EDB 年度开立信用证券账户数 C(t) 做回归, 拟合日频账户数
-    - SPEC 2.2.1 S_MARGIN_PURCHWITHBORROWMONEY 因子直接消费 (全市场融资买入额)
-
-    字段口径 (Wind 原文注释):
-    - S_MARGIN_TRADINGBALANCE        融资余额(元)
-    - S_MARGIN_PURCHWITHBORROWMONEY  融资买入额(元)
-    - S_MARGIN_REPAYMENTTOBROKER     融资偿还额(元)
-    - S_MARGIN_SECLENDINGBALANCE     融券余额(元)
-    - S_MARGIN_SECLENDINGBALANCEVOL  融券余量(股)
-    - S_MARGIN_SALESOFBORROWEDSEC    融券卖出量(股)
-    - S_MARGIN_REPAYMENTOFBORROWSEC  融券偿还量(股)
-    - S_MARGIN_MARGINTRADEBALANCE    两融余额合计(元)
-
-    不纳入: 转融券(S_REFIN_*) 字段, 用途较窄且增加约 14 列宽度
-
-    主键: (wind_code, trade_dt)
-    分区: by_year (TRADE_DT 年度, year_range 方案)
-    """
-    return """
-SELECT S_INFO_WINDCODE, TRADE_DT,
-       S_MARGIN_TRADINGBALANCE,
-       S_MARGIN_PURCHWITHBORROWMONEY,
-       S_MARGIN_REPAYMENTTOBROKER,
-       S_MARGIN_SECLENDINGBALANCE,
-       S_MARGIN_SECLENDINGBALANCEVOL,
-       S_MARGIN_SALESOFBORROWEDSEC,
-       S_MARGIN_REPAYMENTOFBORROWSEC,
-       S_MARGIN_MARGINTRADEBALANCE
-FROM AShareMarginTrade
-WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
-ORDER BY S_INFO_WINDCODE, TRADE_DT"""
-
-
-def _sql_strange_trade():
-    """A股异动股票上榜 (ASHARESTRANGETRADE) — 全量快照, A股三所过滤。
-
-    注意:
-    - S_STRANGE_VOLUME 单位: 万股 (非手)
-    - S_STRANGE_BGDATE / ENDDATE 为 YYYYMMDD 字符串 (structurer 负责转 date)
-    - OBJECT_ID / OPDATE / OPMODE 由 _post_process 自动剔除
-    - 分区策略: 按 S_STRANGE_ENDDATE 年度分区 (structurer 层处理)
-    """
-    return """
-SELECT
-    S_INFO_WINDCODE,
-    S_STRANGE_BGDATE,
-    S_STRANGE_ENDDATE,
-    S_STRANGE_RANGE,
-    S_STRANGE_VOLUME,
-    S_STRANGE_AMOUNT,
-    S_STRANGE_TRADERNAME,
-    S_STRANGE_TRADERAMOUNT,
-    S_STRANGE_BUYAMOUNT,
-    S_STRANGE_SELLAMOUNT,
-    S_VARIANT_TYPE
-FROM WIND.ASHARESTRANGETRADE
-WHERE S_INFO_WINDCODE LIKE '%.SH'
-   OR S_INFO_WINDCODE LIKE '%.SZ'
-   OR S_INFO_WINDCODE LIKE '%.BJ'
-ORDER BY S_STRANGE_ENDDATE, S_INFO_WINDCODE"""
-
-
-# =============================================================================
-# 数据集注册表
-# =============================================================================
-# 参数方案:
-#   "year_range" — 传 year_start/year_end (VARCHAR 日期范围，如 TRADE_DT)
-#   "year_substr" — 传 year (SUBSTR 匹配，如 REPORT_PERIOD)
-DATASETS = {
-    "stock_basic": {
-        "desc": "A股基本信息 (AShareDescription)",
-        "type": "snapshot",
-        "sql_fn": _sql_stock_basic,
-        "path": "cn_eq_stock_basicinfo/all",
-    },
-    "eod_prices": {
-        "desc": "A股日行情 (AShareEODPrices, 25列, 131万/年)",
-        "type": "by_year",
-        "sql_fn": _sql_eod_prices,
-        "path": "cn_eq_stock_mktinfo_1d/{year}",
-        "params": "year_range",
-    },
-    "bs": {
-        "desc": "资产负债表 (AShareBalanceSheet)",
-        "type": "by_year",
-        "sql_fn": _sql_bs,
-        "path": "cn_eq_stock_fininfo/bs/MRQ/{year}",
-        "params": "year_substr",
-        "incr_pub_col": "ANN_DT",  # 增量按公告日, 含跨年披露的年报
-        "date_col": "report_period",
-    },
-    "is": {
-        "desc": "利润表 (AShareIncome)",
-        "type": "by_year",
-        "sql_fn": _sql_is,
-        "path": "cn_eq_stock_fininfo/is/MRQ/{year}",
-        "params": "year_substr",
-        "incr_pub_col": "ANN_DT",
-        "date_col": "report_period",
-    },
-    "cf": {
-        "desc": "现金流量表 (AShareCashFlow)",
-        "type": "by_year",
-        "sql_fn": _sql_cf,
-        "path": "cn_eq_stock_fininfo/cf/MRQ/{year}",
-        "params": "year_substr",
-        "incr_pub_col": "ANN_DT",
-        "date_col": "report_period",
-    },
-    "fin_indicator": {
-        "desc": "财务指标 (AShareFinancialIndicator)",
-        "type": "by_year",
-        "sql_fn": _sql_fin_indicator,
-        "path": "cn_eq_stock_finind/{year}",
-        "params": "year_substr",
-        "incr_pub_col": "ANN_DT",
-        "date_col": "report_period",
-    },
-    "eod_derivative": {
-        "desc": "估值指标 (AShareEODDerivativeIndicator)",
-        "type": "by_year",
-        "sql_fn": _sql_eod_derivative,
-        "path": "cn_eq_stock_valinfo/{year}",
-        "params": "year_range",
-        "chunksize": 300000,  # 流式读写，防止 OOM
-    },
-    "fin_derivative": {
-        "desc": "财务衍生指标 (AShareFinancialderivative, 含 FCFF/FCFE/EBIT/营运资金)",
-        "type": "by_year",
-        "sql_fn": _sql_fin_derivative,
-        "path": "cn_eq_stock_finderiv/{year}",
-        "params": "year_substr",
-        # 注: 该表 DDL 无 ANN_DT 公告日字段 (只有 BEGINDATE/ENDDATE/FISCALYEAR)
-        # 增量无法按公告日真增量, 退化为重拉 [当年-1, 当年] 2 年报告期 (含跨年披露)
-        "incr_years": 2,
-        "date_col": "enddate",
-    },
-    "capitalization": {
-        "desc": "股本 (AShareCapitalization)",
-        "type": "snapshot",
-        "sql_fn": _sql_capitalization,
-        "path": "cn_eq_stock_capitalization/all",
-    },
-    "freefloat": {
-        "desc": "自由流通股本 (AShareFreeFloat)",
-        "type": "snapshot",
-        "sql_fn": _sql_freefloat,
-        "path": "cn_eq_stock_freefloat/all",
-    },
-    "dividend": {
-        "desc": "分红 (AShareDividend)",
-        "type": "snapshot",
-        "sql_fn": _sql_dividend,
-        "path": "cn_eq_stock_dividinfo/all",
-    },
-    "industries": {
-        "desc": "行业分类 (AShareIndustriesClass)",
-        "type": "snapshot",
-        "sql_fn": _sql_industries,
-        "path": "cn_eq_stock_industries/all",
-    },
-    "consensus": {
-        "desc": "一致预测汇总 (AShareConsensusData, 80+列, 91万/年)",
-        "type": "by_year",
-        "sql_fn": _sql_consensus,
-        "path": "cn_eq_stock_consensus/{year}",
-        "params": "year_substr",
-        "chunksize": 200000,  # 流式读写，防止 OOM
-        "incr_pub_col": "EST_DT",  # 预测发布日
-        "date_col": "est_dt",
-    },
-    "consensus_rolling": {
-        "desc": "A股滚动一致预测全表 (AShareConsensusRollingData, legacy YOY/YOY2)",
-        "type": "by_year",
-        "sql_fn": _sql_consensus_rolling,
-        "path": "cn_eq_stock_consensus_rolling/{year}",
-        "params": "year_substr",
-        "chunksize": 200000,
-        "incr_pub_col": "EST_DT",
-        "date_col": "est_dt",
-    },
-    "profit_express": {
-        "desc": "业绩快报 (AShareProfitExpress)",
-        "type": "by_year",
-        "sql_fn": _sql_profit_express,
-        "path": "cn_eq_stock_profitexpress/{year}",
-        "params": "year_substr",
-        "incr_pub_col": "ANN_DT",  # 公告日
-        "date_col": "report_period",
-    },
-    "profit_notice": {
-        "desc": "业绩预告 (AShareProfitNotice)",
-        "type": "by_year",
-        "sql_fn": _sql_profit_notice,
-        "path": "cn_eq_stock_profitnotice/{year}",
-        "params": "year_substr",
-        "incr_pub_col": "S_PROFITNOTICE_DATE",  # 预告发布日
-        "date_col": "s_profitnotice_period",
-    },
-    "stock_repo": {
-        "desc": "A股股份回购 (ASHARESTOCKREPO, EVENT_ID+结构化目的码+完成率比例, 交叉验证米筐/聚源)",
-        "type": "snapshot",
-        "sql_fn": _sql_stock_repo,
-        "path": "cn_eq_stock_repo/all",
-        "incr_pub_col": "OPDATE",
-    },
-    "type_code": {
-        "desc": "Wind 类型码字典 (ASHARETYPECODE, 解码 STATUS/OBJECTIVE_CODE 枚举)",
-        "type": "snapshot",
-        "sql_fn": _sql_type_code,
-        "path": "cn_meta_wind_typecode/all",
-    },
-    "index_basic": {
-        "desc": "指数基本信息 (AIndexDescription)",
-        "type": "snapshot",
-        "sql_fn": _sql_index_basic,
-        "path": "cn_eq_index_basicinfo/all",
-    },
-    "index_eod": {
-        "desc": "指数日行情 (AIndexEODPrices)",
-        "type": "by_year",
-        "sql_fn": _sql_index_eod,
-        "path": "cn_eq_index_mktinfo_1d/{year}",
-        "params": "year_range",
-        "merge_key": ["wind_code", "trade_dt"],
-    },
-    "index_members": {
-        "desc": "指数成分 (AIndexMembers)",
-        "type": "snapshot",
-        "sql_fn": _sql_index_members,
-        "path": "cn_eq_index_members/all",
-    },
-    "index_valuation": {
-        "desc": "指数估值 (AIndexValuation)",
-        "type": "by_year",
-        "sql_fn": _sql_index_valuation,
-        "path": "cn_eq_index_valinfo/{year}",
-        "params": "year_range",
-        "merge_key": ["wind_code", "trade_dt"],
-    },
-    "index_wind_industries_eod": {
-        "desc": "Wind行业/自编指数日行情全表 (AIndexWindIndustriesEOD)",
-        "type": "by_year",
-        "sql_fn": _sql_index_wind_industries_eod,
-        "path": "cn_eq_index_wind_industries_mktinfo_1d/{year}",
-        "params": "year_range",
-        "merge_key": ["wind_code", "trade_dt"],
-    },
-    "index_wind_members": {
-        "desc": "万得自编指数成分全量 (AIndexMembersWIND)",
-        "type": "snapshot",
-        "sql_fn": _sql_index_members_wind,
-        "path": "cn_eq_index_wind_members/all",
-    },
-    "index_eod_wanda": {
-        "desc": "LEGACY 万得全A日行情+总市值 (881001.WI, 旧策略兼容; 新维护用 index_all)",
-        "type": "by_year",
-        "sql_fn": _sql_index_eod_wanda,
-        "path": "cn_eq_index_wanda/{year}",
-        "params": "year_range",
-        "merge_key": ["wind_code", "trade_dt"],
-    },
-    "hk_stock_basic": {
-        "desc": "港股基本信息 (HKShareDescription, 含 compcode JOIN 键)",
-        "type": "snapshot",
-        "sql_fn": _sql_hk_stock_basic,
-        "path": "hk_eq_stock_basicinfo/all",
-    },
-    "hk_bs": {
-        "desc": "港股资产负债表 (HKGSDBalanceSheet, 1.09万/年, 74列, 保留 object_id 区分多版本)",
-        "type": "by_year",
-        "sql_fn": _sql_hk_bs,
-        "path": "hk_eq_stock_fininfo/bs/MRQ/{year}",
-        "params": "year_substr",
-        "preserve_cols": ["OBJECT_ID"],  # 源端同业务键多版本, 保留物理主键
-    },
-    "hk_is": {
-        "desc": "港股损益表 (HKGSDIncome, 1.26万/年, 68列, 保留 object_id 区分多版本)",
-        "type": "by_year",
-        "sql_fn": _sql_hk_is,
-        "path": "hk_eq_stock_fininfo/is/MRQ/{year}",
-        "params": "year_substr",
-        "preserve_cols": ["OBJECT_ID"],
-    },
-    "hk_cf": {
-        "desc": "港股现金流量表 (HKGSDCashFlow, 0.80万/年, 35列, 保留 object_id 区分多版本)",
-        "type": "by_year",
-        "sql_fn": _sql_hk_cf,
-        "path": "hk_eq_stock_fininfo/cf/MRQ/{year}",
-        "params": "year_substr",
-        "preserve_cols": ["OBJECT_ID"],
-    },
-    "fund_basic": {
-        "desc": "基金基本信息 (ChinaMutualFundDescription)",
-        "type": "snapshot",
-        "sql_fn": _sql_fund_basic,
-        "path": "cn_fund_basicinfo/all",
-    },
-    "fund_nav": {
-        "desc": "基金净值 (ChinaMutualFundNAV)",
-        "type": "by_year",
-        "sql_fn": _sql_fund_nav,
-        "path": "cn_fund_nav/{year}",
-        "params": "year_range",
-    },
-    "fund_stock_portfolio": {
-        "desc": "基金股票持仓 (ChinaMutualFundStockPortfolio)",
-        "type": "by_year",
-        "sql_fn": _sql_fund_stock_portfolio,
-        "path": "cn_fund_stock_portfolio/{year}",
-        "params": "year_substr",
-    },
-    "fund_asset_portfolio": {
-        "desc": "基金资产配置 (ChinaMutualFundAssetPortfolio)",
-        "type": "by_year",
-        "sql_fn": _sql_fund_asset_portfolio,
-        "path": "cn_fund_asset_portfolio/{year}",
-        "params": "year_substr",
-    },
-    "stock_moneyflow_1d": {
-        "desc": "A股资金流向 (AShareMoneyFlow, 约90列, 含*_ACT主动字段, ~120万/年, 口径C实验用)",
-        "type": "by_year",
-        "sql_fn": _sql_stock_moneyflow_1d,
-        "path": "cn_eq_stock_moneyflow_1d/{year}",
-        "params": "year_range",
-        "chunksize": 200000,  # 流式读写防 OOM (90列×120万行约 2GB/年内存)
-    },
-    "strange_trade": {
-        "desc": "A股异动上榜 (ASHARESTRANGETRADE, 全量快照, 按ENDDATE年度分区由structurer处理)",
-        "type": "snapshot",
-        "sql_fn": _sql_strange_trade,
-        # 导出为单一全量文件, structurer 负责按 s_strange_enddate 年度拆分
-        "path": "cn_eq_strange_trade_1d_raw/all",
-    },
-    "margintrade": {
-        "desc": "A股融资融券余量 (AShareMarginTrade, 2010-03-31+, 个股日频)",
-        "type": "by_year",
-        "sql_fn": _sql_margintrade,
-        "path": "cn_eq_margin_1d/{year}",
-        "params": "year_range",
-    },
-    "opt_iv_1d": {
-        "desc": "中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY, 2015-02-09+, ETF期权+股指期权)",
-        "type": "by_year",
-        "sql_fn": _sql_opt_iv_1d,
-        "path": "cn_eq_opt_iv_1d/{year}",
-        "params": "year_range",
-    },
-    "opt_valuation_1d": {
-        "desc": "中国期权每日估值+合约静态 (WINDCHINAOPTIONVALUATION JOIN CHINAOPTIONDESCRIPTION, IV+5 Greeks+理论价+行权价/到期日, 2015-02-09+)",
-        "type": "by_year",
-        "sql_fn": _sql_opt_valuation_1d,
-        "path": "cn_eq_opt_valuation_1d/{year}",
-        "params": "year_range",
-    },
+# year_col: 按该列的年份分片导出 (大表必须, 否则单次查询打满内存/带宽);
+#           None = 整表一次导出。
+# chunksize: 流式读取的批大小, 按列数分级 (≥150 列 5 万 / ≥80 列 8 万 /
+#            ≥30 列 15 万 / 其余 30 万), 目标单批峰值 < ~300MB。
+# 列数/年更新量注释来自本地 Wind 数据字典, 仅供估算, 不参与逻辑。
+#
+# ★ 新增表的做法: browse_winddict.py list 查到表名 → 在这里加一行 → 跑 --only <表名>。
+#   不需要写 SQL, 不需要考虑 JOIN, 不需要挑列。
+TABLES = {
+    "AIndexDescription": {"year_col": None, "chunksize": 150000},               # 24 列
+    "AIndexEODPrices": {"year_col": 'TRADE_DT', "chunksize": 300000},           # 13 列, 年更新 160 万
+    "AIndexFinancialderivative": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},  # 137 列, 年更新 2 万
+    "AIndexHS300FreeWeight": {"year_col": 'TRADE_DT', "chunksize": 300000},     # 4 列, 年更新 922 万
+    "AIndexMembers": {"year_col": None, "chunksize": 300000},                   # 6 列, 年更新 8 万
+    "AIndexMembersWIND": {"year_col": None, "chunksize": 300000},               # 5 列
+    "AIndexValuation": {"year_col": 'TRADE_DT', "chunksize": 150000},           # 34 列, 年更新 209 万
+    "AIndexWindIndustriesEOD": {"year_col": 'TRADE_DT', "chunksize": 300000},   # 12 列, 年更新 41 万
+    "AShareANNFinancialIndicator": {"year_col": 'REPORT_PERIOD', "chunksize": 150000},  # 44 列, 年更新 2 万
+    "AShareBalanceSheet": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},    # 189 列, 年更新 3 万
+    "AShareBankIndicator": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},   # 75 列, 年更新 0 万
+    "AShareCalendar": {"year_col": None, "chunksize": 300000},                  # 2 列
+    "AShareCalendarZL": {"year_col": None, "chunksize": 300000},                # 2 列
+    "AShareCapitalization": {"year_col": 'ANN_DT', "chunksize": 80000},         # 55 列, 年更新 1 万
+    "AShareCashFlow": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},        # 123 列, 年更新 5 万
+    "AShareCJZQIndustriesClass": {"year_col": None, "chunksize": 300000},       # 5 列
+    "AShareCompRestricted": {"year_col": 'ANN_DT', "chunksize": 300000},        # 11 列, 年更新 93 万
+    "AShareConsensusData": {"year_col": 'EST_DT', "chunksize": 80000},          # 93 列, 年更新 91 万
+    "AShareConsensusindex": {"year_col": 'ANN_DT', "chunksize": 80000},         # 82 列, 年更新 23 万
+    "AShareConsensusRollingData": {"year_col": 'EST_DT', "chunksize": 150000},  # 字典未收录
+    "AShareConseption": {"year_col": None, "chunksize": 300000},                # 8 列
+    "AShareConseptionZL": {"year_col": None, "chunksize": 300000},              # 8 列
+    "AShareDescription": {"year_col": None, "chunksize": 300000},               # 18 列
+    "AShareDividend": {"year_col": 'REPORT_PERIOD', "chunksize": 150000},       # 40 列
+    "AShareEODDerivativeIndicator": {"year_col": 'TRADE_DT', "chunksize": 150000},  # 41 列, 年更新 198 万
+    "AShareEODPrices": {"year_col": 'TRADE_DT', "chunksize": 150000},           # 25 列, 年更新 132 万
+    "AShareEXRightDividendRecord": {"year_col": 'EX_DATE', "chunksize": 300000},  # 13 列, 年更新 0 万
+    "AShareFinancialderivative": {"year_col": 'ENDDATE', "chunksize": 80000},   # 125 列, 年更新 2 万
+    "AShareFinancialExpense": {"year_col": 'REPORT_PERIOD', "chunksize": 300000},  # 12 列, 年更新 1 万
+    "AShareFinancialIndicator": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},  # 170 列, 年更新 2 万
+    "AShareFreeFloat": {"year_col": 'ANN_DT', "chunksize": 300000},             # 6 列, 年更新 2 万
+    "AShareIncome": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},          # 111 列, 年更新 5 万
+    "AShareIndustriesClass": {"year_col": None, "chunksize": 300000},           # 7 列
+    "AShareIndustriesClassZL": {"year_col": None, "chunksize": 300000},         # 6 列
+    "AShareIndustriesCode": {"year_col": None, "chunksize": 300000},            # 12 列
+    "AShareIssuingDatePredict": {"year_col": 'REPORT_PERIOD', "chunksize": 300000},  # 8 列, 年更新 2 万
+    "AShareMarginTrade": {"year_col": 'TRADE_DT', "chunksize": 150000},         # 字典未收录
+    "AShareMoneyFlow": {"year_col": 'TRADE_DT', "chunksize": 80000},            # 98 列, 年更新 125 万
+    "AShareMonthlyReportsofBrokers": {"year_col": 'REPORT_PERIOD', "chunksize": 300000},  # 13 列
+    "ASharePreviousName": {"year_col": 'ENDDATE', "chunksize": 300000},         # 8 列
+    "AShareProfitExpress": {"year_col": 'REPORT_PERIOD', "chunksize": 150000},  # 35 列, 年更新 0 万
+    "AShareProfitNotice": {"year_col": 'S_PROFITNOTICE_PERIOD', "chunksize": 150000},  # 35 列, 年更新 1 万
+    "AShareRegInv": {"year_col": None, "chunksize": 300000},                    # 8 列
+    "AShareRightIssue": {"year_col": 'ANN_DT', "chunksize": 80000},             # 52 列, 年更新 0 万
+    "AShareSECIndustriesClass": {"year_col": None, "chunksize": 300000},        # 6 列
+    "AShareSECNIndustriesClass": {"year_col": None, "chunksize": 300000},       # 6 列
+    "AShareSEO": {"year_col": 'ANN_DT', "chunksize": 80000},                    # 79 列, 年更新 0 万
+    "AShareST": {"year_col": 'ANN_DT', "chunksize": 300000},                    # 8 列
+    "ASHARESTOCKREPO": {"year_col": None, "chunksize": 150000},                 # 字典未收录
+    "WIND.ASHARESTRANGETRADE": {"year_col": None, "chunksize": 150000},         # 字典未收录
+    "AShareTradingSuspension": {"year_col": None, "chunksize": 300000},         # 8 列
+    "AShareTTMAndMRQ": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},       # 73 列, 年更新 1 万
+    "AShareTTMHis": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},          # 82 列, 年更新 2 万
+    "ASHARETYPECODE": {"year_col": None, "chunksize": 300000},                  # 4 列
+    "CDREODPrices": {"year_col": 'TRADE_DT', "chunksize": 300000},              # 10 列, 年更新 0 万
+    "CFundPchRedm": {"year_col": None, "chunksize": 150000},                    # 26 列
+    "ChinaClosedFundEODPrice": {"year_col": 'TRADE_DT', "chunksize": 150000},   # 25 列, 年更新 41 万
+    "ChinaETFPchRedmList": {"year_col": 'TRADE_DT', "chunksize": 150000},       # 21 列, 年更新 29 万
+    "ChinaFeederFund": {"year_col": None, "chunksize": 300000},                 # 6 列
+    "ChinaFeederFundZL": {"year_col": None, "chunksize": 300000},               # 3 列
+    "ChinaMFMPerformanceEvaluation": {"year_col": 'TRADE_DATE', "chunksize": 300000},  # 12 列
+    "ChinaMFPerformance": {"year_col": 'TRADE_DT', "chunksize": 80000},         # 116 列, 年更新 869 万
+    "ChinaMutualFundAssetPortfolio": {"year_col": 'F_PRT_ENDDATE', "chunksize": 80000},  # 94 列, 年更新 10 万
+    "ChinaMutualFundBenchMark": {"year_col": 'ANN_DT', "chunksize": 300000},    # 19 列
+    "ChinaMutualFundBenchmarkEOD": {"year_col": 'TRADE_DT', "chunksize": 300000},  # 5 列, 年更新 570 万
+    "ChinaMutualFundDescription": {"year_col": None, "chunksize": 80000},       # 80 列
+    "ChinaMutualFundIssue": {"year_col": None, "chunksize": 150000},            # 41 列
+    "ChinaMutualFundManager": {"year_col": 'ANN_DATE', "chunksize": 300000},    # 19 列
+    "ChinaMutualFundNAV": {"year_col": 'PRICE_DATE', "chunksize": 300000},      # 19 列, 年更新 568 万
+    "ChinaMutualFundSector": {"year_col": None, "chunksize": 300000},           # 9 列
+    "ChinaMutualFundSectorZL": {"year_col": None, "chunksize": 300000},         # 9 列
+    "ChinaMutualFundShare": {"year_col": 'END_DT', "chunksize": 300000},        # 15 列, 年更新 37 万
+    "ChinaMutualFundStockPortfolio": {"year_col": 'F_PRT_ENDDATE', "chunksize": 150000},  # 23 列, 年更新 178 万
+    "ChinaMutualFundTrackingIndex": {"year_col": None, "chunksize": 300000},    # 7 列
+    "ChinaMutualFundTrackingIndexZL": {"year_col": None, "chunksize": 300000},  # 7 列
+    "WIND.CHINAOPTIONDESCRIPTION": {"year_col": None, "chunksize": 150000},     # 字典未收录
+    "CMFConseption": {"year_col": None, "chunksize": 300000},                   # 10 列
+    "CMFIndexDescription": {"year_col": None, "chunksize": 150000},             # 26 列
+    "CMFIndexEOD": {"year_col": 'TRADE_DT', "chunksize": 300000},               # 14 列, 年更新 7 万
+    "CMFProportionOfInveObj": {"year_col": None, "chunksize": 150000},          # 22 列
+    "WIND.COPTIONIMPLIEDVOLATILITY": {"year_col": 'TRADE_DT', "chunksize": 150000},  # 字典未收录
+    "HKEXCalendar": {"year_col": None, "chunksize": 300000},                    # 4 列
+    "HKGSDBalanceSheet": {"year_col": 'REPORT_PERIOD', "chunksize": 80000},     # 73 列, 年更新 1 万
+    "HKGSDCashFlow": {"year_col": 'END_DT', "chunksize": 150000},               # 33 列, 年更新 1 万
+    "HKGSDIncome": {"year_col": 'END_DT', "chunksize": 80000},                  # 67 列, 年更新 1 万
+    "HKShareDescription": {"year_col": None, "chunksize": 150000},              # 27 列
+    "HKStockWindIndustriesMembers": {"year_col": None, "chunksize": 300000},    # 5 列
+    "IndexContrastSector": {"year_col": None, "chunksize": 300000},             # 8 列
+    "LOFDescription": {"year_col": None, "chunksize": 300000},                  # 7 列
+    "WIND.WINDCHINAOPTIONVALUATION": {"year_col": 'TRADE_DT', "chunksize": 150000},  # 字典未收录
 }
 
 
-DATASET_GROUPS = {
-    "index_all": {
-        "desc": "全量指数基础信息 + 普通指数行情/估值/成分 + Wind行业/自编指数行情/成分",
-        "members": [
-            "index_basic",
-            "index_eod",
-            "index_valuation",
-            "index_members",
-            "index_wind_industries_eod",
-            "index_wind_members",
-        ],
-    },
-    "index_core": {
-        "desc": "普通指数基础信息 + 行情 + 估值 + 成分 (不含 Wind行业/自编指数扩展)",
-        "members": ["index_basic", "index_eod", "index_valuation", "index_members"],
-    },
-    "legacy_single_factors_daily": {
-        "desc": "旧版基础因子池 Wind 全量依赖: AShareEODDerivativeIndicator + AShareFinancialIndicator + AShareConsensusRollingData + 全量指数包",
-        "members": [
-            "eod_derivative",
-            "fin_indicator",
-            "consensus_rolling",
-            "index_basic",
-            "index_eod",
-            "index_valuation",
-            "index_members",
-            "index_wind_industries_eod",
-            "index_wind_members",
-        ],
-    },
-}
 
+def _year_binds(year: int) -> dict[str, str]:
+    """分片绑定值。
 
-def _expand_dataset_tokens(tokens: list[str] | None, *, default_all: bool = False) -> tuple[list[str], list[str]]:
-    if not tokens:
-        return (list(DATASETS.keys()) if default_all else []), []
-
-    expanded: list[str] = []
-    invalid: list[str] = []
-    for token in tokens:
-        if token in DATASETS:
-            members = [token]
-        elif token in DATASET_GROUPS:
-            members = DATASET_GROUPS[token]["members"]
-        else:
-            invalid.append(token)
-            continue
-        for member in members:
-            if member not in expanded:
-                expanded.append(member)
-    return expanded, invalid
-
-
-# =============================================================================
-# 导出引擎
-# =============================================================================
-def _save_parquet(df: pd.DataFrame, path: Path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        df.to_parquet(path, engine="pyarrow", compression="zstd", index=False)
-    except Exception:
-        try:
-            df.to_parquet(path, engine="pyarrow", compression="gzip", index=False)
-        except Exception:
-            df.to_parquet(path, compression="snappy", index=False)
-
-
-def _post_process(df: pd.DataFrame, preserve_cols: set[str] | None = None) -> pd.DataFrame:
-    """Wind 通用后处理: 剔除内部字段 → 小写列名 → 重命名 wind_code → 日期转换。
-
-    preserve_cols: 需强制保留的 Wind 内部字段 (大写), 用于存在同业务键多版本的表
-        (如 HKGSD 三表需保留 OBJECT_ID 作为物理主键区分重复)。
+    ★ Wind 的分片列是 VARCHAR2 的 'YYYYMMDD' 字符串 (字典里 53 张分片表无一例外),
+      不是 Oracle DATE。绑 datetime 会让 Oracle 做隐式类型转换 —— 轻则索引失效退化成
+      全表扫描, 重则直接报 ORA-01861。定长零填充的字符串比较即时间序, 直接比就行。
     """
-    preserve = {c.upper() for c in (preserve_cols or set())}
-    effective_drop = WIND_DROP_COLS - preserve
-    # 1. 剔除 Wind 内部管理字段 (大小写不敏感)
-    drop = [c for c in df.columns if c.upper() in effective_drop]
-    if drop:
-        df = df.drop(columns=drop, errors="ignore")
-    # 2. 列名小写
-    df.columns = [c.lower() for c in df.columns]
-    # 3. 重命名 s_info_windcode → wind_code
-    if "s_info_windcode" in df.columns:
-        df = df.rename(columns={"s_info_windcode": "wind_code"})
-    # 基金表的 f_info_windcode → wind_code
-    if "f_info_windcode" in df.columns:
-        df = df.rename(columns={"f_info_windcode": "wind_code"})
-    # 4. VARCHAR(8) 日期列转 datetime
-    df = _convert_dates(df)
-    # 5. 去重列名 (SELECT * 可能导致)
-    if df.columns.duplicated().any():
-        df = df.loc[:, ~df.columns.duplicated()]
-    return df
-
-
-def _make_params(dataset: dict, year: int) -> dict:
-    """按年分片的绑定参数。
-
-    2026-09-10: SQL 从 `SUBSTR(col,1,4) = :year` 改成 sargable 的半开区间
-    `col >= :y0 AND col < :y1` (对列套函数会让索引失效, 每片都退化成全表扫描),
-    参数必须跟着改, 否则绑定变量对不上直接报错。
-    日期列是定长零填充的 VARCHAR 'YYYYMMDD', 字符串比较即时间序。
-    """
-    scheme = dataset.get("params", "year_substr")
-    if scheme == "year_range":
-        # 这一支本来就是范围条件 (>= :year_start AND <= :year_end), 保持原样
-        return {"year_start": f"{year}0101", "year_end": f"{year}1231"}
     return {"y0": f"{year}0101", "y1": f"{year + 1}0101"}
 
 
-def _sql_to_incremental_by_pub_date(sql: str, pub_col: str, lookback_days: int) -> tuple[str, str] | None:
-    """将 year_substr SQL (WHERE date_col >= :y0 AND date_col < :y1 ...) 替换为
-    披露日过滤 (WHERE pub_col >= TO_CHAR(SYSDATE - N, 'YYYYMMDD'))。
+def build_sql(table: str, year_col: str | None) -> str:
+    """整张表, 一个条件都不加。分年只是**分片手段**, 不是过滤条件 ——
+    所有分片 + NULL 兜底片合起来必须等于整张表。
 
-    财报增量必须按公告日(ANN_DT/S_PROFITNOTICE_DATE)而非报告期, 否则错过跨年披露。
-
-    Args:
-        sql: 原 by_year SQL (含 WHERE SUBSTR(..., 1, 4) = :year)
-        pub_col: 披露日列名 (如 'ANN_DT', 'S_PROFITNOTICE_DATE')
-        lookback_days: 回溯天数
-
-    Returns (new_sql, pub_col_snake) 或 None (SQL 不匹配模式).
+    ★ 用**半开区间**而不是 `EXTRACT(YEAR FROM col) = :year` (2026-09-09):
+      对列套函数会让索引失效, 每个年份分片都退化成一次全表扫描。
+      LC_IndexComponentsWeight 2.59 亿行跨 30 年 → 30 次全表扫描 = 77.7 亿行扫描量,
+      按实测 68k 行/秒 单这一张表就要 32 小时。这是"导出要几天"的真正原因。
+      `col >= :y0 AND col < :y1` 是 sargable 的, 日期列有索引时走 range scan,
+      没索引时也只是一次扫描, 不会更差。
+      半开区间 (< 次年 1 月 1 日) 而不是 BETWEEN: 后者会把次年元旦零点那一刻算进来,
+      同一行落进两个分片。
     """
-    pattern = re.compile(r"SUBSTR\(\s*\w+\s*,\s*1\s*,\s*4\s*\)\s*=\s*:year", re.IGNORECASE)
-    if not pattern.search(sql):
-        return None
-    new_sql = pattern.sub(
-        f"{pub_col} >= TO_CHAR(SYSDATE - {lookback_days}, 'YYYYMMDD')", sql
-    )
-    return new_sql, pub_col.lower()
+    if year_col:
+        return (f"SELECT * FROM {T(table)} "
+                f"WHERE {year_col} >= :y0 AND {year_col} < :y1")
+    return f"SELECT * FROM {T(table)}"
 
 
-def _manifest_col(name: str | None) -> str | None:
-    if not name:
-        return None
-    return name.split(".")[-1].lower()
+def build_null_sql(table: str, year_col: str) -> str:
+    """年份列为 NULL 的行 —— `EXTRACT(YEAR FROM col) = :year` 对 NULL 恒为假,
+    这些行在任何一个年份分片里都取不到。不补这一刀就是静默丢数据。"""
+    return f"SELECT * FROM {T(table)} WHERE {year_col} IS NULL"
 
 
-def _sql_to_incremental_year_range(sql: str, lookback_days: int) -> tuple[str, str] | None:
-    """将 year_range SQL (TRADE_DT >= :year_start AND TRADE_DT <= :year_end)
-    替换为 TRADE_DT >= TO_CHAR(SYSDATE - N, 'YYYYMMDD'), 移除上界。
+# =============================================================================
+# 增量 (-i N = 最近 N 个**交易日**)
+# =============================================================================
+#: 交易日历来源, 按顺序探测实例里第一个存在的 —— (表, 日期列, 附加条件)。
+#: 万得有 AShareCalendar 专表 (TRADE_DAYS 是 VARCHAR2(8) 的 'YYYYMMDD');
+#: 拿不到就用行情表反推 ——「那天有行情」就是交易日, 结论一样。
+TRADING_DAY_SOURCES = (
+    ("AShareCalendar", "TRADE_DAYS", "S_INFO_EXCHMARKET = 'SSE'"),
+    ("AShareCalendarZL", "TRADE_DAYS", None),
+    ("AShareEODPrices", "TRADE_DT", None),
+)
 
-    匹配多种字段名 (TRADE_DT / PRICE_DATE / a.TRADE_DT / v.TRADE_DT 等)。
-    返回 (new_sql, date_col_snake) 或 None。
-    """
-    pattern = re.compile(
-        r"(\w+(?:\.\w+)?)\s*>=\s*:year_start\s+AND\s+\1\s*<=\s*:year_end",
-        re.IGNORECASE,
-    )
-    m = pattern.search(sql)
-    if not m:
-        return None
-    date_col_raw = m.group(1)
-    new_sql = pattern.sub(
-        f"{date_col_raw} >= TO_CHAR(SYSDATE - {lookback_days}, 'YYYYMMDD')", sql
-    )
-    # 取列名部分 (去掉 alias 前缀) 并转 snake_case 供 merge 脚本用
-    date_col = date_col_raw.split(".")[-1].lower()
-    return new_sql, date_col
+#: 「这一行是什么时候变的」列, 按顺序取实例里存在的第一个。
+#:
+#: ★ 增量**必须**走这类列, 不能走分片列 (REPORT_PERIOD/TRADE_DT)。按报告期开窗口
+#:   会漏掉「今天新披露的 2015 年报」—— 它的 REPORT_PERIOD 在 2015。
+#: ★ OPDATE 是万得落地库的通用更新时间列 (上一代 export 也用它做 incr_pub_col),
+#:   但**数据字典不收录**这类内部列, 所以只能向实例现问 —— 某张表没有就退到
+#:   分片列并吼一声, 不假设。
+SINCE_COL_CANDIDATES = ("OPDATE", "OPTIME", "UPDATE_DT")
+
+#: 增量分片在包里的落点。**独立目录**而不是混进 <表>/ —— 否则本地导入会把只含
+#: 最近几天的文件当成整年分片装进去, 静默截断一整年。目录名以 _ 开头, 即便误装
+#: 到 raw 也会被 StateIndex 扫描跳过。
+INCR_DIR = "_incremental"
+
+#: 行身份列。万得落地库的物理主键是 OBJECT_ID (上一代 export 把它当内部列丢掉了,
+#: 原表镜像下 SELECT * 会带出来), 合并即按它 upsert。
+PRIMARY_KEY = "OBJECT_ID"
+
+_INCR_META: dict[str, dict] = {}     # 表 → {since_col, kind, indexed}; 写进 manifest
 
 
-def export_snapshot(engine, name, dataset, staging, dry_run=False):
-    sql = dataset["sql_fn"]()
-    rel_path = dataset["path"] + ".parquet"
-    out_path = staging / rel_path
-    preserve_cols = dataset.get("preserve_cols")
-
-    if dry_run:
-        print(f"  [DRY-RUN] SQL:\n{sql[:500]}...")
-        return [(rel_path, 0)]
-
-    print(f"  查询中...", end="", flush=True)
-    t0 = time.time()
+def _table_exists(engine, table: str) -> bool:
+    """只取元数据, 不取行。探交易日历候选时不能用 _dbtypes_cached ——
+    那个在表不存在时会打一条「取列类型失败」告警, 探测失败是正常分支不该报警。"""
     try:
-        df = pd.read_sql(sql, engine)
-    except Exception as e:
-        print(f" 失败: {e}")
-        return []
-
-    df = _post_process(df, preserve_cols)
-    rows = len(df)
-    print(f" {rows:,} 行 ({time.time()-t0:.1f}s)")
-    if rows == 0:
-        print(f"  WARNING: 无数据，跳过")
-        return []
-
-    _save_parquet(df, out_path)
-    size_mb = out_path.stat().st_size / 1024 / 1024
-    print(f"  -> {rel_path} ({size_mb:.1f} MB)")
-    return [(rel_path, rows)]
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f"SELECT * FROM {T(table)} WHERE 1=0")
+        return True
+    except Exception:                        # noqa: BLE001
+        return False
 
 
-def _extract_tables(sql: str) -> list[str]:
-    """从 SQL 提取涉及的真实表名 (排除子查询别名)。"""
-    out = []
-    for m in re.finditer(r"(?mi)\b(?:FROM|JOIN)\s+([A-Za-z_][\w$]*)", sql):
-        t = m.group(1)
-        if t.upper() in {"SELECT", "DUAL", "TABLE"} or len(t) <= 3:
-            continue
-        if t.islower() and "_" not in t:      # 形如 cf / ksp 的别名
-            continue
-        if t not in out:
-            out.append(t)
-    return out
+def _day_bind(kind: str, day: datetime, width: int = 8):
+    """按列的真实类型给绑定值。
 
-
-def _err_digest(err) -> dict:
-    """把异常压成"必定含 ORA 码"的摘要。
-
-    2026-09-08 教训: 原来只存 `str(err)[:3000]`, 而 SQLAlchemy 异常串里 `[SQL: ...]`
-    会把整条几千字符的 SQL 塞进中段, 3000 字一刀切后 **ORA 码经常被挤掉**, 导致
-    notes_bs / notes_is 各失败 31 次却一个错误码都拿不回来。改为三层保底:
-      1. ora   — 正则单独抠出所有 ORA-xxxxx 码及其后 200 字说明 (最关键, 绝不丢)
-      2. head  — 异常串前 1500 字 (通常已含首个 ORA 行)
-      3. tail  — 异常串后 800 字 (Oracle 有时把位置信息放在末尾)
-    另存 orig (原始 DBAPI 异常) 与 statement 的 position 提示。
+    ★ 不要对列套函数 (TO_CHAR / TRUNC / REPLACE) —— 那会让索引失效, 增量查询
+      退化成全表扫描。所以是**绑定值去迁就列**, 不是列去迁就绑定值。
     """
-    raw = str(err)
-    d = {
-        "ora": [m.group(0)[:260] for m in
-                re.finditer(r"ORA-\d{5}[^\n]{0,200}", raw)][:10],
-        "head": raw[:1500],
-        "tail": raw[-800:] if len(raw) > 2300 else "",
-        "len": len(raw),
-    }
-    orig = getattr(err, "orig", None)
-    if orig is not None:
-        d["orig"] = f"{type(orig).__name__}: {orig}"[:1200]
+    if kind == "date":
+        return datetime(day.year, day.month, day.day)
+    return day.strftime("%Y-%m-%d") if width >= 10 else day.strftime("%Y%m%d")
+
+
+def _varchar_date_width(engine, table: str, col: str) -> int:
+    """VARCHAR 日期列的存储宽度: 8 = 'YYYYMMDD', 10 = 'YYYY-MM-DD'。
+    取一行样本判定 —— 猜错方向会让比较结果整体错位。"""
+    try:
+        with engine.connect() as conn:
+            row = conn.exec_driver_sql(
+                f"SELECT {col} FROM {T(table)} WHERE {col} IS NOT NULL AND ROWNUM <= 1"
+            ).fetchone()
+        if row and row[0]:
+            return 10 if len(str(row[0]).strip()) >= 10 else 8
+    except Exception:                        # noqa: BLE001
+        pass
+    return 8
+
+
+def _nth_latest_trading_day(engine, n: int) -> datetime | None:
+    """最近 n 个交易日里**最早**的那一天。取不到返回 None。
+
+    ORDER BY + ROWNUM 而不是 FETCH FIRST —— 后者要 Oracle 12c, 聚源/万得这几个
+    实例都可能是 11.x。先用窄时间窗兜住扫描量, 窗口内凑不够 n 天 (长假/停市) 再放宽。
+    """
+    for tbl, col, extra in TRADING_DAY_SOURCES:
+        if not _table_exists(engine, tbl):
+            continue
+        kind = _dbtypes_cached(engine, tbl).get(col.upper())
+        if kind not in ("date", "str"):
+            continue
+        width = _varchar_date_width(engine, tbl, col) if kind == "str" else 8
+        today = datetime.now()
+        for span in (2, 4, 12):              # 窗口逐级放宽, 别一上来就扫全表
+            lo = _day_bind(kind, today - timedelta(days=n * span + 30), width)
+            hi = _day_bind(kind, today, width)
+            where = [f"{col} IS NOT NULL", f"{col} >= :lo", f"{col} <= :hi"]
+            if extra:
+                where.append(extra)
+            sql = (f"SELECT MIN(d), COUNT(*) FROM ("
+                   f"  SELECT d FROM ("
+                   f"    SELECT DISTINCT {col} AS d FROM {T(tbl)} WHERE {' AND '.join(where)}"
+                   f"    ORDER BY d DESC"
+                   f"  ) WHERE ROWNUM <= :n)")
+            try:
+                with engine.connect() as conn:
+                    got = conn.execute(text(sql), {"lo": lo, "hi": hi, "n": n}).fetchone()
+            except Exception as e:           # noqa: BLE001
+                _log(f"  ⚠ 交易日历 {tbl}.{col} 查询失败, 换下一个: "
+                     f"{type(e).__name__}: {str(e)[:80]}")
+                break
+            if not got or got[0] is None:
+                continue
+            day, cnt = got[0], int(got[1] or 0)
+            if cnt < n and span != 12:
+                continue                     # 窗口里交易日不够, 放宽再来
+            d = _year_of_day(day)
+            if d is None:
+                continue
+            _log(f"[增量] 交易日历取自 {tbl}.{col} —— 最近 {n} 个交易日实得 {cnt} 天, "
+                 f"起点 {d:%Y-%m-%d}")
+            return d
+    return None
+
+
+def _year_of_day(v) -> datetime | None:
+    """把日历查询返回值化成 datetime。DATE 列直接是 datetime; VARCHAR 列是
+    'YYYYMMDD' / 'YYYY-MM-DD' 字符串。"""
+    if isinstance(v, datetime):
+        return datetime(v.year, v.month, v.day)
+    s = str(v).strip().replace("-", "")
+    if len(s) >= 8 and s[:8].isdigit():
+        return datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))
+    return None
+
+
+def resolve_since(engine, trading_days: int | None, since_arg: str | None) -> datetime:
+    """确定增量窗口起点 (含)。
+
+    --since 显式给就用它; 否则按 N 个交易日回推。实例里找不到任何交易日历时
+    **不静默降级成 N 个自然日** —— 那会少覆盖约 4 成日历天数, 是漏数据。
+    改用 ceil(N*7/5)+5 个自然日, 宁可**多覆盖**: 合并是按主键 upsert 的,
+    多捞的行只是重写一遍, 少捞的行才是永久缺失。
+    """
+    if since_arg:
+        d = _year_of_day(since_arg)
+        if d is None:
+            sys.exit(f"错误: --since 格式不对 ({since_arg!r}), 要 YYYY-MM-DD 或 YYYYMMDD")
+        _log(f"[增量] 起点由 --since 指定: {d:%Y-%m-%d}")
+        return d
+    d = _nth_latest_trading_day(engine, trading_days)
+    if d is not None:
+        return d
+    days = -(-trading_days * 7 // 5) + 5
+    d = datetime.now() - timedelta(days=days)
+    d = datetime(d.year, d.month, d.day)
+    _log(f"[增量] ★ 实例里没找到可用的交易日历表 ({[s[0] for s in TRADING_DAY_SOURCES]}), "
+         f"改按 {days} 个自然日回推 (= {trading_days} 交易日向上放宽, 宁多勿少) "
+         f"→ 起点 {d:%Y-%m-%d}")
     return d
 
 
-def capture_failure(engine, name, sql, err, staging):
-    """记录失败 + **自动抓取涉及表的真实列结构**, 随包搬回本机。
-
-    2026-09-08 用户反馈: 远端失败只打印在屏幕上, 无法带回; 且多数失败是"表不存在"或
-    "列不存在"。故失败时直接查 Oracle 数据字典视图 ALL_TAB_COLUMNS / ALL_TABLES ——
-    任何账号都能查自己有权限的对象, 拿到的就是权威结构, 本机据此改 SQL, 不必再人工抄。
-    """
-    info = {
-        "dataset": name,
-        "error_type": type(err).__name__,
-        "error": _err_digest(err),
-        "sql": sql[:5000],
-        "tables": {},
-    }
-    for tbl in _extract_tables(sql):
-        rec = {}
-        try:
-            with engine.connect() as conn:
-                n = conn.execute(text(
-                    "SELECT COUNT(*) FROM ALL_TABLES WHERE table_name = UPPER(:t)"),
-                    {"t": tbl}).scalar()
-                nv = conn.execute(text(
-                    "SELECT COUNT(*) FROM ALL_VIEWS WHERE view_name = UPPER(:t)"),
-                    {"t": tbl}).scalar()
-                rec["exists"] = bool(n or nv)
-                rec["kind"] = "table" if n else ("view" if nv else "缺失")
-                if rec["exists"]:
-                    rows = conn.execute(text(
-                        "SELECT column_name, data_type, data_length, data_precision, "
-                        "data_scale, nullable FROM ALL_TAB_COLUMNS "
-                        "WHERE table_name = UPPER(:t) ORDER BY column_id"), {"t": tbl}).fetchall()
-                    rec["columns"] = [
-                        {"name": r[0], "type": r[1], "length": r[2],
-                         "precision": r[3], "scale": r[4], "nullable": r[5]} for r in rows]
-                    rec["n_columns"] = len(rows)
-        except Exception as e2:  # noqa: BLE001
-            rec["probe_error"] = f"{type(e2).__name__}: {e2}"[:300]
-        info["tables"][tbl] = rec
-
-    _FAILURES.append(info)
-    d = staging / "_failures"
-    d.mkdir(parents=True, exist_ok=True)
-    (d / f"{name}.json").write_text(
-        json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    miss = [t for t, r in info["tables"].items() if not r.get("exists")]
-    print(f"  [已捕获失败结构 → _failures/{name}.json"
-          + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
-
-
-def _tune_fetch(engine, arraysize: int) -> None:
-    """把每次网络往返取回的行数从默认 100 调到 arraysize。
-
-    **这是导出速度的最大杠杆, 不是微调。** python-oracledb 默认 `arraysize=100`,
-    意味着每 100 行就是一次客户端↔Oracle 的网络往返。按库快照:
-      LC_IndexComponentsWeight 2.59 亿行 → 259 万次往返
-      即使单次往返只要 1ms, 光延迟就 43 分钟, 数据本身还没算。
-    调到 5 万后往返降到 5188 次, 同一张表的延迟从 43 分钟压到 5 秒量级。
-
-    prefetchrows 设成 arraysize+1: 让 Oracle 在返回第一批时就预取下一批,
-    省掉每批之间的一次空等。
-    """
-    from sqlalchemy import event
-
-    @event.listens_for(engine, "before_cursor_execute")
-    def _set_arraysize(conn, cursor, statement, params, context, executemany):  # noqa: ANN001
-        try:
-            cursor.arraysize = arraysize
-            cursor.prefetchrows = arraysize + 1
-        except Exception:  # noqa: BLE001
-            pass          # 非 Oracle 驱动或不支持时静默跳过, 不该因为调优而中断导出
-
-
-def write_failure_log(staging):
-    if not _FAILURES:
-        return
-    d = staging / "_failures"
-    d.mkdir(parents=True, exist_ok=True)
-    lines = [f"# 导出失败汇总 ({len(_FAILURES)} 个)", ""]
-    for f in _FAILURES:
-        lines.append(f"## {f['dataset']}")
-        e = f["error"]
-        if isinstance(e, dict):
-            for code in e.get("ora") or ["(未解析出 ORA 码)"]:
-                lines.append(f"- **{code}**")
-            lines.append(f"- 异常: {f['error_type']} (原文 {e.get('len', 0)} 字)")
-        else:
-            lines.append(f"- 错误: {f['error_type']}: {str(e)[:300]}")
-        for t, r in f["tables"].items():
-            lines.append(f"- {'✓' if r.get('exists') else '❌'} 表 `{t}` "
-                         f"{r.get('kind', '?')}, {r.get('n_columns', '?')} 列")
-        lines.append("")
-    (d / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
-    print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
-
-
-
-_FAILURES: list[dict] = []
-#: scan 模式完成标记 —— --resume 判断"这个数据集导完了没"的唯一依据。
-#: 不能用"目录里有 parquet"代替: 那可能是导到一半的残留, 认它就会静默跳过缺失年份。
-SCAN_DONE = "_scan_done.json"
-_LOCK = threading.Lock()
-#: Ctrl+C 后置位。worker 在任务与 chunk 边界主动退出 —— 光靠 KeyboardInterrupt 不够:
-#: 它只送到主线程, worker 阻塞在 pandas.read_sql 的 C 层。
-_STOP = threading.Event()
-
-
-def _log(msg: str) -> None:
-    with _LOCK:
-        print(msg, flush=True)
-
-
-def _install_sigint():
-    """第一次 Ctrl+C 优雅停, 第二次强杀。"""
-    import signal
-
-    def handler(sig, frame):  # noqa: ANN001, ARG001
-        if _STOP.is_set():
-            print("\n[中断] 再次收到 Ctrl+C, 强制退出", flush=True)
-            os._exit(130)
-        _STOP.set()
-        print("\n[中断] 收到 Ctrl+C —— 正在跑的分片会在下一个 chunk 边界停下, "
-              "已完成的保留。再按一次立即强退。", flush=True)
-
+def _indexed_first_cols(engine) -> dict[str, set[str]]:
+    """每张表「有索引且是索引首列」的列 —— 增量条件落在它上面才走 range scan,
+    否则就是一次全表扫描。只读元数据, 一次查完不逐表往返。"""
+    out: dict[str, set[str]] = {}
     try:
-        signal.signal(signal.SIGINT, handler)
+        with engine.connect() as conn:
+            for tname, col in conn.exec_driver_sql(
+                    "SELECT table_name, column_name FROM ALL_IND_COLUMNS "
+                    "WHERE column_position = 1"):
+                out.setdefault(str(tname).upper(), set()).add(str(col).upper())
+    except Exception as e:                   # noqa: BLE001
+        _log(f"  ⚠ 索引元数据取不到 ({type(e).__name__}), 跳过「是否全表扫描」提示")
+    return out
+
+
+def _since_col_of(engine, table: str) -> tuple[str | None, str | None]:
+    """这张表用哪一列做增量条件。返回 (列名, 'date'|'str')。"""
+    kinds = _dbtypes_cached(engine, table)
+    if not kinds:
+        return None, None
+    for c in SINCE_COL_CANDIDATES:
+        if kinds.get(c) in ("date", "str"):
+            return c, kinds[c]
+    ycol = (TABLES.get(table, {}).get("year_col") or "").upper()
+    if ycol and kinds.get(ycol) in ("date", "str"):
+        _log(f"  ⚠ {table}: 没有任何更新时间列, 增量退化到分片列 {ycol} —— "
+             f"窗口落在业务日期而不是「这行什么时候变的」, "
+             f"今天新披露的旧日期数据会漏掉。")
+        return ycol, kinds[ycol]
+    return None, None
+
+
+def build_incr_sql(table: str, col: str) -> str:
+    """整张表按更新时间开窗, 其余一个条件都不加 —— 与全量 SELECT * 同源同列。"""
+    return f"SELECT * FROM {T(table)} WHERE {col} >= :since"
+
+
+def run_incr_task(engine, table: str, since: datetime, staging: Path,
+                  idx_cols: dict[str, set[str]], dry_run: bool = False):
+    """跑一张表的增量。返回 (相对路径, 行数); 失败返回 None 并记失败日志。"""
+    if _STOP.is_set():
+        return None
+    out = staging / INCR_DIR / f"{D(table)}.parquet"
+    rel = str(out.relative_to(staging))
+    if dry_run:
+        print(f"  [DRY-RUN] {table}: "
+              f"{build_incr_sql(table, '<' + '|'.join(SINCE_COL_CANDIDATES) + '>')}")
+        return rel, 0
+    col, kind = _since_col_of(engine, table)
+    if col is None:
+        with _LOCK:
+            capture_failure(
+                engine, f"{table}[incr]", f"SELECT * FROM {T(table)} WHERE <更新时间列> >= :since",
+                RuntimeError("这张表没有任何可用作增量条件的日期列 "
+                             f"(找过 {SINCE_COL_CANDIDATES} 和分片列) —— 本表本轮未导出, "
+                             "要更新它只能全量重导"),
+                staging)
+        _log(f"  ✗ {table}: 找不到增量条件列, 跳过 (要更新它得全量重导)")
+        return None
+    width = _varchar_date_width(engine, table, col) if kind == "str" else 8
+    sql = build_incr_sql(table, col)
+    params = {"since": _day_bind(kind, since, width)}
+    indexed = col.upper() in idx_cols.get(table.upper(), set())
+    with _LOCK:
+        _INCR_META[table] = {"since_col": col.lower(), "kind": kind, "indexed": indexed}
+    t0 = time.time()
+    try:
+        n = _save(engine, sql, params, table, out, TABLES[table].get("chunksize") or 300000)
+    except KeyboardInterrupt:
+        out.unlink(missing_ok=True)
+        return None
+    except Exception as e:                   # noqa: BLE001
+        with _LOCK:
+            capture_failure(engine, f"{table}[incr]", sql, e, staging)
+        _log(f"  ✗ {table} [增量] 失败: {type(e).__name__}: {str(e)[:100]}")
+        return None
+    _log(f"  ✓ {table} [增量 {col}{'' if indexed else ' ·全表扫描'}] "
+         f"{n:,} 行 ({time.time()-t0:.1f}s)")
+    return rel, n
+
+
+def _rows_of(path: Path) -> int:
+    """已存在分片的真实行数 —— --resume 跳过时要拿它填 manifest, 不能记 0。"""
+    try:
+        import pyarrow.parquet as pq
+        return pq.ParquetFile(str(path)).metadata.num_rows
     except Exception:  # noqa: BLE001
-        pass
+        return 0
 
 
-#: 各 by_year 数据集的日期列 —— 一次扫描分流时按它取年份。
-#: ★ wind 的日期是**字符串** (TRADE_DT/REPORT_PERIOD 都是 VARCHAR8 '20240101'),
-#:   取年份直接切前 4 位, 不要走 pd.to_datetime (格式杂且慢)。
-DATE_COL = {
-    "eod_prices": "TRADE_DT",
-    "bs": "REPORT_PERIOD",
-    "is": "REPORT_PERIOD",
-    "cf": "REPORT_PERIOD",
-    "fin_indicator": "REPORT_PERIOD",
-    "eod_derivative": "TRADE_DT",
-    "fin_derivative": "ENDDATE",
-    "consensus": "EST_DT",
-    "consensus_rolling": "EST_DT",
-    "profit_express": "REPORT_PERIOD",
-    "profit_notice": "S_PROFITNOTICE_PERIOD",
-    "index_eod": "TRADE_DT",
-    "index_valuation": "TRADE_DT",
-    "index_wind_industries_eod": "TRADE_DT",
-    "hk_bs": "REPORT_PERIOD",
-    "hk_is": "END_DT",
-    "hk_cf": "END_DT",
-    "fund_nav": "PRICE_DATE",
-    "fund_stock_portfolio": "F_PRT_ENDDATE",
-    "fund_asset_portfolio": "F_PRT_ENDDATE",
-    "stock_moneyflow_1d": "TRADE_DT",
-    "margintrade": "TRADE_DT",
-    "opt_iv_1d": "TRADE_DT",
-    "index_eod_wanda": "TRADE_DT",
-    "opt_valuation_1d": "TRADE_DT"
-}
+def _rename(df: pd.DataFrame, table: str) -> pd.DataFrame:
+    """列名一律小写 (用户 2026-09-15 裁定, 适用 raw 全部数据源)。
 
+    为什么统一成小写而不是跟字典的写法走:
+      字典里同一个语义有三种写法 —— 聚源是驼峰 (InfoPublDate)、Wind 是全大写下划线
+      (S_INFO_WINDCODE)、米筐有 camelCase 尾巴 (operating_payoutTTM)。而 Oracle 返回的
+      又是全大写、SQLAlchemy 再折成小写。跨源消费时"这一列到底怎么拼"要一张表一张表地记,
+      是纯粹的心智负担。统一小写之后, 消费端不必再猜大小写。
+      gogoal / mkt 的导出本来就是这么做的, 这次把 gild / wind 也对齐。
+
+    ★ 只动列名大小写, 不动顺序、不动数量。
+    """
+    ren = {c: c.lower() for c in df.columns if c != c.lower()}
+    return df.rename(columns=ren) if ren else df
+
+
+#: 写 parquet 的临时后缀。先写 `<名>.__writing__` 再原子改名 ——
+#: 按年分片的 --resume 是靠"这一年的文件在不在"判断的, 写到一半被杀留下的半截文件
+#: 会被当成"已导完"直接跳过, 那一年就静默少了数据。_save_scan_split 早就这么做了,
+#: 按年分片这条路径一直没有。
+_WRITING = ".__writing__"
+
+def _save_parquet_chunked(engine, sql, params, dataset, out_path, chunksize):
+    """流式读取 + 流式写入 parquet，内存占用 ≈ 1 chunk。"""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(out_path.name + _WRITING)
+    writer = None
+    schema = None
+    total_rows = 0
+    try:
+        for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
+            if _STOP.is_set():
+                raise KeyboardInterrupt("用户中断")
+            # ★ 按年分片路径也要按库类型校正 —— 这段原先只做在 _save_scan_split 里,
+            #   而默认模式是按年分片: 某一年首个 chunk 该列全 NULL 就被推成 null 类型
+            #   提升为 float64, 后续 chunk 出现真实日期时 cast 报
+            #   "Unsupported cast from timestamp[us] to double"。
+            #   C_EX_Stock / C_EX_TargetPrice 2026-09-10 整表导不出来就是这个。
+            chunk = _coerce_by_db_types(_rename(chunk, dataset["_table"]),
+                                        _dbtypes_cached(engine, dataset["_table"]))
+            table = pa.Table.from_pandas(chunk, preserve_index=False)
+            if schema is None:
+                # 首个 chunk: 将 null 类型列提升为 float64，固定 schema
+                fields = []
+                for field in table.schema:
+                    if pa.types.is_null(field.type):
+                        fields.append(pa.field(field.name, pa.float64(), nullable=True))
+                    else:
+                        fields.append(field)
+                schema = pa.schema(fields, metadata=table.schema.metadata)
+                table = table.cast(schema)
+                writer = pq.ParquetWriter(str(tmp_path), schema, compression="zstd")
+            else:
+                # 后续 chunk: cast 到固定 schema（处理 null↔double 漂移）
+                table = table.cast(schema)
+            writer.write_table(table)
+            total_rows += len(chunk)
+            print(f".", end="", flush=True)
+    except BaseException:
+        if writer is not None:
+            writer.close()
+            writer = None
+        tmp_path.unlink(missing_ok=True)
+        raise
+    finally:
+        if writer is not None:
+            writer.close()
+    tmp_path.replace(out_path)
+    return total_rows
 
 
 def _db_column_types(engine, table: str) -> dict[str, str]:
@@ -1450,378 +735,292 @@ def _coerce_by_db_types(df, dbtypes: dict):
     return df
 
 
-# =============================================================================
-# 按表选分片策略 (2026-09-11, 依据 probe_index --src wind --timing 实测)
-# =============================================================================
-# 默认按年分片 (sargable 半开区间), 因为 DBA 对全表扫描告警。但**前提是日期列走得上
-# 索引** —— 走不上的话, 按年分片等于把同一次全表扫描做 N 遍, 对库的压力反而是 N 倍。
-#
-# 下面这些表实测/推断日期列用不上索引 (它们多半只有 SYS_C00xxx 这个 OBJECT_ID 主键,
-# 业务列一个索引都没有), 故单独走"一次全表扫描 + 内部按年分流":
-#   AShareConsensusRollingData  3727 万行  est_dt 不在任何索引里, 实测 ratio=0.78
-#                                          (空年份和有数据年份一样慢 = 没走索引)
-#   HKGSDIncome / AShareIncome / AShareCashFlow   只有 OBJECT_ID 主键, 按静态推断
-#
-# 改这张表要有依据: 跑 probe_index --src wind --timing 看 verdict, 别凭感觉加减。
-SCAN_ONLY_TABLES = {
-    "AShareConsensusRollingData",
-    "HKGSDIncome",
-    "AShareIncome",
-    "AShareCashFlow",
-}
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
 
 
-def _use_scan(dataset: dict, force_scan: bool) -> bool:
-    """这张表该用一次扫描还是按年分片。--scan 是全局强制开关, 优先级最高。"""
-    if force_scan:
-        return True
-    table = (dataset.get("table") or "").strip()
-    if not table and dataset.get("sql_fn"):
-        import re as _re
-        m = _re.search(r"(?i)\bFROM\s+([A-Za-z_]\w*)", dataset["sql_fn"]())
-        table = m.group(1) if m else ""
-    return table in SCAN_ONLY_TABLES
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
 
+def _save_scan_split(engine, table, ycol, staging, chunksize):
+    """**一次全表扫描**, 边读边按年份把行分流到各自的 parquet —— 分年导出的替代。
 
-def _save_scan_split(engine, key, dataset, staging, chunksize):
-    """**一次全表扫描**, 边读边按年份分流写各自的 parquet。
+    为什么必须这么做 (2026-09-09 实测):
+      分年查询 `WHERE col >= :y0 AND col < :y1` 取一整年只占全表约 1%, Oracle 优化器
+      仍然选全表扫描 (range scan 回表更贵) —— 所以**每个年份分片都是一次全表扫描**。
+      按库快照算总账: 分年 592.8 亿行扫描 (257 小时) vs 一次扫描 19.6 亿行 (8.5 小时),
+      **30.2 倍**。这就是"导出要几天"的根源, 调 arraysize / 改 sargable 条件都只是
+      1.4~1.6 倍的边角料, 数量级差距只能靠消除重复扫描拿回来。
 
-    替代"每年一次查询"。wind 有两种旧写法, 都有问题:
-      · `REPORT_PERIOD >= :y0 AND REPORT_PERIOD < :y1` —— 对列套函数, **索引直接失效**, 14 个数据集中招
-      · `TRADE_DT >= :y0 AND <= :y1` —— 虽然 sargable, 但取一整年往往仍走全表扫描
-    gild 侧按库快照算过总账: 分年 592.8 亿行 vs 一次扫描 19.6 亿行, **30.2 倍**。
+    代价: 一张表要么整张导完, 要么中断后整张重来 (不像分年能 resume 到单个年份)。
+    对最大的表 (2.59 亿行) 约 1 小时, 可以接受。
 
-    日期列为 NULL/空的行单独落 `_null_<列>.parquet` —— 旧写法下它们在任何年份分片
-    里都取不到, 是静默丢数据。
+    返回 {相对路径: 行数}。
     """
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    ycol = DATE_COL.get(key)
-    if not ycol:
-        raise KeyError(f"{key} 未登记日期列, 无法分流 (见 DATE_COL)")
-    table = _base_table_of(dataset)
-    out_dir = staging / dataset["path"].split("/{year}")[0].replace("/all", "")
+    out_dir = staging / D(table)
     if out_dir.exists():
-        stale = [f for f in out_dir.rglob("*") if f.is_file()]
+        # 走到这里说明没有完成标记 = 上一轮没导完。旧文件可能是 per-year 模式的
+        # 残留 (年份不全) 或 scan 中断的半成品, 混在一起会让 manifest 行数虚高,
+        # 本地 import 后也分不清哪些是这一轮的。整个清掉重来。
+        stale = [f for f in out_dir.iterdir() if f.is_file()]
         if stale:
-            _log(f"  [清理] {key} 有 {len(stale)} 个未完成的旧分片, 重导前清空")
+            _log(f"  [清理] {table} 有 {len(stale)} 个未完成的旧分片, 重导前清空")
             for f in stale:
                 f.unlink()
     out_dir.mkdir(parents=True, exist_ok=True)
-
     dbtypes = _db_column_types(engine, table)
-    writers, schema, counts = {}, None, {}
-    TMP = ".__writing__"
+    writers: dict[str, Any] = {}
+    schema = None
+    counts: dict[str, int] = {}
+    tmp_suffix = ".__writing__"
+
+    def _key(ts) -> str:
+        # 年份列为 NULL 的行单独成片 —— 它们不属于任何年份, 但必须搬回来
+        return f"_null_{ycol.lower()}" if pd.isna(ts) else str(pd.Timestamp(ts).year)
+
     try:
-        for chunk in pd.read_sql(f"SELECT * FROM {table}", engine, chunksize=chunksize):
+        for chunk in pd.read_sql(build_sql(table, None), engine, chunksize=chunksize):
             if _STOP.is_set():
                 raise KeyboardInterrupt("用户中断")
-            chunk = _coerce_by_db_types(chunk, dbtypes)
-            col = next((c for c in chunk.columns if c.upper() == ycol.upper()), None)
-            if col is None:
-                raise KeyError(f"{table} 无日期列 {ycol}; 实际列 {list(chunk.columns)[:10]}")
-            # 字符串日期取前 4 位; 非字符串 (少数表是 DATE) 回退到 to_datetime
-            ser = chunk[col]
-            if pd.api.types.is_string_dtype(ser) or ser.dtype == object:
-                yr = ser.astype("string").str.slice(0, 4)
+            chunk = _coerce_by_db_types(_rename(chunk, table), dbtypes)
+            if ycol not in chunk.columns:
+                col = next((c for c in chunk.columns if c.upper() == ycol.upper()), None)
+                if col is None:
+                    raise KeyError(f"{table} 无年份列 {ycol}; 实际列 {list(chunk.columns)[:10]}")
+                ycol_actual = col
             else:
-                yr = pd.to_datetime(ser, errors="coerce").dt.year.astype("string")
-            keys = yr.where(yr.str.fullmatch(r"\d{4}", na=False),
-                            other=f"_null_{ycol.lower()}")
-            for kk, sub in chunk.groupby(keys, sort=False, dropna=False):
+                ycol_actual = ycol
+            keys = pd.to_datetime(chunk[ycol_actual], errors="coerce").map(_key)
+            for key, sub in chunk.groupby(keys, sort=False):
                 tb = pa.Table.from_pandas(sub, preserve_index=False)
                 if schema is None:
-                    schema = pa.schema([pa.field(f.name, pa.float64(), nullable=True)
-                                        if pa.types.is_null(f.type) else f
-                                        for f in tb.schema], metadata=tb.schema.metadata)
+                    schema = pa.schema(
+                        [pa.field(f.name, pa.float64(), nullable=True)
+                         if pa.types.is_null(f.type) else f for f in tb.schema],
+                        metadata=tb.schema.metadata)
                 tb = tb.cast(schema)
-                if kk not in writers:
-                    fp = out_dir / f"{kk}.parquet"
-                    writers[kk] = pq.ParquetWriter(str(fp) + TMP, schema, compression="zstd")
-                    counts[kk] = 0
-                writers[kk].write_table(tb)
-                counts[kk] += len(sub)
+                if key not in writers:
+                    writers[key] = pq.ParquetWriter(
+                        str(out_dir / f"{key}.parquet{tmp_suffix}"), schema, compression="zstd")
+                    counts[key] = 0
+                writers[key].write_table(tb)
+                counts[key] += len(sub)
     finally:
         for w in writers.values():
             w.close()
 
-    out = {}
-    for kk, n in counts.items():
-        fp = out_dir / f"{kk}.parquet"
-        pathlib.Path(str(fp) + TMP).replace(fp)
-        out[str(fp.relative_to(staging))] = n
+    # 全部写完才改名 —— 中断留下的是 .__writing__, 不会被 --resume 当成完成品
+    out: dict[str, int] = {}
+    for key, n in counts.items():
+        tmp = out_dir / f"{key}.parquet{tmp_suffix}"
+        final = out_dir / f"{key}.parquet"
+        tmp.replace(final)
+        out[str(final.relative_to(staging))] = n
+    # ★ 完成标记: --resume 只认这个文件, 不认"目录里有 parquet"。
+    #   否则上一轮 per-year 模式只导了几年就中断的表, 会被当成已完成而整张跳过,
+    #   缺失的年份永远补不回来且不报错 —— 静默丢数据。
     (out_dir / SCAN_DONE).write_text(json.dumps({
-        "dataset": key, "table": table, "date_col": ycol, "mode": "scan",
+        "table": table, "year_col": ycol, "mode": "scan",
         "rows": sum(out.values()), "files": len(out),
         "finished_at": datetime.now().isoformat(timespec="seconds"),
     }, ensure_ascii=False), encoding="utf-8")
     return out
 
 
-def _base_table_of(dataset) -> str:
-    """从数据集 SQL 里取主表名 —— 一次扫描要的是 `SELECT * FROM <主表>`。
+def _resolve_tables(names: list[str], what: str) -> list[str]:
+    """把命令行给的表名解析成 TABLES 的键。名字不认识就**报错退出**。
 
-    不要求 FROM 在行首: wind 的 SQL 多写成 `SELECT * FROM AShareCashFlow` 一行,
-    按行首匹配会全军覆没。取**第一个** FROM 即主表 (JOIN 的对手表在其后)。
+    原来只打一行 WARNING 然后继续 —— 拼错一个表名的后果是"导了 0 张表,
+    退出码 0", 而这条 WARNING 早被后面几千行分片日志冲走了。
+    另外允许用裸表名指代带 schema 前缀的键 (COPTIONIMPLIEDVOLATILITY
+    ↔ WIND.COPTIONIMPLIEDVOLATILITY), 并且大小写不敏感。
     """
-    import re as _re
-    sql = dataset["sql_fn"]()
-    mm = _re.search(r"(?is)\bFROM\s+([A-Za-z_][\w.]*)", sql)
-    if not mm:
-        raise ValueError(f"无法从 SQL 解析主表: {sql[:120]}")
-    return mm.group(1)
+    import difflib
+    index: dict[str, str] = {}
+    for key in TABLES:
+        index[key.lower()] = key
+        index[key.rpartition(".")[2].lower()] = key
+    out, bad = [], []
+    for n in names:
+        hit = index.get(n.lower())
+        (out.append(hit) if hit else bad.append(n))
+    if bad:
+        print(f"错误: {what} 里有 {len(bad)} 个未登记的表: {bad}")
+        for n in bad:
+            near = difflib.get_close_matches(n.lower(), index, n=3, cutoff=0.6)
+            if near:
+                print(f"    {n} → 是不是想写 {sorted({index[x] for x in near})}?")
+        print("    用 --list 看全部已登记的表")
+        sys.exit(2)
+    return list(dict.fromkeys(out))
 
 
-def _save_parquet_chunked(engine, sql, params, out_path, chunksize, preserve_cols=None):
-    """流式读取 + 流式写入 parquet，内存占用 ≈ 1 chunk。"""
-    import pyarrow as pa
-    import pyarrow.parquet as pq
+def _parse_years(spec: str) -> list[int]:
+    """解析 --years: "1980-2009" 或 "1995,1996,2003" 或混合 "1990-1995,2003"。"""
+    out = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            a, b = part.split("-", 1)
+            out |= set(range(int(a), int(b) + 1))
+        else:
+            out.add(int(part))
+    return sorted(out)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    writer = None
-    total_rows = 0
+
+_FAILURES: list[dict] = []
+#: 并行时护住 _FAILURES 追加与 print —— 多 worker 同时输出会把行搅在一起
+#: scan 模式的完成标记文件名 —— --resume 判断"这张表导完了没"的唯一依据
+SCAN_DONE = "_scan_done.json"
+_LOCK = threading.Lock()
+#: Ctrl+C 后置位。worker 在每个任务、每个 chunk 边界检查它主动退出 ——
+#: 单靠 KeyboardInterrupt 是不够的: 它只送到主线程, 而 worker 阻塞在
+#: pandas.read_sql 的 C 层, 且 ThreadPoolExecutor 退出 with 块时会
+#: shutdown(wait=True) 等完剩下的两千多个任务。
+_STOP = threading.Event()
+
+
+def _install_sigint():
+    """第一次 Ctrl+C 优雅停, 第二次强杀。"""
+    import signal
+
+    def handler(sig, frame):  # noqa: ANN001, ARG001
+        if _STOP.is_set():
+            print("\n[中断] 再次收到 Ctrl+C, 强制退出。分片是先写 .__writing__ 再原子改名的, "
+                  "所以不会留下半成品成品名; --resume 按分片续跑, 没写完的那片下次重来",
+                  flush=True)
+            os._exit(130)
+        _STOP.set()
+        print("\n[中断] 收到 Ctrl+C —— 正在跑的分片会在下一个 chunk 边界停下, "
+              "已完成的表保留。再按一次立即强退。", flush=True)
+
     try:
-        for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
-            chunk = _post_process(chunk, preserve_cols)
-            table = pa.Table.from_pandas(chunk, preserve_index=False)
-            if writer is None:
-                writer = pq.ParquetWriter(str(out_path), table.schema, compression="zstd")
-            writer.write_table(table)
-            total_rows += len(chunk)
-            print(".", end="", flush=True)
-    finally:
-        if writer is not None:
-            writer.close()
-    return total_rows
+        signal.signal(signal.SIGINT, handler)
+    except Exception:  # noqa: BLE001
+        pass          # 非主线程 / 某些环境不支持, 退化成默认行为
 
 
-def export_incremental(engine, name, dataset, staging, lookback_days, dry_run=False):
-    """增量模式: 仅导出最近 N 天 (by_year 类型专用)。
+def _log(msg: str) -> None:
+    with _LOCK:
+        print(msg, flush=True)
 
-    - year_range: 输出 {dataset_dir}/incr.parquet，由本地 wind_merge_incr.py 合并到缓存。
-    - year_substr: 退化为重拉本年单年文件 (财报按报告期编排，30 天增量 = "本年最新版本")。
+def _extract_tables(sql: str) -> list[str]:
+    """从 SQL 提取涉及的真实表名 (排除子查询别名)。"""
+    out = []
+    for m in re.finditer(r"(?mi)\b(?:FROM|JOIN)\s+([A-Za-z_][\w$]*)", sql):
+        t = m.group(1)
+        if t.upper() in {"SELECT", "DUAL", "TABLE"} or len(t) <= 3:
+            continue
+        if t.islower() and "_" not in t:      # 形如 cf / ksp 的别名
+            continue
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def _err_digest(err) -> dict:
+    """把异常压成"必定含 ORA 码"的摘要。
+
+    2026-09-08 教训: 原来只存 `str(err)[:3000]`, 而 SQLAlchemy 异常串里 `[SQL: ...]`
+    会把整条几千字符的 SQL 塞进中段, 3000 字一刀切后 **ORA 码经常被挤掉**, 导致
+    notes_bs / notes_is 各失败 31 次却一个错误码都拿不回来。改为三层保底:
+      1. ora   — 正则单独抠出所有 ORA-xxxxx 码及其后 200 字说明 (最关键, 绝不丢)
+      2. head  — 异常串前 1500 字 (通常已含首个 ORA 行)
+      3. tail  — 异常串后 800 字 (Oracle 有时把位置信息放在末尾)
+    另存 orig (原始 DBAPI 异常) 与 statement 的 position 提示。
     """
-    sql_template = dataset["sql_fn"]()
-    chunksize = dataset.get("chunksize")
-    preserve_cols = dataset.get("preserve_cols")
-    scheme = dataset.get("params", "year_substr")
-    cur_year = datetime.now().year
+    raw = str(err)
+    d = {
+        "ora": [m.group(0)[:260] for m in
+                re.finditer(r"ORA-\d{5}[^\n]{0,200}", raw)][:10],
+        "head": raw[:1500],
+        "tail": raw[-800:] if len(raw) > 2300 else "",
+        "len": len(raw),
+    }
+    orig = getattr(err, "orig", None)
+    if orig is not None:
+        d["orig"] = f"{type(orig).__name__}: {orig}"[:1200]
+    return d
 
-    if scheme == "year_range":
-        result = _sql_to_incremental_year_range(sql_template, lookback_days)
-        if result is None:
-            print(f"  WARNING: SQL 未匹配 year_range 增量改写, 跳过 (走全量 by_year 重拉本年)")
-            return export_by_year(engine, name, dataset, staging, cur_year, cur_year, dry_run)
+def capture_failure(engine, name, sql, err, staging):
+    """记录失败 + **自动抓取涉及表的真实列结构**, 随包搬回本机。
 
-        new_sql, date_col = result
-        base_path = dataset["path"].split("{year}")[0].rstrip("/")
-        rel_path = f"{base_path}/incr.parquet"
-        out_path = staging / rel_path
-
-        _INCR_META[name] = {
-            "schema_version": "raw_incremental_v2",
-            "date_col": date_col,  # legacy
-            "partition_col": dataset.get("partition_col") or dataset.get("date_col") or date_col,
-            "biz_date_col": dataset.get("biz_date_col") or dataset.get("date_col") or date_col,
-            "pit_col": dataset.get("pit_col") or dataset.get("ann_date_col") or date_col,
-            "watermark_col": dataset.get("watermark_col") or date_col,
-            "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
-            "path_tmpl": dataset["path"] + ".parquet",
-        }
-
-        if dry_run:
-            print(f"  [DRY-RUN] 增量 SQL (year_range, lookback={lookback_days} 天):\n{new_sql[:500]}...")
-            return [(rel_path, 0)]
-
-        print(f"  增量模式 (year_range, → incr.parquet): 最近 {lookback_days} 天")
-        print(f"  执行查询...", end="", flush=True)
-        t0 = time.time()
-        try:
-            df = pd.read_sql(new_sql, engine)
-        except Exception as e:
-            print(f" 失败: {e}")
-            return []
-
-        if len(df) == 0:
-            print(" 无数据")
-            return []
-        print(f" {len(df):,} 行 ({time.time()-t0:.1f}s)")
-
-        df = _post_process(df, preserve_cols)
-        _save_parquet(df, out_path)
-        size_mb = out_path.stat().st_size / 1024 / 1024
-        print(f"  → {rel_path} ({size_mb:.1f} MB, {len(df):,} 行)")
-        return [(rel_path, len(df))]
-
-    # year_substr 类型: 优先用披露日 (incr_pub_col) 真增量, 否则退化为重拉本年
-    incr_pub_col = dataset.get("incr_pub_col")
-    if incr_pub_col:
-        result = _sql_to_incremental_by_pub_date(sql_template, incr_pub_col, lookback_days)
-        if result is None:
-            print(f"  WARNING: SQL 未匹配 year_substr 增量改写, 退化重拉本年")
-            return export_by_year(engine, name, dataset, staging, cur_year, cur_year, dry_run)
-        new_sql, pub_col_snake = result
-        base_path = dataset["path"].split("{year}")[0].rstrip("/")
-        rel_path = f"{base_path}/incr.parquet"
-        out_path = staging / rel_path
-
-        # 落地 date_col 仍是原报告期列 (REPORT_PERIOD/ENDDATE/EST_DT/S_PROFITNOTICE_PERIOD)
-        # 由 wind_merge_incr.py 按 date_col 年份合并到对应年度文件
-        _INCR_META[name] = {
-            "schema_version": "raw_incremental_v2",
-            "date_col": dataset.get("date_col", "report_period"),  # legacy
-            "partition_col": dataset.get("partition_col") or dataset.get("date_col", "report_period"),
-            "biz_date_col": dataset.get("biz_date_col") or dataset.get("date_col", "report_period"),
-            "pit_col": dataset.get("pit_col") or dataset.get("ann_date_col") or _manifest_col(incr_pub_col),
-            "watermark_col": dataset.get("watermark_col") or _manifest_col(incr_pub_col),
-            "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
-            "path_tmpl": dataset["path"] + ".parquet",
-        }
-
-        if dry_run:
-            print(f"  [DRY-RUN] 增量 SQL (year_substr → by_pub_date {incr_pub_col}, lookback={lookback_days} 天):\n{new_sql[:500]}...")
-            return [(rel_path, 0)]
-
-        print(f"  增量模式 (year_substr → 披露日 {incr_pub_col}, → incr.parquet): 最近 {lookback_days} 天")
-        print(f"  执行查询...", end="", flush=True)
-        t0 = time.time()
-        try:
-            df = pd.read_sql(new_sql, engine)
-        except Exception as e:
-            print(f" 失败: {e}")
-            return []
-
-        if len(df) == 0:
-            print(" 无数据")
-            return []
-        print(f" {len(df):,} 行 ({time.time()-t0:.1f}s)")
-
-        df = _post_process(df, preserve_cols)
-        _save_parquet(df, out_path)
-        size_mb = out_path.stat().st_size / 1024 / 1024
-        print(f"  → {rel_path} ({size_mb:.1f} MB, {len(df):,} 行)")
-        return [(rel_path, len(df))]
-
-    # 无 incr_pub_col: 退化为重拉报告期 (可扩展 incr_years 多年覆盖跨年披露)
-    # 适用于无公告日字段的派生表 (如 AShareFinancialderivative 只有 ENDDATE 无 ANN_DT)
-    incr_years = dataset.get("incr_years", 1)  # 默认仅当年; 派生表设 2 含跨年披露
-    yr_start = cur_year - incr_years + 1
-    print(f"  增量模式 (year_substr, 无公告日字段): 重拉 [{yr_start}-{cur_year}] {incr_years} 年报告期")
-    return export_by_year(engine, name, dataset, staging, yr_start, cur_year, dry_run)
-
-
-def _probe_min_year(engine, sql_template):
-    """查主表日期列的真实起点 —— 起点不靠猜, 去库里问。
-
-    ★ 本脚本没有 year_start 配置项 (2026-09-06 用户裁定): 人工设定的起点等于范围截断,
-      会静默丢历史。SQL 形态为 `WHERE <col> >= :year_start`, 从中反解列名与主表。
-      探测失败返回 None, 调用方跳过该数据集并报错, 绝不回退到默认年份。
+    2026-09-08 用户反馈: 远端失败只打印在屏幕上, 无法带回; 且多数失败是"表不存在"或
+    "列不存在"。故失败时直接查 Oracle 数据字典视图 ALL_TAB_COLUMNS / ALL_TABLES ——
+    任何账号都能查自己有权限的对象, 拿到的就是权威结构, 本机据此改 SQL, 不必再人工抄。
     """
-    m = re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:year_start", sql_template, re.I)
-    if not m:
-        return None
-    expr = m.group(1)
-    alias, col = (expr.split(".", 1) if "." in expr else (None, expr))
-    if alias:
-        tm = re.search(rf"(?:FROM|JOIN)\s+([\w.]+)\s+{re.escape(alias)}\b", sql_template, re.I)
-    else:
-        tm = re.search(r"FROM\s+([\w.]+)", sql_template, re.I)
-    if not tm:
-        return None
-    try:
-        with engine.connect() as conn:
-            v = conn.execute(text(f"SELECT MIN({col}) FROM {tm.group(1)}")).scalar()
-    except Exception:
-        return None
-    if v is None:
-        return None
-    s = str(v)
-    m2 = re.match(r"(\d{4})", s)          # wind 日期多为 YYYYMMDD 字符串
-    return int(m2.group(1)) if m2 else getattr(v, "year", None)
-
-
-def export_by_year(engine, name, dataset, staging, year_end, dry_run=False):
-    sql_template = dataset["sql_fn"]()
-    chunksize = dataset.get("chunksize")
-    preserve_cols = dataset.get("preserve_cols")
-    results = []
-
-    if dry_run:
-        print(f"  [DRY-RUN] SQL (per year):\n{sql_template[:500]}...")
-        if chunksize:
-            print(f"  (流式模式, chunksize={chunksize})")
-        return [(dataset["path"].format(year="YYYY") + ".parquet", 0)]
-
-    # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
-    year_start = _probe_min_year(engine, sql_template)
-    if year_start is None:
-        print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/SQL 解析不出日期列/无权限)。"
-              f"不猜起点以免静默截断")
-        return []
-    print(f"  年份范围: [{year_start}-{year_end}]  (起点由库实测)")
-    empty_streak = 0
-    for year in range(year_start, year_end + 1):
-        rel_path = dataset["path"].format(year=year) + ".parquet"
-        out_path = staging / rel_path
-
-        params = _make_params(dataset, year)
-
-        print(f"  [{year}] ", end="", flush=True)
-        t0 = time.time()
-
-        if chunksize:
-            # 大表流式读写：内存占用 ≈ chunksize 行
-            try:
-                rows = _save_parquet_chunked(
-                    engine, sql_template, params, out_path, chunksize, preserve_cols
-                )
-            except Exception as e:
-                print(f"失败: {e}")
-                continue
-            if rows == 0:
-                print("无数据")
-                empty_streak += 1
-                if empty_streak > 5 and year > 2000:
-                    print(f"  (连续 {empty_streak} 年无数据)")
-                continue
-            empty_streak = 0
-            size_mb = out_path.stat().st_size / 1024 / 1024
-            print(f" {rows:,} 行, {size_mb:.1f} MB ({time.time()-t0:.1f}s)")
-            results.append((rel_path, rows))
-            continue
-
+    info = {
+        "dataset": name,
+        "error_type": type(err).__name__,
+        "error": _err_digest(err),
+        "sql": sql[:5000],
+        "tables": {},
+    }
+    for tbl in _extract_tables(sql):
+        rec = {}
         try:
-            df = pd.read_sql(sql_template, engine, params=params)
-        except Exception as e:
-            print(f"失败: {e}")
-            continue
+            with engine.connect() as conn:
+                n = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_TABLES WHERE table_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                nv = conn.execute(text(
+                    "SELECT COUNT(*) FROM ALL_VIEWS WHERE view_name = UPPER(:t)"),
+                    {"t": tbl}).scalar()
+                rec["exists"] = bool(n or nv)
+                rec["kind"] = "table" if n else ("view" if nv else "缺失")
+                if rec["exists"]:
+                    rows = conn.execute(text(
+                        "SELECT column_name, data_type, data_length, data_precision, "
+                        "data_scale, nullable FROM ALL_TAB_COLUMNS "
+                        "WHERE table_name = UPPER(:t) ORDER BY column_id"), {"t": tbl}).fetchall()
+                    rec["columns"] = [
+                        {"name": r[0], "type": r[1], "length": r[2],
+                         "precision": r[3], "scale": r[4], "nullable": r[5]} for r in rows]
+                    rec["n_columns"] = len(rows)
+        except Exception as e2:  # noqa: BLE001
+            rec["probe_error"] = f"{type(e2).__name__}: {e2}"[:300]
+        info["tables"][tbl] = rec
 
-        if len(df) == 0:
-            print("无数据")
-            empty_streak += 1
-            if empty_streak > 5 and year > 2000:
-                print(f"  (连续 {empty_streak} 年无数据)")
-            continue
-        empty_streak = 0
+    _FAILURES.append(info)
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.json").write_text(
+        json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    miss = [t for t, r in info["tables"].items() if not r.get("exists")]
+    print(f"  [已捕获失败结构 → _failures/{name}.json"
+          + (f"; 表缺失: {miss}" if miss else "") + "]", flush=True)
 
-        df = _post_process(df, preserve_cols)
-        rows = len(df)
-        _save_parquet(df, out_path)
-        size_mb = out_path.stat().st_size / 1024 / 1024
-        print(f"{rows:,} 行, {size_mb:.1f} MB ({time.time()-t0:.1f}s)")
-        results.append((rel_path, rows))
-    return results
-
-
-# =============================================================================
-# 打包 + 分片
-# =============================================================================
-def create_manifest(staging, file_results, incremental=False, lookback_days=None):
+def create_manifest(staging, file_results, incremental=False, lookback_days=None,
+                    since=None, year_cols=None):
     manifest = {
         "export_time": datetime.now().isoformat(),
         "incremental": incremental,
         "lookback_days": lookback_days if incremental else None,
+        # ★ 单位是**交易日**不是自然日 (用户 2026-09-16 定)。本地合并侧只认
+        #   since/primary_key/year_cols 三项, lookback_trading_days 是给人看的。
+        "lookback_trading_days": lookback_days if incremental else None,
+        "since": since.strftime("%Y-%m-%d") if (incremental and since) else None,
+        "primary_key": PRIMARY_KEY.lower() if incremental else None,
+        # 合并时要靠它把增量行分回各年份分片 —— 增量条件是更新时间, 一行可能属于任何一年
+        "year_cols": year_cols or {},
         "incr_meta": dict(_INCR_META) if incremental else {},
         "datasets": {},
         "files": [],
@@ -1829,11 +1028,18 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         "total_size": 0,
     }
     for rel_path, rows in file_results:
+        # ★ manifest 里的 path 一律写正斜杠 —— 导出脚本跑在 Windows 上时
+        #   str(Path.relative_to()) 产出反斜杠, 而 tar 里始终是正斜杠, 本地导入侧
+        #   逐个判 MISSING (2026-09-17 wind 那轮 1696/1696 全挂, 整包装不进去)。
+        rel_path = str(rel_path).replace("\\", "/")
         full_path = staging / rel_path
         if not full_path.exists():
             continue
         size = full_path.stat().st_size
-        ds_name = rel_path.split("/")[0]
+        # 增量包所有文件都在 _incremental/ 下, 按目录归组就只剩一个组, 看不出哪张表
+        # 有变动 —— 按文件名 (= 表名) 归组才有信息量。
+        ds_name = (Path(rel_path).stem if incremental and rel_path.startswith(INCR_DIR + "/")
+                   else rel_path.split("/")[0])
         if ds_name not in manifest["datasets"]:
             manifest["datasets"][ds_name] = {"files": 0, "rows": 0, "size": 0}
         manifest["datasets"][ds_name]["files"] += 1
@@ -1847,10 +1053,29 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     return manifest
 
+def _warn_foreign_parts(output: Path, base: str) -> None:
+    """同目录里有**别轮**导出留下的分片就吼一声。
+
+    ★ 2026-09-15 教训: 包名原来写死成 `<源>_export.partNNN.bin` 不带时间戳,
+      两轮导出落在同一个 output 目录会**同名互相覆盖**。实际后果: C_EX_Stock 那轮的
+      part001-017 覆盖了 9 表包的同名分片, 9 表包从此永远拼不起来 (gzip 在 017 处
+      报 data stream error), 白折腾了好几轮传输。现在包名带时间戳, 不会再撞;
+      这里再补一道提示, 免得旧分片混在里面让人误以为是同一个包。
+    """
+    others = sorted({p.name.split(".part")[0] for p in output.glob("*.part*.bin")
+                     if not p.name.startswith(base)})
+    if others:
+        print(f"  ⚠ {output} 里还有别轮导出的分片: {others}")
+        print(f"    本轮是 {base}.partNNN.bin —— 搬运时**按前缀分开**, 不同轮的分片"
+              f"拼在一起会 gzip 报错")
+
 
 def package_and_split(staging, output, max_bytes):
     output.mkdir(parents=True, exist_ok=True)
-    tar_gz_path = output / "wind_export.tar.gz"
+    # 包名带时间戳 —— 见 _warn_foreign_parts 的注释, 不带的话两轮导出会同名互相覆盖
+    base = f"wind_export_{datetime.now():%Y%m%d_%H%M%S}"
+    _warn_foreign_parts(output, base)
+    tar_gz_path = output / f"{base}.tar.gz"
     print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
     t0 = time.time()
     with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
@@ -1859,18 +1084,18 @@ def package_and_split(staging, output, max_bytes):
     print(f" {total_size / 1024 / 1024:.1f} MB ({time.time()-t0:.1f}s)")
 
     if total_size <= max_bytes:
-        print(f"[分片] 无需分片 (<= {max_bytes // 1024 // 1024} MB)")
+        print(f"[分片] 无需分片 (≤ {max_bytes // 1024 // 1024} MB)")
         return [tar_gz_path]
 
     n_parts = (total_size + max_bytes - 1) // max_bytes
-    print(f"[分片] {total_size / 1024 / 1024:.1f} MB -> {n_parts} 个分片")
+    print(f"[分片] {total_size / 1024 / 1024:.1f} MB → {n_parts} 个分片")
     parts = []
     with open(tar_gz_path, "rb") as f:
         for i in range(1, n_parts + 1):
             chunk = f.read(max_bytes)
             if not chunk:
                 break
-            part_path = output / f"wind_export.part{i:03d}.bin"
+            part_path = output / f"{base}.part{i:03d}.bin"
             with open(part_path, "wb") as pf:
                 pf.write(chunk)
             print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
@@ -1878,171 +1103,616 @@ def package_and_split(staging, output, max_bytes):
     tar_gz_path.unlink()
     return parts
 
+# =============================================================================
+# 导出
+# =============================================================================
+def _save(engine, sql, params, table, out_path, chunksize):
+    """流式导出一片。返回行数; 0 行也会落一个空 parquet, 保持分片完整。"""
+    ds = {"_table": table}          # _save_parquet_chunked 只用它做 post_process 钩子
+    return _save_parquet_chunked(engine, sql, params, ds, out_path, chunksize)
 
-# =============================================================================
-# 主流程
-# =============================================================================
+
+def _tune_fetch(engine, arraysize: int) -> None:
+    """把每次网络往返取回的行数从默认 100 调到 arraysize。
+
+    **这是导出速度的最大杠杆, 不是微调。** python-oracledb 默认 `arraysize=100`,
+    意味着每 100 行就是一次客户端↔Oracle 的网络往返。按库快照:
+      LC_IndexComponentsWeight 2.59 亿行 → 259 万次往返
+      即使单次往返只要 1ms, 光延迟就 43 分钟, 数据本身还没算。
+    调到 5 万后往返降到 5188 次, 同一张表的延迟从 43 分钟压到 5 秒量级。
+
+    prefetchrows 设成 arraysize+1: 让 Oracle 在返回第一批时就预取下一批,
+    省掉每批之间的一次空等。
+    """
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _set_arraysize(conn, cursor, statement, params, context, executemany):  # noqa: ANN001
+        try:
+            cursor.arraysize = arraysize
+            cursor.prefetchrows = arraysize + 1
+        except Exception:  # noqa: BLE001
+            pass          # 非 Oracle 驱动或不支持时静默跳过, 不该因为调优而中断导出
+
+
+def run_bench_year(engine, tables, year=2023):
+    """对比同一年份分片的两种写法, 看索引到底有没有被用上。
+
+        EXTRACT(YEAR FROM col) = 2023   ← 对列套函数, 索引失效 → 全表扫描
+        col >= 2023-01-01 AND col < 2024-01-01  ← sargable → 有索引就走 range scan
+
+    这是"导出要几天还是几小时"的分水岭: 前者每个年份分片都扫全表, 一张跨 30 年的
+    大表就是 30 次全表扫描。行数必须一致, 否则说明两种写法语义不等价。
+    """
+    for tbl in tables:
+        spec = TABLES.get(tbl)
+        if not spec or not spec.get("year_col"):
+            print(f"跳过 {tbl} (未登记或非分年表)")
+            continue
+        ycol = spec["year_col"]
+        print(f"\n=== {tbl}.{ycol} — {year} 年整片 ===")
+        cases = [
+            ("EXTRACT (旧)", f"SELECT * FROM {T(tbl)} WHERE EXTRACT(YEAR FROM {ycol}) = :y",
+             {"y": year}),
+            ("范围   (新)", f"SELECT * FROM {T(tbl)} WHERE {ycol} >= :y0 AND {ycol} < :y1",
+             _year_binds(year)),
+        ]
+        got = []
+        for label, sql, params in cases:
+            t0 = time.time()
+            try:
+                n = sum(len(c) for c in pd.read_sql(sql, engine, params=params, chunksize=200_000))
+            except Exception as e:  # noqa: BLE001
+                print(f"  {label}: 失败 {type(e).__name__}: {str(e)[:90]}")
+                continue
+            el = time.time() - t0
+            got.append(n)
+            print(f"  {label}: {el:>7.1f}s  {n:>12,} 行  {n/max(el,0.001):>10,.0f} 行/秒")
+        if len(got) == 2 and got[0] != got[1]:
+            print(f"  ★ 两种写法行数不一致 ({got[0]:,} vs {got[1]:,}) —— 语义不等价, 先别用新写法")
+        elif len(got) == 2:
+            print("  ✓ 行数一致, 语义等价")
+
+
+def run_bench(engine, tables, arraysize_list, rows=200_000):
+    """测速: 同一张表在不同 arraysize 下取 N 行要多久 —— 用实测定参数, 不靠猜。
+
+        python3 wind_export.py --bench QT_DailyQuote
+    """
+    from sqlalchemy import event
+    for tbl in tables:
+        if tbl not in TABLES:
+            print(f"跳过未登记的表 {tbl}")
+            continue
+        print(f"\n=== {tbl} — 取前 {rows:,} 行 ===")
+        sql = f"SELECT * FROM {T(tbl)} WHERE ROWNUM <= {rows}"
+        for a in arraysize_list:
+            holder = {"a": a}
+
+            @event.listens_for(engine, "before_cursor_execute")
+            def _tmp(conn, cursor, statement, p, context, many, _h=holder):  # noqa: ANN001
+                try:
+                    cursor.arraysize = _h["a"]
+                    cursor.prefetchrows = _h["a"] + 1
+                except Exception:  # noqa: BLE001
+                    pass
+
+            t0 = time.time()
+            try:
+                n = sum(len(c) for c in pd.read_sql(sql, engine, chunksize=100_000))
+            except Exception as e:  # noqa: BLE001
+                print(f"  arraysize={a:>6,}: 失败 {type(e).__name__}: {str(e)[:80]}")
+                event.remove(engine, "before_cursor_execute", _tmp)
+                continue
+            el = time.time() - t0
+            print(f"  arraysize={a:>6,}: {el:>6.1f}s  {n/max(el,0.001):>10,.0f} 行/秒")
+            event.remove(engine, "before_cursor_execute", _tmp)
+
+
+#: 起点探测结果的缓存文件 (落在 staging 里)。
+#: `SELECT MIN(日期列) FROM 表` 在没有索引的大表上就是一次全表扫描, 52 张表
+#: 每次 --resume 都重来一遍 —— 屏幕上停在"[探测] …"十几分钟不动, 看起来就像
+#: "从头开始跑了"。起点是表的历史左端, 续跑期间不会变, 缓存下来即可。
+PROBE_CACHE = "_probe.json"
+
+#: 配置的年份列在这个实例上不存在时, 按这个顺序找替代 (Wind 的常见写法)。
+#: 本地数据字典比实例新是常态 —— ChinaMutualFundShare 的 END_DT 字典里有
+#: (还是主键的一半), 实例却报 ORA-00904。
+YEAR_COL_FALLBACKS = (
+    "TRADE_DT", "TRADE_DATE", "PRICE_DATE", "EST_DT", "REPORT_PERIOD",
+    "F_PRT_ENDDATE", "ENDDATE", "END_DT", "ANN_DT", "ANN_DATE",
+    "S_PROFITNOTICE_PERIOD", "EX_DATE", "CHANGE_DATE", "OPDATE",
+)
+
+
+def _load_probe_cache(staging: Path) -> dict[str, int]:
+    f = staging / PROBE_CACHE
+    if not f.exists():
+        return {}
+    try:
+        raw = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:                        # noqa: BLE001
+        return {}
+    return {k: int(v) for k, v in raw.items() if isinstance(v, int) or str(v).isdigit()}
+
+
+def _save_probe_cache(staging: Path, starts: dict) -> None:
+    keep = {k: v for k, v in starts.items() if isinstance(v, int)}
+    if not keep:
+        return
+    staging.mkdir(parents=True, exist_ok=True)
+    f = staging / PROBE_CACHE
+    tmp = f.with_name(f.name + _WRITING)
+    tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)
+
+
+def _effective_year_col(engine, table: str, want: str | None) -> str | None:
+    """这个实例上真正能用的年份列。
+
+    只看元数据 (`SELECT * WHERE 1=0`, 已按表缓存), 不扫表。配置的列在就用配置的;
+    不在就按 YEAR_COL_FALLBACKS 挑一个存在的; 都没有就退化成整表一片 ——
+    整表一片也比"整张表不导"强, 但要吼一声, 因为大表整片就是一次全表扫描。
+    """
+    if not want:
+        return None
+    cols = _dbtypes_cached(engine, table)
+    if not cols:                             # 元数据拿不到就别乱改, 按配置走
+        return want
+    if want.upper() in cols:
+        return want
+    for alt in YEAR_COL_FALLBACKS:
+        if alt in cols:
+            _log(f"  ⚠ {table}: 配置的年份列 {want} 在本实例不存在, 改用 {alt} "
+                 f"(本地数据字典版本比实例新)")
+            return alt
+    _log(f"  ★ {table}: 配置的年份列 {want} 不存在, 也找不到任何可用日期列 "
+         f"({sorted(cols)[:6]}…) —— 退化成整表一片, 这是一次全表扫描")
+    return None
+
+
+def plan_tasks(engine, targets, staging, year_end, only_years=None,
+               dry_run=False, resume=False, workers=1, scan_split=True):
+    """把 131 张表摊平成**分片级**任务列表 [(表, 年份|None), ...]。
+
+    粒度是分片而不是表 —— 按表并行的话, 一张 30 年的大表仍然要串行跑 30 次查询,
+    等于没提速; 摊平后 worker 抢的是单个年份, 大表自己就能占满所有 worker。
+
+    年份范围要先查 MIN(日期列), 这一步也并行 (74 张表 74 条查询, 无索引时是全表扫描)。
+    """
+    plan: list[tuple[str, int | None | str]] = []
+    #  scan 模式不需要探测起点 —— 一次扫全表, 年份由数据自己决定
+    need_probe = [] if scan_split and not only_years else [
+        t for t in targets if TABLES[t].get("year_col") and not only_years]
+
+    # 年份列按实例校正 (只读元数据), 放在探测之前 —— 列都不存在就别费那次全表扫描
+    ycols: dict[str, str | None] = {}
+    if need_probe and not dry_run:
+        for t in need_probe:
+            eff = _effective_year_col(engine, t, TABLES[t].get("year_col"))
+            ycols[t] = eff
+            # ★ 写回 TABLES: run_task 建 SQL、_task_path 起 NULL 片文件名、
+            #   _save_scan_split 找分流列, 读的都是 TABLES。只改 plan 会让
+            #   SQL 用一列、文件名写另一列, 对不上。
+            TABLES[t]["year_col"] = eff
+        need_probe = [t for t in need_probe if ycols[t]]
+
+    starts: dict[str, int | None] = {}
+    if not dry_run:
+        # --resume 复用上一轮的探测结果: 起点是表的历史左端, 续跑期间不会变,
+        # 而每次重探 52 次 MIN() 在无索引大表上就是 52 次全表扫描。
+        cached = _load_probe_cache(staging) if resume else {}
+        hit = [t for t in need_probe if t in cached]
+        if hit:
+            print(f"[探测] 复用上一轮结果 {len(hit)} 张 (--resume)")
+            starts.update({t: cached[t] for t in hit})
+            need_probe = [t for t in need_probe if t not in cached]
+    if need_probe and not dry_run:
+        print(f"[探测] {len(need_probe)} 张分年表的起点 (并发 {workers})...", flush=True)
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = {ex.submit(_probe_min_year_of, engine, t, ycols.get(t) or TABLES[t]["year_col"]): t
+                    for t in need_probe}
+            for f in as_completed(futs):
+                starts[futs[f]] = f.result()
+        _save_probe_cache(staging, starts)
+        bad = [t for t, y in starts.items() if y is None]
+        if bad:
+            # 只 print 一行是不够的: 探测失败等于整张表不导, 而屏幕会被后面几千行
+            # 分片日志冲走, 最后 manifest 里少了表也没人知道。记进 _FAILURES,
+            # 让它出现在 _failures/SUMMARY.md 和收尾的失败汇总里。
+            print(f"  ✗ {len(bad)} 张表探测起点失败, 整表跳过: {bad}")
+            for t in bad:
+                capture_failure(
+                    engine, f"{t}[probe]",
+                    f"SELECT MIN({TABLES[t].get('year_col')}) FROM {T(t)}",
+                    RuntimeError("探测数据起点失败 (表不存在/无权限/日期列名不对), "
+                                 "不猜起点以免静默截断 —— 本表整张未导出"),
+                    staging)
+
+    for table in targets:
+        spec = TABLES[table]
+        ycol = ycols.get(table, spec.get("year_col")) if not dry_run else spec.get("year_col")
+        if not ycol:
+            plan.append((table, None))
+            continue
+        if scan_split and not only_years:
+            plan.append((table, "__SCAN__"))   # 一次扫描内部分流成各年份文件
+            continue
+        if only_years:
+            years = only_years
+        else:
+            y0 = starts.get(table)
+            if y0 is None:
+                if not dry_run:
+                    continue
+                y0 = 1990                      # dry-run 不连库, 给个占位区间看规模
+            years = list(range(y0, year_end + 1))
+        plan += [(table, y) for y in years]
+        if not only_years:
+            plan.append((table, "__NULL__"))   # 日期列为 NULL 的行, 任何年份分片都取不到
+
+    if resume:
+        before = len(plan)
+        def _done(t, y):
+            if y == "__SCAN__":
+                # 只认完成标记。目录里有 parquet **不代表**导完了 —— 可能是上一轮
+                # per-year 模式导到一半留下的, 或 scan 中途被杀。
+                return (staging / D(t) / SCAN_DONE).exists()
+            return _task_path(staging, t, y).exists()
+        plan = [(t, y) for t, y in plan if not _done(t, y)]
+        if before - len(plan):
+            print(f"[续跑] 跳过已存在的 {before - len(plan)} 个分片")
+    return plan
+
+
+def D(table: str) -> str:
+    """落地目录名 = **裸表名**。
+
+    少数表在 TABLES 里带 schema 前缀 (WIND.COPTIONIMPLIEDVOLATILITY) —— 前缀是
+    查询时定位对象用的, 不是表名的一部分。带进目录名会让 raw 里冒出
+    `WIND.COPTIONIMPLIEDVOLATILITY/` 这种和其余 86 张不一致的目录。
+    """
+    return table.rpartition(".")[2]
+
+
+def _task_path(staging: Path, table: str, year) -> Path:
+    if year == "__SCAN__":
+        return staging / D(table)       # 目录, scan 模式产出多个文件
+    if year is None:
+        return staging / D(table) / "all.parquet"
+    if year == "__NULL__":
+        ycol = TABLES[table]["year_col"]
+        return staging / D(table) / f"_null_{ycol.lower()}.parquet"
+    return staging / D(table) / f"{year}.parquet"
+
+
+def run_task(engine, table, year, staging, dry_run=False):
+    """跑一个分片。返回 (相对路径, 行数); 失败返回 None 并记失败日志。"""
+    if _STOP.is_set():
+        return None          # 已中断: 排队中的任务直接放弃, 不再发查询
+    spec = TABLES[table]
+    ycol = spec.get("year_col")
+    cs = spec.get("chunksize") or 300000
+    out = _task_path(staging, table, year)
+    rel = str(out.relative_to(staging))
+
+    if year == "__SCAN__":
+        if dry_run:
+            return rel, 0
+        t0 = time.time()
+        try:
+            got = _save_scan_split(engine, table, ycol, staging, cs)
+        except KeyboardInterrupt:
+            return None      # 中断不是失败, 不进失败日志 (没有完成标记, 下次自然重导)
+        except Exception as e:  # noqa: BLE001
+            with _LOCK:
+                capture_failure(engine, f"{table}[scan]", build_sql(table, None), e, staging)
+            _log(f"  ✗ {table} [scan] 失败: {type(e).__name__}: {str(e)[:100]}")
+            return None
+        n = sum(got.values())
+        _log(f"  ✓ {table} [一次扫描] {n:,} 行 → {len(got)} 个年份片 "
+             f"({time.time()-t0:.0f}s)")
+        return list(got.items())
+
+    if year is None:
+        sql, params, tag = build_sql(table, None), None, "all"
+    elif year == "__NULL__":
+        sql, params, tag = build_null_sql(table, ycol), None, f"NULL {ycol}"
+    else:
+        sql = build_sql(table, ycol)
+        params = _year_binds(year)
+        tag = str(year)
+
+    if dry_run:
+        return rel, 0
+
+    t0 = time.time()
+    try:
+        n = _save(engine, sql, params, table, out, cs)
+    except KeyboardInterrupt:
+        out.unlink(missing_ok=True)      # 半截的分片文件不能留, 会被当成完成品
+        return None
+    except Exception as e:  # noqa: BLE001
+        with _LOCK:
+            capture_failure(engine, f"{table}[{tag}]", sql, e, staging)
+        _log(f"  ✗ {table} [{tag}] 失败: {type(e).__name__}")
+        return None
+    if year == "__NULL__" and not n:
+        out.unlink(missing_ok=True)            # 没有这类行就不留空文件
+        return None
+    _log(f"  ✓ {table} [{tag}] {n:,} 行 ({time.time()-t0:.1f}s)")
+    return rel, n
+
+
+def _year_of(v) -> int | None:
+    """把 MIN(日期列) 的返回值化成年份。
+
+    ★ 两种真身都要认: 聚源的日期列是 Oracle DATE (驱动返回 datetime, 有 .year),
+      Wind 的是 VARCHAR2(8) 的 'YYYYMMDD' 字符串 (没有 .year)。
+      原来直接写 v.year, 放到 Wind 上会抛 AttributeError 被下面的 except 吞掉、
+      返回 None, 于是**每一张分年表都被判成"探测失败"整表跳过** —— 正是
+      2026-09-11 那轮 21 个数据集无声消失的同一种死法。
+    """
+    if v is None:
+        return None
+    if hasattr(v, "year"):
+        return int(v.year)
+    m = re.match(r"\s*(\d{4})", str(v))
+    if not m:
+        return None
+    y = int(m.group(1))
+    return y if 1900 <= y <= 2100 else None      # 明显不是年份就当没探到, 不硬用
+
+
+def _probe_min_year_of(engine, table, ycol):
+    """MIN(日期列) 的年份 —— 起点去库里问, 不写死也不猜。"""
+    try:
+        with engine.connect() as conn:
+            v = conn.execute(text(f"SELECT MIN({ycol}) FROM {T(table)}")).scalar()
+    except Exception as e:  # noqa: BLE001
+        # 不静默: 探测失败 = 整张表不导, 原因必须能看见
+        _log(f"  ✗ {table} 探测起点失败: {type(e).__name__}: {str(e)[:120]}")
+        return None
+    y = _year_of(v)
+    if y is None:
+        _log(f"  ✗ {table} 探测起点失败: MIN({ycol}) = {v!r}, 解析不出年份")
+    return y
+
+
+def write_failure_log(staging):
+    if not _FAILURES:
+        return
+    d = staging / "_failures"
+    d.mkdir(parents=True, exist_ok=True)
+    lines = [f"# 导出失败汇总 ({len(_FAILURES)} 个)", ""]
+    for f in _FAILURES:
+        lines.append(f"## {f['dataset']}")
+        e = f["error"]
+        if isinstance(e, dict):
+            for code in e.get("ora") or ["(未解析出 ORA 码)"]:
+                lines.append(f"- **{code}**")
+            lines.append(f"- 异常: {f['error_type']} (原文 {e.get('len', 0)} 字)")
+        else:
+            lines.append(f"- 错误: {f['error_type']}: {str(e)[:300]}")
+        for t, r in f["tables"].items():
+            lines.append(f"- {'✓' if r.get('exists') else '❌'} 表 `{t}` "
+                         f"{r.get('kind', '?')}, {r.get('n_columns', '?')} 列")
+        lines.append("")
+    (d / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"\n[失败汇总] {len(_FAILURES)} 个 → _failures/SUMMARY.md (含各表真实列结构)")
+
+
+def run_incremental(engine, targets, trading_days: int, args) -> int:
+    """增量导出: 每张表一个 _incremental/<表>.parquet。
+
+    与全量的区别只有 WHERE —— 列还是 SELECT *, 类型还是按库校正, 所以产出的
+    parquet 与全量分片逐列同型, 合并时不会引入跨年类型漂移。
+    """
+    since = (resolve_since(engine, trading_days, args.since)
+             if not args.dry_run else datetime.now() - timedelta(days=trading_days * 2))
+    idx_cols = {} if args.dry_run else _indexed_first_cols(engine)
+    (STAGING_DIR / INCR_DIR).mkdir(parents=True, exist_ok=True)
+    print(f"[增量] {len(targets)} 张表, 窗口 {since:%Y-%m-%d} 起 "
+          f"({trading_days} 个交易日), 并发 {args.workers} → {STAGING_DIR / INCR_DIR}")
+
+    results: list[tuple[str, int]] = []
+    t0 = time.time()
+    if args.dry_run:
+        for t in targets:
+            r = run_incr_task(None, t, since, STAGING_DIR, idx_cols, True)
+            if r:
+                results.append(r)
+        print(f"\n[DRY-RUN] 将产出 {len(results)} 个增量文件")
+        return 0
+
+    ex = ThreadPoolExecutor(max_workers=args.workers)
+    interrupted = False
+    try:
+        futs = {ex.submit(run_incr_task, engine, t, since, STAGING_DIR, idx_cols): t
+                for t in targets}
+        for i, f in enumerate(as_completed(futs), 1):
+            try:
+                r = f.result()
+            except KeyboardInterrupt:
+                r = None
+            except Exception as e:           # noqa: BLE001
+                _log(f"  ✗ {futs[f]} worker 异常: {type(e).__name__}: {e}")
+                r = None
+            if r:
+                results.append(r)
+            if i % 20 == 0 or i == len(futs):
+                _log(f"  ── {i}/{len(futs)} 张表, 已用 {(time.time()-t0)/60:.1f} 分")
+            if _STOP.is_set():
+                interrupted = True
+                break
+    except KeyboardInterrupt:
+        interrupted = True
+        _STOP.set()
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
+
+    write_failure_log(STAGING_DIR)
+    if interrupted:
+        print(f"\n[已中断] 完成 {len(results)} 张表。**不打包** —— "
+              f"半截的增量包装到本地会让没导到的表停在旧数据上, 而 manifest 看着是成功的。")
+        return 130
+
+    kept: list[tuple[str, int]] = []
+    for rel, n in results:
+        if n:
+            kept.append((rel, n))
+        else:
+            (STAGING_DIR / rel).unlink(missing_ok=True)
+            _INCR_META.pop(Path(rel).stem, None)
+    print(f"\n[小计] {len(kept)} 张表有变动 / {sum(n for _, n in kept):,} 行 "
+          f"(另有 {len(results)-len(kept)} 张窗口内无变动), 耗时 {(time.time()-t0)/60:.1f} 分")
+    if not kept:
+        print("[完成] 窗口内一行都没变, 不打包。")
+        return 0
+    ycols = {D(t): (TABLES[t].get("year_col") or "").lower() or None for t in targets}
+    create_manifest(STAGING_DIR, kept, incremental=True, lookback_days=trading_days,
+                    since=since, year_cols=ycols)
+    parts = package_and_split(STAGING_DIR, OUTPUT_DIR, args.max_mb * 1024 * 1024)
+    print(f"\n[完成] {len(parts)} 个文件 → {OUTPUT_DIR}")
+    return 0
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Wind 数据库一键导出")
-    parser.add_argument("--list", action="store_true", help="列出可用数据集")
-    parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
-    parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
-    parser.add_argument("--no-package", action="store_true",
-                        help="只导出不打包 (产物留在 staging, 便于检查)")
-    parser.add_argument("--workers", type=int, default=2,
-                        help="并发连接数 (默认 2)。Wind 是共享库, 调高前确认不挤占他人")
-    parser.add_argument("--arraysize", type=int, default=50000,
-                        help="每次网络往返取回行数 (oracledb 原生默认才 100)")
-    parser.add_argument("--resume", action="store_true", help="跳过已完成的数据集")
-    parser.add_argument("--scan", action="store_true",
-                        help="强制**所有**表都用一次全表扫描。平时不用 —— 日期列走得上索引的表"
-                             "按年分片对库更友好 (DBA 对全表扫描告警)。SCAN_ONLY_TABLES 里的"
-                             "几张表本来就会自动走扫描, 不需要这个开关。")
-    parser.add_argument("--conn-str", help="连接串 (最高优先级)")
-    parser.add_argument("--config", help=f"凭据配置文件 (默认找 {CONFIG_FILE_NAME})")
-    parser.add_argument("--max-mb", type=int, default=MAX_MB)
-    parser.add_argument("--year-end", type=int, default=YEAR_END)
-    parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL")
-    parser.add_argument("--incremental", "-i", type=int, nargs="?", const=10,
-                        default=None, metavar="DAYS",
-                        help="增量模式: 仅导出最近 N 天 (默认 10). by_year/year_range 真增量, year_substr 退化为重拉本年")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", nargs="+", help="只导指定表 (表名, 非数据集名)")
+    ap.add_argument("--exclude", nargs="+")
+    ap.add_argument("--years", metavar="SPEC", help="只导指定年份, 如 2020-2024 或 1995,2003")
+    ap.add_argument("-i", "--incremental", type=int, nargs="?", const=10, metavar="N",
+                    help="增量模式: 只导最近 N 个**交易日**内变动过的行 (默认 10)。"
+                         "条件落在每张表的更新时间列 (OPDATE), 不是分片列 —— "
+                         "所以今天新披露的旧报告期数据也会带出来。"
+                         "产出 _incremental/<表>.parquet, 本地 wind_import 按主键 upsert 合并。")
+    ap.add_argument("--since", metavar="YYYY-MM-DD",
+                    help="直接指定增量窗口起点 (含), 跳过交易日历回推; 与 -i 二选一")
+    ap.add_argument("--resume", action="store_true", help="跳过 staging 里已存在的分片")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--arraysize", type=int, default=50000,
+                    help="每次网络往返取回的行数 (默认 5 万; oracledb 原生默认才 100)")
+    ap.add_argument("--bench-year", nargs="*", metavar="TABLE",
+                    help="对比 EXTRACT vs 范围条件取同一年的耗时 (决定全库是几小时还是几天)")
+    ap.add_argument("--bench-year-at", type=int, default=2023, help="--bench-year 用哪一年")
+    ap.add_argument("--bench", nargs="*", metavar="TABLE",
+                    help="测速模式: 在不同 arraysize 下取 20 万行计时, 不落盘")
+    ap.add_argument("--scan", action="store_true",
+                    help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 (2026-09-10)。仅在 probe_index.py 确认该表日期列无索引 (按年分片同样是全表扫描, 且要扫 N 次) 时才值得开。")
+    ap.add_argument("--workers", type=int, default=2,
+                    help="并发连接数 (默认 2)。Wind 是共享库, 调高前先确认不会挤占他人")
+    ap.add_argument("--max-mb", type=int, default=MAX_MB)
+    ap.add_argument("--year-end", type=int, default=YEAR_END)
+    ap.add_argument("--conn-str")
+    ap.add_argument("--config")
+    args = ap.parse_args()
+    _install_sigint()
 
     if args.list:
-        print("\n可用数据集:\n")
-        for key, ds in DATASETS.items():
-            print(f"  {key:25s} {ds['desc']}")
-        print("\n可用分组:\n")
-        for key, group in DATASET_GROUPS.items():
-            members = ", ".join(group["members"])
-            print(f"  {key:25s} {group['desc']}")
-            print(f"  {'':25s} -> {members}")
-        return
+        ny = sum(1 for v in TABLES.values() if v.get("year_col"))
+        print(f"\n共 {len(TABLES)} 张表 (分年 {ny} / 整表 {len(TABLES)-ny}):\n")
+        for t, v in TABLES.items():
+            print(f"  {t:34s} {'按 ' + v['year_col'] + ' 分年' if v.get('year_col') else '整表'}")
+        return 0
 
-    targets, invalid = _expand_dataset_tokens(args.only, default_all=True)
-    if invalid:
-        print(f"WARNING: 未知数据集/分组 {invalid}")
+    targets = list(TABLES)
+    if args.only:
+        targets = _resolve_tables(args.only, "--only")
     if args.exclude:
-        excluded, invalid_excluded = _expand_dataset_tokens(args.exclude)
-        if invalid_excluded:
-            print(f"WARNING: 未知排除数据集/分组 {invalid_excluded}")
-        exclude_set = set(excluded)
-        targets = [k for k in targets if k not in exclude_set]
+        drop = set(_resolve_tables(args.exclude, "--exclude"))
+        targets = [t for t in targets if t not in drop]
+    if not targets:
+        sys.exit("错误: 筛选之后一张表都不剩 —— 不做空跑 (空跑会产出一个空包)")
+    only_years = _parse_years(args.years) if args.years else None
 
-    max_bytes = args.max_mb * 1024 * 1024
-
-    is_incr = args.incremental is not None
-    print("=" * 60)
-    print(f"Wind 数据库导出")
-    print(f"  数据集: {', '.join(targets)}")
-    if is_incr:
-        print(f"  模式: 增量 (最近 {args.incremental} 天)")
-    else:
-        print(f"  年份: 起点由库实测 (无 year_start 配置) - {args.year_end}")
-    print(f"  分片: {args.max_mb} MB")
-    print("=" * 60)
-
-    # --resume 时必须保留 staging, 否则完成标记连同已导数据一起被删,
-    # "续跑"变成"从头再来"且毫无提示。
-    if STAGING_DIR.exists() and not args.resume:
+    if not args.resume and STAGING_DIR.exists():
         shutil.rmtree(STAGING_DIR)
     STAGING_DIR.mkdir(parents=True, exist_ok=True)
 
-    _install_sigint()
+    engine = None
     if not args.dry_run:
-        import oracledb
-        from sqlalchemy import create_engine, text
-        if ORACLE_CLIENT_DIR:
-            oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
-        else:
-            oracledb.init_oracle_client()
-        # 每个 worker 一条连接; max_overflow=0 防止意外超发
+        # 每个 worker 一条连接, 池子开满并发数; max_overflow=0 防止意外超发
         engine = create_engine(resolve_conn_str(args.conn_str, args.config),
                                pool_size=args.workers, max_overflow=0)
         _tune_fetch(engine, args.arraysize)
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1 FROM DUAL"))
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1 FROM DUAL"))
+        except Exception as _e:
+            if "DPY-3010" not in str(_e):
+                raise
+            # 老服务端: thin 模式不支持, 切 thick 重建 engine
+            print("[连接] 服务端版本较老, thin 模式不支持 → 切 thick 模式", flush=True)
+            oracledb.init_oracle_client()
+            engine = create_engine(resolve_conn_str(args.conn_str, args.config),
+                                   pool_size=getattr(args, "workers", 1), max_overflow=0)
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1 FROM DUAL"))
         print(f"[Oracle] 已连接 (并发 {args.workers} / arraysize {args.arraysize:,})")
-    else:
-        engine = None
-        print("[DRY-RUN 模式]")
 
-    all_results = []
-    failed = []
+    if args.bench is not None:
+        tabs = args.bench or ["QT_DailyQuote"]
+        run_bench(engine, tabs, [100, 5000, 50000, 200000])
+        return 0
+    if args.bench_year is not None:
+        run_bench_year(engine, args.bench_year or ["QT_DailyQuote"], args.bench_year_at)
+        return 0
 
-    def _one(key):
-        """跑一个数据集。全量 by_year 走一次扫描分流, 其余沿用原路径。"""
-        if _STOP.is_set():
-            return None
-        ds = DATASETS[key]
-        t0 = time.time()
-        try:
-            if is_incr and ds["type"] == "by_year":
-                return export_incremental(engine, key, ds, STAGING_DIR,
-                                          args.incremental, args.dry_run)
-            if ds["type"] == "snapshot":
-                # snapshot 增量退化为全表覆盖 (Wind snapshot 多为基础信息/分红/股本
-                # 变动等低频数据, 全量重拉成本可控)
-                r = export_snapshot(engine, key, ds, STAGING_DIR, args.dry_run)
-                if not args.dry_run:
-                    d = STAGING_DIR / ds["path"].split("/{year}")[0].replace("/all", "")
-                    d.mkdir(parents=True, exist_ok=True)
-                    (d / SCAN_DONE).write_text(
-                        json.dumps({"dataset": key, "mode": "snapshot"},
-                                   ensure_ascii=False), encoding="utf-8")
-                return r
-            if ds["type"] == "by_year":
-                if args.dry_run or not _use_scan(ds, args.scan):
-                    return export_by_year(engine, key, ds, STAGING_DIR,
-                                          args.year_end, args.dry_run)
-                got = _save_scan_split(engine, key, ds, STAGING_DIR,
-                                       ds.get("chunksize") or 200000)
-                _log(f"  ✓ {key} [一次扫描] {sum(got.values()):,} 行 → "
-                     f"{len(got)} 片 ({time.time()-t0:.0f}s)")
-                return list(got.items())
-            return []
-        except KeyboardInterrupt:
-            return None          # 中断不算失败: 没有完成标记, 下次自然重导
-        except Exception as e:  # noqa: BLE001
-            with _LOCK:
-                capture_failure(engine, key, ds["sql_fn"]() if ds.get("sql_fn") else "",
-                                e, STAGING_DIR)
-            _log(f"  ✗ {key} 失败: {type(e).__name__}: {str(e)[:120]}")
-            failed.append(key)
-            return None
+    incr_days = args.incremental
+    if args.since and incr_days is None:
+        incr_days = 0                        # --since 单用也算增量模式
+    if incr_days is not None and (args.years or args.scan):
+        sys.exit("错误: -i/--since 与 --years/--scan 不能同时用 —— "
+                 "增量是按更新时间开窗, 与按年份分片是两条互斥的取数路径")
 
-    todo = [k for k in targets
-            if not (args.resume and (
-                STAGING_DIR / DATASETS[k]["path"].split("/{year}")[0].replace("/all", "")
-                / SCAN_DONE).exists())]
-    if len(targets) - len(todo):
-        print(f"[续跑] 跳过已完成的 {len(targets) - len(todo)} 个数据集")
-    print(f"[导出] {len(todo)} 个数据集")
+    if incr_days is not None:
+        return run_incremental(engine, targets, incr_days, args)
 
-    if args.dry_run or args.workers <= 1:
-        for k in todo:
-            r = _one(k)
+    plan = plan_tasks(engine, targets, STAGING_DIR, args.year_end,
+                      only_years, args.dry_run, args.resume, args.workers,
+                      scan_split=args.scan)
+    print(f"[导出] {len(targets)} 张表 / {len(plan)} 个分片 "
+          f"(并发 {args.workers}) → {STAGING_DIR}")
+
+    all_results: list[tuple[str, int]] = []
+    t0 = time.time()
+    done = 0
+    if args.dry_run:
+        for t, y in plan:
+            r = run_task(None, t, y, STAGING_DIR, True)
             if r:
-                all_results.extend(r)
+                all_results.extend(r) if isinstance(r, list) else all_results.append(r)
     else:
-        # 不用 `with ThreadPoolExecutor`: 那样退出时 shutdown(wait=True) 会等完
-        # 所有排队任务, 表现就是"Ctrl+C 按了没反应"。
+        # 线程池而非进程池: pandas.read_sql 等 Oracle 返回、pyarrow 写盘, 两处都放开 GIL,
+        # 所以线程能真并行; 进程池还要把 DataFrame 跨进程序列化, 得不偿失。
+        #
+        # ★ 不用 `with ThreadPoolExecutor(...)`: with 块退出会 shutdown(wait=True),
+        #   Ctrl+C 打断 as_completed 后, 它会把池子里剩下的两千多个任务**全部跑完**
+        #   才让你退出 —— 看起来就是"Ctrl+C 没反应"。这里手动管生命周期,
+        #   中断时 cancel_futures=True 直接丢弃排队中的任务。
         ex = ThreadPoolExecutor(max_workers=args.workers)
-        interrupted, done = False, 0
+        interrupted = False
         try:
-            futs = {ex.submit(_one, k): k for k in todo}
+            futs = {ex.submit(run_task, engine, t, y, STAGING_DIR): (t, y) for t, y in plan}
             for f in as_completed(futs):
                 done += 1
                 try:
                     r = f.result()
-                    if r:
-                        all_results.extend(r)
                 except KeyboardInterrupt:
-                    pass
+                    r = None
                 except Exception as e:  # noqa: BLE001
-                    _log(f"  ✗ {futs[f]} worker 异常: {type(e).__name__}: {e}")
-                if done % 5 == 0 or done == len(todo):
-                    _log(f"  ── {done}/{len(todo)} 个数据集")
+                    t, y = futs[f]
+                    _log(f"  ✗ {t} [{y}] worker 异常: {type(e).__name__}: {e}")
+                    r = None
+                if r:
+                    all_results.extend(r) if isinstance(r, list) else all_results.append(r)
+                if done % 50 == 0 or done == len(plan):
+                    el = time.time() - t0
+                    eta = el / done * (len(plan) - done) if done else 0
+                    _log(f"  ── {done}/{len(plan)} 分片, 已用 {el/60:.1f} 分, "
+                         f"预计还需 {eta/60:.1f} 分")
                 if _STOP.is_set():
                     interrupted = True
                     break
@@ -2050,57 +1720,41 @@ def main():
             interrupted = True
             _STOP.set()
         finally:
+            # cancel_futures 丢弃**还没开始**的任务; 已在跑的那几个 (最多 workers 个)
+            # 会在下一个 chunk 边界看到 _STOP 自己退出。
             ex.shutdown(wait=True, cancel_futures=True)
-        write_failure_log(STAGING_DIR)
         if interrupted:
-            print(f"\n[已中断] staging 保留在 {STAGING_DIR}, 下次加 --resume 接着跑。"
-                  f"\n          **不打包** —— 半成品 tar.gz 装到本地会被当成完整包。")
+            write_failure_log(STAGING_DIR)
+            done_tables = len(list(STAGING_DIR.glob(f"*/{SCAN_DONE}")))
+            print(f"\n[已中断] 本轮完成 {len(all_results)} 个分片 / {done_tables} 张表导完。"
+                  f"\n          staging 保留在 {STAGING_DIR}, 下次加 --resume 接着跑 —— "
+                  f"**按分片**跳过已导好的, 只重跑没写完的那一片;"
+                  f"\n          起点探测结果也一并复用 ({PROBE_CACHE}), 不再重扫一遍全表。"
+                  f"\n          **不打包** —— 半成品打出来的 tar.gz 装到本地会被当成完整包。")
             return 130
 
+    write_failure_log(STAGING_DIR)
     if args.dry_run:
-        print("\n[DRY-RUN] 完成。")
-        return
-
-    if engine:
-        engine.dispose()
-
-    if not all_results:
-        print("\nERROR: 未导出任何数据。")
-        sys.exit(1)
-
-    manifest = create_manifest(STAGING_DIR, all_results,
-                               incremental=is_incr,
-                               lookback_days=args.incremental)
-    total_mb = manifest["total_size"] / 1024 / 1024
-    print(f"\n{'─'*50}")
-    print(f"[清单] {len(manifest['files'])} 文件, {manifest['total_rows']:,} 行, {total_mb:.1f} MB")
-    for ds_name, info in manifest["datasets"].items():
-        print(f"  {ds_name}: {info['files']} 文件, {info['rows']:,} 行, {info['size']/1024/1024:.1f} MB")
-
-    if args.no_package:
-        print(f"\n[--no-package] 只导出不打包, 产物留在 {STAGING_DIR}")
+        print(f"\n[DRY-RUN] 将产出 {len(all_results)} 个文件")
         return 0
 
-    parts = package_and_split(STAGING_DIR, OUTPUT_DIR, max_bytes)
-
-    print(f"\n{'='*60}")
-    print(f"导出完成!")
-    total_pkg = sum(p.stat().st_size for p in parts)
-    print(f"  压缩包: {len(parts)} 个, 共 {total_pkg / 1024 / 1024:.1f} MB")
-    print(f"\n输出: {OUTPUT_DIR}/")
-    for p in parts:
-        print(f"  {p.name} ({p.stat().st_size / 1024 / 1024:.1f} MB)")
-    if failed:
-        print(f"\nWARNING: 失败: {failed}")
-    print(f"\n请将上述文件逐个邮件发送。")
-
-    # 有失败就保留 staging —— 删了的话下次 --resume 连成功的那些也要重导。
-    # 全成功时才清理 (打包已完成, staging 是冗余副本)。
-    if failed:
-        print(f"[保留] {STAGING_DIR} 未清理, 失败的 {len(failed)} 个可用 --resume 续跑")
-    else:
-        shutil.rmtree(STAGING_DIR)
+    real = list(all_results)
+    total = list(all_results)
+    if args.resume:
+        # plan_tasks 把已存在的分片剔出了任务列表, manifest 仍要包含它们, 否则
+        # total_rows 只反映本轮新导的量, 本地 import 会误判包不完整
+        for f in sorted(STAGING_DIR.rglob("*.parquet")):
+            rel = str(f.relative_to(STAGING_DIR))
+            if rel not in {r for r, _ in all_results}:
+                total.append((rel, _rows_of(f)))
+    print(f"\n[小计] {len(total)} 个文件 / {sum(n for _, n in total):,} 行 "
+          f"(本轮新导 {len(real)} 个 / {sum(n for _, n in real):,} 行), "
+          f"耗时 {(time.time()-t0)/60:.1f} 分")
+    create_manifest(STAGING_DIR, total)
+    parts = package_and_split(STAGING_DIR, OUTPUT_DIR, args.max_mb * 1024 * 1024)
+    print(f"\n[完成] {len(parts)} 个文件 → {OUTPUT_DIR}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

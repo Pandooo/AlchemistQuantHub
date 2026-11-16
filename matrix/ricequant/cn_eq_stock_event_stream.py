@@ -19,6 +19,9 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class DividendEventMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_dividend_event"
+    # 事件长表 (一行一个事件), 不是「公告日 × 业务日」宽表: 回测引擎读取端按 order_book_id / symbol 列
+    # 识别长表, 改成宽表会让除权事件静默失效 —— 故走规范里的类级逃生口, 跳过双索引校验。
+    pit_strict = False
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_dividend - 分红事件流"
@@ -77,6 +80,9 @@ class DividendEventMatrix(BaseMatrix):
 
 class SplitEventMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_split_event"
+    # 事件长表 (一行一个事件), 不是「公告日 × 业务日」宽表: 回测引擎读取端按 order_book_id / symbol 列
+    # 识别长表, 改成宽表会让除权事件静默失效 —— 故走规范里的类级逃生口, 跳过双索引校验。
+    pit_strict = False
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_split - 送转事件流"
@@ -124,6 +130,9 @@ class SplitEventMatrix(BaseMatrix):
 
 class BuyBackEventMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_buy_back_event"
+    # 事件长表 (一行一个事件), 不是「公告日 × 业务日」宽表: 回测引擎读取端按 order_book_id / symbol 列
+    # 识别长表, 改成宽表会让除权事件静默失效 —— 故走规范里的类级逃生口, 跳过双索引校验。
+    pit_strict = False
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_buy_back (rqdatac.get_buy_back) - A股股份回购事件流"

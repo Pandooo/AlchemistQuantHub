@@ -1,1 +1,0 @@
-/Volumes/panyue_ssd/Projects/AlchemistQuantHub/.data/matrix/ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share.md

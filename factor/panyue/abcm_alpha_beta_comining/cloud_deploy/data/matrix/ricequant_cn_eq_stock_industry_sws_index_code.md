@@ -1,1 +1,0 @@
-/Users/panyue/Projects/AlchemistQuantHub/.data/matrix/ricequant_cn_eq_stock_industry_sws_index_code.md

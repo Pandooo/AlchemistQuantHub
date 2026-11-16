@@ -33,6 +33,7 @@
 | `fmp_us_acs_lifecycle_event` | FMP 候选/filing 索引 + SEC accession 原文 | `.data/raw/fmp/us_acs_lifecycle_event/` | `sources/fmp/` | active |
 | `fmp_global_index_info` | FMP | `.data/raw/fmp/global_index_info/` | `sources/fmp/` | active |
 | `fmp_global_benchmark_eod` | FMP | `.data/raw/fmp/global_benchmark_eod/` | `sources/fmp/` | active |
+| `fmp_global_multiasset_eod` | FMP | `.data/raw/fmp/global_multiasset_eod/` | `sources/fmp/` | active (本机; NAS 未部署) |
 
 ### fmp — 美股/全球市场
 
@@ -47,6 +48,7 @@
 | `us_acs_lifecycle_event` | FMP candidate + `sec-filings-search/symbol`；同 accession SEC 原文字节 | PIT 生命周期事件 raw；下游 `exit_signal`、`non_primary`、`non_common` 三 matrix | `acceptedDate` 可空且仅审计，`ann_date=filingDate`；append-only `review_ledger.jsonl` 保留 parser 原值与逐条/整账本 SHA；未裁定、孤儿/重复 key、证据 SHA 或 required coverage 异常一律 fail-closed |
 | `us_exchange_calendar` | FMP NASDAQ/NYSE/AMEX calendar | 严格 T+1 official-session 轴 | 早收市仍是 session，三所取并集 |
 | `global_index_info` / `global_benchmark_eod` | FMP | 全球指数目录与 benchmark EOD | `SOXX` 仅为 PHLX Semiconductor/SOX ETF proxy |
+| `global_multiasset_eod` | FMP | 显式跨资产清单日线 (金银油铜/外汇/加密/韩港/美股 ADR) | 期货为 provider 连续合约未后复权; 亚洲时段抓取最新一根为盘中快照 |
 
 `us_acs_lifecycle_event` 的退出信号只有在 `next_session(filingDate) < effective_suspend_date` 时生成；`HGEN` 因下一 session 已是 2023-07-26 生效日而无提前退出，`non_primary` 自该日生效；`GMBLZ` 依据 SEC 官方 title 标为 `non_common`。人工审核账本必须绑定 symbol、accession、event type 与 SEC 原文字节 SHA，缺失或不匹配不得发布。
 

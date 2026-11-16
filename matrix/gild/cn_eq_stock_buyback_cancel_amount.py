@@ -1,5 +1,21 @@
 """gild cn_eq_stock_buyback dataset 的 matrix 类 (一 dataset 一文件, 共享 raw/fx 装载)。
 
+2026-09-16 迁移: raw 从上一代业务宽表 ``gild_legacy/cn_eq_stock_buyback/all.parquet``
+改为原表镜像 ``LC_Buyback`` + ``SecuMain`` (公司轴)。原表按 CompanyCode 组织,
+上一代在导出侧 JOIN 出 secucode / exchange 两列, 这层 JOIN 挪到构建层; 口径过滤、
+外币折算、日历密集化全部不动。
+
+★ 顺带修一处目录纪律: 上一代两个 build() 都直接 `pd.read_parquet(<硬编码路径>)`,
+  绕过 ctx.load_raw —— 依赖声明与实际读的文件不一致也没人发现。现在走 ctx。
+
+★ 换码公司的回购计划现在两个代码都能取到。上一代 SQL 用
+  `ROW_NUMBER() OVER (PARTITION BY CompanyCode ORDER BY ListedDate) = 1`,
+  一个 CompanyCode 只落一个 SecuCode, 取的是**上市最早**的那个 —— 对换码公司
+  正好是已退市的旧代码, 于是活跃的新代码取不到自家回购。涉及 5 家公司 15 条计划:
+  600087/601975 招商南油、601268/601399 国机重装、000765/001267 汇绿生态、
+  833994/301321 与 831204/603409 两家转板公司。
+  代价是这 15 条计划在两个代码上各出现一次, 做截面金额加总的下游要去重。
+
 - ``GildBuybackEventMatrix``  → gild_cn_eq_stock_buyback_event (raw_state 事件长表, 通用资产)
 - ``GildCancelAmountMatrix``  → gild_cn_eq_stock_buyback_1d_cancel_amount (注销口径化派生宽表 v3)
 
@@ -26,10 +42,36 @@ from __future__ import annotations
 
 import pandas as pd
 
+from matrix.gild.cn_identity import COMPANY_MARKETS, DEFAULT_CATEGORIES
 from quant_core.matrix import BaseMatrix, MatrixDependency
 from quant_core.matrix.symbol_normalize import normalize_symbol_series
 
 _CALENDAR_MATRIX = "ricequant_cn_all_market_trading_calendar_1d_is_open"
+
+_BUYBACK = ".data/raw/gild/LC_Buyback"
+_SECU = ".data/raw/gild/SecuMain"
+_SECU_COLS = ("companycode", "secucode", "secumarket", "secucategory")
+
+#: 交易所字面量 —— 拼进 `<代码>.<后缀>` 交给 normalize_symbol_series
+_EXCHANGE = {83: "SH", 90: "SZ", 18: "BJ"}
+
+
+def _load_buyback(ctx, raw_dep, secu_dep) -> pd.DataFrame:
+    """LC_Buyback 原表 + 公司轴 → 补上 secucode / exchange 两列。
+
+    ★ 用 merge 不用 map: 一个 companycode 可以对应多个 A 股代码 (换码/转板),
+      这类计划在每个代码上各出现一行。
+    """
+    raw = ctx.load_raw(raw_dep, loader={"select_columns": list(raw_dep.fields)})
+    secu = ctx.load_raw(secu_dep, loader={"select_columns": list(_SECU_COLS)})
+    codes = secu[
+        secu["secucategory"].isin(DEFAULT_CATEGORIES)
+        & secu["secumarket"].isin(COMPANY_MARKETS)
+    ].copy()
+    codes = codes[codes["secucode"].astype(str).str.match(r"^\d{6}$")]
+    codes["exchange"] = codes["secumarket"].astype(int).map(_EXCHANGE)
+    codes = codes[["companycode", "secucode", "exchange"]].dropna()
+    return raw.merge(codes, on="companycode", how="inner")
 
 
 def _load_fx_tables(project_root) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -105,6 +147,10 @@ def _densify_to_calendar(wide: pd.DataFrame, cal_raw: pd.DataFrame) -> pd.DataFr
     return wide
 
 
+# ⚠ 上游 matrix 已删除 (2026-09-18): `wind_cn_eq_stock_buyback_1d_cancel_amount`
+#   原建自上一代 wind raw (wind_legacy), 该 raw 已退役删除, matrix 类与产物一并移除。
+#   需要这些数据就基于新的 wind 原表镜像 (.data/raw/wind/, 90 张表) 重建 matrix ——
+#   不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 导出时做过 WHERE 裁剪)。
 class GildCancelAmountMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_buyback_1d_cancel_amount"
     source = "gild"
@@ -135,6 +181,9 @@ class GildCancelAmountMatrix(BaseMatrix):
         "若改用 FirstPublDate 锚定则构成前视 (终态码在方案公告日不可知)",
         "外币折算 (D9 补充): HKD 米筐中间价 (2014-01 起) / USD ifind EDB (2011-01 起); "
         "2014 前 6 笔用最早可得汇率回填 (均在 2020 起回测窗口外, 影响为零)",
+        "★ 2026-09-16 起换码/转板公司的回购计划在新旧两个代码上各出现一次 (5 家公司 "
+        "15 条计划), 做截面金额加总的下游要去重; 上一代只落上市最早的那个代码, "
+        "对换码公司正好是已退市的旧代码。",
     )
     same_type_diff_source = (
         {
@@ -148,11 +197,10 @@ class GildCancelAmountMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_buyback",
+            ref=_BUYBACK,
             ref_type="raw",
             fields=(
-                "secucode",
-                "exchange",
+                "companycode",
                 "writeoffpubldate",
                 "buybackpurpose",
                 "percentage",
@@ -161,6 +209,7 @@ class GildCancelAmountMatrix(BaseMatrix):
                 "eventprocedure",
             ),
         ),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_COLS),
         MatrixDependency(
             ref=".data/raw/ricequant/cn_fx_exchange_rate",
             ref_type="raw",
@@ -175,7 +224,7 @@ class GildCancelAmountMatrix(BaseMatrix):
     )
 
     def build(self, ctx):
-        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild/cn_eq_stock_buyback/all.parquet")
+        raw = _load_buyback(ctx, self.dependencies[0], self.dependencies[1])
         raw["wo"] = pd.to_datetime(raw["writeoffpubldate"])
         sel = raw[
             raw["wo"].notna()
@@ -274,10 +323,11 @@ class GildBuybackEventMatrix(BaseMatrix):
     )
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_buyback",
+            ref=_BUYBACK,
             ref_type="raw",
-            fields=(*_EVENT_RENAME, "secucode", "exchange", "percentage"),
+            fields=(*_EVENT_RENAME, "companycode", "percentage"),
         ),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_COLS),
         MatrixDependency(
             ref=".data/raw/ricequant/cn_fx_exchange_rate",
             ref_type="raw",
@@ -291,7 +341,7 @@ class GildBuybackEventMatrix(BaseMatrix):
     )
 
     def build(self, ctx):
-        raw = pd.read_parquet(ctx.project_root / ".data/raw/gild/cn_eq_stock_buyback/all.parquet")
+        raw = _load_buyback(ctx, self.dependencies[0], self.dependencies[1])
         df = raw[raw["firstpubldate"].notna() & raw["secucode"].notna()].copy()
         code = df["secucode"].astype(str).str.zfill(6)
         df["symbol"] = normalize_symbol_series(code + "." + df["exchange"].astype(str), "stock")

@@ -208,30 +208,31 @@ def _detect_orphan_artifacts(session, events: list[dict], now: str) -> None:
         if e.entity_code
     }
 
-    for cat_dir in cache_root.iterdir():
+    for factor_dir in cache_root.iterdir():
         # research 是探索期临时结果保留目录, 不参与 orphan 检测
-        if not cat_dir.is_dir() or cat_dir.name == "research" or cat_dir.name.startswith("."):
+        if (
+            not factor_dir.is_dir()
+            or factor_dir.name == "research"
+            or factor_dir.name.startswith(".")
+        ):
             continue
-        for factor_dir in cat_dir.iterdir():
-            if not factor_dir.is_dir():
-                continue
-            if factor_dir.name.lower() not in known_codes:
-                rel = rel_to_project(factor_dir)
-                if not _has_unresolved(session, None, "artifact_orphan", rel):
-                    event = DriftEvent(
-                        entity_id=None,
-                        drift_type="artifact_orphan",
-                        artifact_path=rel,
-                        detail="cache directory has no matching entity",
-                        detected_at=now,
-                    )
-                    session.add(event)
-                    events.append({
-                        "drift_type": "artifact_orphan",
-                        "artifact_path": rel,
-                        "detail": event.detail,
-                        "detected_at": now,
-                    })
+        if factor_dir.name.lower() not in known_codes:
+            rel = rel_to_project(factor_dir)
+            if not _has_unresolved(session, None, "artifact_orphan", rel):
+                event = DriftEvent(
+                    entity_id=None,
+                    drift_type="artifact_orphan",
+                    artifact_path=rel,
+                    detail="cache directory has no matching entity",
+                    detected_at=now,
+                )
+                session.add(event)
+                events.append({
+                    "drift_type": "artifact_orphan",
+                    "artifact_path": rel,
+                    "detail": event.detail,
+                    "detected_at": now,
+                })
 
 
 def _has_unresolved(session, entity_id: int | None, drift_type: str, path: str) -> bool:

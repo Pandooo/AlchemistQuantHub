@@ -1229,7 +1229,13 @@ class FmpFetcher:
                 existing_symbols=existing_symbols,
             )
         elif mode == "symbol_mkt_cap":
-            yield from self._fetch_symbol_mkt_cap(name, ds_cfg, skip_check, incremental_start)
+            yield from self._fetch_symbol_mkt_cap(
+                name,
+                ds_cfg,
+                skip_check,
+                incremental_start,
+                incremental_starts=incremental_starts,
+            )
         elif mode == "symbol_event":
             yield from self._fetch_symbol_event(
                 name,
@@ -1520,10 +1526,29 @@ class FmpFetcher:
                 raise RuntimeError(f"{endpoint} 缺去重键字段: {missing_keys}")
             duplicate = frame.duplicated(list(dedup_keys), keep=False)
             if duplicate.any():
-                sample = frame.loc[duplicate, list(dedup_keys)].head(20)
-                raise RuntimeError(
-                    f"{endpoint} 事件键重复: {sample.to_dict(orient='records')}"
-                )
+                # 供应商偶发把**同一条记录**返回两次 (实测 mergers-acquisitions-latest
+                # 的 CFG-PD / 2021-09-16 就是逐字段一模一样的两行)。这种重复去掉是
+                # 无损的; 但"键相同而内容不同"是真冲突 —— 去重会丢掉其中一条真实记录,
+                # 必须继续 fail-closed。所以只允许**整行完全相同**的那一类去重。
+                #
+                # 用 astype(str) 比对整行而不是 drop_duplicates(): 列里可能有 list /
+                # dict 这类不可哈希的值, 直接 drop_duplicates 会抛 TypeError;
+                # 字符串化后比对同样是"逐字段相同才算相同", 不会放宽判据。
+                before = len(frame)
+                exact_dup = frame.astype(str).duplicated(keep="first")
+                if exact_dup.any():
+                    frame = frame.loc[~exact_dup].reset_index(drop=True)
+                    logger.warning(
+                        "%s: 供应商返回了 %d 行逐字段完全相同的重复记录, 已去重 (无损)",
+                        endpoint, int(before - len(frame)),
+                    )
+                duplicate = frame.duplicated(list(dedup_keys), keep=False)
+                if duplicate.any():
+                    sample = frame.loc[duplicate, list(dedup_keys)].head(20)
+                    raise RuntimeError(
+                        f"{endpoint} 事件键重复**且内容不同** (不可去重, 去了会丢真实记录): "
+                        f"{sample.to_dict(orient='records')}"
+                    )
 
         frame["source_endpoint"] = f"fmp:stable/{endpoint}"
         frame["snapshot_as_of_date"] = pd.Timestamp(date.today())
@@ -3374,14 +3399,25 @@ class FmpFetcher:
         ds_cfg: dict,
         skip_check,
         incremental_start: str | None,
+        *,
+        incremental_starts: Mapping[str, str] | None = None,
     ) -> Iterator[FetchResult]:
         symbols = self._load_universe()
         workers = ds_cfg.get("symbol_workers", 1)
         sleep = ds_cfg.get("sleep", 0.15)
         date_from, date_to = self._resolve_date_range(ds_cfg, incremental_start)
+        # 逐标的起点 (pipeline.per_symbol_heal_starts); 不在其中的 symbol (无数据的新增) 用 date_from
+        symbol_starts = {
+            str(symbol).strip().upper(): str(value)
+            for symbol, value in (incremental_starts or {}).items()
+            if str(symbol).strip() and str(value).strip()
+        }
 
         todo = self._filter_pending(symbols, name, skip_check)
-        logger.info("%s: universe=%d todo=%d from=%s to=%s", name, len(symbols), len(todo), date_from, date_to)
+        logger.info(
+            "%s: universe=%d todo=%d from=%s to=%s per_symbol_starts=%d",
+            name, len(symbols), len(todo), date_from, date_to, len(symbol_starts),
+        )
 
         # historical-market-capitalization 单次最多返回 row_cap 条 (实测 5000), 超出部分
         # **静默丢弃最早的那些**, 不报错也不给游标。实测全库 7,865 只标的无一超过 5,000 行,
@@ -3398,7 +3434,11 @@ class FmpFetcher:
             workers,
             sleep,
             fetch_fn=lambda sym: self._fetch_one_mkt_cap(
-                sym, date_from, date_to, window_days=window_days, row_cap=row_cap
+                sym,
+                symbol_starts.get(str(sym).strip().upper(), date_from),
+                date_to,
+                window_days=window_days,
+                row_cap=row_cap,
             ),
         )
 

@@ -33,6 +33,10 @@ from quant_core.strategy import StrategyBase
 # ── 模块级共享缓存 (9 子策略避免重复加载; key=(matrix_root,start,end)) ──
 _SHARED: dict = {}
 
+# ⚠ 上游 matrix 已删除 (2026-09-18): `whf_cn_eq_stock_profit_1d_cfo_ttm`, `wind_cn_eq_stock_valinfo_1d_s_val_mv`
+#   原建自上一代 wind raw (wind_legacy), 该 raw 已退役删除, matrix 类与产物一并移除。
+#   需要这些数据就基于新的 wind 原表镜像 (.data/raw/wind/, 90 张表) 重建 matrix ——
+#   不要直接复用旧名字, 旧口径的列轴本身是错的 (旧 raw 导出时做过 WHERE 裁剪)。
 _MX = {
     "buy_back": "gild_cn_eq_stock_buyback_event",   # D9 聚源权威源 (0.4.0)
     "pe": "gild_cn_eq_stock_valuation_1d_pe",

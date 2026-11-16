@@ -13,6 +13,7 @@ class-base ``MatrixRunner`` 走同一份 raw 读取 / loader ops / 去重实现 
 
 from __future__ import annotations
 
+import logging
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from typing import Any
 
 import pandas as pd
 
+
+logger = logging.getLogger(__name__)
 
 class MatrixBuildError(RuntimeError):
     """Raised when a registry-backed or class-based matrix build cannot be executed."""
@@ -152,6 +155,32 @@ def iter_raw_frame_batches(
                 yield RawFrameBatch(source_path=path, frame=frame)
 
 
+def _report_never_seen_columns(dataset_dir: Path, missing: list[str],
+                               available: set[str]) -> None:
+    """请求的列在**所有**分区里都不存在时报出来。
+
+    缺列原来是静默补 pd.NA 的 —— 跨年 schema 变化 (某字段后期才有) 时这是对的,
+    但列名写错/大小写不对时就变成"一整列空值 + 零提示"。2026-09-15 实测代价:
+    matrix 类按数据字典的 `PE`/`PB` 取, 而 LC_DIndicesForValuation 落地的是小写
+    `pe`/`pb`, 两列全空, 一万多行数据凭空消失, 只有逐点对账才发现。
+
+    大小写能对上的按 bug 处理直接抛错 (几乎必然是写错了); 其余只警告,
+    因为"这个源还没有这个字段"是合法场景。
+    """
+    lower = {name.lower(): name for name in available}
+    case_typos = {col: lower[col.lower()] for col in missing if col.lower() in lower}
+    if case_typos:
+        pairs = ", ".join(f"{k} → 实际是 {v}" for k, v in sorted(case_typos.items()))
+        raise MatrixBuildError(
+            f"{dataset_dir} 里没有这些列, 但大小写不同的同名列存在: {pairs}。"
+            f"select_columns 请用 parquet 里的真实列名 (数据字典的写法不一定一致)"
+        )
+    logger.warning(
+        "[raw_loader] %s: 请求的列在所有分区里都不存在, 已整列填空 —— %s; "
+        "若不是「该字段尚未落地」, 请检查列名", dataset_dir, missing,
+    )
+
+
 def read_raw_files(
     dataset_dir: Path,
     *,
@@ -183,6 +212,10 @@ def read_raw_files(
             raise MatrixBuildError(f"raw 目录无 parquet: {dataset_dir}")
         return pd.DataFrame(columns=columns or [])
     frames: list[pd.DataFrame] = []
+    #: 从**所有**分区里都没找到的请求列 —— 用来区分"某几年才有的字段"(正常)
+    #: 与"列名写错了"(bug)。前者按年补 NA 是对的, 后者会得到一整列空值且毫无提示。
+    never_seen: set[str] = set(columns or ())
+    seen_names: set[str] = set()
     for path in files:
         if columns is None:
             part = pd.read_parquet(path)
@@ -190,6 +223,8 @@ def read_raw_files(
             import pyarrow.parquet as pq
 
             names = set(pq.read_schema(path).names)
+            seen_names |= names
+            never_seen -= names
             available = [col for col in columns if col in names]
             part = pd.read_parquet(path, columns=available) if available else pd.DataFrame()
             for col in columns:
@@ -199,6 +234,8 @@ def read_raw_files(
         if row_filters:
             part = apply_row_filters(part, row_filters)
         frames.append(part)
+    if never_seen:
+        _report_never_seen_columns(dataset_dir, sorted(never_seen), seen_names)
     if len(frames) == 1:
         return frames[0].copy()
     return pd.concat(_align_all_na_column_dtypes(frames), ignore_index=True)

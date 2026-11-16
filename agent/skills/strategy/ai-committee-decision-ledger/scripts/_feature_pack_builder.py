@@ -62,7 +62,7 @@ CORE_MATRIX_INPUTS = {
     "industry_zx1": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "rf_yield_curve": "gild_cn_fi_rate_1d_yield_rate",
     # Legacy derived matrix: return calculation and stock-axis broadcast belong
-    # here. Use wind_cn_eq_index_wanda_1d_s_dq_close as the raw-state input when this
+    # here. Use wind_cn_eq_index_1d_s_dq_close as the raw-state input when this
     # feature pack is migrated.
     "market_wanda_return": "wind_cn_eq_stock_market_1d_wanda_return",
 }
@@ -327,17 +327,17 @@ def _factor_analysis_dir(
 
 
 def _factor_cache_dir_from_entity(cache_root: Path, entity: dict[str, Any]) -> Path:
+    """result 域自 2026-09-18 起扁平: <cache_root>/<factor_code>/ (无 barra 分类层)."""
     source_path = Path(str(entity.get("source_path") or ""))
     parts = list(source_path.parts)
     name = str(entity.get("entity_code", "")).lower()
-    category = str(entity.get("category") or "unknown")
     if len(parts) >= 2:
         maybe_version = parts[-1]
-        if maybe_version.startswith("v") and len(parts) >= 2:
+        if maybe_version.startswith("v"):
             name = parts[-2]
         else:
             name = parts[-1]
-    return cache_root / category / name
+    return cache_root / name
 
 
 def discover_standard_factor_cache_entries(

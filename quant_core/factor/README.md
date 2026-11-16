@@ -63,7 +63,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 写 `exploration/_checkpoints.json` + `rounds/rN/_metadata.json` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
 | **factor-backtest** | Phase 3 | **`FactorRunner.run_many(...)` + `backtest.run_score_backtest(...)`** | `rounds/r{N}/factors/<FACTOR_CODE>/` 全套产物 + 顶层 BACKTEST_REPORT.md; 有 `strategy.py` 时走 strategy sidecar, 由 `RQAlphaPlusRunner` 落 `strategies/` | 不对比 SPEC |
 | **factor-align** | 条件触发 | 读 backtest 产出的 cache (不调 FactorRunner) | ALIGN_REPORT.md (七层对比: 参数/实现/拟合/结果/引擎/经验) | 不算因子值, 不重跑 |
-| **factor-standard** | 入库 | FactorClassRegistry + StateIndex | `.data/factor/code/<cat>/<name>/v{N}/` 当前包 (`factor.py`) + StateIndex 聚合 | 不手写 result 路径 |
+| **factor-standard** | 入库 | FactorClassRegistry + StateIndex | `.data/factor/code/<factor_code>/v{N}/` 当前包 (`factor.py`) + StateIndex 聚合 | 不手写 result 路径 |
 
 调用层级:
 
@@ -81,7 +81,7 @@ factor-standard   →  FactorClassRegistry.discover() + StateIndex  ← 入库�
 ## 因子完整链路 (端到端)
 
 ```
-.data/factor/code/<cat>/<name>/v{N}/           ← 因子源 (research 同构)
+.data/factor/code/<factor_code>/v{N}/           ← 因子源 (research 同构)
 └── factor.py        BaseFactor 子类 (类属性含 factor_code / category / style 等元信息)
         ↓
 quant_core.factor.FactorClassRegistry      ← 扫盘 factor.py + 加载 BaseFactor class (内存索引)

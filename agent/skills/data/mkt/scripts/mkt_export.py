@@ -54,7 +54,7 @@ import tarfile
 import threading
 import time
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 import pathlib
 from pathlib import Path
 
@@ -404,27 +404,139 @@ def _make_params(dataset: dict, year: int) -> dict:
     return {"y0": f"{year}0101", "y1": f"{year + 1}0101"}
 
 
-def _sql_to_incremental(sql: str, lookback_days: int) -> tuple[str, str] | None:
-    """将 V_DATE >= :y0 AND V_DATE < :y1 替换为
-    REPLACE(V_DATE, '-', '') >= TO_CHAR(SYSDATE - N, 'YYYYMMDD').
+# ─────────────────────────────────────────────────────────────────────
+# 增量 (-i N = 最近 N 个**交易日**)
+# ─────────────────────────────────────────────────────────────────────
+#: 交易日历来源, 按顺序探测实例里第一个存在的 —— (表, 日期列, 附加条件)。
+#: Barra 风险因子是逐交易日一版, V_DATE 的取值集合就是交易日历本身。
+TRADING_DAY_SOURCES = (
+    ("MKT.T_BARRA_CNE5S_LOCALID_RSK", "V_DATE", None),
+    ("MKT.T_BARRA_CNE5_LOCALID_DRET", "V_DATE", None),
+)
 
-    REPLACE 兼容 V_DATE 'YYYY-MM-DD' / 'YYYYMMDD' 两种存储格式.
-    返回 (new_sql, date_col_snake) 或 None。
+#: 「这一行是什么时候变的」列 —— MKT_DROP_COLS 说明实例上确实有这几列 (导出时被
+#: 当内部列丢掉)。探到就并进增量条件, 探不到就只按业务日期开窗。
+SINCE_COL_CANDIDATES = ("UPDATETIME", "OPDATE", "ENTRYTIME")
+
+#: 年份分片条件 `col >= :y0 AND col < :y1`。
+#: ★ 原来的改写器找的是 `SUBSTR(V_DATE,1,4) = :year` —— 那个写法 2026-09 已经
+#:   整体换成 sargable 半开区间了, 于是正则永远匹配不上, `-i` 一路走到
+#:   "WARNING: SQL 未匹配 ... 跳过", **每个数据集都被跳过, 退出码还是 0**。
+#:   这类"整块功能无声消失"跟 export-silent-dataset-drop 是同一种。
+_YEAR_RANGE_RE = re.compile(
+    r"(\w+(?:\.\w+)?)\s*>=\s*:y0\s+AND\s+\1\s*<\s*:y1", re.IGNORECASE)
+
+
+def _day_of(v):
+    if isinstance(v, datetime):
+        return datetime(v.year, v.month, v.day)
+    t = str(v).strip().replace("-", "")
+    if len(t) >= 8 and t[:8].isdigit():
+        return datetime(int(t[:4]), int(t[4:6]), int(t[6:8]))
+    return None
+
+
+def _table_exists(engine, table: str) -> bool:
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
+        return True
+    except Exception:                        # noqa: BLE001
+        return False
+
+
+def _nth_latest_trading_day(engine, n: int):
+    """最近 n 个交易日里**最早**的那一天。取不到返回 None。
+    ORDER BY + ROWNUM 而不是 FETCH FIRST —— 后者要 Oracle 12c。"""
+    for tbl, col, extra in TRADING_DAY_SOURCES:
+        if not _table_exists(engine, tbl):
+            continue
+        today = datetime.now()
+        for span in (2, 4, 12):
+            lo = (today - timedelta(days=n * span + 30)).strftime("%Y%m%d")
+            hi = today.strftime("%Y%m%d")
+            where = [f"{col} IS NOT NULL", f"REPLACE({col}, '-', '') >= :lo",
+                     f"REPLACE({col}, '-', '') <= :hi"]
+            if extra:
+                where.append(extra)
+            sql = (f"SELECT MIN(d), COUNT(*) FROM ("
+                   f"  SELECT d FROM ("
+                   f"    SELECT DISTINCT {col} AS d FROM {tbl} WHERE {' AND '.join(where)}"
+                   f"    ORDER BY d DESC"
+                   f"  ) WHERE ROWNUM <= :n)")
+            try:
+                with engine.connect() as conn:
+                    got = conn.execute(text(sql), {"lo": lo, "hi": hi, "n": n}).fetchone()
+            except Exception as e:           # noqa: BLE001
+                print(f"  ⚠ 交易日历 {tbl}.{col} 查询失败, 换下一个: "
+                      f"{type(e).__name__}: {str(e)[:80]}")
+                break
+            if not got or got[0] is None:
+                continue
+            cnt = int(got[1] or 0)
+            if cnt < n and span != 12:
+                continue
+            d = _day_of(got[0])
+            if d is None:
+                continue
+            print(f"[增量] 交易日历取自 {tbl}.{col} —— 最近 {n} 个交易日实得 {cnt} 天, "
+                  f"起点 {d:%Y-%m-%d}")
+            return d
+    return None
+
+
+def resolve_since(engine, trading_days: int, since_arg: str | None) -> datetime:
+    """确定增量窗口起点 (含)。拿不到交易日历时按 ceil(N*7/5)+5 个自然日放宽 ——
+    宁可多覆盖: 合并按主键去重, 多捞只是重写, 少捞是永久缺失。"""
+    if since_arg:
+        d = _day_of(since_arg)
+        if d is None:
+            sys.exit(f"错误: --since 格式不对 ({since_arg!r}), 要 YYYY-MM-DD 或 YYYYMMDD")
+        print(f"[增量] 起点由 --since 指定: {d:%Y-%m-%d}")
+        return d
+    d = _nth_latest_trading_day(engine, trading_days)
+    if d is not None:
+        return d
+    days = -(-trading_days * 7 // 5) + 5
+    d = datetime.now() - timedelta(days=days)
+    d = datetime(d.year, d.month, d.day)
+    print(f"[增量] 没找到可用交易日历, {trading_days} 个交易日按 {days} 个自然日折算 "
+          f"(向上放宽, 宁多勿少) → 起点 {d:%Y-%m-%d}")
+    return d
+
+
+def _since_col_of(engine, table: str) -> tuple[str | None, str | None]:
+    """更新时间列 (可能没有)。返回 (列名, 'date'|'str')。"""
+    kinds = _dbtypes_cached(engine, table) if engine is not None else {}
+    for c in SINCE_COL_CANDIDATES:
+        if kinds.get(c) in ("date", "str"):
+            return c, kinds[c]
+    return None, None
+
+
+def _sql_to_incremental(sql: str, since: datetime, upd_col: str | None,
+                        upd_kind: str | None) -> tuple[str, dict, str] | None:
+    """把年份分片条件换成增量窗口条件。返回 (new_sql, binds, 业务日期列) 或 None。
+
+    ★ 有更新时间列时取**两者的并集**而不是二选一: 业务日期那支保证"今天新增的
+      当日数据"一定进来 (即便该表的 UPDATETIME 根本没维护), 更新时间那支保证
+      "今天回改的旧日期数据"一定进来。多捞的行在合并时按主键去重, 无害。
     """
-    pattern = re.compile(
-        r"SUBSTR\((\w+(?:\.\w+)?),\s*1,\s*4\)\s*=\s*:year",
-        re.IGNORECASE,
-    )
-    m = pattern.search(sql)
+    m = _YEAR_RANGE_RE.search(sql)
     if not m:
         return None
-    date_col_raw = m.group(1)
-    new_sql = pattern.sub(
-        f"REPLACE({date_col_raw}, '-', '') >= TO_CHAR(SYSDATE - {lookback_days}, 'YYYYMMDD')",
-        sql,
-    )
-    date_col = date_col_raw.split(".")[-1].lower()
-    return new_sql, date_col
+    col = m.group(1)
+    binds: dict = {"since_biz": since.strftime("%Y%m%d")}
+    # 裸列比较, 不套 REPLACE/TO_CHAR —— 套了索引就失效, 增量退化成全表扫描。
+    # 能这么写是因为全量分片本来就是 `col >= '20260101'` 这么比的 (见 _make_params):
+    # 业务日期列是定长零填充的 'YYYYMMDD' VARCHAR, 字符串序即时间序。
+    biz = f"{col} >= :since_biz"
+    if upd_col:
+        binds["since_upd"] = (since if upd_kind == "date" else since.strftime("%Y%m%d"))
+        cond = f"({biz} OR {upd_col} >= :since_upd)"
+    else:
+        cond = biz
+    return _YEAR_RANGE_RE.sub(cond, sql), binds, col.split(".")[-1].lower()
 
 
 # =============================================================================
@@ -474,19 +586,33 @@ def _verify_year_coverage(parquet_path: Path, year: int, min_days: int, min_span
 
 
 def _save_parquet_chunked(engine, sql, params, out_path, chunksize, dataset_key):
-    """流式读取+流式写入 parquet, 内存占用 ≈ 1 chunk。"""
+    """流式读取+流式写入 parquet, 内存占用 ≈ 1 chunk。
+
+    ★ 按库类型校正全 NULL 列 (原先只做在 _save_scan_split 里, 而默认模式是按年分片):
+    某个 chunk 里该列恰好全空, pyarrow 会推成 null 类型, 与后续 chunk 的真实类型
+    不一致 —— writer 的 schema 是首个 chunk 定死的, 类型一漂 write_table 直接抛。
+    跨年也一样: 空年份写出 null 列, 消费端整目录读就炸。
+    """
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     writer = None
+    schema = None
     total_rows = 0
+    dbtypes = _dbtypes_cached(engine, _table_of_key(dataset_key))
     try:
         for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
-            chunk = _post_process(chunk, dataset_key)
+            chunk = _coerce_by_db_types(_post_process(chunk, dataset_key), dbtypes)
             table = pa.Table.from_pandas(chunk, preserve_index=False)
-            if writer is None:
-                writer = pq.ParquetWriter(str(out_path), table.schema, compression="zstd")
+            if schema is None:
+                fields = [pa.field(f.name, pa.float64(), nullable=True)
+                          if pa.types.is_null(f.type) else f for f in table.schema]
+                schema = pa.schema(fields, metadata=table.schema.metadata)
+                table = table.cast(schema)
+                writer = pq.ParquetWriter(str(out_path), schema, compression="zstd")
+            else:
+                table = table.cast(schema)
             writer.write_table(table)
             total_rows += len(chunk)
             print(".", end="", flush=True)
@@ -525,22 +651,27 @@ def _export_one_year_quarterly(engine, key, dataset, out_path: Path) -> int:
     return len(df)
 
 
-def export_incremental(engine, key, dataset, staging, lookback_days, dry_run=False):
-    """增量模式: 仅导出最近 N 天.
+def export_incremental(engine, key, dataset, staging, since, dry_run=False,
+                       trading_days=None):
+    """增量模式: 仅导出窗口内的行。
 
     输出 {dataset_dir}/incr.parquet，由本地 mkt_merge_incr.py 合并到缓存。
-    增量模式不做覆盖率校验 (30 天数据无法满足 min_days/min_span 约束).
+    增量模式不做覆盖率校验 (短窗口数据无法满足 min_days/min_span 约束).
     """
     sql_template = dataset["sql_fn"]()
     chunksize = dataset.get("chunksize")
     failed_coverage = []  # 增量模式不做覆盖校验, 始终为空
 
-    result = _sql_to_incremental(sql_template, lookback_days)
+    upd_col, upd_kind = (None, None) if dry_run else _since_col_of(engine, _table_of_key(dataset))
+    result = _sql_to_incremental(sql_template, since, upd_col, upd_kind)
     if result is None:
-        print("  WARNING: SQL 未匹配 SUBSTR(V_DATE,1,4)=:year 增量改写, 跳过")
-        return [], failed_coverage
+        # 硬失败而不是 WARNING 跳过 —— 静默跳过正是 -i 之前整块失效还退出码 0 的原因
+        raise RuntimeError(
+            f"{key}: SQL 里找不到 `col >= :y0 AND col < :y1` 年份分片条件, 无法改写成增量。"
+            f"这个数据集的 sql_fn 换写法了就要同步改 _YEAR_RANGE_RE。SQL 片段: "
+            f"{sql_template.strip()[:200]}")
 
-    new_sql, date_col = result
+    new_sql, binds, date_col = result
     base_path = dataset["path"].split("{year}")[0].rstrip("/")
     rel_path = f"{base_path}/incr.parquet"
     out_path = staging / rel_path
@@ -554,24 +685,27 @@ def export_incremental(engine, key, dataset, staging, lookback_days, dry_run=Fal
         "watermark_col": dataset.get("watermark_col") or dataset.get("date_col") or date_col,
         "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
         "path_tmpl": dataset["path"] + ".parquet",
+        "since_col": (upd_col or date_col).lower(),
     }
 
     if dry_run:
-        print(f"  [DRY-RUN] 增量 SQL (lookback={lookback_days} 天):\n{new_sql[:600]}...")
+        print(f"  [DRY-RUN] 增量 SQL ({trading_days} 个交易日 → {since:%Y-%m-%d} 起):"
+              f"\n{new_sql[:600]}...")
         return [(rel_path, 0)], failed_coverage
 
-    print(f"  增量模式 (→ incr.parquet): 最近 {lookback_days} 天")
+    print(f"  增量模式 (→ incr.parquet): {trading_days} 个交易日 → {since:%Y-%m-%d} 起"
+          + (f", 并上更新时间列 {upd_col}" if upd_col else ", 本表没有更新时间列"))
     print("  执行查询...", end="", flush=True)
     t0 = time.time()
     try:
         if chunksize:
             chunks = []
-            for chunk in pd.read_sql(new_sql, engine, chunksize=chunksize):
+            for chunk in pd.read_sql(new_sql, engine, params=binds, chunksize=chunksize):
                 chunks.append(chunk)
                 print(".", end="", flush=True)
             df = pd.concat(chunks, ignore_index=True) if chunks else pd.DataFrame()
         else:
-            df = pd.read_sql(new_sql, engine)
+            df = pd.read_sql(new_sql, engine, params=binds)
     except Exception as e:
         print(f" 失败: {e}")
         return [], failed_coverage
@@ -621,10 +755,14 @@ def _probe_min_year(engine, sql_template):
 
     ★ 本脚本没有 year_start 配置项 (2026-09-06 用户裁定): 人工设定的起点等于范围截断,
       会静默丢历史。MKT 日期列多为 VARCHAR 'YYYY-MM-DD'/'YYYYMMDD', 取 MIN 后截前 4 位。
-      探测失败返回 None, 调用方跳过该数据集并报错, 绝不回退到默认年份。
+      探测失败返回 None, 调用方**报错中止该数据集**, 绝不回退到默认年份。
+
+    ★ 绑定名不能写死: 2026-09-10 (fe4768d8) 把条件改成 sargable 半开区间后,
+      绑定名从 :year_start 变成了 :y0, 这里的正则没跟着改 —— edbdata / rsk / dret
+      三个按年数据集从此探测必然返回 None, 被静默跳过。
     """
     m = (re.search(r"SUBSTR\(\s*([\w.]+)\s*,\s*1\s*,\s*[46]\s*\)", sql_template, re.I)
-         or re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:year_start", sql_template, re.I))
+         or re.search(r"(?:WHERE|AND)\s+([\w.]+)\s*>=\s*:\w+", sql_template, re.I))
     if not m:
         return None
     expr = m.group(1)
@@ -862,6 +1000,31 @@ def _coerce_by_db_types(df, dbtypes: dict):
     return df
 
 
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
+
+
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
+
+
+def _table_of_key(key: str) -> str:
+    d = DATASETS.get(key) or {}
+    return (d.get("source_table") or d.get("table") or "").strip()
+
 def _save_scan_split(engine, key, dataset, staging, chunksize):
     """**一次全表扫描**, 边读边按 V_DATE 的年份把行分流到各自的 parquet。
 
@@ -1003,9 +1166,11 @@ def export_by_year(engine, key, dataset, staging, year_end,
     # ★ 起点唯一合法来源 = 库实测, 不猜不用默认值
     year_start = _probe_min_year(engine, sql_template)
     if year_start is None:
-        print(f"  ✗ 跳过: 无法从库中探测数据起点 (表不存在/SQL 解析不出日期列/无权限)。"
-              f"不猜起点以免静默截断")
-        return [], []
+        # 抛错而不是 return [], []: 空返回既不记失败也不影响退出码, 整个数据集
+        # 就这么无声消失了 (wind 2026-09-11 那轮 21 个数据集即此)。
+        raise RuntimeError(
+            "无法从库中探测数据起点 (SQL 里找不到 SUBSTR(列,1,4|6) 或 "
+            "`<列> >= :<绑定名>` 形态, 或表不存在/无权限)。不猜起点以免静默截断")
     print(f"  年份范围: [{year_start}-{year_end}] (起点由库实测) 季度分块={quarterly} force_years={sorted(force_years) or '无'}")
     empty_streak = 0
     for year in range(year_start, year_end + 1):
@@ -1142,9 +1307,29 @@ def create_manifest(staging, file_results, targets, incremental=False, lookback_
     return manifest
 
 
+def _warn_foreign_parts(output: Path, base: str) -> None:
+    """同目录里有**别轮**导出留下的分片就吼一声。
+
+    ★ 2026-09-15 教训: 包名原来写死成 `<源>_export.partNNN.bin` 不带时间戳,
+      两轮导出落在同一个 output 目录会**同名互相覆盖**。实际后果: C_EX_Stock 那轮的
+      part001-017 覆盖了 9 表包的同名分片, 9 表包从此永远拼不起来 (gzip 在 017 处
+      报 data stream error), 白折腾了好几轮传输。现在包名带时间戳, 不会再撞;
+      这里再补一道提示, 免得旧分片混在里面让人误以为是同一个包。
+    """
+    others = sorted({p.name.split(".part")[0] for p in output.glob("*.part*.bin")
+                     if not p.name.startswith(base)})
+    if others:
+        print(f"  ⚠ {output} 里还有别轮导出的分片: {others}")
+        print(f"    本轮是 {base}.partNNN.bin —— 搬运时**按前缀分开**, 不同轮的分片"
+              f"拼在一起会 gzip 报错")
+
+
 def package_and_split(staging, output, max_bytes):
     output.mkdir(parents=True, exist_ok=True)
-    tar_gz_path = output / "mkt_export.tar.gz"
+    # 包名带时间戳 —— 见 _warn_foreign_parts 的注释, 不带的话两轮导出会同名互相覆盖
+    base = f"mkt_export_{datetime.now():%Y%m%d_%H%M%S}"
+    _warn_foreign_parts(output, base)
+    tar_gz_path = output / f"{base}.tar.gz"
     print("\n[打包] 创建 tar.gz...", end="", flush=True)
     t0 = time.time()
     with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
@@ -1164,7 +1349,7 @@ def package_and_split(staging, output, max_bytes):
             chunk = f.read(max_bytes)
             if not chunk:
                 break
-            part_path = output / f"mkt_export.part{i:03d}.bin"
+            part_path = output / f"{base}.part{i:03d}.bin"
             with open(part_path, "wb") as pf:
                 pf.write(chunk)
             print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
@@ -1201,8 +1386,12 @@ def main():
     parser.add_argument("--skip-existing", action="store_true",
                         help="跳过 staging 中已存在且通过校验的文件 (增量搬运)")
     parser.add_argument("--incremental", "-i", type=int, nargs="?", const=10,
-                        default=None, metavar="DAYS",
-                        help="增量模式: 仅导出最近 N 天 (默认 10). 自动禁用 quarterly")
+                        default=None, metavar="N",
+                        help="增量模式: 只导最近 N 个**交易日**内的行 (默认 10), "
+                             "自动禁用 quarterly。条件 = 业务日期窗口 ∪ 更新时间窗口, "
+                             "产出 <数据集>/incr.parquet, 本地 mkt_merge_incr.py 合并。")
+    parser.add_argument("--since", metavar="YYYY-MM-DD",
+                        help="直接指定增量窗口起点 (含), 跳过交易日历回推; 与 -i 二选一")
     args = parser.parse_args()
 
     if args.list:
@@ -1222,12 +1411,15 @@ def main():
 
     max_bytes = args.max_mb * 1024 * 1024
 
-    is_incr = args.incremental is not None
+    is_incr = args.incremental is not None or bool(args.since)
+    incr_days = args.incremental if args.incremental is not None else 0
     print("=" * 60)
     print("MKT 库导出")
     print(f"  数据集: {', '.join(targets)}")
     if is_incr:
-        print(f"  模式: 增量 (最近 {args.incremental} 天, 自动禁用 quarterly)")
+        print(f"  模式: 增量 ("
+              + (f"起点 {args.since}" if args.since else f"最近 {incr_days} 个交易日")
+              + ", 自动禁用 quarterly)")
     else:
         print(f"  年份: 起点由库实测 (无 year_start 配置) - {args.year_end}")
         print(f"  季度分块: {args.quarterly}")
@@ -1262,6 +1454,11 @@ def main():
         engine = None
         print("[DRY-RUN 模式]")
 
+    _since_dt = None
+    if is_incr:
+        _since_dt = (resolve_since(engine, incr_days, args.since) if not args.dry_run
+                     else datetime.now() - timedelta(days=max(incr_days, 1) * 2))
+
     all_results = []
     all_failed_coverage = []
     failed = []
@@ -1280,7 +1477,7 @@ def main():
                 )
             elif is_incr and ds["type"] == "by_year":
                 results, failed_coverage = export_incremental(
-                    engine, key, ds, STAGING_DIR, args.incremental, args.dry_run
+                    engine, key, ds, STAGING_DIR, _since_dt, args.dry_run, incr_days
                 )
             elif ds["type"] == "by_year":
                 results, failed_coverage = (
@@ -1322,7 +1519,7 @@ def main():
 
     manifest = create_manifest(STAGING_DIR, all_results, targets,
                                incremental=is_incr,
-                               lookback_days=args.incremental)
+                               lookback_days=incr_days)
     total_mb = manifest["total_size"] / 1024 / 1024
     print(f"\n{'─'*50}")
     print(f"[清单] {len(manifest['files'])} 文件, {manifest['total_rows']:,} 行, {total_mb:.1f} MB")
@@ -1356,4 +1553,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

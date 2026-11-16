@@ -132,10 +132,10 @@ class _BatchFactory(WriterFactory):
         self.got: dict[str, dict[str, _MemIO]] = {}
 
     def create(self, filename: str, mode: str = "wb"):
-        parts = filename.split("/")
-        if len(parts) != 3:
+        got = entry_parts(filename)
+        if got is None:
             return NullIO()
-        symbol, base = parts[1], parts[2]
+        symbol, base = got
         if symbol not in self.want or base not in (ORDER_FILE, TRADE_FILE):
             return NullIO()
         io = _MemIO()
@@ -205,10 +205,10 @@ class _StreamFactory(WriterFactory):
             self.on_symbol(symbol, o.value() if o else b"", t.value() if t else b"")
 
     def create(self, filename: str, mode: str = "wb"):
-        parts = filename.split("/")
-        if len(parts) != 3:
+        got = entry_parts(filename)
+        if got is None:
             return NullIO()
-        symbol, base = parts[1], parts[2]
+        symbol, base = got
         if base not in (ORDER_FILE, TRADE_FILE) or not self.keep(symbol):
             return NullIO()
         # 归档里只有逐笔成交、没有逐笔委托的标的 (2021-07-23 前的全部沪市) 不进口径:
@@ -233,6 +233,21 @@ class _StreamFactory(WriterFactory):
                 self.on_symbol(symbol, o.value(), t.value() if t else b"")
 
 
+def entry_parts(filename: str) -> tuple[str, str] | None:
+    """归档条目名 → (标的代码, 文件名); 不是标的文件则返回 None。
+
+    常规导出是 ``<日期>/<标的>/<文件>.csv``; 个别交易日 (已知 2024-11-27) 少了
+    顶层日期目录, 直接是 ``<标的>/<文件>.csv``。两种都认 —— 缺前缀那天原先会
+    被整天判空 (layout 空 → 无批次 → 撤单对 0), 属静默丢日。
+    """
+    parts = filename.split("/")
+    if len(parts) == 3:
+        return parts[1], parts[2]
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    return None
+
+
 def archive_folders(archive: Path) -> int:
     """归档的压缩块 (folder) 数 —— 决定走流式还是分批。"""
     with py7zr.SevenZipFile(archive, "r") as z:
@@ -245,21 +260,25 @@ def archive_folders(archive: Path) -> int:
 STREAM_MAX_FOLDERS = 10
 
 
-def archive_layout(archive: Path) -> dict[str, dict[str, int]]:
-    """读归档清单: 每个标的有哪些逐笔文件、各多大 (未压缩字节)。
+def archive_layout(archive: Path) -> tuple[dict[str, dict[str, int]], str]:
+    """读归档清单: 每个标的有哪些逐笔文件、各多大 (未压缩字节), 外加条目前缀。
 
-    只碰 7z 尾部头信息, 不触发解压, 实测 0.2 s。
+    只碰 7z 尾部头信息, 不触发解压, 实测 0.2 s。前缀是定向解压拼 target 路径
+    用的 —— 常规归档为 ``"<日期>/"``, 缺日期目录的那类归档为空串。
     """
     layout: dict[str, dict[str, int]] = {}
+    prefix = ""
     with py7zr.SevenZipFile(archive, "r") as z:
         for e in z.list():
             if e.is_directory:
                 continue
-            parts = e.filename.split("/")
-            if len(parts) != 3 or parts[2] not in (ORDER_FILE, TRADE_FILE):
+            got = entry_parts(e.filename)
+            if got is None or got[1] not in (ORDER_FILE, TRADE_FILE):
                 continue
-            layout.setdefault(parts[1], {})[parts[2]] = e.uncompressed or 0
-    return layout
+            if not prefix and e.filename.count("/") == 2:
+                prefix = e.filename.split("/")[0] + "/"
+            layout.setdefault(got[0], {})[got[1]] = e.uncompressed or 0
+    return layout, prefix
 
 
 def make_batches(layout: dict[str, dict[str, int]], keep, target_bytes: int
@@ -281,24 +300,27 @@ def make_batches(layout: dict[str, dict[str, int]], keep, target_bytes: int
     return batches
 
 
-def _process_symbol(raw_name: str, date: str, order_raw: bytes, trade_raw: bytes):
+def _process_symbol(raw_name: str, date: str, order_raw: bytes, trade_raw: bytes,
+                    full_orders: bool = False):
     """一个标的: 事件归一 + 盘口重建, 返回 (symbol, cols, daily_row, tot, err, prefix_key)。
 
     批处理与流式两条路径共用, 保证两种归档形态产出逐笔一致。
     """
     symbol = normalize_symbol(raw_name)
     try:
-        ev = E.build(symbol, order_raw, trade_raw, exchange=exchange_of(raw_name))
+        ev = E.build(symbol, order_raw, trade_raw, exchange=exchange_of(raw_name),
+                     with_trade_refs=full_orders)
         if len(ev) == 0:
             return symbol, None, None, None, {"empty": 1}, None
-        cp = B.replay(ev)
+        cp = B.replay(ev, full_orders=full_orders)
         cp.daily["exchange"] = ev.exchange
     except Exception as exc:                              # noqa: BLE001
         return symbol, None, None, None, {"error": f"{type(exc).__name__}: {exc}"}, None
     ex = cp.daily.get("exchange", symbol[-2:])
     key = f"{symbol[:3]}.{ex}:{classify(symbol)}"
     tot = {k: cp.daily.get(k, 0) for k in _TOT_KEYS}
-    return symbol, _pair_arrays(date, symbol, ex, cp), _daily_row(date, symbol, ex, cp), tot, None, key
+    arrays = (_order_arrays if full_orders else _pair_arrays)(date, symbol, ex, cp)
+    return symbol, arrays, _daily_row(date, symbol, ex, cp), tot, None, key
 
 
 def _pack(cols: dict[str, list]) -> dict:
@@ -314,14 +336,15 @@ def _work_batch(args):
 
     返回紧凑结果 (列数组 + 日频行 + 统计), 不把原始 CSV 送回主进程。
     """
-    archive, date, symbols = args
+    archive, date, symbols, prefix, full_orders = args
     want = set(symbols)
-    targets = [f"{date}/{s}/{f}" for s in symbols for f in (ORDER_FILE, TRADE_FILE)]
+    targets = [f"{prefix}{s}/{f}" for s in symbols for f in (ORDER_FILE, TRADE_FILE)]
     factory = _BatchFactory(want)
     with py7zr.SevenZipFile(archive, "r") as z:
         z.extract(targets=targets, factory=factory)
 
-    cols: dict[str, list] = {k: [] for k in W.PAIR_SCHEMA.names}
+    _names = (W.ORDER_SCHEMA if full_orders else W.PAIR_SCHEMA).names
+    cols: dict[str, list] = {k: [] for k in _names}
     daily_rows: list[dict] = []
     errors: dict[str, dict] = {}
     prefix_hits: dict[str, int] = {}
@@ -333,7 +356,7 @@ def _work_batch(args):
             continue
         symbol, pc_, drow, ptot, err, key = _process_symbol(
             raw_name, date, slot[ORDER_FILE].value(),
-            slot[TRADE_FILE].value() if TRADE_FILE in slot else b"")
+            slot[TRADE_FILE].value() if TRADE_FILE in slot else b"", full_orders)
         if err:
             errors[symbol] = err
             continue
@@ -348,8 +371,9 @@ def _work_batch(args):
 
 def _work_symbol(args):
     """worker (流式模式): 一个标的的字节已由主进程解压好, 这里只做解析。"""
-    raw_name, date, order_raw, trade_raw = args
-    symbol, pc_, drow, ptot, err, key = _process_symbol(raw_name, date, order_raw, trade_raw)
+    raw_name, date, order_raw, trade_raw, full_orders = args
+    symbol, pc_, drow, ptot, err, key = _process_symbol(raw_name, date, order_raw,
+                                                        trade_raw, full_orders)
     if err:
         return symbol, None, None, None, err, None
     return symbol, pc_, drow, ptot, None, key
@@ -373,7 +397,19 @@ _COL_DTYPE = {
     "order_quantity": np.int64, "quantity": np.int64,
     "orderbook_distance_at_order": np.int32,
     "orderbook_distance_at_cancel": np.int32,
+    # 订单对专有
+    "filled_quantity": np.int64, "filled_amount": np.int64, "fill_count": np.int32,
+    "first_fill_time_ms": np.int64, "last_fill_time_ms": np.int64,
+    "immediate_filled_quantity": np.int64, "ref_price_at_order": np.int64,
+    "cancel_quantity": np.int64,
 }
+
+# 两个 schema 的**每个非字符串列**都必须在 _COL_DTYPE 里, 否则 `_pack` 会静默把它
+# 过滤掉, 直到 `_batch_table` 才炸 KeyError。加 schema 列时忘了加 dtype 是必然发生的,
+# 让它在 import 期就失败, 而不是跑完一整天解压再失败。
+for _s in (W.PAIR_SCHEMA, W.ORDER_SCHEMA):
+    _missing = [n for n in _s.names if n not in _STR_COLS and n not in _COL_DTYPE]
+    assert not _missing, f"_COL_DTYPE 缺列: {_missing}"
 
 
 def _pair_arrays(date: str, symbol: str, ex: str, cp) -> dict:
@@ -402,6 +438,38 @@ def _pair_arrays(date: str, symbol: str, ex: str, cp) -> dict:
     }
 
 
+def _order_arrays(date: str, symbol: str, ex: str, op) -> dict:
+    """一个标的的**订单对**转成列数组, 行内按 order_id 排序 (同撤单对, 压缩率更优)。
+
+    纯派生列一律不落: 存活时长 / 委托金额 / 撤单金额 / 均价 / 是否被撤 / 激进度,
+    以及原单量 (深=order_quantity, 沪=order_quantity+immediate) —— 见 ORDER_PAIR_DESIGN.md。
+    """
+    n = len(op)
+    o = np.argsort(op.order_id, kind="stable")
+    return {
+        "date": [date] * n,
+        "symbol": [symbol] * n,
+        "exchange": [ex] * n,
+        "order_type": op.otype[o].tolist(),
+        "order_id": op.order_id[o],
+        "direction": op.side[o],
+        "order_time_ms": op.order_time_ms[o],
+        "order_price": op.order_price[o],
+        "order_quantity": op.order_qty[o],
+        "filled_quantity": op.filled_qty[o],
+        "filled_amount": op.filled_amount[o],
+        "fill_count": op.fill_count[o],
+        "first_fill_time_ms": op.first_fill_ms[o],
+        "last_fill_time_ms": op.last_fill_ms[o],
+        "immediate_filled_quantity": op.immediate_qty[o],
+        "cancel_time_ms": op.cancel_time_ms[o],
+        "cancel_quantity": op.cancel_qty[o],
+        "orderbook_distance_at_order": op.dist_at_order[o],
+        "orderbook_distance_at_cancel": op.dist_at_cancel[o],
+        "ref_price_at_order": op.ref_price_at_order[o],
+    }
+
+
 def _daily_row(date: str, symbol: str, ex: str, cp) -> dict:
     d = cp.daily
     return {
@@ -420,15 +488,16 @@ def _daily_row(date: str, symbol: str, ex: str, cp) -> dict:
     }
 
 
-def _batch_table(packed: dict) -> pa.Table:
-    """把 worker 返回的列数组拼成 arrow Table (按 PAIR_SCHEMA 列序)。"""
+def _batch_table(packed: dict, full_orders: bool = False) -> pa.Table:
+    """把 worker 返回的列数组拼成 arrow Table (按目标 schema 列序)。"""
+    schema = W.ORDER_SCHEMA if full_orders else W.PAIR_SCHEMA
     strs = packed.pop("_str")
     arrays = []
-    for name in W.PAIR_SCHEMA.names:
-        typ = W.PAIR_SCHEMA.field(name).type
+    for name in schema.names:
+        typ = schema.field(name).type
         src = strs[name] if name in strs else packed[name]
         arrays.append(pa.array(src, typ))
-    return pa.Table.from_arrays(arrays, schema=W.PAIR_SCHEMA)
+    return pa.Table.from_arrays(arrays, schema=schema)
 
 
 def fetch_archive(src: Path, local_dir: Path) -> Path:
@@ -446,10 +515,12 @@ def fetch_archive(src: Path, local_dir: Path) -> Path:
 def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
               universe: str = DEFAULT_UNIVERSE, dry_run: bool = False,
               local_dir: Path | None = None, local_archive: Path | None = None,
-              keep_local: bool = False) -> dict:
+              keep_local: bool = False, full_orders: bool = False) -> dict:
     """加工一个交易日, 返回质检字典。
 
     ``local_archive`` 已由预取线程拷好时直接复用, 否则现拷。
+    ``full_orders=True`` 产出**订单对** (每笔委托一行) 而非撤单对, 落另一个数据集;
+    撤单对是它筛 ``cancel_quantity>0`` 的子集, 两者逐行一致 (见 ORDER_PAIR_DESIGN.md)。
     """
     t0 = time.time()
     keep = make_filter(universe)
@@ -460,7 +531,7 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
         else fetch_archive(archive, local_dir)
     fetch_s = time.time() - t_fetch
 
-    layout = archive_layout(la)
+    layout, entry_prefix = archive_layout(la)
     n_folders = archive_folders(la)
     stream = n_folders <= STREAM_MAX_FOLDERS
     batches = [] if stream else make_batches(layout, keep, BATCH_BYTES)
@@ -482,10 +553,11 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
 
     def _absorb(packed, drows, btot, berr, bhits):
         nonlocal writer, pair_path, n_rows
-        tbl = _batch_table(packed)
+        tbl = _batch_table(packed, full_orders)
         if not dry_run and tbl.num_rows:
             if writer is None:
-                pair_path, writer = W.open_pair_writer(raw_ugreen, date)
+                pair_path, writer = (W.open_order_writer if full_orders
+                                     else W.open_pair_writer)(raw_ugreen, date)
             writer.write_table(tbl)
         n_rows += tbl.num_rows
         daily_rows.extend(drows)
@@ -504,7 +576,8 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
                 nxt = 0
                 for i in range(len(batches)):
                     while nxt < len(batches) and len(futs) - i < window:
-                        futs.append(ex_pool.submit(_work_batch, (str(la), date, batches[nxt])))
+                        futs.append(ex_pool.submit(_work_batch, (str(la), date, batches[nxt],
+                                                            entry_prefix, full_orders)))
                         nxt += 1
                     _absorb(*futs[i].result(timeout=BATCH_TIMEOUT))
                     futs[i] = None
@@ -517,7 +590,8 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
 
                 def dispatch(symbol, order_raw, trade_raw):
                     sem.acquire()
-                    f = ex_pool.submit(_work_symbol, (symbol, date, order_raw, trade_raw))
+                    f = ex_pool.submit(_work_symbol,
+                                       (symbol, date, order_raw, trade_raw, full_orders))
                     f.add_done_callback(lambda _f: sem.release())
                     with qlock:
                         futs_q.append(f)
@@ -528,7 +602,8 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
                 factory.finish()
                 max_pending, truncated = factory.max_pending, factory.truncated_files
 
-                cols: dict[str, list] = {k: [] for k in W.PAIR_SCHEMA.names}
+                _names = (W.ORDER_SCHEMA if full_orders else W.PAIR_SCHEMA).names
+                cols: dict[str, list] = {k: [] for k in _names}
                 buf_rows: list[dict] = []
                 buf_tot = {k: 0 for k in _TOT_KEYS}
                 buf_hits: dict[str, int] = {}
@@ -548,7 +623,7 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
                     n_buf += 1
                     if n_buf >= STREAM_FLUSH:
                         _absorb(_pack(cols), buf_rows, buf_tot, buf_err, buf_hits)
-                        cols = {k: [] for k in W.PAIR_SCHEMA.names}
+                        cols = {k: [] for k in _names}
                         buf_rows, buf_tot, buf_hits, buf_err, n_buf = [], {k: 0 for k in _TOT_KEYS}, {}, {}, 0
                 if n_buf or buf_err:
                     _absorb(_pack(cols), buf_rows, buf_tot, buf_err, buf_hits)
@@ -573,10 +648,24 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
     # 产出 0 行, 而跑批日志、qc、退出码全部显示正常, 只有事后比对日期集合才发现缺日。
     n_err = len(errors)
     err_ratio = n_err / n_kept if n_kept else 1.0
+    kind = "订单对" if full_orders else "撤单对"
     if n_kept and (n_rows == 0 or err_ratio > 0.05):
         raise DayRejected(
-            f"{date} 产出未过下限: 撤单对 {n_rows}, 解析失败标的 {n_err}/{n_kept} "
+            f"{date} 产出未过下限: {kind} {n_rows}, 解析失败标的 {n_err}/{n_kept} "
             f"({err_ratio:.1%}); 样本错误 {list(errors.items())[:2]}")
+
+    # 订单对专有下限: 它按定义是撤单对的超集, 行数少于同日撤单对就是产出残缺。
+    # 上面那道门只拦"0 行", 拦不住"少了一半标的" —— 而归档换格式恰恰是部分标的
+    # 解析失败 (2025-03-07 全失败是运气好, 真正危险的是失败率卡在 5% 以下)。
+    if full_orders and n_rows and not dry_run:
+        import pyarrow.parquet as _pq
+        _cp = raw_ugreen / W.DATASET_PAIR / f"{date}.parquet"
+        if _cp.exists():
+            n_cp = _pq.ParquetFile(_cp).metadata.num_rows
+            if n_rows < n_cp:
+                raise DayRejected(
+                    f"{date} 订单对 {n_rows:,} 行 < 同日撤单对 {n_cp:,} 行; "
+                    f"订单对须为撤单对超集, 产出残缺")
 
     daily_table = pa.Table.from_pylist(daily_rows, schema=W.DAILY_SCHEMA)
     unmatched = tot["cancel_unmatched"]
@@ -585,7 +674,7 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
 
     qc = {
         "date": date,
-        "dataset": W.DATASET_PAIR,
+        "dataset": W.DATASET_ORDER if full_orders else W.DATASET_PAIR,
         "universe": universe,
         "symbols": len(daily_rows),
         "symbols_in_archive": len(layout),
@@ -596,7 +685,7 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
         "batches": len(batches),
         "max_pending_symbols": max_pending,
         "truncated_files": truncated,
-        "cancel_pairs": n_rows,
+        ("order_pairs" if full_orders else "cancel_pairs"): n_rows,
         # 撤单配不到原委托 = 归档的逐笔委托流丢了记录 (源缺陷, 非加工问题)。
         # 实测 2022-01-06 下午丢了 13 段委托号, 全市场 4597 个标的同时受影响
         # (深市委托号是全交易所统一自增的, 丢一段即命中所有标的)。
@@ -615,7 +704,7 @@ def build_day(date: str, archive: Path, raw_ugreen: Path, *, workers: int = 6,
     if dry_run:
         qc["dry_run"] = True
     else:
-        qc.update(W.finish_day(raw_ugreen, date, pair_path, daily_table, qc))
+        qc.update(W.finish_day(raw_ugreen, date, pair_path, daily_table, qc, full_orders))
     if not keep_local and la.parent == local_dir:
         la.unlink(missing_ok=True)
     return qc

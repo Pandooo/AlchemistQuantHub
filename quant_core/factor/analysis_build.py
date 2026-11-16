@@ -40,7 +40,10 @@ UNIVERSE_SPECS: dict[str, dict] = {
     "all_market": {
         "member_matrices": (),
         "benchmark": "881001.WI",
-        "benchmark_field": "wind_cn_eq_index_wanda_1d_s_dq_close",
+        # 2026-09-18: 原来指 wind_cn_eq_index_wanda_1d_s_dq_close (单指数 matrix),
+        # 该 matrix 随 wind matrix 迁移收尾一并删除 —— 改指同源的全指数收盘矩阵,
+        # 它含同一条 881001.WI 序列 (benchmark_col 已经在按列取)。
+        "benchmark_field": "wind_cn_eq_index_1d_s_dq_close",
         "benchmark_col": "881001.WI",
     },
     "csi800": {
@@ -76,6 +79,18 @@ UNIVERSE_SPECS: dict[str, dict] = {
         "benchmark": "000852.SH",
         "benchmark_field": "ricequant_cn_eq_index_quote_1d_close",
         "benchmark_col": "000852.XSHG",
+    },
+    "csi2000": {
+        # 中证2000 (932000) 2023-08-11 发布。本地两个成分源 (gild / 米筐) 都**只从发布日起**有
+        # 成分, 发布前全空 —— 不是回放错位, 是源头没回溯。用该域回测时 backtest.start
+        # 必须 >= 2023-08-11, 否则前段池为空。成分用 gild 现成矩阵 (米筐只有 raw 未建矩阵)。
+        "member_matrices": (
+            "gild_cn_eq_stock_universe_1d_csi2000_member",
+        ),
+        "benchmark": "932000.CSI",
+        "benchmark_field": "ricequant_cn_eq_index_quote_1d_close",
+        "benchmark_col": "932000.INDX",
+        "min_start": "2023-08-11",
     },
 }
 

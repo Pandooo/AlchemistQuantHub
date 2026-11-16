@@ -2,7 +2,7 @@
 
 设计 (2026-06-11, 与 .data 三域对齐):
 
-- 物理落点: {paths.factor.analysis}/<category>/<name>/<cell>/
+- 物理落点: {paths.factor.analysis}/<factor_code>/<cell>/  (2026-09-18 起无 barra 分类层)
 - cell 扁平命名: ``universe-csi800__type-neutralized__forward-10__groups-20``
   - kv 对之间用双下划线 ``__`` 分隔, key 与 value 之间用单连字符 ``-``
   - 已知 key 固定顺序 (universe/type/forward/groups), 未来新增 key 按字母序排在其后,
@@ -123,17 +123,17 @@ def is_cell_name(name: str) -> bool:
     return "universe" in params and "forward" in params
 
 
-def factor_cell_dir(category: str, name: str, cell: AnalysisCell | dict | str) -> Path:
-    """解析单个 cell 的物理目录: {paths.factor.analysis}/<category>/<name>/<cell>/"""
+def factor_cell_dir(name: str, cell: AnalysisCell | dict | str) -> Path:
+    """解析单个 cell 的物理目录: {paths.factor.analysis}/<factor_code>/<cell>/"""
     if isinstance(cell, AnalysisCell):
         cell_name = cell.name
     elif isinstance(cell, dict):
         cell_name = encode_cell(cell)
     else:
         cell_name = str(cell)
-    return factor_analysis_root() / str(category).strip().lower() / str(name).strip().lower() / cell_name
+    return factor_analysis_root() / str(name).strip().lower() / cell_name
 
 
-def factor_analysis_dir(category: str, name: str) -> Path:
-    """单因子 analysis 域根目录。"""
-    return factor_analysis_root() / str(category).strip().lower() / str(name).strip().lower()
+def factor_analysis_dir(name: str) -> Path:
+    """单因子 analysis 域根目录: {paths.factor.analysis}/<factor_code>/"""
+    return factor_analysis_root() / str(name).strip().lower()

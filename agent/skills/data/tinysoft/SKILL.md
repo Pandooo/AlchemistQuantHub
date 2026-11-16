@@ -1,61 +1,84 @@
----
-name: tinysoft
-description: 天软 TinySoft 数据运维工具。两条独立通道 — pyTSL 历史取数 (2014 起 Level-2 逐笔委托/成交/快照/最优价50 + 133 个数据包) 与 tshq_py 盘中 NATS 推送。天软已封装 L2 撤单指标 (撤单量/笔数/占比 + 委买卖总量), 撤单率的分子分母直接给, 无需自行配对逐笔。触发词：/auto-data:tinysoft、天软、TinySoft、TSL、pyTSL、L2 指标、撤单指标。插件：auto-data
-argument-hint: [doctor | cancel --symbols --date | fetch --symbol --date --kind]
-allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-phase: forward
-depends-on:
-  - "天软账号: 历史取数与盘中推送是两套独立凭据, 均向天软市场部申请 (推送还需单独的 GUID 订阅口令)"
-  - "pyTSL: pip install tspytsl (纯 Python 包, 不依赖天软客户端, 支持 Linux/macOS/Windows)"
-  - "tshq_py: 需向天软市场部索取压缩包 (非 pip 分发), 内含 wheel"
-produces:
-  - ".data/raw/tinysoft/<dataset>/<YYYYMMDD>.parquet (历史取数落盘)"
----
-
 # /auto-data:tinysoft — 天软数据运维
 
-## 🚨 先看这条: 撤单率的分母, 天软直接给
+> ## ⏸ 这条线 2026-09-18 起暂停
+> 用户裁定: **天软整体暂停**, NAS 上**只保留外壳** (代码 / venv / 配置 / symlink), **不落数据集**。
+> 已做: 定时器停用并 disable · 数据池 `/volume2/market/tinysoft` 清空 (删了 821 MB: 9 个日线 + 1 个冒烟快照)。
+> 日线**不再采** —— 米筐等源已覆盖日频, 留着反而会被误用。
+> 恢复方法见 [[references/nas_delegation#10-暂停与恢复|NAS 托管实录 §10]]; 账号与权限结论仍然有效。
 
-`GetOrderBookData_Cache(截止时点, 字段名, 统计类型, **订单类别**, 买卖方向, **返回类型**)`
-—— 订单类别传 `D`(删除订单＝撤单), 返回类型传 `1`(占比%), **一次调用直接得到撤单率**。
-另有 `TotalBidVol()` / `TotalAskVol()` 给委买委卖总量作分母。
+## 🚨 先看这条: 当前账号是 **Level-1 + 基本面**, 不含 Level-2
 
-对比自建路径 (绿联 NAS 上的 7z 归档 + 自行配对):
+试用账号 `nffundit01` 于 **2026-09-17 逐项实测**, 结论与销售宣传的"L2 撤单指标直给"**不符**:
 
-| | NAS 7z 自建 | 天软 API |
-|---|---|---|
-| 单日数据量 | **6 GB** 归档 | KB–MB 级指标值 |
-| 单日加工 | 解压+配对 **486–859 秒** | 一次调用 |
-| 撤单率分母 | **拿不到** (只存了已撤销的委托) | 直接给, 还给占比 |
-| 覆盖 | 深市, 2017-08 止 | 沪深全覆盖, 2014-01-02 起 |
+| | 状态 |
+|---|---|
+| 日/周/月线 (1991起) · 分钟线 (2000起) · 秒线 (2010起) · **五档**快照 (2005起) | ✅ |
+| 基本面 154 张表 (财报/股东/沪深港通/两融/转融通/基金持仓/可转债条款/指数成份) | ✅ |
+| A股(含北交所)/B股/ETF/可转债/指数/期货/**港股**/新三板 | ✅ |
+| **逐笔委托 `.c` · 逐笔成交 `.t` · 最优价50 `.o2`** | ❌ 全空 |
+| **L2 指标函数** (撤单量/占比 · 大中小单 · OFI · `GetOrderBookData_Cache`) | ❌ 函数不存在 |
+| **天软因子库** (4,776 个因子代码可见但取不到值) | ❌ |
+| **宏观数据** (40 张表 GDP/CPI/PPI/PMI/社融/央行) | ❌ 全空 |
 
-**有对应数据包权限时, 优先走天软**; 只有当需要天软没封装的自定义口径 (如撤单存活时长分布、
-盘口档位距离) 才回到逐笔明细自己算 —— 那时也应该用天软的逐笔委托 (`.c`) + 逐笔成交 (`.t`),
-而不是解压 7z。
+完整清单见 [[references/account_entitlements|账号实测权限清单]] — **动手前先读它**, 免得对着
+没权限的数据反复调参。要 L2 / 因子 / 宏观须**向天软加购**。
+
+> ★ 判据: 天软对无权限数据**静默返回 0 行, 不报错**; 无权限函数直接不出现在函数列表里,
+> 调用时的报错与"函数名拼错"完全一样。所以"取到空"必须先排除日期/代码/周期写法 (见 §易错点)。
+
+### 撤单研究当前只能自建
+
+天软封装好的撤单分子分母 (`GetOrderBookData_Cache(..., 'D', ..., 返回类型=1)` 一次给撤单率)
+**本账号不可用**。撤单链路仍走 [[../ugreen/SKILL|绿联 NAS 的 7z 逐笔归档]] 自行配对
+(单日 6 GB / 解压配对 486–859 秒, 且分母拿不到)。天软加购 L2 后此账重算才有意义。
 
 ## 两条通道 (凭据体系分开, 别混)
 
-| 通道 | 包 | 用途 | 平台 | 凭据 |
+| 通道 | 包 | 用途 | 凭据 | 状态 |
 |---|---|---|---|---|
-| 历史取数 | `pyTSL` (`pip install tspytsl`) | T 日及以前 | Linux/macOS/Win | 用户名 + 密码 + 服务器 + 端口 |
-| 盘中推送 | `tshq_py` (向天软索取压缩包) | 实时 tick / 分钟线 / 监控信号 | Linux/Win | 同上 **+ GUID 订阅口令** |
+| 历史取数 | `pyTSL` (已装, `.venv/lib/.../pyTSL.so`) | T 日及以前 | 用户名 + 密码 + 服务器 + 端口 | ✅ 可用 |
+| 盘中推送 | `tshq_py` (向天软索取压缩包) | 实时 tick / 分钟线 / 监控信号 | 同上 **+ GUID 订阅口令** | ⏳ 无凭据无包 |
 
 **GUID 是独立于账密的订阅权限标识**, 必须单独向市场部申请 —— 最容易漏的一项。
 推送底层是 **NATS**, 官方支持第三方标准 NATS 客户端 (仅即时行情), 不绑死天软 SDK。
 
-配置落 `config/settings.yaml` 的 `data_sources.tinysoft`(已 gitignore)。
+配置落 `config/settings.yaml` 的 `data_sources.tinysoft` (已 gitignore)。
+
+## NAS 托管 (2026-09-18 上线)
+
+拉取全部委托绿联 NAS 无人值守跑, 本机只读:
+
+```
+天软 ──[NAS systemd timer, 周二至周六 22:40]──→ /volume2/market/tinysoft/
+                                  │
+                        本机 .data/market/tinysoft/  ← symlink 直读
+```
+
+```bash
+S=agent/skills/data/tinysoft/scripts/deploy_to_nas.py
+.venv/bin/python3 $S check|deploy|install|smoke|timer|link
+```
+
+**★ 账号总连接上限 4 条, 本机与 NAS 不能同时拉** (会互相踢掉)。本机临时取数前先确认:
+`ssh panyue10@192.168.31.127 'pgrep -af "[u]pdate_all.py"'`
+
+**每晚跑什么**: `--only-snapshot --max-days 2` —— 只补快照, 单轮最多 2 个交易日 (约 5.3 小时),
+正常每天补 1 日即可, 有缺口时逐晚追平。**不给 `--start` 就只回看 10 天**, 所以 timer
+永远不会自己滚成历史长跑; 回填是人工发起的一次性作业, 必须显式传 `--start`。
+
+数据集与增量编排见 `scripts/{ts_fetcher,update_all}.py`, 部署细节与 6 个坑见
+[[references/nas_delegation|NAS 托管实录]]。
 
 ## 命令
 
 ```bash
 S=agent/skills/data/tinysoft/scripts/tinysoft_client.py
 
-.venv/bin/python3 $S doctor          # 体检: 依赖/两套凭据/连通性 (无账号也可跑, 列出待办)
-.venv/bin/python3 $S cancel --symbols SZ000002,SH600000 --date 20260325
-.venv/bin/python3 $S fetch --symbol SZ000002 --date 20260325 --kind orderbook --out /tmp/x.parquet
+.venv/bin/python3 $S doctor          # 体检: 依赖/两套凭据/连通性
+.venv/bin/python3 $S fetch --symbol SZ000002 --date 20260325 --kind snapshot --out /tmp/x.parquet
 ```
 
-`--kind`: `snapshot`(快照) / `orderbook`(逐笔委托) / `tick`(逐笔成交) / `top50`(最优价前50)
+`--kind`: `snapshot`(五档快照, ✅) / `orderbook` / `tick` / `top50` (后三者本账号无权限)
 
 Python 侧:
 
@@ -63,70 +86,82 @@ Python 侧:
 import sys; sys.path.insert(0, "agent/skills/data/tinysoft/scripts")
 from tinysoft_client import TinySoftClient
 
-with TinySoftClient() as ts:                      # 自动登录 + 开 L2 缓存
-    with ts.symbol_scope("SZ000002", "20260325"): # 退出时强制释放缓存
-        ind = ts.cancel_indicators("SZ000002", "20260325")
+with TinySoftClient() as ts:
+    df = ts.dataframe("return select * from tradetable "
+                      "datekey 20260910T to 20260910T+18/24 of 'SZ000002' end;")
 ```
 
-## 🚨 批量取数纪律 (硬约束)
+直接用 pyTSL 的批量接口 (取全市场行情最快的路子):
+
+```python
+c.query(stock=codes, cycle="日线", begin_time=20260810, end_time=20260910,
+        fields='StockID,date,open,high,low,close,vol,amount')   # 5,565 只单日 1.1 秒
+```
+
+## 🚨 批量取数纪律 (有 L2 权限后才需要)
 
 天软的 L2 指标会在 `"LV2_*"+代码+日期` 下**缓存逐笔明细** (单票单日可达百万行)。
-官方要求: 开 `LV2TradeDataIsCache` 加速, 但**每票每日算完必须 `SetTickCacheNil()` 释放**,
-否则跑全市场必然吃爆内存。
+官方要求: 开 `LV2TradeDataIsCache` 加速, 但**每票每日算完必须 `SetTickCacheNil()` 释放**。
+`tinysoft_client.py` 的 `symbol_scope()` 已强制这一点 —— 不要绕过它自己拼 TSL。
+**本账号 `SetTickCacheNil` 不存在**, 该纪律暂时空转, 加购 L2 后立即生效。
 
-`tinysoft_client.py` 的 `symbol_scope()` 上下文管理器已强制这一点 —— **不要绕过它自己拼 TSL**。
+## 易错点 (全部实测踩过)
 
-## 其他易错点
-
-1. **表名后缀决定取到哪种数据**: 快照 `"SH600000"` / 逐笔委托 `"SH600000.c"` /
+1. **服务器地址必须带 `.cn`** — `tsl.tinysoft.com` 登录失败, 而 `last_error()` 返回 `[0, '']`
+   (错误码 0 + 空消息), 看着像"没出错"。正确: `tsl.tinysoft.com.cn:443`。
+2. **`login()` 成功返回 1, 失败返回 0** — 不是 0=成功的 C 约定, 按 C 约定写判断会把成功当失败。
+3. **周期名写错静默退化为日线** — `cycle='周'`/`'分笔'` 都不报错, 返回日线行数。
+   合法: `日线` `周线` `月线` `季线` `1分钟线`…`120分钟线` `1秒线`…`30秒线`。
+4. **`begin_time == end_time` 取分钟/秒线返回空** — 取单日要把 `end_time` 写成
+   `'2026-09-10 15:30:00'` 或设为次日。日线不受影响。
+5. **表名后缀决定取到哪种数据**: 快照 `"SH600000"` / 逐笔委托 `"SH600000.c"` /
    逐笔成交 `"SH600000.t"` / 最优价50 `"SH600000.o2"`; 分钟线查 `markettable` 而非 `tradetable`。
    **写错不报错, 只是取到另一种数据**。详见 [[references/tsl_tables|TSL 取数契约]]。
-2. **两所逐笔委托语义不同**: 上交所连续竞价阶段发布的是"即时成交后的剩余委托量", 且
-   下单即全部成交的订单**不发布委托信息**; 深交所每笔都是原始委托。跨市场对比会有系统性偏差。
-3. **时间上界要带小时**: `datekey 20260205T to 20260205T + 18/24`, 不加 `+18/24` 只到当日 00:00, 取空。
-4. **订单类别取值两所不同**: 上交所 `A`/`D`, 深交所 `1`/`2`/`U`/`D`。撤单在两所都是 `D`。
+6. **时间上界要带小时**: `datekey 20260205T to 20260205T + 18/24`, 不加 `+18/24` 只到当日 00:00, 取空。
+7. **`getbk` 而非 `GetBkByDate`** — 后者实测恒空; 历史成分用 `call("GetAbkbyDate", "A股", date)`。
+8. **两所逐笔委托语义不同** (加购 L2 后才相关): 上交所连续竞价发布的是"即时成交后的剩余委托量",
+   下单即全部成交的订单**不发布**; 深交所每笔都是原始委托。跨市场对比有系统性偏差。
 
-## 数据盘点 (商城 133 个包, 2026-09-09 实测)
+## 数据字典入口
 
-| 类别 | 数量 | 内容 |
-|---|---|---|
-| 行情数据 | 40 | 10 类资产 × 4 频率层 (快照/秒级/分钟/日线及低频) |
-| 因子数据 | 34 | **高频组: 高频价量·资金流向·委托订单·时段交易·微观结构 (均 2000 年起)**; 另有基本面/价量/统计/事件驱动/行为金融/关联/风格 1.0·2.0/指数风险模型/期货期权/宏观 |
-| 基础数据 | 27 | 财务报告及附注、公司行为、ESG、沪深港通、宏观(统计局+央行)、公募基金、指数成分权重等 |
-| 即时行情API | 22 | 10 类资产快照+高频时序订阅, A股监控信号(含定制) |
-| 债券因子 | 6 | 可转债因子/风格/活跃券/市场统计/风格模型 1.0·1.1 |
-| 指标API | 4 | 股票财务/基本资料/市场交易/价值与风险收益 |
+天软的表结构字典走 `download`, 不是 TSL 查询:
 
-商城目录可脚本化重新盘点 (接口已逆出):
-`POST https://www.tinysoft.com.cn:9443/tsdn/api.tsl`,
-表单 `optype=familydatacontrol&infostr={"op":"getTable","filter":{"filter_key":<1-7>,...,"size":500}}`,
-响应是 **GB2312** 编码, 需 `TextDecoder("gb18030")` 解码。
-`filter_key`: 1=基础数据 2=行情数据 3=因子数据 4=即时行情API 5=债券因子 7=指标API。
+```python
+r = c.download(0x5001, '基本面信息', 0, 120000)     # 7,662 行字段字典, 234 张表
+df = pd.DataFrame(pyTSL.DecodeStream(r[1]['data']))  # id/name/comment/info/datatype
+tables = df[df['datatype'] == 5]                     # datatype=5 的行即"表"
+```
+
+`download_list(type)` 列关键字: `0x2001` 系统板块 (4,820) · `0x5001` 基本面表描述 ·
+`0x6003` 系统公用函数 (13,608) · `0x6004` 系统函数 (1,160) · `0x6002` 共享函数 (550)。
+**函数列表就是权限清单** —— 未授权的函数不出现在里面。
 
 ## 覆盖与更新时点
 
-- Level-2 起始 **2014-01-02**; 上期所/郑商所/大商所/广期所 2025-10-28 起 (仅快照+高频)
 - **每日盘后 22:00 更新, T+1 日可提取 T 日行情** ← 定时任务按此排
-- 因子数据多为 **T 日 20:00** 更新
+- 因子数据多为 T 日 20:00 更新 (本账号无权限)
 
 ## 参考
 
-- [[references/l2_indicators|L2 指标字典]] — 撤单/大中小单/OFI/盘口, 含缓存释放纪律
+- [[references/account_entitlements|账号实测权限清单]] ★ — 有/无权限逐项实测, 动手前先读
+- [[references/nas_delegation|NAS 托管实录]] ★ — 部署/定时/连接预算/6 个坑 (含沪市同秒多笔快照)
+- [[references/intraday_vwap_plan|日内高频 VWAP 采集盘点]] — ★ 1 秒线是空壳(3 秒是物理上限)/速率/规模/并发上限 4
+- [[references/l2_indicators|L2 指标字典]] — 撤单/大中小单/OFI/盘口 (**需加购**)
 - [[references/tsl_tables|TSL 取数契约]] — 表名后缀/周期常量/函数签名/字段定义
 
 ## 状态与待办
 
 | 项 | 状态 |
 |---|---|
-| 配置位 `data_sources.tinysoft` | ✅ 已建 (两套凭据 + 取数纪律 + entitlements 声明位) |
-| `tinysoft_client.py` | ✅ 已建, `doctor` 可在无账号下跑通并列出待办 |
-| references (指标字典 / TSL 契约) | ✅ 已建 |
-| **真实账号联调** | ⏳ **等凭据** — 返回结构 (`_flatten_pairs`) 首次连通后需校验 |
-| `pip install tspytsl` | ⏳ 等账号后再装 (装了也无法验证) |
-| 推送 `ts_subscribe.py` | ⏳ 等天软提供 `tshq_py` 压缩包 (非 pip 分发, 无包无法写正确实现) |
-| raw 落地 + matrix 契约 | ⏳ 首次取数后按实际 schema 补 |
+| 账号联调 + 权限盘点 | ✅ 有效 — 见 [[references/account_entitlements|权限清单]] |
+| NAS 外壳 (工作区/venv/代码/配置/symlink) | ✅ 保留可用, 随时能恢复 |
+| **每日自动采集** | ⏸ **已停** (timer stop + disable) |
+| **数据集** | ⏸ **已清空** — 数据池 0 条目; 日线按用户要求删除 |
+| 历史回填 | ⏸ 暂停 — 以后按研究需要单独启动 |
+| 本机 `.data/market` symlink | ✅ 保留 (指向 NAS `market` 池) |
+| 推送通道 `tshq_py` | ⏳ 无 GUID 无包, 未动 |
 
 ## 上下游
 
 - **下游**: `.data/raw/tinysoft/` → `/auto-data:matrix` 建 `matrix/tinysoft/*.py`
-- **相关**: [[../ugreen/SKILL|/auto-data:ugreen]] (绿联 NAS; 天软数据可落 NAS 池由其托管)
+- **相关**: [[../ugreen/SKILL|/auto-data:ugreen]] (绿联 NAS; 撤单逐笔链路当前仍靠它)

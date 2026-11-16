@@ -33,7 +33,7 @@ skip-allowed: false
 | 4 | **research manifest ↔ 目录** | factor/strategy research per-project manifest 与实际目录一致; StateIndex 实体与文件系统对账 | os.scandir + StateIndex query |
 | 5 | **matrix 三方对齐** | `matrix/<source>/*.py` class ↔ `.data/matrix/<name>.md` ↔ `.parquet` (目录式日文件) 三个事实层一致, 且 .md 4 节强制 | `check_matrix.py` → `quant_core.data.align.audit` (matrix error 级) |
 | 6 | **standard 包完整性** | factor standard 必备 `factor.py`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json` | StateIndex drift 检测 |
-| 7 | **cache 孤儿** | `.data/factor/result/<style>/<name>/`、`.data/strategy/result/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
+| 7 | **cache 孤儿** | `.data/factor/result/<factor_code>/`、`.data/strategy/result/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
 | 8 | **factor quant_core 收敛** | Web 沙盒/Factor 页/factor_standard CLI/construct 文档不得暴露旧 `horizons`/`Phase A` 入口, 必须使用 `rebalance_period` + `quant_core.factor` 标准产物 | `check_factor_core.py` |
 
 ### 1.2 严格模式 (`--strict`)
@@ -169,7 +169,7 @@ raw README↔parquet 对齐由 `/auto-data:align` 负责, 不纳入全局审计.
 
 ### 3.6 standard 包完整性
 
-`.data/factor/code/<cat>/<name>/v{N}/` 必备:
+`.data/factor/code/<factor_code>/v{N}/` 必备:
 - `factor.py` (Python 文件, 代码事实源, 类属性包含 factor_code / origin / category 等元信息)
 
 `.data/strategy/code/<cat>/<name>/v{N}/` 仍按 strategy-standard 契约检查:
@@ -181,7 +181,7 @@ raw README↔parquet 对齐由 `/auto-data:align` 负责, 不纳入全局审计.
 ### 3.7 cache 孤儿
 
 cache 反查:
-- standard factor: `.data/factor/result/<style>/<name>/` → `.data/factor/code/<style>/<name>/v{N}/`
+- standard factor: `.data/factor/result/<factor_code>/` → `.data/factor/code/<factor_code>/v{N}/`
 - standard strategy: `.data/strategy/result/<style>/<name>/` → `.data/strategy/code/<style>/<name>/v{N}/`
 - legacy/research: `.data/cache/<user>_<module>_<name>/` → FactorClassRegistry 或 strategy research 目录
 

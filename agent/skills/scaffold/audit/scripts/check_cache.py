@@ -23,7 +23,14 @@ def _collect_known_names(repo_root: Path) -> set[tuple[str, str]]:
     known: set[tuple[str, str]] = set()
     qp = _paths(repo_root)
     for module, code_root in (("factor", qp.factor_code_root()), ("strategy", qp.strategy_code_root())):
-        if code_root.exists():
+        if not code_root.exists():
+            continue
+        if module == "factor":
+            # factor code 域自 2026-09-18 起扁平: <factor_code>/v{N}/
+            for name_dir in code_root.iterdir():
+                if name_dir.is_dir():
+                    known.add((module, name_dir.name))
+        else:
             for cat_dir in code_root.iterdir():
                 if not cat_dir.is_dir():
                     continue

@@ -131,7 +131,7 @@ gild 那边实测出来的三个问题，gogoal 逐字命中，已一并修掉�
 python3 gogoal_export.py                    # 全量, 默认 2 并发
 python3 gogoal_export.py --workers 4        # 提高并发 (共享库, 调高前确认不挤占他人)
 python3 gogoal_export.py --resume           # 断点续跑, 跳过有完成标记的数据集
-python3 gogoal_export.py -i 10              # 增量模式不变 (仍逐个串行)
+python3 gogoal_export.py -i 10              # 增量: 最近 10 个**交易日** (逐个串行)
 ```
 
 - **并发**：一表一任务丢线程池。用线程不用进程 —— `pandas.read_sql` 等 Oracle
@@ -261,7 +261,7 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 gogoal_export.py (43KB)
 
 3. 在远端环境跑:
-   python3 gogoal_export.py -i 30 --only <数据集列表>
+   python3 gogoal_export.py -i 30 --only <数据集列表>   # N 的单位是交易日
    (con_date/create_date 真发布日增量, 无跨年漏数据问题)
 
 4. 收件后告诉我接收路径, 我跑本地 gogoal_import + gogoal_merge_incr
@@ -280,8 +280,9 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 ### Phase 4: 增量更新
 
 ```bash
-# 远端: 增量导出最近 N 天
+# 远端: 增量导出最近 N 个交易日 (条件落在 UPDATETIME, 不是 con_date)
 python3 gogoal_export.py -i 30 --only consensus_roll
+python3 gogoal_export.py --since 2026-08-01 --only consensus_roll  # 直接指定起点
 
 # 本地: 导入增量包
 .venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_import.py /path/to/incr/
@@ -386,3 +387,19 @@ GoGoal 所有表均有 `tmstamp` 字段 (自增 bigint)，支持两种增量模�
 
 在线文档: https://gogoaldata.go-goal.cn/html/Index.html?code=135
 凭证: config/settings.yaml → gogoal.dict_username / dict_password
+
+---
+
+## 增量口径 (2026-09-16 用户定)
+
+`-i N` 的 **N 是交易日**, 不是自然日。两处要点:
+
+- **条件列是 `UPDATETIME`**, 不是 `con_date` / `create_date` 这类业务日期 ——
+  否则今天新入库的旧日期研报/预测会漏。落地 84 张表实测 `updatetime` 100% 覆盖。
+- **朝阳永续库里没有交易日历表**。`con_date` 看着像日频, 实测 2025 年 296 个不同
+  取值里 **16.2% 落在周末**, 拿它当交易日历会把窗口算错, 所以宁可不用。
+  N 个交易日按 `ceil(N*7/5)+5` 个自然日**向上放宽**折算并在日志里明说 ——
+  合并按主键去重, 多捞只是重写一遍, 少捞是永久缺失。
+
+合并仍走 `gogoal_merge_incr.py` → `data/pipeline/base/raw_incremental.merge_by_year`
+(按 partition_col 分年 + 主键去重, 不截断历史窗口), 所以增量行落进哪一年都能正确归位。

@@ -9,8 +9,10 @@ depends-on:
   - "SMB 凭据: config/settings.yaml 的 data_sources.ugreen, 或 macOS Keychain (Finder 挂载过即已存入)"
   - "ugreen_nas.py 为纯 stdlib 单文件, 除 pyyaml 外无第三方依赖"
 produces:
-  - ".data/raw/ugreen → <挂载点>/derived (symlink; level2 衍生因子 parquet, 正式 raw 源)"
-  - ".data/raw/ugreen_level2 → <挂载点>/cn_eq_stock_level2_unkonw (symlink; 7z 原始归档, 不直接转 matrix)"
+  - ".data/raw/derived (本地实体目录, rsync 自 <挂载点>/derived; level2 衍生因子 parquet, 正式 raw 源)"
+  - ".data/raw/ugreen → <挂载点>/derived (symlink, 2026-09-16 起仅为过渡保留; 新代码用 .data/raw/derived)"
+  - ".data/raw/level2_xianyu → <挂载点>/level2_xianyu (symlink; 7z 原始归档, 不直接转 matrix)"
+  - ".data/static → <挂载点>/shennan/static (symlink; MAC 静态图片资源, 2026-09-18 起本地不留副本)"
   - "logs/ugreen_autolink.log (launchd 自动复链日志)"
 ---
 
@@ -22,10 +24,28 @@ produces:
 上游归档不可直接消费, 加工后的 parquet 才是 raw 层事实。
 
 ```
-level2 归档/*.7z  (6GB/日)  ──[就近加工作业]──→  derived/*.parquet (100MB/日)
-     ↑ 不进 matrix                                    ↑ .data/raw/ugreen (正式 raw 源)
-     └ .data/raw/ugreen_level2 (仅供加工作业寻址)          └→ BaseMatrix 类 → .data/matrix/
+level2 归档/*.7z  (6GB/日)  ──[就近加工作业]──→  NAS derived/*.parquet (100MB/日)
+     ↑ 不进 matrix                                          │ rsync sync
+     └ .data/raw/level2_xianyu (symlink, 留 NAS)            ↓
+                                             .data/raw/derived (本地实体, 正式 raw 源)
+                                                   └→ BaseMatrix 类 → .data/matrix/
 ```
+
+### ★ 两种接入形态, 按「有多重 / 要不要反复随机读」分 (2026-09-16 用户裁定)
+
+| | level2 原始归档 | derived 衍生 parquet |
+|---|---|---|
+| 体量 | 近 5 TB (6 GB/日 的 7z) | 636 GB |
+| 读法 | 加工作业顺序读一遍 | 因子/回测**反复随机读** |
+| 落点 | **留 NAS**, symlink 直挂 | **搬到本地** `.data/raw/derived` |
+| 理由 | 搬回来既放不下也没意义 | 过 SMB 每次都过网, 本地盘快一个量级 |
+
+`.data/raw/ugreen` 这个 symlink **暂时保留**, 让老消费端不必立刻改路径;
+**新代码一律用 `.data/raw/derived`**。以后所有 NAS 衍生数据都按同样方式落本地。
+
+**第三类: 静态资源 `shennan/static/` 也走 symlink** (2026-09-18 用户裁定) — 44.4 GB / 9.1 万文件,
+Web 回放按需单文件读, 不做批量随机读, 故整体留 NAS, 本地不留副本。写入 (mkt importer 安装新图)
+也因此变成过 SMB 写, 明显慢于本地盘, 这是已接受的代价。
 
 ## 池结构 (2026-09-09 实测)
 
@@ -33,17 +53,26 @@ SMB 共享 `market` (12TB, 已用 4.4TB):
 
 | 池内路径 | 形态 | 单日体积 | 用途 |
 |---|---|---|---|
-| `cn_eq_stock_level2_unkonw/<YYYY>/<月目录>/<YYYYMMDD>.7z` | 7z 归档 | **5.4–6.2 GB** | level2 逐笔原始, 2017–2026 |
+| `level2_xianyu/<YYYY>/<月目录>/<YYYYMMDD>.7z` | 7z 归档 | **5.4–6.2 GB** | level2 逐笔原始, 2017–2026 |
 | `derived/<factor_name>/<YYYYMMDD>.parquet` | parquet | **87–111 MB** | level2 衍生因子 |
 | `derived/<factor_name>/<YYYYMMDD>.qc.json` | JSON | KB | 每日加工质检 (行数/配对率/耗时) |
+| `shennan/static/{software,http,inline,base64,manifests}/` | 图片/二进制 | 44.4 GB 全量 | MAC 静态图片资源 (9.1 万文件), 生产端见 `/auto-data:mkt` |
 
-已有产物 `derived/wind_l2_cancel_pair/` — 撤单配对, 350 万行/日 × 12 列
-(`order_id / symbol / exchange / date / order_time_ms / cancel_time_ms / latency_ms /
-quantity / amount / direction / orderbook_distance_at_order / orderbook_distance_at_cancel`),
-覆盖 2017-01-03 ~ 2017-08-11 (146 天, 加工中)。
+**池内实况 (2026-09-16 实测)** — `derived/` 共 4 个数据集 / 7,567 文件 / **636 GB**:
 
-**实测吞吐: SMB 单流 40 MB/s** (千兆理论 110 的 3.6 折)。据此估算:
-derived 一年 ~24GB → **~10 分钟**过网; level2 一年 ~1.4TB → **~10 小时**, 故 level2 绝不过网消费。
+| 数据集 | 文件数 | 体积 |
+|---|---|---|
+| `cn_eq_stock_l2_unknow_cancel_pair` | 3,023 | **589 GB** (占 99%) |
+| `cn_eq_stock_l2_unknow_cancel_intsec` | 1,514 | 2.3 GB |
+| `cn_eq_stock_l2_unknow_cancel_sessrhythm` | 1,511 | 580 MB |
+| `cn_eq_stock_l2_unknow_order_daily` | 1,512 | 339 MB |
+
+> 上一版这里写的 `derived/wind_l2_cancel_pair/` (2017 上半年 146 天) **已不在池中**,
+> 2026-09-16 全池实查没有这个目录。
+
+**实测吞吐**: rsync daemon **36–48 MB/s**, SMB 挂载点 **3.4 MB/s** (2026-09-16 同批实测)。
+据此: derived 全量 636 GB 走 daemon ~3.5 小时 (一次性), 之后只同步增量;
+level2 近 5 TB 无论哪条通道都不值得搬, 留在 NAS。
 
 ## 命令
 
@@ -56,6 +85,7 @@ S=agent/skills/data/ugreen/scripts/ugreen_nas.py
 .venv/bin/python3 $S status          # 一行简报
 .venv/bin/python3 $S push <本地目录> <池内路径>   # 推数据上 NAS (rsync, 断点续传)
 .venv/bin/python3 $S pull <池内路径> <本地目录>   # 从 NAS 取回 (push 的反向)
+.venv/bin/python3 $S sync            # ★ 登记的衍生集合 → 本地实体目录 (derived)
 .venv/bin/python3 $S verify <本地目录> <池内路径> # 一致性校验 (文件数/字节/抽样 md5)
 .venv/bin/python3 $S level2          # level2 归档全池盘点 (含命名不一致/缺月检测)
 .venv/bin/python3 $S level2 20220104 # 按交易日定位 7z 包 (兼容两套月目录命名)
@@ -146,7 +176,7 @@ if not ok:
 池内月目录有**两套命名**, 任何遍历脚本都必须同时支持 —— 已封装, **不要自己拼路径**:
 
 ```
-cn_eq_stock_level2_unkonw/<YYYY>/<月目录>/<YYYYMMDD>.7z
+level2_xianyu/<YYYY>/<月目录>/<YYYYMMDD>.7z
                     ↑ 2017–2021 两位 "01".."12"  |  2022– 六位 "202201"..
 ```
 
@@ -157,19 +187,25 @@ p = level2_archive_path("20220104")   # 两套命名 + 错名目录 (如 2026/26
 ```
 
 **NFD 陷阱**: SMB 上中文目录名是 NFD 分解形式, zsh glob 匹配不到中文目录名 (历史上叫 `股票level2`)
-(`no matches found`)。经 `.data/raw/ugreen_level2` symlink (路径纯 ASCII) 或 Python pathlib
+(`no matches found`)。经 `.data/raw/level2_xianyu` symlink (路径纯 ASCII) 或 Python pathlib
 访问则无碍 —— 这也是这个 symlink 的实用价值之一。
 
 ## raw 层文档 (已落地, 池内)
 
 | 文件 | 内容 |
 |---|---|
-| `.data/raw/ugreen/README.md` | 源级导航 + **衍生产物落地契约** (加工作业须遵守) |
-| `.data/raw/ugreen/FIELD_INDEX.md` | 字段索引 + **本池没有的字段**清单 |
-| `.data/raw/ugreen/wind_l2_cancel_pair/README.md` | 12 列字段语义 + 主键 + 已知限制 (`matrix_schema` 已过 `validate_header`) |
-| `.data/raw/ugreen_level2/README.md` | 归档层说明 + 池状态表 + 待修清单 |
+| `.data/raw/derived/README.md` | 源级导航 + **衍生产物落地契约** (加工作业须遵守) |
+| `.data/raw/derived/FIELD_INDEX.md` | 字段索引 + **本池没有的字段**清单 |
+| `.data/raw/level2_xianyu/README.md` | 归档层说明 + 池状态表 + 待修清单 |
 
-这些文档物理存在 NAS 上 (经 symlink)。加工作业遍历目录时请按 `*.parquet` 过滤, 别无差别扫。
+derived 的两份文档在 NAS 与本地各有一份**内容相同**的副本 (`sync` 会把 NAS 的覆盖下来),
+所以**要改就改 NAS 那份**, 只改本地会在下次 sync 时被冲掉。
+加工作业遍历目录时请按 `*.parquet` 过滤, 别无差别扫。
+
+> 2026-09-16 实查发现两处文档与实际不符, 已修: ① `wind_l2_cancel_pair` 在 NAS 全池
+> 已不存在, README/FIELD_INDEX 里那两处是幽灵条目 (FIELD_INDEX 保留字段知识但标死,
+> README 那一行删掉); ② `cn_eq_stock_l2_unknow_cancel_sessrhythm` 数据已落地 1511 个
+> 日文件但**没有 README**, 缺 4 节文档与 matrix_schema header —— 转 matrix 前必须补。
 
 ## 数据搬运 (push / pull / verify)
 
@@ -186,6 +222,10 @@ S=agent/skills/data/ugreen/scripts/ugreen_nas.py
 
 `--via auto`(默认) 在配了 daemon 密码时走 **873**, 否则回退 SMB 挂载点。
 `--via daemon` / `--via smb` 可强制。
+
+**2026-09-16 大批量实测 (derived 同步)**: daemon **36–48 MB/s** vs SMB 挂载点 **3.4 MB/s**,
+差 **10 倍以上**。按 SMB 算 636 GB 要 ~48 小时, 走 daemon ~3.5 小时。
+所以大批量同步前务必确认 daemon 真的生效了 —— `sync` 在 daemon 不可用时会先告警再退回。
 
 **为什么 daemon 更好**: rsync 的 rolling checksum 增量算法需要**两端各有一个 rsync 进程**协商。
 SMB 挂载点模式下远端只是个文件系统、没有 rsync 进程, 这套机制完全失效 ——
@@ -217,7 +257,7 @@ SMB 挂载点模式下远端只是个文件系统、没有 rsync 进程, 这套�
 
 ## 消费纪律
 
-- **level2 原始 (`.data/raw/ugreen_level2`) 不进 matrix** — 7z 归档, `BaseMatrix` 读不了,
+- **level2 原始 (`.data/raw/level2_xianyu`) 不进 matrix** — 7z 归档, `BaseMatrix` 读不了,
   且 6GB/日 过网不可行。它只是给加工作业的寻址锚点, 加工应**在 NAS 上就近跑**。
 - **derived 才是 raw 源** — parquet 按日分区, 走正常 `matrix/<source>/<dataset>.py` 的
   `BaseMatrix` 类转 matrix (P3)。matrix 产物落本地 `.data/matrix/`, 故**建完 matrix 后断网不影响消费**。

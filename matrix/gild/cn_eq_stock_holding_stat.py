@@ -1,30 +1,53 @@
-"""gild 股东持股统计 QFII 9 指标 matrix (custom builder 真迁移, 单类多产出)。
+"""gild 股东持股统计 QFII 9 指标 matrix (单类多产出)。
 
-class-base 迁移自 ``data/pipeline/sources/gild/cn_eq_stock_holding_stat/
-build_holding_stat_matrices.py`` (executor 契约 ``gild_holding_stat_qfii`` 的
-``_run_multi_output_custom`` 分支调用点): 逻辑真搬进 ``build()``, 不 import 原脚本。
+2026-09-15 迁移: raw 从上一代业务宽表 ``gild_legacy/cn_eq_stock_holding_stat``
+改为聚源原表镜像 ``gild/LC_StockHoldingSt`` + ``gild/SecuMain``。
 
-原脚本结构 = 一次 ``_load_raw()`` 全量装载 → 循环 QFII 9 字段各落一个 OTV matrix,
-故迁为**单类多产出** (``build()`` 返回 dict[matrix_name → frame] + ``outputs``
-声明, 主类 matrix_name 取其中一个真实产物名)。每字段 pivot 复用
-``OTVHandler().fit`` + ``normalize_columns`` (与 ``raw_to_matrix.convert`` 同一批
-quant_core 构建工具, 非复制实现) — 与旧脚本产物逐字节 parity。
+上一代宽表是在导出侧 JOIN 好的, 直接带着 ``secu_code`` / ``ann_date`` 两个
+派生列。原表镜像只有原始列, 所以这两步挪进 ``build()``:
+  · ``secu_code``  ← ``InnerCode`` 经 SecuMain 映射 (见 matrix.gild.cn_identity)
+  · ``ann_date``   ← ``COALESCE(InsertTime, StatDate, UpdateTime, EndDate)``
+    (与上一代导出 SQL 的构造口径一致, 见 legacy README「可见日」)
 
-产物 (matrix_class=raw_direct, 对齐原产物 .md §1; OTV, ann=ann_date, biz=enddate):
+产物名、列轴、数值口径全部不变 —— 迁移只换取数路径, 不改语义。
+
+产物 (OTV, ann=ann_date, biz=enddate):
 gild_cn_eq_stock_holding_stat_{qfiiholdings, qfiiholdprop, qfiiholdingsa,
 qfiiholdpropa, qfiiholdingst, qfiiholdpropt, qfiiholdtnumber, qfiiholdanum,
-qfiiholdingsnum}
+qfiiholdingsnum} 及其 legacy_reportdate_ 变体。
 """
 
 from __future__ import annotations
 
 import pandas as pd
 
+from matrix.gild.cn_identity import a_share_code_map
 from quant_core.matrix import BaseMatrix, MatrixDependency, MatrixOutput
 from quant_core.matrix.form_handlers.otv_handler import OTVHandler
 from quant_core.matrix.symbol_normalize import normalize_columns
 
-_BASE_COLS = ("secu_code", "ann_date", "enddate", "source_jsid", "jsid")
+_RAW = ".data/raw/gild/LC_StockHoldingSt"
+_SECU = ".data/raw/gild/SecuMain"
+
+#: 聚源字典原名 → 上一代 matrix 的字段名 (全小写)。产物名沿用小写, 不改。
+_QFII: tuple[tuple[str, str], ...] = (
+    ("qfiiholdings", "qfiiholdings"),
+    ("qfiiholdprop", "qfiiholdprop"),
+    ("qfiiholdingsa", "qfiiholdingsa"),
+    ("qfiiholdpropa", "qfiiholdpropa"),
+    ("qfiiholdingst", "qfiiholdingst"),
+    ("qfiiholdpropt", "qfiiholdpropt"),
+    ("qfiiholdtnumber", "qfiiholdtnumber"),
+    ("qfiiholdanum", "qfiiholdanum"),
+    ("qfiiholdingsnum", "qfiiholdingsnum"),
+)
+#: 可见日的构造顺序 —— 与上一代导出 SQL 的 COALESCE 顺序严格一致
+_ANN_SOURCES = ("inserttime", "statdate", "updatetime", "enddate")
+#: 去重: EndDate 既是业务日也是可见日的最后兜底, 两处都列会让 select_columns
+#: 出现重复列名, pandas 取到的就不是 Series 而是 DataFrame
+_RAW_COLS = tuple(dict.fromkeys(("innercode", "enddate", "jsid", *_ANN_SOURCES)))
+_SECU_COLS = ("innercode", "secucode", "secumarket", "secucategory")
+
 
 def _qfii_output(matrix_name: str, field: str) -> MatrixOutput:
     """单产出声明 — field 存 fields_spec 供 build 循环取用 (outputs 即名单唯一事实源)。"""
@@ -32,14 +55,37 @@ def _qfii_output(matrix_name: str, field: str) -> MatrixOutput:
         matrix_name=matrix_name,
         fields_spec={"field": field},
         md_overrides={
-            "matrix_source": f"gild.cn_eq_stock_holding_stat — {field}",
-            "raw_fields": [*_BASE_COLS, field],
+            "matrix_source": f"gild.LC_StockHoldingSt — {field}",
+            "raw_fields": [*_RAW_COLS, dict(zip([v for _, v in _QFII],
+                                                [k for k, _ in _QFII]))[field]],
             "extract_snippet": (
-                "read all yearly partitions; sort by secu_code,enddate,ann_date,"
-                f"source_jsid,jsid; pivot field={field}"
+                "read LC_StockHoldingSt all yearly partitions; join SecuMain for secu_code; "
+                "ann_date=COALESCE(InsertTime,StatDate,UpdateTime,EndDate); "
+                f"sort by secu_code,EndDate,ann_date,jsid; pivot field={field}"
             ),
         },
     )
+
+
+def _load(ctx, deps) -> tuple[pd.DataFrame, pd.Series]:
+    """装载原表 + SecuMain 映射。两个依赖各走 ctx.load_raw, 不绕过 API。"""
+    raw = ctx.load_raw(deps[0], loader={"select_columns": list(deps[0].fields)})
+    secu = ctx.load_raw(deps[1], loader={"select_columns": list(deps[1].fields)})
+    return raw, a_share_code_map(secu)
+
+
+def _prepare(raw: pd.DataFrame, codes: pd.Series) -> pd.DataFrame:
+    """贴代码轴 + 构造可见日 + 类型规整。非 A 股的行在这里被筛掉。"""
+    out = raw.copy()
+    out["secu_code"] = out["innercode"].map(codes)
+    out = out[out["secu_code"].notna()]
+    ann = pd.Series(pd.NaT, index=out.index, dtype="datetime64[ns]")
+    for col in _ANN_SOURCES:                       # COALESCE: 先到先得, 不覆盖已有值
+        ann = ann.fillna(pd.to_datetime(out[col], errors="coerce"))
+    out["ann_date"] = ann.dt.normalize()
+    out["enddate"] = pd.to_datetime(out["enddate"], errors="coerce").dt.normalize()
+    out["jsid"] = pd.to_numeric(out["jsid"], errors="coerce")
+    return out.dropna(subset=["secu_code", "ann_date", "enddate"])
 
 
 class HoldingStatQfiiMatrix(BaseMatrix):
@@ -47,16 +93,17 @@ class HoldingStatQfiiMatrix(BaseMatrix):
     source = "gild"
     author = "panyue"
     form = "OTV"
-    raw_cache_dir = "gild/cn_eq_stock_holding_stat"
-    matrix_source = "gild.cn_eq_stock_holding_stat — QFII 供应商统计 9 字段"
+    raw_cache_dir = "gild/LC_StockHoldingSt"
+    matrix_source = "gild.LC_StockHoldingSt — QFII 供应商统计 9 字段"
     transform_desc = (
         "OTV: pivot MultiIndex(ann_date,enddate) x secu_code -> supplier QFII statistic field"
     )
-    scope = "A 股全市场"
+    scope = "A 股全市场 (SecuMain SecuCategory=1, SecuMarket 83/90; 不含北交所)"
     adjusted = "不复权"
     frequency = "quarterly/PIT"
     known_limitations = (
-        "raw 来源为 LC_StockHoldingSt 主表-only，科创板 688/689 覆盖不完整",
+        "raw 来源为 LC_StockHoldingSt 主表-only，科创板 688/689 覆盖不完整 "
+        "(授权库查 LC_STIBStockHoldingSt 返回 ORA-00942)",
         "字段为聚源供应商统计口径，不是逐持有人明细二次聚合",
         "不在 matrix 层乘价格；消费端决定使用数量、比例或金额口径",
     )
@@ -73,86 +120,87 @@ class HoldingStatQfiiMatrix(BaseMatrix):
         _qfii_output("gild_cn_eq_stock_holding_stat_qfiiholdingsnum", "qfiiholdingsnum"),
     )
     dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_holding_stat",
-            ref_type="raw",
-            fields=_BASE_COLS + tuple(out.fields_spec["field"] for out in outputs),
-        ),
+        MatrixDependency(ref=_RAW, ref_type="raw",
+                         fields=_RAW_COLS + tuple(k for k, _ in _QFII)),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_COLS),
     )
 
     def build(self, ctx):
-        dep = self.dependencies[0]
-        raw = ctx.load_raw(dep, loader={"select_columns": list(dep.fields)})
-        raw["secu_code"] = raw["secu_code"].astype(str).str.zfill(6)
-        raw["ann_date"] = pd.to_datetime(raw["ann_date"], errors="coerce").dt.normalize()
-        raw["enddate"] = pd.to_datetime(raw["enddate"], errors="coerce").dt.normalize()
-        for field in (out.fields_spec["field"] for out in self.outputs):
-            raw[field] = pd.to_numeric(raw[field], errors="coerce")
-        raw["source_jsid"] = pd.to_numeric(raw["source_jsid"], errors="coerce")
-        raw["jsid"] = pd.to_numeric(raw["jsid"], errors="coerce")
-        raw = raw.dropna(subset=["secu_code", "ann_date", "enddate"])
-        raw = raw.sort_values(["secu_code", "enddate", "ann_date", "source_jsid", "jsid"])
+        raw, codes = _load(ctx, self.dependencies)
+        frame = _prepare(raw, codes)
+        for src, dst in _QFII:
+            frame[dst] = pd.to_numeric(frame[src], errors="coerce")
+        frame = frame.sort_values(["secu_code", "enddate", "ann_date", "jsid"])
 
-        symbols = sorted(raw["secu_code"].drop_duplicates().astype(str))
+        symbols = sorted(frame["secu_code"].drop_duplicates().astype(str))
         handler = OTVHandler()
         frames: dict[str, pd.DataFrame] = {}
-        for name, field in ((out.matrix_name, out.fields_spec["field"]) for out in self.outputs):
-            wide = handler.fit(
-                raw,
-                {
-                    "date_col": "ann_date",
-                    "ann_date_col": "ann_date",
-                    "biz_date_col": "enddate",
-                    "symbol_col": "secu_code",
-                    "field": field,
-                    "symbols": symbols,
-                },
-            )
+        for name, field in ((o.matrix_name, o.fields_spec["field"]) for o in self.outputs):
+            # ★ 同一 (ann_date, enddate, secu_code) 下 raw 常有多行 (聚源多次重发同一
+            #   报告期), 其中一部分该字段为空。pivot 取重复组里的最后一行 —— 若那行恰好
+            #   是空值就会把真值盖掉 (实测 000987 的 2007-12-31 / 2008-06-30 等 9 个单元格
+            #   正是这么丢的)。这里按"该字段是否非空"再稳定排一次, 让有值的行排到最后。
+            #   不能改成 dropna(subset=[field]): 那会把整个 (ann,biz) 行从索引里抹掉,
+            #   而旧产物是保留这些全空行的 (行轴会从 6,523 掉到 1,904)。
+            sub = frame.assign(_has=frame[field].notna()).sort_values(
+                "_has", kind="stable").drop(columns="_has")
+            wide = handler.fit(sub, {
+                "date_col": "ann_date",
+                "ann_date_col": "ann_date",
+                "biz_date_col": "enddate",
+                "symbol_col": "secu_code",
+                "field": field,
+                "symbols": symbols,
+            })
             frames[name] = normalize_columns(wide, "stock")
         return frames
 
 
-# ── 声明式契约直译追加 (2026-07-03 全量 class 化, 契约: gild_holding_stat_legacy_reportdate_fields) ──
+class HoldingStatLegacyReportdateMatrix(BaseMatrix):
+    """旧版按报告期可见性的复现产物 (ann=biz=enddate), 仅供抽样审计。"""
 
-
-class GildCnEqStockHoldingStatLegacyReportdateQfiiholdingsMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings"
     source = "gild"
     author = "panyue"
     form = "OTV"
-    raw_dataset = "gild_cn_eq_stock_holding_stat"
-    raw_cache_dir = "gild/cn_eq_stock_holding_stat"
-    matrix_source = "gild.cn_eq_stock_holding_stat legacy report-date visibility - qfiiholdings"
+    raw_cache_dir = "gild/LC_StockHoldingSt"
+    matrix_source = "gild.LC_StockHoldingSt legacy report-date visibility - qfiiholdings"
     transform_desc = "OTV legacy visibility pivot: ann=enddate, biz=enddate, value=qfiiholdings"
-    derivation = "legacy audit visibility: use supplier enddate as both ann_date and biz_date only for old sample reproduction; strict PIT matrix keeps supplier visible ann_date separately."
+    derivation = (
+        "legacy audit visibility: use supplier enddate as both ann_date and biz_date only "
+        "for old sample reproduction; strict PIT matrix keeps supplier visible ann_date separately."
+    )
     scope = "A 股全市场持股统计 legacy visibility"
     adjusted = "not applicable"
     frequency = "quarterly/legacy"
-    known_limitations = ("仅用于旧版抽样复现审计；严格 PIT 使用 gild_cn_eq_stock_holding_stat_qfiiholdings 等专用 builder 产物。",)
-    fields_spec = {
-        "date_col": "enddate",
-        "ann_date_col": "enddate",
-        "biz_date_col": "enddate",
-        "symbol_col": "trade_code",
-        "field": "qfiiholdings",
-    }  # noqa: RUF012
-    loader = {
-        "type": "ParquetPartitionLoader",
-        "mode": "full_history",
-        "select_columns": ["secu_code", "exchange", "enddate", "qfiiholdings"],
-        "derive_field": {
-            "name": "symbol_from_code_exchange",
-            "code": "secu_code",
-            "exchange": "exchange",
-            "field": "trade_code",
-        },
-        "dropna_subset": ["trade_code", "enddate", "qfiiholdings"],
-        "drop_duplicates_subset": ["trade_code", "enddate"],
-    }  # noqa: RUF012
-    dependencies = (
-        MatrixDependency(
-            ref=".data/raw/gild/cn_eq_stock_holding_stat",
-            ref_type="raw",
-            fields=("secu_code", "exchange", "enddate", "qfiiholdings"),
-        ),
+    known_limitations = (
+        "仅用于旧版抽样复现审计；严格 PIT 使用 gild_cn_eq_stock_holding_stat_qfiiholdings 等专用 builder 产物。",
     )
+    dependencies = (
+        MatrixDependency(ref=_RAW, ref_type="raw",
+                         fields=("innercode", "enddate", "qfiiholdings")),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_COLS),
+    )
+
+    def build(self, ctx):
+        raw = ctx.load_raw(self.dependencies[0],
+                           loader={"select_columns": list(self.dependencies[0].fields)})
+        secu = ctx.load_raw(self.dependencies[1],
+                            loader={"select_columns": list(self.dependencies[1].fields)})
+        codes = a_share_code_map(secu)
+        frame = raw.copy()
+        frame["secu_code"] = frame["innercode"].map(codes)
+        frame = frame[frame["secu_code"].notna()]
+        frame["enddate"] = pd.to_datetime(frame["enddate"], errors="coerce").dt.normalize()
+        frame["qfiiholdings"] = pd.to_numeric(frame["qfiiholdings"], errors="coerce")
+        frame = frame.dropna(subset=["secu_code", "enddate", "qfiiholdings"])
+        frame = frame.drop_duplicates(subset=["secu_code", "enddate"], keep="last")
+        wide = OTVHandler().fit(frame, {
+            "date_col": "enddate",
+            "ann_date_col": "enddate",
+            "biz_date_col": "enddate",
+            "symbol_col": "secu_code",
+            "field": "qfiiholdings",
+            "symbols": sorted(frame["secu_code"].drop_duplicates().astype(str)),
+        })
+        return normalize_columns(wide, "stock")

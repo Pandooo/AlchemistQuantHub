@@ -35,7 +35,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 import pathlib
 from pathlib import Path
 
@@ -330,7 +330,9 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
     manifest = {
         "export_time": datetime.now().isoformat(),
         "incremental": incremental,
-        "lookback_days": lookback_days if incremental else None,
+        # ★ 单位是**交易日**不是自然日 (用户 2026-09-16 定); since 是实际窗口起点
+        "lookback_trading_days": lookback_days if incremental else None,
+        "since": since if incremental else None,
         "incr_meta": dict(_INCR_META) if incremental else {},
         "datasets": {},
         "files": [],
@@ -356,35 +358,6 @@ def create_manifest(staging, file_results, incremental=False, lookback_days=None
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     return manifest
 
-def package_and_split(staging, output, max_bytes):
-    output.mkdir(parents=True, exist_ok=True)
-    tar_gz_path = output / "gild_export.tar.gz"
-    print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
-    t0 = time.time()
-    with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
-        tar.add(str(staging), arcname="gild")
-    total_size = tar_gz_path.stat().st_size
-    print(f" {total_size / 1024 / 1024:.1f} MB ({time.time()-t0:.1f}s)")
-
-    if total_size <= max_bytes:
-        print(f"[分片] 无需分片 (≤ {max_bytes // 1024 // 1024} MB)")
-        return [tar_gz_path]
-
-    n_parts = (total_size + max_bytes - 1) // max_bytes
-    print(f"[分片] {total_size / 1024 / 1024:.1f} MB → {n_parts} 个分片")
-    parts = []
-    with open(tar_gz_path, "rb") as f:
-        for i in range(1, n_parts + 1):
-            chunk = f.read(max_bytes)
-            if not chunk:
-                break
-            part_path = output / f"gild_export.part{i:03d}.bin"
-            with open(part_path, "wb") as pf:
-                pf.write(chunk)
-            print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
-            parts.append(part_path)
-    tar_gz_path.unlink()
-    return parts
 
 def _tune_fetch(engine, arraysize: int) -> None:
     """把每次网络往返取回的行数从默认 100 调到 arraysize。
@@ -420,8 +393,124 @@ def _build_snapshot_sql(table: str) -> str:
     return f"SELECT * FROM {table}"
 
 
-def _build_incremental_sql(table: str, date_col: str, days: int) -> str:
-    return f"SELECT * FROM {table} WHERE {date_col} >= TRUNC(SYSDATE) - {days} ORDER BY {date_col}"
+# ─────────────────────────────────────────────────────────────────────
+# 增量 (-i N = 最近 N 个**交易日**)
+# ─────────────────────────────────────────────────────────────────────
+#: 交易日历来源, 按顺序探测实例里第一个存在的 —— (表, 日期列, 附加条件)。
+#: ★ 朝阳永续是研究数据库, 大概率**没有**交易日历表 —— con_date 看着像日频, 实测
+#:   2025 年 296 个不同取值里 16.2% 落在周末, 拿它当交易日历会把窗口算错。所以这里
+#:   只列真正的日历表名, 探不到就走下面 resolve_since 的自然日放宽兜底, 不将就。
+TRADING_DAY_SOURCES = (
+    ("qt_trade_date", "trade_date", None),
+    ("trade_calendar", "trade_date", None),
+)
+
+#: 「这一行是什么时候变的」列。实测落地的 84 张表 updatetime / tmstamp / entrytime
+#: 三者都是 84/84 全覆盖, 取 updatetime。
+#: ★ 不能用 con_date 这类业务日期开窗口 —— 今天新入库的旧日期研报/预测会漏掉。
+SINCE_COL_CANDIDATES = ("UPDATETIME", "ENTRYTIME")
+
+
+def _table_exists(engine, table: str) -> bool:
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1=0")
+        return True
+    except Exception:                        # noqa: BLE001
+        return False
+
+
+def _day_of(v):
+    """把日历查询返回值化成 datetime。DATE 列直接是 datetime; VARCHAR 列是
+    'YYYYMMDD' / 'YYYY-MM-DD' 字符串。"""
+    if isinstance(v, datetime):
+        return datetime(v.year, v.month, v.day)
+    t = str(v).strip().replace("-", "")
+    if len(t) >= 8 and t[:8].isdigit():
+        return datetime(int(t[:4]), int(t[4:6]), int(t[6:8]))
+    return None
+
+
+def _nth_latest_trading_day(engine, n: int):
+    """最近 n 个交易日里**最早**的那一天。取不到返回 None。
+
+    ORDER BY + ROWNUM 而不是 FETCH FIRST —— 后者要 Oracle 12c。
+    """
+    for tbl, col, extra in TRADING_DAY_SOURCES:
+        if not _table_exists(engine, tbl):
+            continue
+        today = datetime.now()
+        for span in (2, 4, 12):
+            lo = today - timedelta(days=n * span + 30)
+            where = [f"{col} IS NOT NULL", f"{col} >= :lo", f"{col} <= :hi"]
+            if extra:
+                where.append(extra)
+            sql = (f"SELECT MIN(d), COUNT(*) FROM ("
+                   f"  SELECT d FROM ("
+                   f"    SELECT DISTINCT {col} AS d FROM {tbl} WHERE {' AND '.join(where)}"
+                   f"    ORDER BY d DESC"
+                   f"  ) WHERE ROWNUM <= :n)")
+            try:
+                with engine.connect() as conn:
+                    got = conn.execute(text(sql), {"lo": lo, "hi": today, "n": n}).fetchone()
+            except Exception as e:           # noqa: BLE001
+                print(f"  ⚠ 交易日历 {tbl}.{col} 查询失败, 换下一个: "
+                      f"{type(e).__name__}: {str(e)[:80]}")
+                break
+            if not got or got[0] is None:
+                continue
+            cnt = int(got[1] or 0)
+            if cnt < n and span != 12:
+                continue
+            d = _day_of(got[0])
+            if d is None:
+                continue
+            print(f"[增量] 交易日历取自 {tbl}.{col} —— 最近 {n} 个交易日实得 {cnt} 天, "
+                  f"起点 {d:%Y-%m-%d}")
+            return d
+    return None
+
+
+def resolve_since(engine, trading_days: int, since_arg: str | None) -> datetime:
+    """确定增量窗口起点 (含)。
+
+    实例里找不到交易日历时**不静默降级成 N 个自然日** —— 那会少覆盖约四成日历天数,
+    是漏数据。改用 ceil(N*7/5)+5 个自然日, 宁可多覆盖: 合并是按主键去重的,
+    多捞的行只是重写一遍, 少捞的行才是永久缺失。
+    """
+    if since_arg:
+        d = _day_of(since_arg)
+        if d is None:
+            sys.exit(f"错误: --since 格式不对 ({since_arg!r}), 要 YYYY-MM-DD 或 YYYYMMDD")
+        print(f"[增量] 起点由 --since 指定: {d:%Y-%m-%d}")
+        return d
+    d = _nth_latest_trading_day(engine, trading_days)
+    if d is not None:
+        return d
+    days = -(-trading_days * 7 // 5) + 5
+    d = datetime.now() - timedelta(days=days)
+    d = datetime(d.year, d.month, d.day)
+    print(f"[增量] 本库没有交易日历表, {trading_days} 个交易日按 {days} 个自然日折算 "
+          f"(向上放宽, 宁多勿少) → 起点 {d:%Y-%m-%d}")
+    return d
+
+
+def _since_col_of(engine, table: str, date_col: str) -> str:
+    """这张表用哪一列做增量条件。拿不到库类型时退回配置的业务日期列。"""
+    kinds = _dbtypes_cached(engine, table) if engine is not None else {}
+    for c in SINCE_COL_CANDIDATES:
+        if kinds.get(c) in ("date", "str"):
+            return c
+    if kinds:
+        print(f"  ⚠ {table}: 没有 {SINCE_COL_CANDIDATES} 任何一列, 增量退化到业务日期列 "
+              f"{date_col} —— 今天新入库的旧日期数据会漏掉")
+    return date_col
+
+
+def _build_incremental_sql(table: str, col: str) -> str:
+    """整张表按更新时间开窗, 其余一个条件都不加。绑定值直接给 datetime, 不对列套
+    TRUNC/TO_CHAR —— 套了索引就失效, 增量退化成全表扫描。"""
+    return f"SELECT * FROM {table} WHERE {col} >= :since ORDER BY {col}"
 
 
 # =============================================================================
@@ -1087,6 +1176,26 @@ def _coerce_by_db_types(df, dbtypes: dict):
     return df
 
 
+
+#: 表 → 列类型 的进程内缓存。按年分片时同一张表要写 30+ 个分片, 每片都问一次库
+#: 没必要 (`SELECT * WHERE 1=0` 虽只取元数据, 也是一次往返)。
+_DBTYPE_CACHE: dict[str, dict] = {}
+_DBTYPE_LOCK = threading.Lock()
+
+
+def _dbtypes_cached(engine, table: str) -> dict:
+    if not table:
+        return {}
+    key = table.upper()
+    with _DBTYPE_LOCK:
+        hit = _DBTYPE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    got = _db_column_types(engine, table)
+    with _DBTYPE_LOCK:
+        _DBTYPE_CACHE[key] = got
+    return got
+
 def _save_scan_split(engine, key, cfg, staging, chunksize=200_000):
     """**一次全表扫描**, 边读边按年份分流写各自的 parquet。
 
@@ -1169,7 +1278,8 @@ def _save_scan_split(engine, key, cfg, staging, chunksize=200_000):
 
 
 def _export_by_year(engine, key: str, cfg: dict, years: list[int],
-                    dry_run: bool = False, incremental_days: int | None = None):
+                    dry_run: bool = False, since: datetime | None = None,
+                    trading_days: int | None = None):
     """按年导出时序数据集。"""
     table = cfg["table"]
     date_col = cfg["date_col"]
@@ -1178,8 +1288,12 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
     staging = STAGING_DIR / key
     staging.mkdir(parents=True, exist_ok=True)
 
-    if incremental_days:
-        sql = _build_incremental_sql(table, date_col, incremental_days)
+    if since is not None:
+        # dry-run 连不上库, 选不出真实的条件列 —— 那就把候选摆出来, 别打印一条
+        # 落在业务日期列上的 SQL 让人以为正式跑也是这么跑的
+        incr_col = ("<" + "|".join(SINCE_COL_CANDIDATES) + f"|{date_col}>" if dry_run
+                    else _since_col_of(engine, table, date_col))
+        sql = _build_incremental_sql(table, incr_col)
         _INCR_META[key] = {
             "schema_version": "raw_incremental_v2",
             "date_col": date_col,  # legacy
@@ -1189,12 +1303,13 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
             "watermark_col": cfg.get("watermark_col") or cfg.get("pit_col") or date_col,
             "merge_key": cfg.get("merge_key") or cfg.get("dedup_keys") or [],
             "path_tmpl": f"{key}/{path_tmpl}.parquet",
+            "since_col": str(incr_col).lower(),
         }
         if dry_run:
             print(f"  [DRY-RUN] SQL:\n    {sql}\n")
             return
-        print(f"  增量模式: 最近 {incremental_days} 天")
-        df = pd.read_sql(text(sql), engine)
+        print(f"  增量模式: {trading_days} 个交易日 → {since:%Y-%m-%d} 起 (条件列 {incr_col})")
+        df = pd.read_sql(text(sql), engine, params={"since": since})
         df = _postprocess(df, cfg)
         if df.empty:
             print(f"  无增量数据")
@@ -1218,7 +1333,10 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
             print(f"  ✗ {year}: {e}")
             continue
 
-        df = _postprocess(df, cfg)
+        # ★ 按库类型校正全 NULL 列 (原先只做在 _save_scan_split 里, 而默认是按年分片):
+        #   某一年该列恰好全空, pyarrow 会写成 null 类型列, 与其它年份的真实类型不一致,
+        #   消费端按目录整读就炸。
+        df = _coerce_by_db_types(_postprocess(df, cfg), _dbtypes_cached(engine, table))
         if df.empty:
             continue
 
@@ -1247,7 +1365,7 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
         return
 
     df = pd.read_sql(text(sql), engine)
-    df = _postprocess(df, cfg)
+    df = _coerce_by_db_types(_postprocess(df, cfg), _dbtypes_cached(engine, table))
     out_path = staging / "all.parquet"
     df.to_parquet(out_path, compression="zstd", index=False)
     print(f"  ✓ all.parquet: {len(df)} rows ({_sizeof_fmt(out_path.stat().st_size)})")
@@ -1258,8 +1376,9 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
 # =============================================================================
 
 def _package(max_mb: int = MAX_MB, incremental: bool = False,
-             lookback_days: int | None = None,
-             target_n: int = 0, keep_staging: bool = False):
+             lookback_days: int | None = None, since: str | None = None,
+             target_n: int = 0, keep_staging: bool = False,
+             resume_split: bool = False, low_disk: bool = False):
     """将 staging 打包为 tar.gz，按 max_mb 分片。"""
     if not STAGING_DIR.exists():
         print("无 staging 目录，跳过打包。")
@@ -1313,8 +1432,9 @@ def _package(max_mb: int = MAX_MB, incremental: bool = False,
     max_bytes = max_mb * 1024 * 1024
     if tar_size > max_bytes:
         print(f"   文件超过 {max_mb}MB，自动分片...")
-        _split_file(tar_path, max_bytes)
-        tar_path.unlink()
+        if _split_file(tar_path, max_bytes, resume=_resume_split,
+                       low_disk=_low_disk) and not _low_disk:
+            tar_path.unlink(missing_ok=True)
     else:
         print(f"   无需分片 (< {max_mb}MB)")
 
@@ -1324,6 +1444,7 @@ def _package(max_mb: int = MAX_MB, incremental: bool = False,
     # --resume 重启后无从判断哪些导完了, 于是把 100 多个数据集全部重拉一遍。
     # 判据用"完成标记数 == 本轮目标数", 不是"没抛异常" —— 磁盘满那次也没抛到这里。
     _target_n = target_n
+    _resume_split, _low_disk = resume_split, low_disk
     _keep_staging = keep_staging or incremental
     _done_n = len(list(STAGING_DIR.glob(f"*/{SCAN_DONE}"))) if STAGING_DIR.exists() else 0
     if _keep_staging or _done_n < _target_n:
@@ -1334,20 +1455,72 @@ def _package(max_mb: int = MAX_MB, incremental: bool = False,
     print(f"\n✅ 产出目录: {OUTPUT_DIR}")
 
 
-def _split_file(path: Path, chunk_size: int):
-    """将大文件分片为 .part01.bin, .part02.bin, ..."""
+def _split_file(path: Path, chunk_size: int, *, resume: bool = False,
+                low_disk: bool = False) -> int:
+    """把 tar.gz 切成 .partNN.bin。返回分片数。
+
+    resume: 已存在且大小正确的分片跳过 —— 切到一半磁盘满时不必从头再来。
+    low_disk: **倒序切分**, 每写一片就把源文件尾部截掉。
+        正序切分过程中 tar.gz 与全部分片同时存在, 峰值要 2 倍空间;
+        倒序则峰值只多一片。代价是源文件被逐步销毁, 所以只在磁盘确实不够时开。
+        (2026-09-14: 用户就是切分时磁盘满导致整个进程终止的。)
+    """
     stem = path.stem
-    part_num = 0
-    with open(path, "rb") as f:
-        while True:
-            chunk = f.read(chunk_size)
-            if not chunk:
-                break
-            part_num += 1
-            part_path = path.parent / f"{stem}.part{part_num:02d}.bin"
-            with open(part_path, "wb") as pf:
-                pf.write(chunk)
-    print(f"   → {part_num} 个分片 (.part01.bin ~ .part{part_num:02d}.bin)")
+    total = path.stat().st_size
+    n_parts = (total + chunk_size - 1) // chunk_size
+
+    if low_disk:
+        print(f"   [省磁盘] 倒序切分, 每片写完即截断源文件 (峰值只多 1 片)")
+        for i in range(n_parts, 0, -1):
+            part_path = path.parent / f"{stem}.part{i:02d}.bin"
+            offset = (i - 1) * chunk_size
+            size = min(chunk_size, total - offset)
+            if resume and part_path.exists() and part_path.stat().st_size == size:
+                print(f"   [跳过] {part_path.name} 已存在 ({size/1024/1024:.1f} MB)")
+            else:
+                with open(path, "rb") as f:
+                    f.seek(offset)
+                    part_path.write_bytes(f.read(size))
+                print(f"   {part_path.name}: {size/1024/1024:.1f} MB")
+            with open(path, "r+b") as f:      # 截掉刚写出去的尾部, 立刻还空间
+                f.truncate(offset)
+        path.unlink(missing_ok=True)
+        print(f"   → {n_parts} 个分片, 源 tar.gz 已随切分释放")
+        return n_parts
+
+    for i in range(1, n_parts + 1):
+        part_path = path.parent / f"{stem}.part{i:02d}.bin"
+        offset = (i - 1) * chunk_size
+        size = min(chunk_size, total - offset)
+        if resume and part_path.exists() and part_path.stat().st_size == size:
+            print(f"   [跳过] {part_path.name} 已存在 ({size/1024/1024:.1f} MB)")
+            continue
+        with open(path, "rb") as f:
+            f.seek(offset)
+            part_path.write_bytes(f.read(size))
+        print(f"   {part_path.name}: {size/1024/1024:.1f} MB")
+    print(f"   → {n_parts} 个分片 (.part01.bin ~ .part{n_parts:02d}.bin)")
+    return n_parts
+
+
+def _find_existing_tar() -> Path | None:
+    """找 OUTPUT_DIR 里已打好且完整的 tar.gz —— --resume 据此跳过导出和打包。
+
+    完整性用 tarfile 实际读一遍目录判定: 打包中断留下的半截 tar.gz 会在这里报错,
+    不会被当成成品切分出去 (那种分片装到本地才发现坏, 代价大得多)。
+    """
+    if not OUTPUT_DIR.exists():
+        return None
+    cands = sorted(OUTPUT_DIR.glob("gogoal_export_*.tar.gz"),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    for c in cands:
+        try:
+            with tarfile.open(c, "r:gz") as tf:
+                tf.next()          # 能读出第一个成员就算结构完好
+            return c
+        except Exception as e:  # noqa: BLE001
+            print(f"   [忽略] {c.name} 不完整 ({type(e).__name__}), 不能当成品切分")
+    return None
 
 
 # =============================================================================
@@ -1359,8 +1532,19 @@ def main():
     parser.add_argument("--list", action="store_true", help="列出所有可导出数据集")
     parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
     parser.add_argument("--year-end", type=int, default=None, help="结束年份")
-    parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int,
-                        metavar="DAYS", help="增量模式 (默认最近10天)")
+    parser.add_argument("-i", "--incremental", nargs="?", const=10, type=int, metavar="N",
+                        help="增量模式: 只导最近 N 个**交易日**内变动过的行 (默认 10)。"
+                             "条件落在 UPDATETIME 而不是业务日期列 —— 所以今天新入库的"
+                             "旧日期研报/预测也会带出来。产出 <数据集>/incr.parquet, "
+                             "本地 gogoal_merge_incr.py 按主键去重合并。")
+    parser.add_argument("--since", metavar="YYYY-MM-DD",
+                        help="直接指定增量窗口起点 (含), 跳过交易日历回推; 与 -i 二选一")
+    parser.add_argument("--split-only", action="store_true",
+                        help="跳过导出和打包, 直接切分 %s 里已有的 tar.gz。"
+                             "用于打包成功但切分中断 (如磁盘满) 的续跑。" % OUTPUT_DIR)
+    parser.add_argument("--low-disk", action="store_true",
+                        help="倒序切分, 每片写完就截断源 tar.gz —— 峰值只多一片而不是 2 倍。"
+                             "磁盘不够时用; 源文件会被逐步销毁, 所以切完才有完整分片。")
     parser.add_argument("--dry-run", action="store_true", help="仅打印SQL不执行")
     parser.add_argument("--scan", action="store_true",
                        help="一次全表扫描内部按年分流。**默认关闭** —— DBA 对全表扫描告警 (2026-09-10)。仅在 probe_index.py 确认该表日期列无索引 (按年分片同样是全表扫描, 且要扫 N 次) 时才值得开。")
@@ -1376,6 +1560,24 @@ def main():
     args = parser.parse_args()
 
     max_mb = args.max_mb
+
+    # ★ 必须放在所有 staging 操作之前: --split-only 只碰 package 目录,
+    #   绝不能走到下面那句 rmtree(STAGING_DIR) —— 曾因放在流程末尾,
+    #   一条 --split-only 把跑了几十小时的完整 staging 删了并重新导出。
+    if args.split_only:
+        tar = _find_existing_tar()
+        if tar is None:
+            print(f"[切分] {OUTPUT_DIR} 里没有完整的 tar.gz —— 无从切起。"
+                  f"\n       先正常跑一轮 (staging 在的话 --resume 会跳过已导完的数据集)")
+            return 1
+        size = tar.stat().st_size
+        print(f"[切分] 复用已有 {tar.name} ({size/1024/1024:.1f} MB), "
+              f"跳过导出与打包")
+        n = _split_file(tar, max_mb * 1024 * 1024, resume=True, low_disk=args.low_disk)
+        if n and not args.low_disk:
+            tar.unlink(missing_ok=True)
+        print(f"\n✅ 产出目录: {OUTPUT_DIR} ({n} 个分片)")
+        return 0
 
     if args.list:
         print(f"\n可导出数据集 ({len(DATASETS)} 个):\n")
@@ -1413,8 +1615,10 @@ def main():
     print(f"\n{'='*60}")
     print(f"  GoGoal Export — {len(keys)} 数据集")
     print(f"  年份: 起点由库实测 (无 year_start 配置) ~ {year_end}")
-    if args.incremental:
-        print(f"  模式: 增量 (最近 {args.incremental} 天)")
+    if args.incremental is not None or args.since:
+        print(f"  模式: 增量 ("
+              + (f"起点 {args.since}" if args.since
+                 else f"最近 {args.incremental} 个交易日") + ")")
     if args.dry_run:
         print(f"  模式: DRY-RUN (仅打印SQL)")
     print(f"{'='*60}\n")
@@ -1434,12 +1638,20 @@ def main():
             print(f"  ✗ 连接失败: {e}")
             sys.exit(1)
 
-    # 增量模式保持逐个串行 (只取最近 N 天, 本来就快, 且要写 _INCR_META)
-    if args.incremental or args.dry_run or not args.scan:
+    incr_days = args.incremental
+    if args.since and incr_days is None:
+        incr_days = 0                        # --since 单用也算增量模式
+    since_dt = None
+    if incr_days is not None:
+        since_dt = (resolve_since(engine, incr_days, args.since) if not args.dry_run
+                    else datetime.now() - timedelta(days=incr_days * 2))
+
+    # 增量模式保持逐个串行 (窗口很短, 本来就快, 且要写 _INCR_META)
+    if incr_days is not None or args.dry_run or not args.scan:
         # ★ 这条是**默认**路径 (按年分片)。2026-09-14 之前它完全没有 resume 判断 ——
         #   --resume 只在下面的 scan 分支生效, 于是默认跑法下续跑会把所有数据重拉一遍。
         #   用户实测: staging 已导完并打包, 切分时磁盘满中断, --resume 重启后从头重拉。
-        if args.resume and not args.incremental and not args.dry_run:
+        if args.resume and incr_days is None and not args.dry_run:
             _done = [k for k in keys if (STAGING_DIR / k / SCAN_DONE).exists()]
             if _done:
                 keys = [k for k in keys if k not in set(_done)]
@@ -1449,11 +1661,19 @@ def main():
         for key in keys:
             cfg = DATASETS[key]
             print(f"─── {key} ({cfg['desc']}) ───")
-            if cfg["type"] == "by_year" and not args.dry_run:
+            # 增量模式不探起点 —— 那是一次全表 MIN() 扫描, 而增量根本不按年切
+            if cfg["type"] == "by_year" and not args.dry_run and incr_days is None:
                 _ys = _probe_min_year(engine, cfg["table"], cfg["date_col"])
                 if _ys is None:
+                    # 记进 _FAILURES —— 只 print 的话, 屏幕被后续日志冲走后
+                    # manifest 里少了这个数据集不会有任何人发现
                     print("  ✗ 跳过: 无法从库中探测数据起点 (表不存在/无权限)。"
                           "不猜起点以免静默截断")
+                    capture_failure(
+                        engine, f"{key}[probe]",
+                        f"SELECT MIN({cfg['date_col']}) FROM {cfg['table']}",
+                        RuntimeError("探测数据起点失败 —— 本数据集整个未导出"),
+                        STAGING_DIR)
                     continue
                 ds_years = list(range(_ys, year_end + 1))
             else:
@@ -1461,12 +1681,12 @@ def main():
             try:
                 if cfg["type"] == "by_year":
                     _export_by_year(engine, key, cfg, ds_years, dry_run=args.dry_run,
-                                    incremental_days=args.incremental)
+                                    since=since_dt, trading_days=incr_days)
                 else:
                     _export_snapshot(engine, key, cfg, dry_run=args.dry_run)
                 # 完成标记 —— --resume 只认它。增量/dry-run 不写: 前者只取最近 N 天
                 # 不代表整表导完, 后者根本没落数据。
-                if not args.dry_run and not args.incremental:
+                if not args.dry_run and incr_days is None:
                     _d = STAGING_DIR / key
                     _d.mkdir(parents=True, exist_ok=True)
                     (_d / SCAN_DONE).write_text(json.dumps(
@@ -1549,9 +1769,12 @@ def main():
         # 这样"完成标记数 == 目标数"才真正代表全导完了
         _target = args.only if args.only else list(DATASETS.keys())
         _target = [k for k in _target if k not in UNAVAILABLE_TABLES]
-        _package(max_mb=max_mb, incremental=bool(args.incremental),
-                 lookback_days=args.incremental, target_n=len(_target))
+        _package(max_mb=max_mb, incremental=incr_days is not None,
+                 lookback_days=incr_days,
+                 since=since_dt.strftime("%Y-%m-%d") if since_dt else None,
+                 target_n=len(_target),
+                 resume_split=args.resume, low_disk=args.low_disk)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

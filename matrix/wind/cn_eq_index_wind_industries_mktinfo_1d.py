@@ -18,8 +18,8 @@ class WindIndustriesMktInfoCloseMatrix(BaseMatrix):
     source = "wind"
     author = "panyue"
     form = "OTV"
-    raw_dataset = "wind_cn_eq_index_wind_industries_mktinfo_1d"
-    raw_cache_dir = "wind/cn_eq_index_wind_industries_mktinfo_1d"
+    raw_dataset = "wind_aindexwindindustrieseod"
+    raw_cache_dir = "wind/AIndexWindIndustriesEOD"
     matrix_source = "wind.cn_eq_index_wind_industries_mktinfo_1d - s_dq_close"
     transform_desc = "OTV direct Wind industry index market field (ann=biz=trade_dt)"
     scope = "Wind 行业/主题指数日行情"
@@ -29,20 +29,20 @@ class WindIndustriesMktInfoCloseMatrix(BaseMatrix):
         "date_col": "trade_dt",
         "ann_date_col": "trade_dt",
         "biz_date_col": "trade_dt",
-        "symbol_col": "wind_code",
+        "symbol_col": "s_info_windcode",
         "field": "s_dq_close",
     }
     loader = {  # noqa: RUF012 — 类级只读声明
         "type": "ParquetPartitionLoader",
         "mode": "full_history",
-        "select_columns": ["trade_dt", "wind_code", "s_dq_close"],
-        "dropna_subset": ["trade_dt", "wind_code", "s_dq_close"],
-        "drop_duplicates_subset": ["trade_dt", "wind_code"],
+        "select_columns": ["trade_dt", "s_info_windcode", "s_dq_close"],
+        "dropna_subset": ["trade_dt", "s_info_windcode", "s_dq_close"],
+        "drop_duplicates_subset": ["trade_dt", "s_info_windcode"],
     }
     dependencies = (
         MatrixDependency(
-            ref=".data/raw/wind/cn_eq_index_wind_industries_mktinfo_1d",
+            ref=".data/raw/wind/AIndexWindIndustriesEOD",
             ref_type="raw",
-            fields=("trade_dt", "wind_code", "s_dq_close"),
+            fields=("trade_dt", "s_info_windcode", "s_dq_close"),
         ),
     )

@@ -4,7 +4,7 @@
 参考 agent/skills/factor/spec/scripts/validate_spec.py 范式; 针对策略 SPEC 适配:
 - header 9 字段对齐 StrategyBase (strategy_code/strategy_name/author/version/category/
   horizon/asset/turnover/description)
-- tags 取值合法性 (与 config/strategy_tags_schema.yaml 一致)
+- tags 取值合法性 (与 web/backend/strategy_tags_schema.yaml 一致)
 - SPEC.6 BacktestConstraints 子项存在性
 - SPEC.7 rqalpha 集成块存在性
 
@@ -79,7 +79,7 @@ HEADER_FIELDS = [
     "description",
 ]
 
-# tags 4 必填取值表 (与 config/strategy_tags_schema.yaml 对齐)
+# tags 4 必填取值表 (与 web/backend/strategy_tags_schema.yaml 对齐)
 TAG_ENUMS = {
     "category": {"rotation", "timing", "enhancement", "active", "arbitrage", "tool"},
     "horizon": {"D", "W", "M", "Q", "Y", "day", "week", "month", "quarter"},
