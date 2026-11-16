@@ -1,0 +1,25 @@
+{
+  "name": "sr_breakout_stat",
+  "author": "panyue",
+  "category": "timing",
+  "strategy_code": "SR_BREAKOUT_STAT_V1",
+  "status": "research",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "self_designed",
+    "workflow_kind": "self_research",
+    "entry_command": "/auto-strategy-replicate:strategy sr_breakout_stat",
+    "skills": ["spec", "construct", "backtest", "experience"]
+  },
+  "source_type": "self_designed",
+  "research_type": "hypothesis_test",
+  "description": "画线突破的统计检验: 趋势线 / 平行通道与箱体 / 收敛三角与楔形, 由因果 ZigZag 自动画线, 突破后 5/20/60 根方向收益对照不画线的普通突破 (20 日新高低、前高前低), 美股时点正确前 500 + 指数商品外汇加密",
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_name": "画线突破统计检验",
+  "path": "strategy/panyue/timing/sr_breakout_stat",
+  "spec_path": "strategy/panyue/timing/sr_breakout_stat/SPEC.md",
+  "origin": "self_designed",
+  "source_report": "用户 2026-11-16 提问 (承接 elliott_wave_weibo)",
+  "doc_id": "—"
+}
