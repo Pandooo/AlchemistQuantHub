@@ -1119,7 +1119,9 @@ datasets:
     api: performance_forecast
     batch_size: 50
     batch_call: true               # batch query: performance_forecast(stock_list, info_date=X)
-    dedup_keys: [secu_code, info_date, end_date]
+    # ★ 同一 (股票, 公告日, 报告期) 下按口径分多行 (累计利润 / 累计每股收益 / 累计扣非 / 累计收入 / 季度利润 …),
+    #   主键必须带 forecast_description; 旧键 (secu_code, info_date, end_date) 每个公告只留一条口径 (2026-11-13 修, pitfall §13)
+    dedup_keys: [secu_code, info_date, end_date, forecast_description]
     date_col: info_date
     # ★ PIT rolling-date: same as cn_cs_performance above.
     pit_rolling_backfill: true
@@ -1249,6 +1251,10 @@ datasets:
     mode: A
     api: get_block_trade
     date_col: trade_date
+    # ★ 已知缺口 (2026-11-13 核实, pitfall §13): 接口里「整行完全相同」的记录是真实的多笔成交
+    #   (聚源 LC_BlockTrading 逐笔序号交叉验证: 2025 年 1,067 个含重复的票-日, 笔数 100% 对得上接口未去重的笔数),
+    #   但服务端不返回任何可区分的列, 下面这个「全部业务列」主键会把它们压成一笔 (2025 年 2,744 / 32,924 笔)。
+    #   修法需要加「同键序号」列 (改历史文件的列), 未实施; 要精确笔数先用聚源 LC_BlockTrading。
     dedup_keys: [secu_code, trade_date, buyer, seller, price, volume, total_turnover]
   cn_cs_dividend_info:
     mode: A
@@ -1259,6 +1265,9 @@ datasets:
     mode: A
     api: get_investor_ra
     date_col: info_date
+    # ★ 已知缺口 (2026-11-13 核实, pitfall §13): 服务端其实多返回 接待日期 / 活动类别 / 地点 / 接待人 四列,
+    #   rqdatac 客户端把它们丢了; 落盘列下「完全相同」的行大多是同一次接待被标了多个活动类别 (86%),
+    #   少数是同一公告日披露的不同接待日期 (13%, 真实的多次调研)。现主键把它们压成一行, 未实施修复 (需加列)。
     dedup_keys: [secu_code, info_date, participant, institute, detail]
     start_year: 2012
   cn_cs_capital_flow_1d:
@@ -1275,6 +1284,10 @@ datasets:
     mode: A
     api: get_stock_connect_holding_details
     start_year: 2017
+    # ★ 每个 (股票, 日期) 约 20 个席位各一行, 主键必须带席位号; 缺省键 (secu_code, date) 只留 1 个席位。
+    #   2026-11-13 登记 (pitfall §13)。现有 2020–2024 文件仍是压过的 (约 281 万行, 全量约 6,060 万行), 未重拉。
+    #   接口数据区间 2020-03-11 ~ 2024-08-16 (港交所此后停止披露), 2017–2019 接口无数据。
+    dedup_keys: [secu_code, date, participant_number]
   cn_cs_special_treatment:
     mode: B
     api: get_special_treatment_info
@@ -1321,6 +1334,12 @@ datasets:
     start_year: 2010
     end_year: 2027
     batch_size: 200
+    # ★ 一行 = 一篇研报对某只股票某个预测财年的预测; 同一 (股票, 日期) 下多家机构各一行 (占 30–43%)。
+    #   缺省键 (secu_code, date) 会把它们压成一行 —— 2026 / 2027 两个财年文件就是这样被压的 (2026-11-13 发现, pitfall §13)。
+    #   主键 = 研报的自然标识: 机构 + 标题 + 研报创建时间 (同一机构同日对同一股票可有多篇; 同标题的再入库版本用创建时间区分)。
+    #   本地 2010–2025 共 438 万行 (去掉 2022 文件里整行重复加载的 23.7 万行后) 仅剩 1 对同键。
+    dedup_keys: [secu_code, date, fiscal_year, institute, report_title, create_time]
+    # ★ 本数据集按股票分批写同一个年文件: 重拉只能用合并写 (--force), **禁止 --replace** (每批会覆盖上一批, 只剩最后一批)
   cn_cs_abnormal:
     mode: G
     api: get_abnormal_stocks
@@ -1331,6 +1350,10 @@ datasets:
     mode: A
     api: consensus.get_security_change
     start_year: 2010
+    # ★ 每个 (股票, 统计日) 下按 机构 × 统计窗口 (Week1/Mon1/Mon3/Mon6/Year1) × 调整类别 分多行 (中位数约 20 行, 多的上百行)。
+    #   缺省键 (secu_code, date) 只留 1 行 —— 现有 2022–2026 文件全部是压过的 (2026-11-13 发现, pitfall §13), 未重拉。
+    #   接口数据自 2020-12-31 起 (2010–2019 返回空)。
+    dedup_keys: [secu_code, date, institute, stat_period, adjust_classification]
   cn_cs_consensus_factor:
     mode: A
     api: consensus.get_factor
@@ -1351,6 +1374,9 @@ datasets:
     start_year: 2010
     end_year: 2027
     batch_size: 200
+    # ★ 每个 (股票, 日期) 下 report_range = 1 / 3 各一行; 缺省键 (secu_code, date) 只留 1 行 —— 现有文件是压过的 (2026-11-13 发现)。
+    #   另: handler 不传 start_date, 接口只回最近约 3 个月 (不是全历史), 历史要带 start_date / end_date 才取得到。
+    dedup_keys: [secu_code, date, fiscal_year, report_period, report_range]
   cn_cs_consensus_exceed:
     mode: A
     api: consensus.get_expect_appr_exceed
@@ -1428,6 +1454,7 @@ datasets:
     mode: A
     api: get_close_auction_info
     start_year: 2018
+    # 试用账号无数据: 2019–2026 七个日期 × 沪深 4 只股票全部返回 None (不报错), 同账号开盘集合竞价正常 (2026-11-13 实测)。从未落地。
   cn_cs_abnormal_detail:
     mode: A
     api: get_abnormal_stocks_detail
@@ -1445,6 +1472,7 @@ datasets:
     mode: A
     api: st_warning
     batch_size: 300
+    # 试用账号无数据: 2018–2026 逐年全市场 + 不带日期 + 指定 ST 股, 全部返回 None (不报错) (2026-11-13 实测)。从未落地。
   cn_cs_ksh_auction:
     mode: A
     api: get_ksh_auction_info
@@ -1735,6 +1763,10 @@ datasets:
     batch_size: 20
     date_col: date
   cn_fut_member_rank:
+    # ★ 这段配置取不到数 (2026-11-13 核实, 从未落地): 逐合约 (含已退市共 1.1 万个) 不带日期调用 = 只问「今天」,
+    #   白天返回空; 且只取成交量榜 (没有持买 / 持卖榜), 接口也没有 date 列 (是 trading_date)。
+    #   接口本身可用 (试用账号有权限): 按品种 + start_date / end_date 取历史, 每 (品种, 日, 榜单) 20 行,
+    #   主键应为 (品种, trading_date, 榜单类型, rank)。要落地需按品种 × 三个榜单 × 时段重写取数方式, 待定。
     mode: D
     api: futures.get_member_rank
     asset_type: Future

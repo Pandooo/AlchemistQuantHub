@@ -280,3 +280,42 @@ for qdate in date_grid:
   同日已接入每日增量: `update_all.PIPELINE_FULL_MERGE_DATASETS` (pipeline 委派档, 每次全历史拉取 + 按注册主键合并写, NAS 实测 125 秒,
   连跑两次 36 个文件逐字节相同)。**不能用增量水位**: 除权日是预告值, 最大值常在今天之后, 从它起步什么都拉不到。
   注意 raw 更新后事件流 matrix 不会自动跟着更新, 需手动 `-m quant_core.matrix build <事件流名> --force`。
+
+**四项遗留的收尾 (2026-11-13 下午, 详见 `logs/runs/rq_dedup_audit_followup/REPORT.md`)**:
+
+- **业绩预告 `cn_cs_forecast` 是「一个公告多条口径」**: 同一 (股票, 公告日, 报告期) 下按 `forecast_description` 拆行
+  (累计利润 / 累计扣非 / 累计每股收益 / 累计收入 / 季度利润 … 共 12 种), 每行只填与口径对应的数值列。主键已改为
+  `(secu_code, info_date, end_date, forecast_description)`, 全历史回补 129,934 → 235,075 行 (旧行全保留)。
+  - **回补不要用逐日滚动** (§11 的 `_fetch_per_code_pit_rolling`): 全历史约 5,960 个交易日 × 112 批 ≈ 67 万次调用、约 226 小时。
+    `performance_forecast(codes, end_date=报告期)` 一次返回该报告期**全部历史公告 × 全部口径**, 与逐日滚动逐行等价
+    (400 只股票两个窗口对账差异 0); 按月末网格 372 个报告期全市场只要 108 秒 (NAS)、28 MB。驱动脚本
+    `logs/runs/rq_dedup_audit_followup/forecast_backfill_by_period.py` 只是把 `api_kwargs.end_date` 注入内存配置后循环调
+    `pipeline.run_dataset(force=True)`; `cli.py run cn_cs_forecast --force` 本身仍只取「当前最新快照」。
+  - **字段说明曾经写反**: `forecast_earning_*` 是营业收入 (只在收入类口径行有值), `forecast_ne_*` 是归母股东权益;
+    扣非净利润在「累计扣除非经常性损益…」口径行的 `forecast_np_*` 里。
+  - **★ 下游陷阱**: `matrix/ricequant/cn_cs_forecast.py` 两个类不按口径筛选 (dropna 后按粗键 keep last, 声明的 `sort_columns` 实际没被执行)。
+    旧 raw 上 `forecast_np_floor` 有 7.1% 的事件其实是单季利润; 在新 raw 上不改类直接重建, 32.7% 的事件会取到扣非
+    (文件按主键排序, 「累计扣…」排在「累计利…」之后)。类里加 `forecast_description == '累计利润'` 过滤之前不要重建。
+- **「落盘前会被压行」≠「本地文件已经被压」**: 抽样脚本数的是接口返回里的同键多行。`cn_cs_consensus_indicator` 2010–2025 财年文件
+  其实完好 (当时的写入路径没按缺省键去重), 只有 2026 / 2027 财年文件被压; 2022 财年文件反而有 23.7 万行整行重复加载。
+  **下结论前先数本地文件自己的同键多行**: 本地行数 = (标的, 日期) 个数 才是被压过的特征。
+- **一致预期两张真被压的表**: `cn_cs_consensus_change` (2025 年全市场 715 万行, 本地 15.3 万行 = 股票 × 统计日个数, 丢 97.9%)、
+  `cn_cs_consensus_momentum` (每个票-日 `report_range` 1 / 3 两行只剩一行)。主键均已登记, 未重拉。
+- **「整行完全相同」不等于重复, 要找独立证据**:
+  - 大宗交易: 服务端原始返回里没有任何可区分的列 (连 `rice_create_tm` 都相同), 但聚源 `LC_BlockTrading` 的逐笔序号证明它们是真实的多笔成交
+    (2025 年 1,067 个含重复的票-日笔数 100% 对上; 2005–2026 少 15,990 笔 = 5.3%)。这类表靠「全部业务列」做主键必然丢行, 只能加「同键序号」列。
+  - 投资者调研: rqdatac 客户端丢掉了服务端返回的 `reception_date / activity_category / place / receptionist` 四列;
+    看原始返回用 `rqdatac.client.get_client().execute("get_investor_ra_v2", codes, start, end, "cn")`。被当重复去掉的行里 13% 是不同接待日期, 86% 是同一次接待的多个活动类别。
+- **抽样返回空的四种原因** (别默认是「没数据」):
+  ① 抽样年份没有数据 —— 陆股通席位明细只到 2024-08-16;
+  ② 接口默认只给最近窗口 —— `consensus.get_analyst_momentum` 不带 `start_date` 只回近 3 个月, 往年财年直接空;
+  ③ 试用账号无权限但**不报错、静默返回空** —— `get_close_auction_info` / `st_warning` (每日增量还把它们记成「成功」);
+  ④ 配置本身取不到数 —— `cn_fut_member_rank` 逐合约不带日期 = 只问今天。
+- **两个操作细节**: 同一账号的并发登录数有上限 (本次已有一个取数进程在跑时, 第二个进程报 `login machine num exceeds`), 并行探测用
+  `AQH__RICEQUANT__PINNED_ACCOUNT=1` 绑到别的账号; `user.get_quota()` 的用量读数有延迟, 小调用前后相减常得 0, 量流量要拉够量并等十几秒再读。
+
+**`--replace` 对分批写入的数据集是破坏性的 (2026-11-13 实犯)**: `cn_cs_consensus_indicator` (custom 模式) 按 200 只股票一批产出,
+每批各写一次同一个年文件; 加 `--replace` 后**每一批都覆盖上一批**, 最终只剩最后一批 —— 2026 财年文件从 38,962 行变成 3,170 行,
+而命令照样打印「完成: 130,182 rows」(那是各批行数的累加, 不是文件里的行数)。已从备份恢复并改用合并写 (`--force` 不带 `--replace`) 重拉到 129,900 行。
+- `--replace` 只对「一年一次性产出」的模式安全 (mode A / G 按年攒齐后写一次); custom / D / C 等分批或逐标的写的模式一律用合并写
+- 验收不能看命令打印的行数, 要读落地文件数行数, 并核对旧文件的 (标的, 日期) 是否都还在
