@@ -99,6 +99,9 @@ def load_asset(remote: str, line: int) -> dict:
         "ip": node.get("ip", ""),
         "port": int(node.get("port", 22)),
         "role": node["role"],
+        "login_user": node.get("login_user", "root"),
+        # every task runs under the personal account, not the asset login user
+        "run_as": node.get("run_as", ssh.get("run_as", "")),
     }
 
 
@@ -280,6 +283,7 @@ def _record_selected_asset(rundir: str, remote: str, line: int) -> dict:
     payload = {
         **asset,
         "remote": remote,
+        "shell_user": asset["login_user"],
         "selected_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
     target = _asset_marker_path(rundir)
@@ -409,25 +413,190 @@ def _wait(rundir: str, pattern: str, timeout: float, since: int = 0) -> re.Match
 # --------------------------------------------------------------------------- #
 # high-level ops
 # --------------------------------------------------------------------------- #
-def cmd_login(a: argparse.Namespace) -> int:
-    ssh = load_remote(a.remote)
-    session = _session_name(a)
-    rundir = _rundir(a)
-    _claim_rundir(a.remote, session, rundir)
+# --------------------------------------------------------------------------- #
+# session policy, I/O serialisation, health probes
+# --------------------------------------------------------------------------- #
+_RUN_AS_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+_WHOAMI_RE = re.compile(r"__AQH_WHOAMI__([A-Za-z0-9_.-]+)__")
+_held_io_locks: set[str] = set()
+
+
+class LockBusy(RuntimeError):
+    """Another process is driving the same PTY session."""
+
+
+def session_policy(remote: str) -> dict:
+    """Connection policy for one bastion remote (ssh keepalive + reconnect)."""
+    ssh = load_remote(remote)
+    ka = ssh.get("keepalive") or {}
+    pol = ssh.get("session") or {}
+    return {
+        "server_alive_interval": int(ka.get("server_alive_interval", 30)),
+        "server_alive_count_max": int(ka.get("server_alive_count_max", 10)),
+        "auto_reconnect": bool(pol.get("auto_reconnect", True)),
+        "app_keepalive_sec": int(pol.get("app_keepalive_sec", 0)),
+        "keeper_hours": float(pol.get("keeper_hours", 12)),
+        "keeper_interval_sec": int(pol.get("keeper_interval_sec", 30)),
+        "mfa_source": str(ssh.get("mfa_source", "totp_keychain")),
+    }
+
+
+@contextlib.contextmanager
+def io_lock(rundir: str, timeout: float = 300.0):
+    """Serialise every PTY writer (agents, keeper) on one session.
+
+    Two writers on one FIFO interleave keystrokes and steal each other's
+    completion sentinel.  The lock is re-entrant inside one process so a
+    command may auto-reconnect while already holding it.
+    """
+    import fcntl
+
+    key = os.path.abspath(rundir)
+    if key in _held_io_locks:
+        yield
+        return
+    Path(key).mkdir(parents=True, exist_ok=True)
+    fh = open(Path(key) / "io.lock", "a+", encoding="utf-8")
+    deadline = time.time() + max(0.0, timeout)
+    try:
+        while True:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.time() >= deadline:
+                    raise LockBusy(f"session busy: {key}")
+                time.sleep(0.2)
+        _held_io_locks.add(key)
+        try:
+            yield
+        finally:
+            _held_io_locks.discard(key)
+    finally:
+        fh.close()
+
+
+_MENU_RE = re.compile(r"name-asc|\[USM\]|Connection closed by foreign host")
+# bash prompts as they start a line: "[panyue@quant-host01 ~]$ ..." (Alinux
+# default PS1) or "root@pod:/# ..." (Debian-style); text may follow the glyph.
+_PROMPT_LINE_RE = re.compile(r"^\s*(?:\[[^\]\s@]+@[^\]\s]+[^\]]*\]|[^\s@]+@[^\s:]+:\S*)\s?[#$]")
+
+
+def dropped_to_menu(rundir: str) -> bool:
+    """True when the asset hop closed and the bastion is back at its menu.
+
+    The outer ssh to the bastion survives such a drop, so daemon/child checks
+    still look healthy; only the screen tells that commands would be typed
+    into the asset menu's search box.
+    """
+    lp = paths(rundir)["log"]
+    try:
+        size = os.path.getsize(lp)
+        with open(lp, "rb") as f:
+            f.seek(max(0, size - 8192))
+            lines = clean(f.read()).split("\n")
+    except OSError:
+        return False
+    menu = max((i for i, ln in enumerate(lines) if _MENU_RE.search(ln)), default=-1)
+    prompt = max((i for i, ln in enumerate(lines) if _PROMPT_LINE_RE.search(ln)), default=-1)
+    return menu > prompt
+
+
+def session_ready(rundir: str) -> bool:
+    """Daemon alive, ssh child alive, asset selected, not back at the menu."""
+    p = paths(rundir)
+    return (
+        alive(read_pid(p))
+        and not os.path.exists(p["exit"])
+        and _asset_marker_path(rundir).exists()
+        and not dropped_to_menu(rundir)
+    )
+
+
+def probe_user(rundir: str, timeout: float = 10.0) -> str:
+    """Return ``whoami`` of the live shell, or '' when it does not answer."""
+    since = _log_size(rundir)
+    try:
+        _write_fifo(rundir, b'echo "__AQH_WHO""AMI__$(whoami)__"\r')
+    except SystemExit:
+        return ""
+    if not _wait(rundir, _WHOAMI_RE.pattern, timeout=timeout, since=since):
+        return ""
+    m = _WHOAMI_RE.search(_read_new(rundir, since))
+    return m.group(1) if m else ""
+
+
+def _update_asset_marker(rundir: str, **fields) -> None:
+    payload = _read_selected_asset(rundir)
+    payload.update(fields)
+    target = _asset_marker_path(rundir)
+    tmp = target.with_name(f"{target.name}.tmp-{os.getpid()}")
+    try:
+        tmp.write_text(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def become_user(rundir: str) -> int:
+    """Switch the asset shell from its bastion login account to ``run_as``.
+
+    The bastion lands on the asset as root; all work must run under the
+    personal account (``su - <run_as>``, root needs no password).  Verified by
+    an explicit whoami probe instead of trusting the prompt glyph.
+    """
+    asset = _read_selected_asset(rundir)
+    run_as = asset.get("run_as") or ""
+    if not run_as:
+        return 0
+    if not _RUN_AS_RE.fullmatch(run_as):
+        raise SystemExit(f"[su] invalid run_as account: {run_as!r}")
+    user = probe_user(rundir)
+    if user == run_as:
+        _update_asset_marker(rundir, shell_user=run_as)
+        return 0
+    if user != "root":
+        print(f"[su] shell user is {user or 'unknown'!r}; refusing to su without root")
+        return 1
+    since = _log_size(rundir)
+    _write_fifo(rundir, f"su - {run_as}".encode() + b"\r")
+    _wait(rundir, r"\$\s*$", timeout=15, since=since)
+    user = probe_user(rundir)
+    if user != run_as:
+        print(f"[su] switch to {run_as} failed (whoami={user or 'no answer'}) — check `screen`")
+        return 1
+    _update_asset_marker(rundir, shell_user=run_as)
+    print(f"[su] now running as {run_as}")
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# high-level ops
+# --------------------------------------------------------------------------- #
+def _login_core(remote: str, session: str, rundir: str) -> int:
+    """Start ssh in a fresh PTY daemon and stop at the MFA prompt."""
+    ssh = load_remote(remote)
+    pol = session_policy(remote)
+    _claim_rundir(remote, session, rundir)
     _asset_marker_path(rundir).unlink(missing_ok=True)
     host, port, user = ssh["host"], ssh.get("port", 22), ssh.get("user", "root")
-    # EnableEscapeCommandline: OpenSSH >=9.2 默认禁用 ~C, 打开以支持运行中动态加 -L 端口转发 (web 隧道验证/接入)
+    # ServerAliveCountMax: the bastion answers keepalive@openssh.com (verified
+    # 2026-11-18), so only a real path stall trips it.  A tolerance of minutes
+    # rides out proxy/Wi-Fi hiccups that a 3x30 s budget turned into drops.
+    # EnableEscapeCommandline: OpenSSH >=9.2 默认禁用 ~C, 打开以支持运行中动态加 -L 端口转发
     ssh_cmd = (
         f"ssh -p {port} -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "
-        f"-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o TCPKeepAlive=yes "
+        f"-o ServerAliveInterval={pol['server_alive_interval']} "
+        f"-o ServerAliveCountMax={pol['server_alive_count_max']} -o TCPKeepAlive=yes "
         f"-o EnableEscapeCommandline=yes {user}@{host}"
     )
-    # One managed shell per named session.  Custom timestamped rundirs replace
-    # only that session; a distinct session may concurrently select another
-    # asset from the same bastion remote.  Hold the scoped lock through daemon
-    # startup so two logins cannot race for the same session name.
-    with _session_registry_lock(a.remote, session) as active_path:
-        _replace_registered_session_locked(active_path, a.remote, rundir)
+    # One managed shell per named session.  Hold the scoped registry lock
+    # through daemon startup so two logins cannot race for the same name.
+    with _session_registry_lock(remote, session) as active_path:
+        _replace_registered_session_locked(active_path, remote, rundir)
         started = subprocess.run(
             [
                 sys.executable,
@@ -439,18 +608,46 @@ def cmd_login(a: argparse.Namespace) -> int:
             check=False,
         )
     if started.returncode != 0:
-        _clear_registered_session(a.remote, rundir, session)
-        _release_rundir_claim(a.remote, session, rundir)
+        _clear_registered_session(remote, rundir, session)
+        _release_rundir_claim(remote, session, rundir)
         return 1
-    m = _wait(rundir, r"Mfa Code|Two-Step|Please Input", timeout=25)
-    if not m:
+    if not _wait(rundir, r"Mfa Code|Two-Step|Please Input", timeout=25):
         print("[login] did NOT reach MFA prompt in time — check `screen`")
         _stop_session(rundir)
-        _clear_registered_session(a.remote, rundir, session)
-        _release_rundir_claim(a.remote, session, rundir)
+        _clear_registered_session(remote, rundir, session)
+        _release_rundir_claim(remote, session, rundir)
         return 1
+    return 0
+
+
+def _mfa_core(remote: str, rundir: str, code: str, line: int) -> int:
+    """Submit one MFA code, select the asset line, record its identity."""
+    if not re.fullmatch(r"\d{6}", code or ""):
+        raise SystemExit("[mfa] MFA code must be exactly six digits")
+    since = _log_size(rundir)
+    _write_fifo(rundir, code.encode() + b"\r")
+    if not _wait(rundir, r"\[Search\]|NUM +NAME|name-asc|launch-advisor|instances", timeout=20, since=since):
+        print("[mfa] MFA sent but asset menu not detected — check `screen` (code may be wrong/expired)")
+        return 1
+    print("[mfa] MFA accepted, asset menu is up — selecting asset")
+    rc = _select_asset(rundir, line)
+    if rc == 0:
+        asset = _record_selected_asset(rundir, remote, line)
+        print(
+            f"[mfa] selected asset {asset['asset_key']} "
+            f"{asset['name']} role={asset['role']}"
+        )
+    return rc
+
+
+def cmd_login(a: argparse.Namespace) -> int:
+    session = _session_name(a)
+    rundir = _rundir(a)
+    rc = _login_core(a.remote, session, rundir)
+    if rc:
+        return rc
     print(f"[login] session live at {rundir}")
-    print("[login] >>> MFA prompt is up. Read the current code securely, then run:")
+    print("[login] >>> MFA prompt is up. Prefer `connect` (Keychain TOTP, fully automatic); manual:")
     session_arg = "" if session == "default" else f" --session {session}"
     run_arg = f" --run {rundir!r}" if a.run else ""
     print(
@@ -467,23 +664,81 @@ def cmd_mfa(a: argparse.Namespace) -> int:
     if bool(a.code) == bool(a.code_stdin):
         raise SystemExit("[mfa] provide exactly one of <CODE> or --code-stdin")
     code = sys.stdin.readline().strip() if a.code_stdin else a.code
-    if not re.fullmatch(r"\d{6}", code or ""):
-        raise SystemExit("[mfa] MFA code must be exactly six digits")
-    since = _log_size(rundir)
-    _write_fifo(rundir, code.encode() + b"\r")
-    # asset menu
-    if not _wait(rundir, r"\[Search\]|NUM +NAME|launch-advisor|instances", timeout=20, since=since):
-        print("[mfa] MFA sent but asset menu not detected — check `screen` (code may be wrong/expired)")
-        return 1
-    print("[mfa] MFA accepted, asset menu is up — selecting asset")
-    rc = _select_asset(rundir, a.line)
-    if rc == 0:
-        asset = _record_selected_asset(rundir, a.remote, a.line)
-        print(
-            f"[mfa] selected asset {asset['asset_key']} "
-            f"{asset['name']} role={asset['role']}"
-        )
+    rc = _mfa_core(a.remote, rundir, code, a.line)
+    code = ""
+    if rc == 0 and not getattr(a, "no_su", False):
+        rc = become_user(rundir)
     return rc
+
+
+def connect_locked(remote: str, session: str, rundir: str, line: int,
+                   attempts: int = 3, log=print) -> int:
+    """Fully automatic (re)connect: ssh -> Keychain TOTP -> asset -> su.
+
+    Caller must hold ``io_lock(rundir)``.  Each attempt uses a never-used
+    TOTP window (mfa_totp.claim_code), so concurrent or retried logins can
+    not burn the same code.
+    """
+    import mfa_totp
+
+    if session_policy(remote)["mfa_source"] != "totp_keychain":
+        log("[connect] mfa_source is not totp_keychain; use login + mfa manually")
+        return 2
+    for attempt in range(1, attempts + 1):
+        if attempt > 1:
+            time.sleep(min(30, 5 * attempt))
+        log(f"[connect] attempt {attempt}/{attempts}: ssh -> MFA prompt")
+        if _login_core(remote, session, rundir):
+            continue
+        try:
+            code = mfa_totp.claim_code(min_remaining=8)
+        except mfa_totp.TotpError as exc:
+            log(f"[connect] TOTP unavailable: {exc}")
+            return 2
+        rc = _mfa_core(remote, rundir, code, line)
+        code = ""
+        if rc:
+            continue
+        if become_user(rundir):
+            continue
+        log(f"[connect] ready: {rundir}")
+        return 0
+    log("[connect] FAILED after retries — inspect `screen`")
+    return 1
+
+
+def _last_line(rundir: str) -> int:
+    try:
+        return int(_read_selected_asset(rundir).get("line", 1))
+    except SystemExit:
+        return 1
+
+
+def ensure_session(a: argparse.Namespace, rundir: str) -> None:
+    """Auto-heal a dead session before a command touches the PTY."""
+    if session_ready(rundir):
+        return
+    if getattr(a, "no_reconnect", False) or not session_policy(a.remote)["auto_reconnect"]:
+        raise SystemExit("[bastion] session is not connected — run `connect`")
+    print("[ensure] session not connected -> automatic reconnect (Keychain TOTP)")
+    rc = connect_locked(a.remote, _session_name(a), rundir, _last_line(rundir))
+    if rc:
+        raise SystemExit(f"[ensure] automatic reconnect failed (rc={rc})")
+
+
+def cmd_connect(a: argparse.Namespace) -> int:
+    """Idempotent: reuse a healthy session, otherwise reconnect automatically."""
+    rundir = _rundir(a)
+    if not a.force and session_ready(rundir):
+        asset = _read_selected_asset(rundir)
+        want = asset.get("run_as") or ""
+        user = probe_user(rundir)
+        if user and (not want or user == want):
+            print(f"[connect] already connected as {user} "
+                  f"(asset {asset.get('asset_key')} {asset.get('name')})")
+            return 0
+        print(f"[connect] live PTY but shell answered {user or 'nothing'!r}; reconnecting")
+    return connect_locked(a.remote, _session_name(a), rundir, a.line)
 
 
 def _select_asset(rundir: str, line: int) -> int:
@@ -544,8 +799,10 @@ def cmd_run(a: argparse.Namespace) -> int:
     rc = int(sm.group(1))
     body = new[: sm.start()]
     lines = body.split("\n")
-    # drop the echoed command line (first) and any trailing empty line
-    out = "\n".join(lines[1:]).rstrip("\n")
+    # drop the echoed command line (first) and surrounding empty lines; the
+    # bracketed-paste toggle (ESC[?2004l + lone CR) after the echo would
+    # otherwise surface as a spurious leading blank line
+    out = "\n".join(lines[1:]).strip("\n")
     sys.stdout.write(out + ("\n" if out and not out.endswith("\n") else ""))
     print(f"\n[run] exit={rc}")
     return 0 if rc == 0 else rc
@@ -607,6 +864,13 @@ def cmd_status(a: argparse.Namespace) -> int:
     print(f"name    : {session}")
     print(f"run dir : {rundir}")
     print(f"session : {'ALIVE' if alive(pid) else 'dead'} (daemon pid={pid})")
+    print(f"ready   : {'yes' if session_ready(rundir) else 'no'}")
+    if _asset_marker_path(rundir).exists():
+        asset = _read_selected_asset(rundir)
+        print(f"asset   : {asset.get('asset_key')} {asset.get('name')} "
+              f"shell_user={asset.get('shell_user')} run_as={asset.get('run_as') or '-'}")
+    keeper = _keeper_pid(rundir)
+    print(f"keeper  : {'RUNNING pid=' + str(keeper) if keeper else 'stopped'}")
     with _session_registry_lock(a.remote, session) as active_path:
         registered = _read_registered_rundir(active_path)
     role = "active" if registered == os.path.abspath(rundir) else "unregistered"
@@ -917,22 +1181,174 @@ def cmd_upload(a: argparse.Namespace) -> int:
 def cmd_logout(a: argparse.Namespace) -> int:
     session = _session_name(a)
     rundir = _rundir(a)
-    # try a graceful logout from the target shell + bastion, then kill daemon
+    # a running keeper would immediately reconnect what we close here
+    _stop_keeper(rundir)
+    # graceful: leave su shell -> asset login shell -> bastion, then kill daemon
     p = paths(rundir)
     if alive(read_pid(p)):
-        try:
-            _write_fifo(rundir, b"exit\r")
+        for _ in range(3):
+            try:
+                _write_fifo(rundir, b"exit\r")
+            except SystemExit:
+                break
             time.sleep(0.5)
-            _write_fifo(rundir, b"exit\r")
-            time.sleep(0.5)
-        except SystemExit:
-            pass
     _stop_session(rundir)
     _clear_registered_session(a.remote, rundir, session)
     _asset_marker_path(rundir).unlink(missing_ok=True)
     _release_rundir_claim(a.remote, session, rundir)
     print(f"[logout] session closed: {rundir}")
     return 0
+
+
+# --------------------------------------------------------------------------- #
+# keeper: local watchdog that keeps one named session online
+# --------------------------------------------------------------------------- #
+def _keeper_paths(rundir: str) -> tuple[Path, Path]:
+    d = Path(rundir)
+    return d / "keeper.pid", d / "keeper.log"
+
+
+def _keeper_pid(rundir: str) -> int | None:
+    pid_path, _ = _keeper_paths(rundir)
+    try:
+        pid = int(pid_path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    return pid if alive(pid) else None
+
+
+def _stop_keeper(rundir: str) -> bool:
+    import signal as _signal
+
+    pid = _keeper_pid(rundir)
+    if not pid:
+        return False
+    try:
+        os.kill(pid, _signal.SIGTERM)
+    except OSError:
+        return False
+    for _ in range(50):
+        if not alive(pid):
+            return True
+        time.sleep(0.1)
+    # mid-reconnect it may not honour SIGTERM promptly; never let it outlive
+    # a logout and resurrect the session afterwards
+    with contextlib.suppress(OSError):
+        os.kill(pid, _signal.SIGKILL)
+    return True
+
+
+def _at_shell_prompt(rundir: str) -> bool:
+    lp = paths(rundir)["log"]
+    try:
+        size = os.path.getsize(lp)
+        with open(lp, "rb") as f:
+            f.seek(max(0, size - 4096))
+            data = f.read()
+    except OSError:
+        return False
+    lines = [ln for ln in clean(data).split("\n") if ln.strip()]
+    return bool(lines) and re.search(_SHELL_RE, lines[-1]) is not None
+
+
+def _keeper_loop(a: argparse.Namespace, rundir: str) -> int:
+    import signal as _signal
+
+    sys.stdout.reconfigure(line_buffering=True)
+    pol = session_policy(a.remote)
+    session = _session_name(a)
+    pid_path, _ = _keeper_paths(rundir)
+    pid_path.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    hours = a.hours or pol["keeper_hours"]
+    deadline = time.time() + hours * 3600
+    interval = max(10, pol["keeper_interval_sec"])
+    heartbeat = pol["app_keepalive_sec"]
+    stop = {"flag": False}
+    _signal.signal(_signal.SIGTERM, lambda *_: stop.__setitem__("flag", True))
+
+    def log(msg: str) -> None:
+        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", flush=True)
+
+    log(f"[keeper] start pid={os.getpid()} session={session} hours={hours} "
+        f"interval={interval}s app_keepalive={heartbeat}s")
+    failures, next_try = 0, 0.0
+    while not stop["flag"] and time.time() < deadline:
+        try:
+            with io_lock(rundir, timeout=2):
+                if not session_ready(rundir):
+                    if time.time() >= next_try:
+                        log("[keeper] session not ready -> reconnect")
+                        rc = connect_locked(a.remote, session, rundir,
+                                            _last_line(rundir), log=log)
+                        if rc == 0:
+                            failures = 0
+                            log("[keeper] reconnected")
+                        elif rc == 2:
+                            log("[keeper] TOTP source unavailable; keeper stops")
+                            break
+                        else:
+                            failures += 1
+                            delay = min(1800, 60 * 2 ** (failures - 1))
+                            next_try = time.time() + delay
+                            log(f"[keeper] reconnect failed; retry in {delay}s")
+                elif heartbeat > 0:
+                    idle = time.time() - os.path.getmtime(paths(rundir)["log"])
+                    if idle >= heartbeat and _at_shell_prompt(rundir):
+                        since = _log_size(rundir)
+                        _write_fifo(rundir, b"\r")
+                        if not _wait(rundir, _SHELL_RE, timeout=20, since=since):
+                            log("[keeper] heartbeat unanswered -> recycle session")
+                            _stop_session(rundir)
+        except LockBusy:
+            pass  # an agent command owns the PTY; its traffic is activity
+        except SystemExit as exc:
+            log(f"[keeper] error: {exc}")
+        except Exception as exc:  # keep watching; never die on one bad tick
+            log(f"[keeper] unexpected {type(exc).__name__}: {exc}")
+        end = time.time() + interval
+        while not stop["flag"] and time.time() < end:
+            time.sleep(1)
+    log(f"[keeper] exit ({'stopped' if stop['flag'] else 'lifetime reached'})")
+    pid_path.unlink(missing_ok=True)
+    return 0
+
+
+def cmd_keeper(a: argparse.Namespace) -> int:
+    rundir = _rundir(a)
+    pid = _keeper_pid(rundir)
+    _, log_path = _keeper_paths(rundir)
+    if a.keeper_action == "loop":
+        return _keeper_loop(a, rundir)
+    if a.keeper_action == "status":
+        print(f"keeper  : {'RUNNING pid=' + str(pid) if pid else 'stopped'}")
+        if log_path.exists():
+            tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-8:]
+            print("\n".join(tail))
+        return 0
+    if a.keeper_action == "stop":
+        print("[keeper] stopped" if _stop_keeper(rundir) else "[keeper] not running")
+        return 0
+    if pid:
+        print(f"[keeper] already running pid={pid} ({log_path})")
+        return 0
+    Path(rundir).mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, str(Path(__file__).resolve()), "keeper", "loop",
+           "--remote", a.remote, "--session", _session_name(a)]
+    if a.hours:
+        cmd += ["--hours", str(a.hours)]
+    if a.run:
+        cmd += ["--run", rundir]
+    with open(log_path, "a", encoding="utf-8") as lf:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=lf,
+                         stderr=subprocess.STDOUT, start_new_session=True,
+                         close_fds=True, cwd=str(ROOT))
+    for _ in range(30):
+        pid = _keeper_pid(rundir)
+        if pid:
+            break
+        time.sleep(0.1)
+    print(f"[keeper] {'started pid=' + str(pid) if pid else 'FAILED to start'} log={log_path}")
+    return 0 if pid else 1
 
 
 # --------------------------------------------------------------------------- #
@@ -1108,6 +1524,14 @@ def main() -> int:
     common.add_argument(
         "--run", default=argparse.SUPPRESS, help="override session run dir",
     )
+    common.add_argument(
+        "--no-reconnect", action="store_true", default=argparse.SUPPRESS,
+        help="fail instead of auto-reconnecting a dead session",
+    )
+    common.add_argument(
+        "--lock-timeout", type=float, default=argparse.SUPPRESS,
+        help="seconds to wait while another agent/keeper drives the session (default 300)",
+    )
 
     ap = argparse.ArgumentParser(description=__doc__, parents=[common])
     sub = ap.add_subparsers(dest="action", required=True)
@@ -1122,7 +1546,19 @@ def main() -> int:
         help="read the six-digit MFA code from stdin instead of argv",
     )
     s.add_argument("--line", type=int, default=1, help="asset menu line to connect")
+    s.add_argument("--no-su", action="store_true", help="stay as the asset login user (skip su - run_as)")
     s.set_defaults(fn=cmd_mfa)
+
+    s = sub.add_parser("connect", parents=[common])
+    s.add_argument("--line", type=int, default=1, help="asset menu line to connect")
+    s.add_argument("--force", action="store_true", help="reconnect even if the session is healthy")
+    s.set_defaults(fn=cmd_connect)
+
+    s = sub.add_parser("keeper", parents=[common])
+    s.add_argument("keeper_action", choices=["start", "stop", "status", "loop"],
+                   help="loop is the internal daemon body")
+    s.add_argument("--hours", type=float, default=0.0, help="keeper lifetime (default config keeper_hours)")
+    s.set_defaults(fn=cmd_keeper)
 
     s = sub.add_parser("run", parents=[common])
     s.add_argument("command")
@@ -1191,7 +1627,29 @@ def main() -> int:
         a.session = "default"
     if not hasattr(a, "run"):
         a.run = ""
-    return a.fn(a)
+    if not hasattr(a, "no_reconnect"):
+        a.no_reconnect = False
+    if not hasattr(a, "lock_timeout"):
+        a.lock_timeout = 300.0
+    if a.action not in _PTY_WRITERS:
+        return a.fn(a)
+    rundir = _rundir(a)
+    try:
+        with io_lock(rundir, timeout=a.lock_timeout):
+            if a.action in _AUTO_HEAL:
+                ensure_session(a, rundir)
+            return a.fn(a)
+    except LockBusy as exc:
+        print(f"[bastion] {exc} — another agent or the keeper is driving it; "
+              "retry, raise --lock-timeout, or use a different --session")
+        return 75
+
+
+# Commands that write to the PTY are serialised per session; the ones that
+# need a working shell heal a dead session first (Keychain TOTP reconnect).
+_PTY_WRITERS = {"login", "mfa", "connect", "run", "gpu", "upload", "send", "key",
+                "launch", "jobs", "signal", "tunnel", "logout"}
+_AUTO_HEAL = {"run", "gpu", "upload", "launch", "jobs", "signal"}
 
 
 if __name__ == "__main__":
