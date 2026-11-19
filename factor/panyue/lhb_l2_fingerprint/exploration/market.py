@@ -13,6 +13,8 @@ review  市场级序列的历史核对: 与样本等权涨跌幅的关系、预�
     PYTHONPATH=$PWD .venv/bin/python3 factor/panyue/lhb_l2_fingerprint/exploration/market.py select
     PYTHONPATH=$PWD .venv/bin/python3 factor/panyue/lhb_l2_fingerprint/exploration/market.py score
     PYTHONPATH=$PWD .venv/bin/python3 factor/panyue/lhb_l2_fingerprint/exploration/market.py score SH e11     # 分市场 / 回看 6 个月 / e11_select.json (§4.15), 产出 e11_SH_*
+    PYTHONPATH=$PWD .venv/bin/python3 factor/panyue/lhb_l2_fingerprint/exploration/market.py score SH e14a    # 同 e11, 但特征改读第二层 (§4.18 验收 ③), 产出 e14a_SH_*
+    PYTHONPATH=$PWD .venv/bin/python3 factor/panyue/lhb_l2_fingerprint/exploration/market.py score SH e14     # 第二层特征 + 对照 500 只的清单 (bags500.parquet), 产出 e14_SH_*
 产出 (非持久, 不入 git): logs/runs/lhb_l2_trial/e10_*
 """
 
@@ -30,6 +32,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import QuantileTransformer
 
 sys.path.insert(0, str(Path(__file__).parent))
+import dagg as D  # noqa: E402
 import intraday as I  # noqa: E402
 
 warnings.filterwarnings("ignore")
@@ -51,15 +54,18 @@ NS = len(STATE)
 FIDX = {c: NS + i for i, c in enumerate(FC)}
 
 
-MARKET, PFX, SELECT_FILE = "SZ", "e10_", "e10_select.json"
+MARKET, PFX, SELECT_FILE, BAGS, GRID = "SZ", "e10_", "e10_select.json", "bags.parquet", False
 
 
 def configure(market: str = "SZ", tag: str = "e10") -> None:
-    """e10 = 深市 / 回看 3 个月 / 7 个特征 (原样可重跑); 其余标签 (e11 起, §4.15) = 分市场 / 回看 6 个月 / <标签>_select.json 里的特征清单 / 样本自 2021-08。"""
-    global MARKET, PFX, SELECT_FILE, TRAIN_MONTHS, FIRST_DAY, FIRST_TEST
+    """e10 = 深市 / 回看 3 个月 / 7 个特征 (原样可重跑); 其余标签 (e11 起, §4.15) = 分市场 / 回看 6 个月 / <标签>_select.json 里的特征清单 / 样本自 2021-08。
+    e14a / e14 (§4.18) = e11 的口径与特征清单, 特征改读第二层 (dagg.py); e14a 沿用原样本清单 (验收用), e14 用对照 500 只的清单。"""
+    global MARKET, PFX, SELECT_FILE, TRAIN_MONTHS, FIRST_DAY, FIRST_TEST, BAGS, GRID
     MARKET = market
     if tag != "e10":
         PFX, SELECT_FILE, TRAIN_MONTHS, FIRST_DAY, FIRST_TEST = f"{tag}_{market}_", f"{tag}_select.json", 6, "2021-08-01", "2021-01"
+    if tag.startswith("e14"):
+        SELECT_FILE, GRID, BAGS = "e11_select.json", True, "bags500.parquet" if tag == "e14" else "bags.parquet"
 
 
 def month_add(m: str, k: int) -> str:
@@ -76,24 +82,27 @@ def auc(y: np.ndarray, z: np.ndarray) -> float:
 
 
 def load(ws: list[int] = WS) -> tuple[pd.DataFrame, pd.DataFrame]:
-    bags = pd.read_parquet(OUT / "bags.parquet")
+    bags = pd.read_parquet(OUT / BAGS)
     if "market" in bags.columns:
         bags = bags[bags["market"] == MARKET]
     bags = bags[bags["date"] >= FIRST_DAY].copy()
     for g, s in TG:
         bags[f"has_{g}_{s}"] = (bags[f"share_{g}_{s}"] > 0).astype(np.int8)
-    parts = []
-    for d in sorted(bags["date"].dt.strftime("%Y%m%d").unique()):
-        p = I.win_file(d, MARKET)
-        if p.exists():
-            parts.append(pd.read_parquet(p, filters=[("w", "in", list(ws))]))
-    w = pd.concat(parts, ignore_index=True)
-    w.loc[w["n_ord"] < I.MIN_ORDERS, I.FEATS] = np.nan
-    w.loc[w["n_can"] < I.MIN_CANCELS, sorted(I.CANCEL_BASED)] = np.nan
-    wide = w.pivot(index=["date", "thscode", "w"], columns="side", values=I.FEATS + ["n_ord"])
-    wide.columns = [f"{s}__{c}" for c, s in wide.columns]
-    wide = wide.astype(np.float32).sort_index()
-    have = set(w["date"].unique())
+    parts, have = [], set()
+    codes = bags.groupby(bags["date"].dt.strftime("%Y%m%d"))["thscode"].agg(list)
+    for d in sorted(codes.index):                      # 逐日读、逐日转宽表 (第二层是全市场, 只取清单里的股票)
+        p = D.feat_file(d, MARKET) if GRID else I.win_file(d, MARKET)
+        if not p.exists():
+            continue
+        w = pd.read_parquet(p, columns=["date", "thscode", "side", "w", "n_ord", "n_can"] + I.FEATS,
+                            filters=[("w", "in", list(ws))] + ([("thscode", "in", codes[d])] if GRID else []))
+        w.loc[w["n_ord"] < I.MIN_ORDERS, I.FEATS] = np.nan
+        w.loc[w["n_can"] < I.MIN_CANCELS, sorted(I.CANCEL_BASED)] = np.nan
+        wd = w.pivot(index=["date", "thscode", "w"], columns="side", values=I.FEATS + ["n_ord"])
+        wd.columns = [f"{s}__{c}" for c, s in wd.columns]
+        parts.append(wd.astype(np.float32))
+        have.update(w["date"].unique())
+    wide = pd.concat(parts).sort_index()
     n_all = bags.groupby("month")["date"].nunique()
     n_have = bags[bags["date"].isin(have)].groupby("month")["date"].nunique().reindex(n_all.index).fillna(0).astype(int)
     gap = {m: (int(n_all[m]), int(n_have[m])) for m in n_all.index if n_all[m] != n_have[m]}
@@ -206,12 +215,13 @@ def score_all() -> None:
         # 当月模型 (lag 0) 与此前 1 / 2 / 3 个月的模型; 平均用 lag 0–2, lag 3 只用于量「平均后的序列」在月初的台阶
         frames = {lag: Frame(bags, wide, day, tm, lag) for lag in range(4) if all(month_add(tm, -k - lag) in months for k in range(1, TRAIN_MONTHS + 1))}
         models = {lag: {t: lr(fr.xtr[:, cols(s_, narrow)], fr.ytr[t]) for (g, s_), t in zip(TG, TN)} for lag, fr in frames.items()}
+        base = {lag: {t: lr(fr.xtr[:, :NS], fr.ytr[t]) for t in TN} for lag, fr in frames.items() if lag <= 2}   # 只用日线基准量 (§4.18 四 的对照)
         te = frames[0].te
         avg_lags = [lag for lag in frames if lag <= 2]
         for w in WS:
             fw = byw[w].reindex(te.index)
             sc = pd.DataFrame({"date": te["date"].to_numpy(), "thscode": te["thscode"].to_numpy(), "is_listed": te["is_listed"].to_numpy(), "w": w})
-            zs = {t: [] for t in TN}; fs_ = {t: [] for t in TN}
+            zs = {t: [] for t in TN}; fs_ = {t: [] for t in TN}; bs = {t: [] for t in TN}
             for lag, fr in frames.items():
                 if lag > 2 and w != I.DAY:
                     continue
@@ -222,11 +232,15 @@ def score_all() -> None:
                     z = np.where(ok, x[:, c[NS:]] @ models[lag][t].coef_[0][NS:], np.nan)
                     if lag <= 2:
                         zs[t].append(z); fs_[t].append(np.where(ok, models[lag][t].decision_function(x[:, c]), np.nan))
+                        if w == I.DAY:
+                            bs[t].append(base[lag][t].decision_function(x[:, :NS]))
                     if w == I.DAY:
                         sc[f"L{lag}_{t}"] = z.astype(np.float32)
             for t in TN:
                 sc[f"z_{t}"] = np.mean(zs[t], axis=0).astype(np.float32); sc[f"f_{t}"] = np.mean(fs_[t], axis=0).astype(np.float32)
                 sc[f"z0_{t}"] = zs[t][0].astype(np.float32); sc[f"f0_{t}"] = fs_[t][0].astype(np.float32)
+                if w == I.DAY:
+                    sc[f"b_{t}"] = np.mean(bs[t], axis=0).astype(np.float32)
             if w == I.DAY:
                 lag_parts.append(sc.loc[~sc["is_listed"], ["date", "thscode"] + [c for c in sc.columns if c.startswith("L")]])
                 dl = sc[sc["is_listed"]]
@@ -395,7 +409,8 @@ def ew_path(bags: pd.DataFrame) -> None:
         if not p.exists():
             continue
         px = pd.read_parquet(p)
-        last = px.pivot(index="thscode", columns="blk", values="last_px").reindex(index=x["thscode"].to_numpy(), columns=range(8))
+        last = px.pivot(index="thscode", columns="blk", values="last_px").reindex(columns=range(8))
+        last = last.reindex(index=x["thscode"].to_numpy()) if not GRID else last[last.index.isin(x["thscode"])]   # 第二层没有价格路径: 日内走势只用旧取数覆盖到的那部分对照
         pc = x.set_index("thscode")["prev_close"].reindex(last.index)
         r = last.T.ffill().T.div(pc, axis=0) - 1
         r = r.where(r.notna(), 0.0)                      # 开盘后还没成交的, 记为昨收
