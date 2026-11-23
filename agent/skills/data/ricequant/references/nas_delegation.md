@@ -166,7 +166,8 @@ sudo loginctl enable-linger panyue10          # 在 NAS 上执行, 需要密码
 
 ```bash
 S=agent/skills/data/ugreen/scripts/ugreen_nas.py
-.venv/bin/python3 $S pull ricequant .data/raw/ricequant      # 取回 NAS 拉到的新数据
+.venv/bin/python3 $S pull ricequant .data/raw/ricequant \
+    --exclude cn_news_smartag --exclude cn_cs_news_sentiment   # 取回 NAS 拉到的新数据 (新闻两集本地不留, 见下)
 .venv/bin/python3 $S verify .data/raw/ricequant ricequant --sample 30
 ```
 
@@ -175,6 +176,11 @@ S=agent/skills/data/ugreen/scripts/ugreen_nas.py
 32 文件增量、传 314 MB、**21 秒**, 校验 0 差异。
 
 建议本机每交易日 23:10 跑一次 pull (依赖本机开机; **NAS 侧的拉取不会漏**, 这正是委托的意义)。
+
+**新闻两集本地不留 (2026-11-18 用户裁定)**: `cn_news_smartag` (28 GB) 与 `cn_cs_news_sentiment` 的本地 parquet
+已在全量 md5 一致后删除, NAS 是唯一副本; 日常 pull 必须带上面两个 `--exclude`, 否则会把 28 GB 原样拉回。
+要用时单独 `pull ricequant/cn_news_smartag .data/raw/ricequant/cn_news_smartag`。
+`verify` 不支持排除, 整源校验会报这两集约 120 个文件「本地缺失」, 属预期, 不是同步故障。
 
 ## 10. 实测基线 (2026-09-10)
 

@@ -3,8 +3,8 @@
   "domain": "factor",
   "author": "panyue",
   "name": "l2_cancel_rhythm",
-  "factor_code": "L2C3_NORHY_AVGAMT_N5",
-  "factor_name": "撤单·小单非节拍单笔委托额·5日 (正式因子之一)",
+  "factor_code": "L2C3_TINY_ALL_AVGAMT_N5",
+  "factor_name": "撤单·全天小单单笔委托额·5日 (正式因子之一)",
   "path": "factor/panyue/l2_cancel_rhythm",
   "spec_path": "factor/panyue/l2_cancel_rhythm/SPEC.md",
   "pipeline_method": {
