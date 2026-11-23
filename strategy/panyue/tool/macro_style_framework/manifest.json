@@ -1,0 +1,76 @@
+{
+  "name": "macro_style_framework",
+  "author": "panyue",
+  "category": "tool",
+  "status": "macro_mapping_redone_r9",
+  "latest_round": "r3",
+  "created_at": "2026-11-23",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "macro_style_factor_validation",
+    "workflow_kind": "self_research",
+    "entry_command": "/auto-strategy-replicate:strategy macro_style_framework",
+    "skills": [
+      "auto-strategy-replicate:spec",
+      "auto-strategy-replicate:construct",
+      "auto-strategy-replicate:backtest",
+      "auto-strategy-replicate:align",
+      "auto-strategy-replicate:experience",
+      "auto-strategy-replicate:standard"
+    ]
+  },
+  "source": {
+    "type": "self_designed",
+    "inputs": [
+      "matrix: mkt_cn_macro_edb_* (宏观, 本课题新建)",
+      "matrix: mkt_cn_eq_stock_barra_cne5_1d_* / 行情 / 估值 / 财务",
+      "standard factor raw score (.data/factor/result)"
+    ],
+    "standardization_note": "验证阶段不产出可交易策略; 落地阶段拆出风格指数 (派生 matrix) 与轮动/产品策略后各自走 standard 入库。"
+  },
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "MACRO_STYLE_FRAMEWORK_V0",
+  "strategy_name": "宏观—风格—因子配置框架",
+  "path": "strategy/panyue/tool/macro_style_framework",
+  "spec_path": "strategy/panyue/tool/macro_style_framework/SPEC.md",
+  "origin": "self_designed",
+  "validation_result": {
+    "date": "2026-11-23",
+    "sample": "2010-01 ~ 2026-06 (198 月)",
+    "factors_labelled": 570,
+    "report_md": "rounds/VALIDATION_REPORT.md",
+    "report_artifact": "https://claude.ai/artifact/A9hgNx6GUWLA9pVm3JzH9A",
+    "landing_plan": "LANDING_PLAN.md (待用户确认)",
+    "verdicts": {
+      "H1": "部分成立",
+      "H2": "成立(近十年减弱)",
+      "H2p": "成立",
+      "H3": "成立",
+      "H4": "成立",
+      "H5": "成立",
+      "style_xs_r2_ratio": 0.687,
+      "style_broad_ts_r2_median": 0.781,
+      "style_sw1_ts_r2_median": 0.247,
+      "style_max_abs_pair_corr": 0.705,
+      "stage_hit": "37/42",
+      "macro_to_style_timing": "基本不成立(5/48)",
+      "factor_r2_median": 0.353,
+      "label_agree": 0.507,
+      "conditional_oos_share": 0.648
+    }
+  },
+  "round_result": {
+    "r4": "高波低流的宏观基础: 估值支撑 / 货币活化 / 资金空转 / 规模放大成立, 出口不成立; S-b 修订为 S-b′",
+    "r5": "出口在市场里的位置: 不设第五个风格 (出口暴露组合 79% 被四风格解释); 境外收入占比与四风格得分无关; 股票市场不按季度跟出口走; 新建 matrix 境外收入占比",
+    "r6": "国家制造风格: 制造业内境外收入规模最大 10% 可成为独立的线 (四风格解释 26%, 领先出口一季 +0.27, 先验 3/3, 中证500 解释 0.26→0.40); 占比类定义不成立; 安慰剂 (制造业市值最大) 同样有出口敏感度; 是否设第五风格待用户定",
+    "r7": "国家维度补充特征: 13 个候选入选 2 个 (占用上下游资金两种写法); 体量类与市值重叠不入选; 用电排放无数据; 境外收入规模剔除市值后不变; 合成宽基 0.731→0.758 但按规则差 0.001 未过; 更正 r6 的出口敏感度结论 (基准口径所致)",
+    "r8": "因子标签重做: 四风格定版下 91% 因子顺风更好 / 65% 显著 / 朴素轮动 6.4%; 五风格下 0 个因子以国家为主导"
+  },
+  "dashboard": {
+    "artifact": "https://claude.ai/artifact/Ew3Ns5Wg6b5M1QVJWT8gnf",
+    "builder": "exploration/build_dashboard_data.py",
+    "page": "rounds/dashboard/index.html",
+    "data": "rounds/dashboard/data/"
+  }
+}
