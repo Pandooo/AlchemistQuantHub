@@ -2,8 +2,8 @@
   "name": "macro_style_framework",
   "author": "panyue",
   "category": "tool",
-  "status": "resid_domain_selection_ai_dependence_r26_r27_done",
-  "latest_round": "r27",
+  "status": "research_r28_done_spec_tidied",
+  "latest_round": "r28",
   "created_at": "2026-11-23",
   "pipeline_method": {
     "plugin": "auto-strategy-replicate",
@@ -24,9 +24,11 @@
     "inputs": [
       "matrix: mkt_cn_macro_edb_* (宏观, 本课题新建)",
       "matrix: mkt_cn_eq_stock_barra_cne5_1d_* / 行情 / 估值 / 财务",
-      "standard factor raw score (.data/factor/result)"
+      "matrix: gild_cn_fund_nav_equity_mixed_ootv_long / gild_cn_fund_archives_ootv_long (基金净值与档案, 本课题新建) / gild_cn_fund_portfolio_detail_ootv_long",
+      "matrix: gild / ricequant 指数成分 (建投资域)",
+      "standard factor raw score (.data/factor/result) → 因子月末排序缓存 (.data/cache/panyue_macro_factor_monthend_live)"
     ],
-    "standardization_note": "验证阶段不产出可交易策略; 落地阶段拆出风格指数 (派生 matrix) 与轮动/产品策略后各自走 standard 入库。"
+    "standardization_note": "验证阶段 (r1–r9) 与研究阶段 (r10–r28) 都不产出可交易策略; 落地阶段只拆出了风格子项目 style_index_monitor, 轮动与产品搭配两个策略子项目尚未拆。"
   },
   "schema_version": "research_manifest.v1",
   "domain": "strategy",
@@ -65,12 +67,24 @@
     "r5": "出口在市场里的位置: 不设第五个风格 (出口暴露组合 79% 被四风格解释); 境外收入占比与四风格得分无关; 股票市场不按季度跟出口走; 新建 matrix 境外收入占比",
     "r6": "国家制造风格: 制造业内境外收入规模最大 10% 可成为独立的线 (四风格解释 26%, 领先出口一季 +0.27, 先验 3/3, 中证500 解释 0.26→0.40); 占比类定义不成立; 安慰剂 (制造业市值最大) 同样有出口敏感度; 是否设第五风格待用户定",
     "r7": "国家维度补充特征: 13 个候选入选 2 个 (占用上下游资金两种写法); 体量类与市值重叠不入选; 用电排放无数据; 境外收入规模剔除市值后不变; 合成宽基 0.731→0.758 但按规则差 0.001 未过; 更正 r6 的出口敏感度结论 (基准口径所致)",
-    "r8": "因子标签重做: 四风格定版下 91% 因子顺风更好 / 65% 显著 / 朴素轮动 6.4%; 五风格下 0 个因子以国家为主导"
+    "r8": "因子标签重做: 四风格定版下 91% 因子顺风更好 / 65% 显著 / 朴素轮动 6.4%; 五风格下 0 个因子以国家为主导",
+    "r17-r19": "统一到 2026-07-31; 风格增强三档 (样本外守住 7/15)、残差增强 alpha 稳定 (10/12 个配置)、达标基金 62%–85% 跑赢全市场加强模型",
+    "r20": "产业风格判负, 不加入五风格",
+    "r21-r25": "头部基金超额 76%–84% 来自选股; 18 个投资域的域内增强; 合同域与持仓域; 三种选因子口径无稳定差别",
+    "r26-r27": "现行模型 (风格增强全 A 选、残差增强域内选、偏科域只做保留的风格, 门槛 0.3): 按持仓域复现头部基金, 模型年化 13.7% / 16.1% / 21.7% 对头部基金 19.3% / 18.1% / 38.0%; 2022 年起入选因子 30–37 个 / 40 是 AI 类",
+    "r28": "风格之间按风险配权与等权无差别 (同域增强组合相关 0.92); 不入看板"
   },
   "dashboard": {
     "artifact": "https://claude.ai/artifact/Ew3Ns5Wg6b5M1QVJWT8gnf",
     "builder": "exploration/build_dashboard_data.py",
     "page": "rounds/dashboard/index.html",
     "data": "rounds/dashboard/data/"
-  }
+  },
+  "fund_dashboard": {
+    "artifact": "https://claude.ai/artifact/5heFuHFWEHsmS6myzddkeA",
+    "builder": "exploration/build_fund_dashboard_data.py",
+    "page": "rounds/fund_dashboard/index.html",
+    "data": "rounds/fund_dashboard/data/"
+  },
+  "current_model": "SPEC.4.51 (数字见 SPEC.4.52); 阅读指引见 SPEC.4.0; 目录导航见 README.md"
 }

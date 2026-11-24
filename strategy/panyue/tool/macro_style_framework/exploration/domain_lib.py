@@ -352,7 +352,7 @@ def build_domain_v2(name: str, mask: np.ndarray, theta: float | None = None, no_
     合成分只对保留的风格 (及市值、行业) 去暴露; 每个保留的风格在其范围里取合成分最高的 N 只; 残差部分 = 域内全体里合成分最高的 N 只。"""
     skew = name in SKEW
     theta = float(theta) if skew else None
-    f = CACHE2 / f"v3_{name}_{'all' if theta is None else theta}{'_noai' if no_ai else ''}.pkl"
+    f = CACHE2 / f"v4_{name}_{'all' if theta is None else theta}{'_noai' if no_ai else ''}.pkl"
     if f.exists():
         return pickle.loads(f.read_bytes())
     base = build_domain(name, mask); N = base["N"]; FA = factors()
@@ -372,6 +372,8 @@ def build_domain_v2(name: str, mask: np.ndarray, theta: float | None = None, no_
     We = {(v, s): np.zeros((T, n), dtype=np.float32) for v in SEL_KINDS for s in STY}; Wa = {v: np.zeros((T, n), dtype=np.float32) for v in RESID_KINDS}
     held_e = {k: np.zeros(n, dtype=bool) for k in We}; held_a = {v: np.zeros(n, dtype=bool) for v in Wa}
     KEEP = np.zeros((T, len(STY)), dtype=bool); built = np.zeros(T, dtype=bool); ic, sets, fb = {}, {}, []
+    PKA, PKS, PK5 = {}, {s: {} for s in STY}, {s: {} for s in STY}                   # 各增强组合的持仓 (SPEC.4.53): 残差增强 / 保留风格的增强 / 五个风格都做的增强
+    held5 = {s: np.zeros(n, dtype=bool) for s in STY}
     for t in range(T0, TS):
         idx = np.flatnonzero(mask[t])
         if len(idx) < 2 * N:
@@ -398,8 +400,15 @@ def build_domain_v2(name: str, mask: np.ndarray, theta: float | None = None, no_
                 y = RET[t, idx]; m = ~np.isnan(y)
                 ic[t] = float(np.corrcoef(pd.Series(comp[m]).rank().values, pd.Series(y[m]).rank().values)[0, 1]) if m.sum() >= 30 else np.nan
             pa = _buffered(comp, idx, N, held_a[v][idx]); Wa[v][t, pa] = 1 / len(pa); held_a[v][:] = False; held_a[v][pa] = True
+            if v == sel_resid:
+                PKA[t] = pa
             if v not in SEL_KINDS:
                 continue
+            if v == sel:                                                             # 五个风格都做 (不丢弃), 同一套合成分; 持有的连续性各自独立
+                for s in STY:
+                    sc = SV[s][t, idx]; o = np.argsort(np.where(np.isnan(sc), -np.inf, sc), kind="stable")[-msc:]; o = o[~np.isnan(sc[o])]
+                    if len(o) >= N:
+                        p5 = _buffered(comp[o], idx[o], N, held5[s][idx[o]]); held5[s][:] = False; held5[s][p5] = True; PK5[s][t] = p5
             for i, s in enumerate(STY):
                 if not keep[i]:
                     held_e[(v, s)][:] = False
@@ -410,6 +419,8 @@ def build_domain_v2(name: str, mask: np.ndarray, theta: float | None = None, no_
                         KEEP[t, i] = False
                     continue
                 pe = _buffered(comp[o], idx[o], N, held_e[(v, s)][idx[o]]); We[(v, s)][t, pe] = 1 / len(pe); held_e[(v, s)][:] = False; held_e[(v, s)][pe] = True
+                if v == sel:
+                    PKS[s][t] = pe
     per = sig[T0:TR]; kp = KEEP[T0:TR]
 
     def run(W):
@@ -419,7 +430,8 @@ def build_domain_v2(name: str, mask: np.ndarray, theta: float | None = None, no_
     enh = {v: pd.DataFrame({CN[s]: np.where(kp[:, i], run(We[(v, s)]), np.nan) for i, s in enumerate(STY)}, index=per) for v in SEL_KINDS}
     alpha = {v: pd.Series(np.where(built[T0:TR], run(Wa[v]), np.nan), index=per) for v in RESID_KINDS}
     SNc = [CN[s] for s in STY]
-    out = {"name": name, "skew": skew, "theta": theta, "sel": sel, "sel_resid": sel_resid, "no_ai": no_ai, "N": N, "size_mean": base["size_mean"], "enh_net": enh, "alpha_net": alpha, "base_net": base["base_net"], "bench_net": base["bench_net"],
+    out = {"name": name, "skew": skew, "theta": theta, "sel": sel, "sel_resid": sel_resid, "no_ai": no_ai, "N": N,
+           "picks": {"残差增强": PKA, "保留": {CN[s]: PKS[s] for s in STY}, "五个都做": {CN[s]: PK5[s] for s in STY}}, "size_mean": base["size_mean"], "enh_net": enh, "alpha_net": alpha, "base_net": base["base_net"], "bench_net": base["bench_net"],
            "keep": pd.DataFrame(KEEP[T0:TS], index=sig[T0:TS], columns=SNc), "built": pd.Series(built[T0:TS], index=sig[T0:TS]),
            "tilt": pd.DataFrame(tilt[:TS], index=sig[:TS], columns=SNc), "roll": pd.DataFrame(roll[:TS], index=sig[:TS], columns=SNc),
            "ic": pd.Series(ic).rename(index=lambda k: sig[k]), "sets": sets, "fallback": float(np.mean(fb)) if fb else np.nan,
