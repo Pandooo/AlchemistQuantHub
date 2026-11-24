@@ -18,7 +18,9 @@ import nation_lib as N  # noqa: E402
 
 from quant_core.matrix import MatrixAdapter  # noqa: E402
 
-OUT = HERE.parents[1] / "rounds" / "r9" / "results"
+#: 延伸模式 (SPEC.4.30; STYLE_LIVE=1): 读风格子项目的延伸产物, 产物落 live/rounds/; 只用于更新「宏观现在在哪」, 假设成立与否以冻结样本为准
+END_D, END_M = ("2099-12-31", "2099-12") if L.LIVE else ("2026-06-30", "2026-06")
+OUT = (HERE.parents[1] / "live" / "rounds" if L.LIVE else HERE.parents[1] / "rounds") / "r9" / "results"
 OUT.mkdir(parents=True, exist_ok=True)
 A = MatrixAdapter()
 STY = ["lvd", "micro", "valq", "growth", "nation"]
@@ -58,10 +60,28 @@ def yoy(s):
 
 
 E_ = "mkt_cn_macro_edb_"
-cred, act, prof, odc, bank, gdp = (load(E_ + n) for n in ("credit_1m_indicator", "activity_1m_indicator", "profit_1m_indicator", "odc_bs_1m_indicator", "bank_assets_1m_indicator", "gdp_1q_indicator"))
+DY = HERE.parents[5] / ".data" / "cache" / "panyue_macro_datayes"
+
+
+def load_ext(group):
+    """本地宏观表 + 通联延伸 (2026-11-23): 本地有值的月份一律用本地; 通联只补本地还没有的月份。延伸序列逐列与本地重合月份核对过 (ext_mapping)。"""
+    df = load(E_ + group + "_indicator")
+    p = DY / f"ext_{group}.parquet"
+    if not p.exists():
+        return df
+    e = pd.read_parquet(p); e.index = pd.to_datetime(e.index)
+    out = df.reindex(df.index.union(e.index)).sort_index()
+    for col in e.columns:
+        if col in out.columns:
+            out[col] = out[col].combine_first(e[col])
+    return out
+
+
+cred, act, prof, odc, gdp = (load_ext(n) for n in ("credit_1m", "activity_1m", "profit_1m", "odc_bs_1m", "gdp_1q"))
+bank = load(E_ + "bank_assets_1m_indicator")
 y10 = load("ricequant_cn_macro_yield_1d_tenor")["10Y"].dropna().resample("ME").last() * 100
 shibor = load("ricequant_cn_macro_shibor_1d_tenor")["3M"].dropna().resample("ME").mean()
-gov = pd.read_parquet(HERE.parents[3].parents[1] / ".data" / "cache" / "panyue_macro_datayes" / "tsf_gov_bond_stock.parquet").iloc[:, 0]
+gov = pd.read_parquet(DY / "tsf_gov_bond_stock.parquet").iloc[:, 0]
 gov.index = pd.to_datetime(gov.index) + pd.offsets.MonthEnd(0)
 tsf = mon(cred["tsf_stock"])
 tsf_unit = 1.0 if tsf.dropna().iloc[-1] < 5000 else 1e-4          # 统一到万亿元
@@ -109,7 +129,7 @@ HYP += [("nation", "制造业开工与产出", k, 1) for k in ("ip_yoy", "power_
 NAME = {k: v[1] for k, v in {**MM, **MQ}.items()}
 
 # ── 风格月度对数超额 ──
-d = pd.read_csv(SIM / "rounds" / "r13" / "results" / "style_index_ret_daily.csv", index_col=0, parse_dates=True).loc["2010-01-01":"2026-06-30"]
+d = pd.read_csv(L.PROJ / "rounds" / "r13" / "results" / "style_index_ret_daily.csv", index_col=0, parse_dates=True).loc["2010-01-01":END_D]
 mret = (1 + d).groupby(pd.Grouper(freq="ME")).prod() - 1
 LX = np.log1p(mret[STY]).sub(np.log1p(mret["bench"]), axis=0)
 Y3 = LX.rolling(3).sum()
@@ -211,7 +231,7 @@ for key in MM:
             full.append({"macro": key, "macro_name": NAME[key], "style": s, "name": CN[s], "k": k, "corr": r, "t": t, "n": n, "same_sign": bool(np.sign(h1) == np.sign(h2) == np.sign(r)) if not (np.isnan(h1) or np.isnan(h2) or np.isnan(r)) else False})
 FULL = pd.DataFrame(full)
 FULL.round(3).to_csv(OUT / "leadlag_full.csv", index=False, encoding="utf-8")
-X.loc["2009-01-31":"2026-10-31"].round(3).to_csv(OUT / "macro_monthly.csv", encoding="utf-8")
+X.loc["2009-01-31":"2026-11-30"].dropna(how="all").round(3).to_csv(OUT / "macro_monthly.csv", encoding="utf-8")
 XQ.loc["2009-03-31":].round(3).to_csv(OUT / "macro_quarterly.csv", encoding="utf-8")
 
 # ── 低波红利的基本面层: 成分的基本面累积 (滚动 12 个月) 对 信贷扩张 ──
@@ -271,7 +291,7 @@ for i, s in enumerate(STY):
     ax = axes[i, 0]
     y = EX12[s].dropna(); ax.plot(y.index, z(y), color=COL[s], lw=2.4, label=f"{CN[s]}过去 12 个月的超额")
     for (key, sg), ls, cc in zip(PICK[s], ("-", "--"), ("#14181d", "#7a838d")):
-        v = X[key].loc["2010-06":"2026-06"].dropna()
+        v = X[key].loc["2010-06":END_M].dropna()
         ax.plot(v.index, z(v) * sg, color=cc, lw=1.4, ls=ls, label=NAME[key] + (" (取负)" if sg < 0 else ""))
     ax.axhline(0, color="#b9bec4", lw=0.8); ax.grid(alpha=0.25); ax.legend(fontsize=9, frameon=False, loc="upper left", ncol=3); ax.set_ylim(-3.2, 4.2)
     ax.set_title(f"{CN[s]}: 超额与两个跟踪量 (各自标准化)", fontsize=11, loc="left")

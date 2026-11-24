@@ -161,3 +161,83 @@ class RicequantCnEqStockValuation1dPeRatioTtmMatrix(BaseMatrix):
             fields=("secu_code", "date", "pe_ratio_ttm"),
         ),
     )
+
+
+class RicequantCnEqStockValuation1dAShareMarketValInCirculationMatrix(BaseMatrix):
+    """2026-11-23 新增 (macro_style_framework SPEC.4.29): 接替 2026-06-24 之后停更的聚源同类表。"""
+
+    matrix_name = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val_in_circulation"
+    source = "ricequant"
+    author = "panyue"
+    form = "OTV"
+    raw_dataset = "rq_cn_cs_factor_1d_eod_indicator"
+    raw_cache_dir = "ricequant/cn_cs_factor_1d/eod_indicator"
+    matrix_source = "ricequant.cn_cs_factor_1d/eod_indicator - a_share_market_val_in_circulation"
+    transform_desc = "OTV direct valuation factor pivot (ann==biz=date)"
+    scope = "A 股全市场"
+    adjusted = "不复权"
+    frequency = "1d"
+    known_limitations = ("A 股流通市值 (元); 与聚源流通市值口径接近但不保证逐值相同, 接替使用前须在重合期比对。",)
+    fields_spec = {
+        "date_col": "date",
+        "ann_date_col": "date",
+        "biz_date_col": "date",
+        "symbol_col": "secu_code",
+        "field": "a_share_market_val_in_circulation",
+    }  # noqa: RUF012
+    loader = {
+        "type": "ParquetPartitionLoader",
+        "mode": "incremental_with_overlap",
+        "overlap_days": 10,
+        "merge_policy": "keep_last",
+        "select_columns": ["date", "secu_code", "a_share_market_val_in_circulation"],
+        "dropna_subset": ["a_share_market_val_in_circulation"],
+        "preserve_watermark_rows": True,
+    }  # noqa: RUF012
+    dependencies = (
+        MatrixDependency(
+            ref=".data/raw/ricequant/cn_cs_factor_1d/eod_indicator",
+            ref_type="raw",
+            fields=("secu_code", "date", "a_share_market_val_in_circulation"),
+        ),
+    )
+
+
+class RicequantCnEqStockValuation1dPbRatioLfMatrix(BaseMatrix):
+    """2026-11-23 新增 (macro_style_framework SPEC.4.29): 接替 2026-06-24 之后停更的聚源同类表。"""
+
+    matrix_name = "ricequant_cn_eq_stock_valuation_1d_pb_ratio_lf"
+    source = "ricequant"
+    author = "panyue"
+    form = "OTV"
+    raw_dataset = "rq_cn_cs_factor_1d_eod_indicator"
+    raw_cache_dir = "ricequant/cn_cs_factor_1d/eod_indicator"
+    matrix_source = "ricequant.cn_cs_factor_1d/eod_indicator - pb_ratio_lf"
+    transform_desc = "OTV direct valuation factor pivot (ann==biz=date)"
+    scope = "A 股全市场"
+    adjusted = "不复权"
+    frequency = "1d"
+    known_limitations = ("市净率 (最新财报口径); 与聚源市净率口径接近但不保证逐值相同。",)
+    fields_spec = {
+        "date_col": "date",
+        "ann_date_col": "date",
+        "biz_date_col": "date",
+        "symbol_col": "secu_code",
+        "field": "pb_ratio_lf",
+    }  # noqa: RUF012
+    loader = {
+        "type": "ParquetPartitionLoader",
+        "mode": "incremental_with_overlap",
+        "overlap_days": 10,
+        "merge_policy": "keep_last",
+        "select_columns": ["date", "secu_code", "pb_ratio_lf"],
+        "dropna_subset": ["pb_ratio_lf"],
+        "preserve_watermark_rows": True,
+    }  # noqa: RUF012
+    dependencies = (
+        MatrixDependency(
+            ref=".data/raw/ricequant/cn_cs_factor_1d/eod_indicator",
+            ref_type="raw",
+            fields=("secu_code", "date", "pb_ratio_lf"),
+        ),
+    )

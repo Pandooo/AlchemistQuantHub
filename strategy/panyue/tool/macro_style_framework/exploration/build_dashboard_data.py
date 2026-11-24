@@ -18,7 +18,9 @@ import nation_lib as N  # noqa: E402
 from quant_core.matrix import MatrixAdapter  # noqa: E402
 
 R12, R13, R14, R4 = SIM / "rounds" / "r12", SIM / "rounds" / "r13" / "results", SIM / "rounds" / "r14", HERE.parents[1] / "rounds" / "r4" / "results"
-OUT = HERE.parents[1] / "rounds" / "dashboard" / "data"
+#: 延伸模式 (SPEC.4.30; STYLE_LIVE=1): 只有「现在」这几块 (风格相对净值、风格现状、宏观跟踪量及各风格跟踪量的最新值) 读延伸产物; 研究结论各块仍读冻结样本
+R13N, R14N = L.PROJ / "rounds" / "r13" / "results", L.PROJ / "rounds" / "r14"
+OUT = HERE.parents[1] / ("live/rounds" if L.LIVE else "rounds") / "dashboard" / "data"
 OUT.mkdir(parents=True, exist_ok=True)
 P = L.build_cache()
 S5, _ = N.five_style(P)                                  # 切到五风格 (四风格第三版 + 国家风格)
@@ -45,7 +47,7 @@ FRAMES = {}
 
 
 # ── 1 风格相对净值 / 2 风格现状 ──
-d = pd.read_csv(R13 / "style_index_ret_daily.csv", index_col=0, parse_dates=True).loc["2010-01-01":]
+d = pd.read_csv(R13N / "style_index_ret_daily.csv", index_col=0, parse_dates=True).loc["2010-01-01":]
 rel = (1 + d[STY]).cumprod().div((1 + d["bench"]).cumprod(), axis=0)
 relm = rel.resample("ME").last().dropna()
 relm = relm[relm.index <= d.index[-1]]                      # 末尾不足一个月的部分不计
@@ -53,8 +55,8 @@ save("style_nav", relm.round(4).reset_index().rename(columns={"index": "date", r
 E = L.Engine(P)
 sig, cols = P["sig"], P["cols"]
 S = {s: S5[s] for s in STY}
-pc = pd.read_csv(R14 / "state" / "state_variables_percentile.csv", header=[0, 1], index_col=0)
-raw = pd.read_csv(R14 / "state" / "state_variables_monthly.csv", header=[0, 1], index_col=0)
+pc = pd.read_csv(R14N / "state" / "state_variables_percentile.csv", header=[0, 1], index_col=0)
+raw = pd.read_csv(R14N / "state" / "state_variables_monthly.csv", header=[0, 1], index_col=0)
 rows = []
 ind, MV, U = P["ind"].values, E.mv, E.univ
 for s in STY:
@@ -76,7 +78,8 @@ save("style_now", NOW)
 
 # ── 3 宏观跟踪量 / 5 风格 × 宏观量 × 时滞 / 6 每个风格的三个跟踪量 / 假设检验全表 (均来自总课题第九轮, SPEC.4.17) ──
 R9 = HERE.parents[1] / "rounds" / "r9" / "results"
-Mm = pd.read_csv(R9 / "macro_monthly.csv", index_col=0, parse_dates=True).dropna(how="all")
+R9N = HERE.parents[1] / ("live/rounds" if L.LIVE else "rounds") / "r9" / "results"
+Mm = pd.read_csv(R9N / "macro_monthly.csv", index_col=0, parse_dates=True).dropna(how="all")
 save("macro_m", Mm.round(2).reset_index().rename(columns={Mm.index.name or "index": "date", "Unnamed: 0": "date"}).assign(date=lambda x: pd.to_datetime(x.iloc[:, 0]).dt.strftime("%Y-%m-%d")))
 LK = pd.read_csv(R9 / "leadlag_full.csv")
 save("links", LK[["macro", "macro_name", "style", "name", "k", "corr", "t", "same_sign"]].round(2))
@@ -221,5 +224,8 @@ for nm, df in FRAMES.items():
     rows_ = json.loads(df.to_json(orient="records", force_ascii=False))
     meta = [{"label": "生成脚本", "value": "strategy/panyue/tool/macro_style_framework/exploration/build_dashboard_data.py"}, {"label": "输入", "value": SRC_NOTE[nm]},
             {"label": "风格数据截至", "value": NOW["asof"].iloc[0]}, {"label": "宏观数据截至", "value": str(Mm.index[-1].date())}]
+    if L.LIVE and nm in ("style_nav", "style_now"):
+        meta.append({"label": "延伸说明", "value": "2026 年 6 月及之后为延伸样本 (按已定版的规则走到最新, 不改定义): 流通市值与市净率自 2026-06-25、Barra 暴露自 2026-08-18、"
+                                                  "一致预期自 2026-09-11 起由米筐接替; 预期股息率、散户交易占比两个特征自 2026 年 7 月末起无数据, 所在风格按其余特征归一。研究结论仍以 2026 年 5 月前的冻结样本为准。"})
     (OUT / f"{nm}.json").write_text(json.dumps({"rows": rows_, "meta": meta}, ensure_ascii=False), encoding="utf-8")
 print("DONE")

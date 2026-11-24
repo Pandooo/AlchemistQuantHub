@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import os
 import pickle
 import warnings
 from pathlib import Path
@@ -17,14 +18,30 @@ from quant_core.matrix import MatrixAdapter
 
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[5]
-PROJ = Path(__file__).resolve().parents[1]
+REAL_PROJ = Path(__file__).resolve().parents[1]
+#: 延伸模式 (SPEC.4.45): STYLE_LIVE=1 时样本延到最近一个已走完的月末, 所有缓存与产物落 live/rounds/, 冻结样本的产物不动
+LIVE = os.environ.get("STYLE_LIVE") == "1"
+PROJ = REAL_PROJ / "live" if LIVE else REAL_PROJ
 CACHE = PROJ / "rounds" / "cache"
-SIG_START, SIG_END = "2009-12-01", "2026-05-31"
-LOAD_START, LOAD_END = "2009-06-01", "2026-07-10"
+SIG_START, SIG_END = "2009-12-01", ("2099-12-31" if LIVE else "2026-05-31")
+LOAD_START, LOAD_END = "2009-06-01", ("2099-12-31" if LIVE else "2026-07-10")
 MIN_LISTED_DAYS, TOP_PCT, RESID_THRESHOLD = 120, 0.10, 0.5
 STYLES = ["lvd", "micro", "valq", "growth"]
 CN = {"lvd": "低波红利", "micro": "高波低流", "valq": "价值", "growth": "成长"}
 BARRA = ["size", "beta", "momentum", "residual_volatility", "non_linear_size", "book_to_price", "liquidity", "earnings_yield", "growth", "leverage"]
+# 延伸模式的来源接替 (SPEC.4.45 接替表): 只在旧来源最后一个有值日之后生效
+_RQ = "ricequant_cn_eq_stock_"
+SPLICE_DAILY = {"gild_cn_eq_stock_valuation_1d_negotiablemv": _RQ + "valuation_1d_a_share_market_val_in_circulation",
+                "gild_cn_eq_stock_valuation_1d_totalmv": _RQ + "valuation_1d_market_cap", "gild_cn_eq_stock_valuation_1d_pb": _RQ + "valuation_1d_pb_ratio_lf",
+                **{f"mkt_cn_eq_stock_barra_cne5_1d_{k}": _RQ + f"risk_style_1d_{k}" for k in BARRA}}
+SPLICE_PIT = {"gild_cn_eq_stock_fininfo_cf_pit_netoperatecashflow": _RQ + "fin_cf_all_cash_flow_from_operating_activities",
+              "gild_cn_eq_stock_fininfo_cf_pit_fixintanotherassetacquicash": _RQ + "fin_cf_all_cash_paid_for_asset"}
+#: 标准因子得分 → (接替数据表, 变换): "level" 直接取值; "chg60" 取 60 个交易日变化率
+SPLICE_SCORE = {"forecast_np_yoy_fy1": (_RQ + "consensus_comp_1d_con_net_profit_growth_ratio_t1", "level"),
+                "forecast_np_yoy_fy2": (_RQ + "consensus_comp_1d_con_net_profit_growth_ratio_t2", "level"),
+                "forecast_op_yoy_fy1": (_RQ + "consensus_comp_1d_con_operating_revenue_growth_ratio_t1", "level"),
+                "con_forecast_np_3mchg": (_RQ + "consensus_comp_1d_con_net_profit_ftm", "chg60")}
+SPLICE_LOG: dict[str, str] = {}                      # 名称 → 接替起始日 (更新日志用)
 BROAD = {"000300.XSHG": "沪深300", "000905.XSHG": "中证500", "000852.XSHG": "中证1000", "932000.INDX": "中证2000", "399006.XSHE": "创业板指"}
 ANCH = {"lvd": {"H30269.XSHG": "中证红利低波", "399986.XSHE": "中证银行"}, "micro": {"932000.INDX": "中证2000"},
         "valq": {"000932.XSHG": "中证消费", "399997.XSHE": "中证白酒"}, "growth": {"399006.XSHE": "创业板指", "399370.XSHE": "国证成长"}}
@@ -45,25 +62,66 @@ STAGES = [
 # ════════════════════════ 面板与描述符缓存 ════════════════════════
 
 
-def _mat(a, name, start=LOAD_START, end=LOAD_END):
+def _daily(a, name):
     df = a.get_matrix(name)
     if df.index.nlevels > 1:
         df = df.droplevel([n for n in df.index.names if n != "biz_date"])
-    df = df[df.index.notna()]
-    return df.sort_index().loc[start:end]
+    return df[df.index.notna()].sort_index()
+
+
+def _mat(a, name, start=LOAD_START, end=LOAD_END):
+    df = _daily(a, name)
+    if LIVE and name in SPLICE_DAILY:
+        ext = _daily(a, SPLICE_DAILY[name])
+        ext = ext.loc[ext.index > df.index.max()]
+        if len(ext):
+            SPLICE_LOG[name] = str(ext.index.min().date())
+            df = pd.concat([df, ext]).sort_index()
+    return df.loc[start:end]
+
+
+_CAL: pd.DatetimeIndex | None = None                # 交易日历 (延伸模式判断来源是否停更用; build_cache 里设置)
+
+
+def _stale_dates(df, dates, limit):
+    """延伸模式 (SPEC.4.45): 来源已经停更时, 距它最后一个有值日超过 limit 个交易日的那些日期。
+    ffill 的 limit 数的是「来源日期 ∪ 取值日期」里的行数; 来源停更后这个并集里只剩月末, limit=5 会把旧值带过 5 个月末。
+    冻结样本里各来源都覆盖到样本末尾, 不受影响; 这里只处理来源最后一个有值日之后的日期, 之前的行为不变。"""
+    if not (LIVE and limit > 0 and _CAL is not None and len(df.index)):
+        return []
+    has = df.notna().any(axis=1)
+    if not has.any():
+        return list(dates)
+    last = has[has].index.max()
+    n0 = int(_CAL.searchsorted(last, side="right"))
+    return [d for d in dates if d > last and int(_CAL.searchsorted(d, side="right")) - n0 > limit]
 
 
 def _at(df, dates, cols, limit=5):
     out = df.reindex(df.index.union(dates)).sort_index()
     if limit > 0:
         out = out.ffill(limit=limit)
-    return out.reindex(dates).reindex(columns=cols).astype("float32")
+    out = out.reindex(dates).reindex(columns=cols).astype("float32")
+    stale = _stale_dates(df, dates, limit)
+    if stale:
+        out.loc[stale] = np.nan
+    return out
 
 
 def _score(code):
     df = pd.read_parquet(ROOT / ".data" / "factor" / "result" / code / "score.parquet")
     df.index = pd.to_datetime(df.index)
-    return df.sort_index().loc[LOAD_START:LOAD_END]
+    df = df.sort_index()
+    if LIVE and code in SPLICE_SCORE:
+        name, how = SPLICE_SCORE[code]
+        ext = _daily(MatrixAdapter(), name)
+        if how == "chg60":
+            ext = ext.ffill().pct_change(60, fill_method=None).replace([np.inf, -np.inf], np.nan)
+        ext = ext.loc[ext.index > df.index.max()]
+        if len(ext):
+            SPLICE_LOG[code] = str(ext.index.min().date())
+            df = pd.concat([df, ext]).sort_index()
+    return df.loc[LOAD_START:LOAD_END]
 
 
 def _fy(a, name, cols):
@@ -106,15 +164,19 @@ def _fy_to_sig(F: pd.DataFrame, sig, cols) -> pd.DataFrame:
 
 def build_cache(force=False) -> dict:
     CACHE.mkdir(parents=True, exist_ok=True)
+    global _CAL
     f = CACHE / "panel.pkl"
     if f.exists() and not force:
-        return pickle.loads(f.read_bytes())
+        P = pickle.loads(f.read_bytes())
+        _CAL = P["days"]
+        return P
     a = MatrixAdapter()
     print("[cache] 行情与域 ...", flush=True)
     px = _mat(a, "ricequant_cn_eq_stock_quote_1d_close_adj", "2000-01-01")
     listed = px.notna().cumsum().loc[LOAD_START:]
     px = px.loc[LOAD_START:].ffill().astype("float32")
     cols, days = px.columns, px.index
+    _CAL = days
     amt = _mat(a, "ricequant_cn_eq_stock_quote_1d_total_turnover").reindex(columns=cols)
     amt20 = amt.rolling(20, min_periods=10).mean()
     mv = _mat(a, "gild_cn_eq_stock_valuation_1d_negotiablemv").reindex(columns=cols)
@@ -124,8 +186,15 @@ def build_cache(force=False) -> dict:
     mlast = ser.groupby([days.year, days.month]).last()
     eall = pd.DatetimeIndex(ser.groupby([days.year, days.month]).first().values)
     sig = pd.DatetimeIndex(mlast[(mlast >= SIG_START) & (mlast <= SIG_END)].values)
+    if LIVE:                                              # 只取已走完的月末 (其后至少有一个次月交易日); 最后一期未走完时以最新交易日暂作期末
+        sig = sig[[bool((eall > d).any()) for d in sig]]
     entry = pd.DatetimeIndex([eall[eall > d][0] for d in sig])
-    exit_ = pd.DatetimeIndex(list(entry[1:]) + [eall[eall > entry[-1]][0]])
+    nxt = eall[eall > entry[-1]]
+    last_exit = nxt[0] if len(nxt) else days[-1]
+    if last_exit <= entry[-1]:                           # 换仓日就是最新交易日: 这一期还没有持有期, 去掉
+        sig, entry = sig[:-1], entry[:-1]
+        last_exit = eall[eall > entry[-1]][0]
+    exit_ = pd.DatetimeIndex(list(entry[1:]) + [last_exit])
     mv_s = _at(mv, sig, cols)
     univ = ((_at(listed, sig, cols, 0) >= MIN_LISTED_DAYS) & _at(st, sig, cols, 0).isna() & _at(susp, sig, cols, 0).isna()
             & (_at(amt, sig, cols, 0) > 0) & mv_s.notna() & (mv_s > 0))
@@ -184,6 +253,26 @@ def build_cache(force=False) -> dict:
          "dlnpb": dlnpb, "ind": ind, "idx_px": idx_px, "B": B, "D": D, "sw_codes": sw_codes}
     f.write_bytes(pickle.dumps(P, protocol=4))
     print(f"[cache] 完成: {f} ({f.stat().st_size / 1e6:.0f} MB)", flush=True)
+    return P
+
+
+def add_pool_descriptors(P: dict) -> dict:
+    """第四轮候选池新增的 12 个特征 (SPEC.4.10); 与 r4_weighting.py 开头的代码块逐行一致 (那里是第四轮的记录, 保持原样)。"""
+    if "L10" in P["D"]:
+        return P
+    a = MatrixAdapter()
+    D, sig, cols = P["D"], P["sig"], P["cols"]
+    D["L8"], D["L13"] = P["B"]["size"], P["B"]["liquidity"]
+    dy = _mat(a, "ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm", "2004-01-01").reindex(columns=cols)
+    dym = dy.resample("ME").last()
+    paid = (dym > 0).astype(float).where(dym.notna())
+    D["L10"] = _at(paid.rolling(60, min_periods=24).mean(), sig, cols, 5)
+    for k, code, lim in [("M6", "remote_gf_amihud_illiq", 5), ("M8", "remote_zxjt_turn_retail", 25), ("V11", "takeup", 5), ("V12", "advooper", 5),
+                         ("V13", "cash_equi", 5), ("V15", "gpm_ttm_yoy", 5), ("G12", "con_forecast_np_3mchg", 5), ("G13", "np_ttm_acceleration", 5),
+                         ("G15", "forecast_np_yoy_fy2", 5)]:
+        D[k] = _at(_score(code), sig, cols, lim)
+    D["V15"] = D["V15"].abs()
+    (CACHE / "panel.pkl").write_bytes(pickle.dumps(P, protocol=4))
     return P
 
 
@@ -623,6 +712,14 @@ class _AsOf:
 
     def __init__(self, a, name, cols):
         df = a.get_matrix(name, keep_ann=True).reindex(columns=cols)
+        if LIVE and name in SPLICE_PIT:                   # 公告日晚于旧来源最后公告日的记录由接替来源补上
+            ext = a.get_matrix(SPLICE_PIT[name], keep_ann=True).reindex(columns=cols)
+            last = pd.DatetimeIndex(df.index.get_level_values(0)).max()
+            ext = ext[pd.DatetimeIndex(ext.index.get_level_values(0)) > last]
+            if len(ext):
+                SPLICE_LOG[name] = str(pd.DatetimeIndex(ext.index.get_level_values(0)).min().date())
+                ext.index = ext.index.set_names(df.index.names)
+                df = pd.concat([df, ext])
         ann = pd.DatetimeIndex(df.index.get_level_values(0)).normalize()
         biz = pd.DatetimeIndex(df.index.get_level_values(1)).normalize()
         o = np.argsort(ann.values, kind="stable")

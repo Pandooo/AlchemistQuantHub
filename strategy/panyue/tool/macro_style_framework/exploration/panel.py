@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import os
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,8 +16,9 @@ import pandas as pd
 from quant_core.matrix import MatrixAdapter
 
 ROOT = Path(__file__).resolve().parents[5]
-SIG_START, SIG_END = "2009-12-01", "2026-05-31"
-LOAD_START, LOAD_END = "2009-06-01", "2026-07-10"
+LIVE = os.environ.get("STYLE_LIVE") == "1"                     # 延伸模式 (SPEC.4.30)
+SIG_START, SIG_END = "2009-12-01", ("2099-12-31" if LIVE else "2026-05-31")
+LOAD_START, LOAD_END = "2009-06-01", ("2099-12-31" if LIVE else "2026-07-10")
 MIN_LISTED_DAYS = 120
 
 

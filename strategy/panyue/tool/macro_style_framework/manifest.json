@@ -2,8 +2,8 @@
   "name": "macro_style_framework",
   "author": "panyue",
   "category": "tool",
-  "status": "macro_mapping_redone_r9",
-  "latest_round": "r3",
+  "status": "resid_domain_selection_ai_dependence_r26_r27_done",
+  "latest_round": "r27",
   "created_at": "2026-11-23",
   "pipeline_method": {
     "plugin": "auto-strategy-replicate",

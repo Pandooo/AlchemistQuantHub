@@ -65,6 +65,8 @@ for k in ("V16", "V22", "V21", "V5"):
     r1, inc, inc_b, inc_w, cw, share = [], [], [], [], [], []
     for t in range(K0, T):
         ok = U[t] & ~np.isnan(RET[t]) & ~np.isnan(z[t]) & ~np.isnan(XS4[t]).any(axis=1) & ~np.isnan(ind[t])
+        if ok.sum() < 50:                                  # 延伸模式下某个指标的来源停更时该月无值 (SPEC.4.45); 冻结样本内不触发
+            continue
         y, w, one = RET[t][ok], WT[t][ok], np.ones((int(ok.sum()), 1))
         within, between = split(z[t][ok], ind[t][ok])
         b0 = V.wls(y, np.hstack([one, XS4[t][ok]]), w)[1]
