@@ -28,7 +28,7 @@ per = sig[T0:TR]
 
 # ---------- 1. 每期的截面回归: 残差收益 (两个口径)、市场部分 (截距)、五个风格的当期收益、残差增强因子的纯因子收益
 RES = {k: np.zeros((T, n)) for k in ("只扣五风格", "再扣行业与市值")}
-F0, FSTY, FPURE = np.full(T, np.nan), np.full((T, 5), np.nan), np.full(T, np.nan)
+F0, FSTY, FPURE = np.full(T, np.nan), np.full((T, len(STY)), np.nan), np.full(T, np.nan)
 for t in range(T0, TR):
     idx = np.flatnonzero(U[t] & ~np.isnan(RET[t])); y = RET[t, idx]
     X = np.column_stack([np.ones(len(idx)), SZ[t, idx]])

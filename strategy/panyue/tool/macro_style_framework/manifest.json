@@ -2,8 +2,8 @@
   "name": "macro_style_framework",
   "author": "panyue",
   "category": "tool",
-  "status": "research_r28_done_spec_tidied",
-  "latest_round": "r28",
+  "status": "research_r31_done",
+  "latest_round": "r31",
   "created_at": "2026-11-23",
   "pipeline_method": {
     "plugin": "auto-strategy-replicate",
@@ -26,7 +26,9 @@
       "matrix: mkt_cn_eq_stock_barra_cne5_1d_* / 行情 / 估值 / 财务",
       "matrix: gild_cn_fund_nav_equity_mixed_ootv_long / gild_cn_fund_archives_ootv_long (基金净值与档案, 本课题新建) / gild_cn_fund_portfolio_detail_ootv_long",
       "matrix: gild / ricequant 指数成分 (建投资域)",
-      "standard factor raw score (.data/factor/result) → 因子月末排序缓存 (.data/cache/panyue_macro_factor_monthend_live)"
+      "standard factor raw score (.data/factor/result) → 因子月末排序缓存 (.data/cache/panyue_macro_factor_monthend_live)",
+      "matrix: gild_cn_eq_stock_universe_1d_{hs300,csi500,csi1000,csi800}_weight (指数官方成份权重, r30 新建)",
+      "matrix: mkt_cn_macro_edb_consensus_{1m,1q}_indicator / ifind_cn_macro_edb_forecast_{1m,1q}_indicator / ifind_cn_macro_edb_citi_surprise_1d_indicator (宏观预期, r29 新建)"
     ],
     "standardization_note": "验证阶段 (r1–r9) 与研究阶段 (r10–r28) 都不产出可交易策略; 落地阶段只拆出了风格子项目 style_index_monitor, 轮动与产品搭配两个策略子项目尚未拆。"
   },
@@ -71,8 +73,14 @@
     "r17-r19": "统一到 2026-07-31; 风格增强三档 (样本外守住 7/15)、残差增强 alpha 稳定 (10/12 个配置)、达标基金 62%–85% 跑赢全市场加强模型",
     "r20": "产业风格判负, 不加入五风格",
     "r21-r25": "头部基金超额 76%–84% 来自选股; 18 个投资域的域内增强; 合同域与持仓域; 三种选因子口径无稳定差别",
-    "r26-r27": "现行模型 (风格增强全 A 选、残差增强域内选、偏科域只做保留的风格, 门槛 0.3): 按持仓域复现头部基金, 模型年化 13.7% / 16.1% / 21.7% 对头部基金 19.3% / 18.1% / 38.0%; 2022 年起入选因子 30–37 个 / 40 是 AI 类",
-    "r28": "风格之间按风险配权与等权无差别 (同域增强组合相关 0.92); 不入看板"
+    "r26-r27": "现行模型 (风格增强全 A 选、残差增强域内选、偏科域只做保留的风格): 按持仓域复现头部基金。五风格 (门槛 0.3) 时模型年化 13.7% / 16.1% / 21.7%; 六风格重跑后 (门槛按规则 0.2, SPEC.4.67) 12.0% / 14.7% / 21.4%; 头部基金 19.3% / 18.1% / 38.0%; 2022 年起入选因子 30–37 个 / 40 是 AI 类",
+    "r28": "风格之间按风险配权与等权无差别 (同域增强组合相关 0.92); 不入看板",
+    "r29": "宏观预期驱动的风格轮动不成立: 闸门 23 对通过 4 对 (平移对照 4.6), 预期量多数落后于风格; 轮动 8 个规则跑输 12 个月动量, 开关用法按登记成立但增量集中在 2026/2014/2024; 新建 5 张宏观预期 matrix, iFinD 加 MCP 直连通道",
+    "r30": "按指数风格暴露配置域内风格增强 (指数权重改用聚源官方权重): 中证 1000 配比与约束优化通过验收 (配比每年 +11.9%, 相对回撤 −6.3%, 月胜率 79%); 沪深 300 / 中证 500 / 中证 800 不通过 (月胜率); 配比优于等权按登记不成立但相对回撤都变浅; 大盘指数个股约束优化最好",
+    "r31": "大盘域指数增强 (沪深 300 / 中证 800; 不用成分外、对全收益指数): 市值偏离收紧、大盘专用打分各半、动态风格控制、自适应个股偏离、AI 类打分三种处理, 按事前规则都未采纳, 最终 = 第三十轮约束优化 (沪深 300 信息比率 1.34 / 月胜率 66%, 中证 800 1.55 / 69.3%); 中证 800 市值偏离 0.1 时月胜率 70.8% 过线但在边界; 不用 AI 类因子信息比率减半",
+    "r32": "对内部常用风格: 解释能力打平 (内部优势来自规模指数), 确认度我们更强; 我们弱在大盘成长",
+    "r33": "高波低流未明显挤占 (残差增强接近门槛); 强在规模; 拆四个增量小不建议; 缺大市值一头 (共用货币活化链)",
+    "r35": "六风格接入下游前后的对照 (SPEC.4.67): 解释层更好 (与内部风格比较由打平变成我们更强), 模型侧对头部基金年化少 1.4–1.7 个点、因子标签 12 个月一致率 71% → 63%; 用户裁定保留六风格 (模型侧也用六个)"
   },
   "dashboard": {
     "artifact": "https://claude.ai/artifact/Ew3Ns5Wg6b5M1QVJWT8gnf",
@@ -86,5 +94,5 @@
     "page": "rounds/fund_dashboard/index.html",
     "data": "rounds/fund_dashboard/data/"
   },
-  "current_model": "SPEC.4.51 (数字见 SPEC.4.52); 阅读指引见 SPEC.4.0; 目录导航见 README.md"
+  "current_model": "SPEC.4.51 (数字见 SPEC.4.52); 指数增强见 SPEC.4.57; 阅读指引见 SPEC.4.0; 目录导航见 README.md"
 }

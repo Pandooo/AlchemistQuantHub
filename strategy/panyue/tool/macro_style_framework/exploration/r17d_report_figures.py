@@ -26,7 +26,7 @@ NAME = sys.argv[1] if len(sys.argv) > 1 else S17["pick"]
 TT = pd.read_csv(OUT / "tier_pick.csv"); TT = TT[TT["方案"] == NAME]
 NAV = pd.read_csv(OUT / "tier_relative_nav.csv", index_col=0, parse_dates=True)
 TC = {"相对回撤 ≤ 2%": "#2a78d6", "相对回撤 ≤ 5%": "#1baf7a", "相对回撤 ≤ 10%": "#eb6834"}
-fig, axes = plt.subplots(2, 3, figsize=(21, 12.5))
+fig, axes = plt.subplots(3, 3, figsize=(21, 18.5))
 axs = axes.ravel()
 for ax, s in zip(axs, STY):
     g = TT[TT["风格"] == CN[s]]; seen = set()
@@ -41,7 +41,7 @@ for ax, s in zip(axs, STY):
     ax.legend(fontsize=9.2, frameon=True, framealpha=0.9, edgecolor="none", loc="upper left")
     ax.set_title(f"{CN[s]}: 增强组合 ÷ {CN[s]}风格指数 (都扣费)", loc="left", fontsize=13)
     lo, hi = ax.get_ylim(); ax.set_ylim(lo, hi + (hi - lo) * 0.42)
-ax = axs[5]; ax.axis("off")
+[a.axis("off") for a in axs[len(STY) + 1:]]; ax = axs[len(STY)]; ax.axis("off")
 txt = ["读法", "", "· 纵轴 = 增强组合净值 ÷ 风格指数净值; 向上 = 跑赢风格指数。", "· 三条线对应相对回撤 2% / 5% / 10% 三档;", "  同一个配置落在两档时只画一条。", "· 选因子: 每月按过去 60 个月的月度秩相关,",
        "  取最显著的 40 个因子, 按「最大化信息比率」配权。", "· 样本 2015-02 至 2026-07 (138 个月),", "  单边千分之 1.5, 个股层面换手。", "", "· 回撤上限是事后统计量: 只用 2020 年以前选配置,", f"  2021 年以后 15 档里守住 {int(TT['样本外: 后段守住'].sum())} 档。"]
 ax.text(0.02, 0.95, "\n".join(txt), va="top", fontsize=12.5, color="#3a4048", linespacing=1.6)

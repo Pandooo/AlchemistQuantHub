@@ -135,5 +135,5 @@ print(json.dumps({"sleeve_configs": SLEEVE_CFG, "fund_005741": fsum, "sleeves": 
 for gn in GROUPS:
     g = RT[RT["组"] == gn]
     print("\n==", gn, "跑赢加强模型的基金 (年化最高的 12 只)")
-    print(g[g["跑赢加强模型"]].sort_values("基金年化%", ascending=False).head(12)[["基金", "风格分类", "月数", "基金年化%", "标准模型年化%", "加强模型年化%", "加强模型相关", "权重_成长", "权重_高波低流", "权重_低波红利", "权重_现金"]].round(2).to_string(index=False))
+    print(g[g["跑赢加强模型"]].sort_values("基金年化%", ascending=False).head(12)[["基金", "风格分类", "月数", "基金年化%", "标准模型年化%", "加强模型年化%", "加强模型相关", "权重_成长", "权重_小微", "权重_低波红利", "权重_现金"]].round(2).to_string(index=False))
 print("DONE")

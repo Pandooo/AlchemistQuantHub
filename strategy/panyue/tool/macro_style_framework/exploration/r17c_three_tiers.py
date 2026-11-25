@@ -164,7 +164,7 @@ plt.rcParams["font.sans-serif"] = ["Hiragino Sans GB", "Arial Unicode MS"]
 plt.rcParams["axes.unicode_minus"] = False
 TC = {"相对回撤 ≤ 2%": "#2a78d6", "相对回撤 ≤ 5%": "#1baf7a", "相对回撤 ≤ 10%": "#eb6834"}
 for name in NAMES:
-    fig, axes = plt.subplots(2, 5, figsize=(24, 9.6))
+    fig, axes = plt.subplots(2, len(STY), figsize=(4.8 * len(STY), 9.6))
     for j, s in enumerate(STY):
         ax = axes[0, j]; g = TT[(TT["方案"] == name) & (TT["风格"] == CN[s])]
         for _, r in g.iterrows():

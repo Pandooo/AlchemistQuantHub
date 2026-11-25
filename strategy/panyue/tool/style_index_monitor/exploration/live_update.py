@@ -25,10 +25,10 @@ sys.path.insert(0, str(HERE))
 import style_lib as L  # noqa: E402
 
 assert L.LIVE, "本脚本只在延伸模式下运行: 先设 STYLE_LIVE=1"
-CHAIN = ["r7_adopted.py", "r12a_cashflow_candidates.py", "r12b_adopt_v2.py", "r13_five_style.py", "r13f_two_ends_all_styles.py", "r14_two_ends_criteria.py"]
+CHAIN = ["r7_adopted.py", "r12a_cashflow_candidates.py", "r12b_adopt_v2.py", "r13_five_style.py", "r15_bigcap_style.py", "r13f_two_ends_all_styles.py", "r14_two_ends_criteria.py"]   # r15: 大市值 (SPEC.4.46), 须在 r13 重写风格指数文件之后
 STALE = ["rounds/r11/results/new_descriptors.pkl", "rounds/r12/results/cashflow_descriptors.pkl", "rounds/r13/cache/nation_features.pkl"]   # 按信号月末存的中间缓存
-FIVE = ["lvd", "micro", "valq", "growth", "nation"]
-CN5 = {**L.CN, "nation": "国家"}
+FIVE = ["lvd", "micro", "valq", "growth", "nation", "big"]                       # 名字沿用; 第六个是大市值 (SPEC.4.46)
+CN5 = {**L.CN, "nation": "国家", "big": "大市值"}
 LOGD = L.PROJ / "rounds" / "logs"
 N_FROZEN = 198
 ARGS = set(sys.argv[1:])

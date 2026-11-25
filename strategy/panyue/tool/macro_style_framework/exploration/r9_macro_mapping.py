@@ -23,8 +23,8 @@ END_D, END_M = ("2099-12-31", "2099-12") if L.LIVE else ("2026-06-30", "2026-06"
 OUT = (HERE.parents[1] / "live" / "rounds" if L.LIVE else HERE.parents[1] / "rounds") / "r9" / "results"
 OUT.mkdir(parents=True, exist_ok=True)
 A = MatrixAdapter()
-STY = ["lvd", "micro", "valq", "growth", "nation"]
-CN = {"lvd": "低波红利", "micro": "高波低流", "valq": "价值", "growth": "成长", "nation": "国家"}
+STY = ["lvd", "micro", "valq", "growth", "nation", "big"]                       # 大市值 (SPEC.4.66)
+CN = {"lvd": "低波红利", "micro": "小微", "valq": "价值", "growth": "成长", "nation": "国家", "big": "大市值"}
 KS, KQ = [-6, -3, -1, 0, 1, 3, 6], [-2, -1, 0, 1, 2]
 ALLOW = {0, 1, 3, 6}
 
@@ -125,6 +125,7 @@ HYP += [("valq", "名义增长与收入", k, 1) for k in ("deflator", "ngdp_yoy"
 HYP += [("growth", "资产负债表扩张", k, 1) for k in ("corp_mlt_yoy", "fai_manu_yoy", "equip_yoy", "hitech_inv_yoy", "tsf_yoy", "tsf_ex_gov_yoy")]
 HYP += [("growth", "产业周期与贴现率", "semi_yoy", 1), ("growth", "产业周期与贴现率", "m1_m2", 1), ("growth", "产业周期与贴现率", "y10", -1)]
 HYP += [("nation", "外需与出口", k, 1) for k in ("exports_yoy", "export_delivery_yoy", "pmi_export", "korea_exports", "global_pmi", "container_yoy")]
+HYP += [("big", "货币活化的反面", k, -1) for k in ("m1_yoy", "m1_m2", "idle_share", "excess_liq", "excess_liq2")] + [("big", "货币活化的反面", k, 1) for k in ("pmi", "shibor3m")]   # SPEC.4.66
 HYP += [("nation", "制造业开工与产出", k, 1) for k in ("ip_yoy", "power_yoy", "elec2_yoy", "freight_yoy", "imports_yoy", "cap_util", "ppi_yoy", "profit_yoy")]
 NAME = {k: v[1] for k, v in {**MM, **MQ}.items()}
 
@@ -282,11 +283,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 plt.rcParams["font.sans-serif"] = ["Hiragino Sans GB", "Arial Unicode MS"]
 plt.rcParams["axes.unicode_minus"] = False
-COL = {"lvd": "#2a78d6", "micro": "#eb6834", "valq": "#1baf7a", "growth": "#eda100", "nation": "#8a5cd6"}
-PICK = {"lvd": [("tsf_ex_gov_yoy", -1), ("pmi", -1)], "micro": [("m1_m2", 1), ("idle_share", 1)], "valq": [("house_price", 1), ("confidence", 1)], "growth": [("tsf_ex_gov_yoy", 1), ("semi_yoy", 1)], "nation": [("ppi_yoy", 1), ("global_pmi", 1)]}
+COL = {"lvd": "#2a78d6", "micro": "#eb6834", "valq": "#1baf7a", "growth": "#eda100", "nation": "#8a5cd6", "big": "#5b6b7f"}
+PICK = {"lvd": [("tsf_ex_gov_yoy", -1), ("pmi", -1)], "micro": [("m1_m2", 1), ("idle_share", 1)], "valq": [("house_price", 1), ("confidence", 1)], "growth": [("tsf_ex_gov_yoy", 1), ("semi_yoy", 1)], "nation": [("ppi_yoy", 1), ("global_pmi", 1)], "big": [("m1_m2", -1), ("m1_yoy", -1)]}
 z = lambda v: (v - v.mean()) / v.std()  # noqa: E731
 EX12 = LX.rolling(12).sum() * 100
-fig, axes = plt.subplots(5, 2, figsize=(16, 19), gridspec_kw={"width_ratios": [1.9, 1]})
+fig, axes = plt.subplots(len(STY), 2, figsize=(16, 3.8 * len(STY)), gridspec_kw={"width_ratios": [1.9, 1]})
 for i, s in enumerate(STY):
     ax = axes[i, 0]
     y = EX12[s].dropna(); ax.plot(y.index, z(y), color=COL[s], lw=2.4, label=f"{CN[s]}过去 12 个月的超额")

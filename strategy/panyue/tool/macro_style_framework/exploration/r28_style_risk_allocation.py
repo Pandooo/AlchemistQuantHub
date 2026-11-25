@@ -317,7 +317,7 @@ for ax, (c, ttl) in zip(axes, (("信息比率", "信息比率"), ("相对最大�
     ax.set_yticks(range(len(od2))); ax.set_yticklabels(od2 if ax is axes[0] else [""] * len(od2), fontsize=11); ax.set_title(f"{ttl} (柱 = 18 个域的中位数, 竖线 = 各域)", loc="left", fontsize=12); ax.grid(alpha=0.25, axis="x")
 fig.suptitle("相对域基准的表现: 按绝对风险配权 (蓝) 对 按相对风险配权 (橙)", fontsize=16, x=0.01, ha="left"); fig.tight_layout(rect=(0, 0, 1, 0.95)); fig.savefig(OUT / "alloc_scheme_summary_relative.png", dpi=90); plt.close(fig)
 
-SEL = ["沪深300", "中证1000", "全市场", "创业板", "医药", "红利"]; PALC = {"低波红利": "#2a78d6", "高波低流": "#eb6834", "价值": "#54a24b", "成长": "#e45756", "国家": "#72b7b2", RES: "#8e5bd0"}
+SEL = ["沪深300", "中证1000", "全市场", "创业板", "医药", "红利"]; PALC = {"大市值": "#5b6b7f", "低波红利": "#2a78d6", "小微": "#eb6834", "价值": "#54a24b", "成长": "#e45756", "国家": "#72b7b2", RES: "#8e5bd0"}
 fig, axes = plt.subplots(2, 3, figsize=(24, 11))
 for ax, nm in zip(axes.ravel(), SEL):
     al = ALLOC[(nm, "rel")][SN + [RES]] * 100

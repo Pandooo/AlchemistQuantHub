@@ -327,3 +327,55 @@ class MktEdbLeverageMatrix(_EdbPanelBase):
 
     def build(self, ctx):
         return _build_panel(ctx, _LEVERAGE_SPECS, quarterly=True, lag_days=180)
+
+
+# ── 万得一致预测 (2026-11-24 新增, macro_style_framework SPEC.4.56 第二十九轮: 宏观预期驱动的风格轮动) ──
+_CONSENSUS_SPECS = (
+    ("cpi_yoy_consensus", "M0061676", "万得一致预测:中国:CPI:当月同比"),
+    ("ppi_yoy_consensus", "M0061677", "万得一致预测:中国:PPI:当月同比"),
+    ("fai_ytd_yoy_consensus", "M0061678", "万得一致预测:中国:固定资产投资:累计同比"),
+    ("retail_sales_yoy_consensus", "M0061679", "万得一致预测:中国:社会消费品零售总额:当月同比"),
+    ("exports_yoy_consensus", "M0061680", "万得一致预测:中国:出口金额:当月同比"),
+    ("imports_yoy_consensus", "M0061681", "万得一致预测:中国:进口金额:当月同比"),
+)
+_CONSENSUS_LIMITS = (
+    "★ 每个报告期只存一个值 = 该期数据发布前最后一次机构预测的均值, 没有历史版本 (看不到同一目标的预测怎么逐月修正)",
+    "★ 快照里含尚未到来的报告期的当前预测; 构建时只保留报告期不晚于构建日的行",
+    "可见日与对应实际值同组 (报告期末 + 20 / 25 天): 共识在发布前一两周形成, 按此口径偏晚但不前视",
+    "2025-10 之后本地快照取数残缺 (部分月份为空)",
+)
+
+
+def _drop_future_periods(frame: pd.DataFrame) -> pd.DataFrame:
+    biz = frame.index.get_level_values("biz_date")
+    return frame[biz <= pd.Timestamp.today().normalize()]
+
+
+class MktEdbConsensusMatrix(_EdbPanelBase):
+    matrix_name = "mkt_cn_macro_edb_consensus_1m_indicator"
+    matrix_source = "mkt.EDBDATA (Wind EDB) - 万得一致预测: CPI / PPI / 固投 / 社零 / 出口 / 进口 (月度)"
+    transform_desc = "EDBINFO 代码+名称双重断言选码 → EDBDATA 原值 → 双 index: ann=报告期月末+20 天, biz=报告期月末; 去掉未来报告期; 列=指标键"
+    frequency = "1m"
+    known_limitations = _EdbPanelBase._COMMON_LIMITS + _CONSENSUS_LIMITS + (
+        "单位: %; 对应的实际值在 mkt_cn_macro_edb_activity_1m_indicator (同一可见日规则)",
+        "月度预测 2007-12 / 2008 起",)
+
+    def build(self, ctx):
+        return _drop_future_periods(_build_panel(ctx, _CONSENSUS_SPECS, quarterly=False, lag_days=20))
+
+
+_GDP_CONSENSUS_SPECS = (
+    ("real_gdp_yoy_consensus", "M0061673", "万得一致预测:中国:GDP:当季同比"),
+)
+
+
+class MktEdbGdpConsensusMatrix(_EdbPanelBase):
+    matrix_name = "mkt_cn_macro_edb_consensus_1q_indicator"
+    matrix_source = "mkt.EDBDATA (Wind EDB) - 万得一致预测: GDP 当季同比 (季度)"
+    transform_desc = "EDBINFO 代码+名称双重断言选码 → EDBDATA 原值 → 双 index: ann=报告期季末+25 天, biz=报告期季末; 去掉未来报告期"
+    frequency = "1q"
+    known_limitations = _EdbPanelBase._COMMON_LIMITS + _CONSENSUS_LIMITS + (
+        "单位: %; 对应实际值为 mkt_cn_macro_edb_gdp_1q_indicator.real_gdp_yoy; 2010 年起",)
+
+    def build(self, ctx):
+        return _drop_future_periods(_build_panel(ctx, _GDP_CONSENSUS_SPECS, quarterly=True, lag_days=25))

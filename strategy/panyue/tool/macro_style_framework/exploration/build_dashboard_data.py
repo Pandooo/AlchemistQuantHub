@@ -24,7 +24,8 @@ OUT = HERE.parents[1] / ("live/rounds" if L.LIVE else "rounds") / "dashboard" / 
 OUT.mkdir(parents=True, exist_ok=True)
 P = L.build_cache()
 S5, _ = N.five_style(P)                                  # 切到五风格 (四风格第三版 + 国家风格)
-STY, CN = list(L.STYLES), L.CN
+S5["big"] = pd.read_parquet(R13N / "style_score_big.parquet").reindex(index=P["sig"], columns=P["cols"])   # 大市值 (SPEC.4.66)
+STY, CN = list(L.STYLES) + ["big"], {**L.CN, "big": "大市值"}
 A = MatrixAdapter()
 SW = {801010: "农林牧渔", 801030: "基础化工", 801040: "钢铁", 801050: "有色金属", 801080: "电子", 801110: "家用电器", 801120: "食品饮料", 801130: "纺织服饰", 801140: "轻工制造",
       801150: "医药生物", 801160: "公用事业", 801170: "交通运输", 801180: "房地产", 801200: "商贸零售", 801210: "社会服务", 801230: "综合", 801710: "建筑材料", 801720: "建筑装饰",
@@ -66,7 +67,8 @@ for s in STY:
     c = CN[s]
     rows.append({"style": s, "name": c, "ex1m": (relm[s].iloc[-1] / relm[s].iloc[-2] - 1) * 100, "ex3m": (relm[s].iloc[-1] / relm[s].iloc[-4] - 1) * 100,
                  "ex12m": (relm[s].iloc[-1] / relm[s].iloc[-13] - 1) * 100, "ex_ann": (relm[s].iloc[-1] ** (12 / (len(relm) - 1)) - 1) * 100,
-                 "pb_mult": float(np.exp(raw[c]["估值溢价(市净率)"].iloc[-1])), "pb_pct": float(pc[c]["估值溢价(市净率)"].iloc[-1] * 100), "crowd_pct": float(pc[c]["成交拥挤度"].iloc[-1] * 100),
+                 **({"pb_mult": float(np.exp(raw[ck]["估值溢价(市净率)"].iloc[-1])), "pb_pct": float(pc[ck]["估值溢价(市净率)"].iloc[-1] * 100), "crowd_pct": float(pc[ck]["成交拥挤度"].iloc[-1] * 100)}
+                    if (ck := ("高波低流" if c == "小微" else c)) in raw.columns.get_level_values(0) else {"pb_mult": np.nan, "pb_pct": np.nan, "crowd_pct": np.nan}),   # 状态量是风格子项目第十四轮按五风格算的 (旧名), 大市值没有
                  "top3_share": float(comp.head(3).sum() * 100), "top3": "、".join(SW.get(int(k), str(int(k))) for k in comp.head(3).index),
                  "fin_share": float(comp[[k for k in comp.index if k in (801780, 801790)]].sum() * 100), "consumer_share": float(comp[[k for k in comp.index if k in CONSUMER]].sum() * 100),
                  "n": int(len(p)), "asof": str(relm.index[-1].date()), "signal": str(sig[-1].date())})
@@ -94,7 +96,7 @@ def _lag_text(k):
 
 #: 每个风格固定三个跟踪量 (版式统一): 前两个取该风格假设里证据最强的, 第三个取逻辑上最直接的
 TRACK = {"lvd": ["tsf_ex_gov_yoy", "pmi", "bank_assets_yoy"], "micro": ["m1_m2", "idle_share", "excess_liq2"], "valq": ["house_price", "confidence", "cpi_ppi"],
-         "growth": ["tsf_ex_gov_yoy", "semi_yoy", "fai_manu_yoy"], "nation": ["ppi_yoy", "global_pmi", "export_delivery_yoy"]}
+         "growth": ["tsf_ex_gov_yoy", "semi_yoy", "fai_manu_yoy"], "nation": ["ppi_yoy", "global_pmi", "export_delivery_yoy"], "big": ["m1_m2", "m1_yoy", "idle_share"]}
 rows = []
 for s, keys in TRACK.items():
     for key in keys:
@@ -152,14 +154,16 @@ def _port(k, p, w):
     return float(np.log1p((r[ok] * w[ok]).sum() / w[ok].sum())), (float((v[okv] * w[okv]).sum() / w[okv].sum()) if okv.any() else 0.0)
 
 
-pk = E.picks(S["nation"]); rows = []
-for k in range(len(sig)):
-    uu = np.flatnonzero(U[k]); a_ = _port(k, uu, np.sqrt(MV[k, uu])); n_ = _port(k, pk[k], np.sqrt(MV[k, pk[k]]))
-    rows.append({"date": entry[k] + pd.offsets.MonthEnd(0), "all_ret": a_[0], "all_val": a_[1], "n_ret": n_[0], "n_val": n_[1]})
-Qd = pd.DataFrame(rows).set_index("date").groupby(pd.Grouper(freq="QE")).sum().loc["2010-03-31":"2026-06-30"]; yrs = len(Qd) / 4
-assert abs(Qd["all_ret"].sum() / yrs * 100 - float(l1.loc[l1["组合"] == "全市场", "年化对数收益%"].iloc[0])) < 0.01, "全市场一行与 r4 对不上"
-nr, nv = Qd["n_ret"].sum() / yrs * 100, Qd["n_val"].sum() / yrs * 100; ar, av = Qd["all_ret"].sum() / yrs * 100, Qd["all_val"].sum() / yrs * 100
-l1 = pd.concat([l1, pd.DataFrame([{"组合": "国家", "年化对数收益%": nr, "其中估值变动%": nv, "其中基本面累积%": nr - nv, "相对全市场: 收益%": nr - ar, "相对全市场: 估值%": nv - av, "相对全市场: 基本面%": (nr - nv) - (ar - av)}])], ignore_index=True)
+l1["组合"] = l1["组合"].replace({"高波低流": "小微"})                                   # 第四轮的表用的是旧名
+for s_ in ("nation", "big"):                                                             # 国家、大市值不在第四轮的表里, 按同一算法补
+    pk = E.picks(S[s_]); rows = []
+    for k in range(len(sig)):
+        uu = np.flatnonzero(U[k]); a_ = _port(k, uu, np.sqrt(MV[k, uu])); n_ = _port(k, pk[k], np.sqrt(MV[k, pk[k]]))
+        rows.append({"date": entry[k] + pd.offsets.MonthEnd(0), "all_ret": a_[0], "all_val": a_[1], "n_ret": n_[0], "n_val": n_[1]})
+    Qd = pd.DataFrame(rows).set_index("date").groupby(pd.Grouper(freq="QE")).sum().loc["2010-03-31":"2026-06-30"]; yrs = len(Qd) / 4
+    assert abs(Qd["all_ret"].sum() / yrs * 100 - float(l1.loc[l1["组合"] == "全市场", "年化对数收益%"].iloc[0])) < 0.01, "全市场一行与 r4 对不上"
+    nr, nv = Qd["n_ret"].sum() / yrs * 100, Qd["n_val"].sum() / yrs * 100; ar, av = Qd["all_ret"].sum() / yrs * 100, Qd["all_val"].sum() / yrs * 100
+    l1 = pd.concat([l1, pd.DataFrame([{"组合": CN[s_], "年化对数收益%": nr, "其中估值变动%": nv, "其中基本面累积%": nr - nv, "相对全市场: 收益%": nr - ar, "相对全市场: 估值%": nv - av, "相对全市场: 基本面%": (nr - nv) - (ar - av)}])], ignore_index=True)
 save("decomp", l1.rename(columns={"组合": "name", "年化对数收益%": "ret", "其中估值变动%": "val", "其中基本面累积%": "fund", "相对全市场: 收益%": "x_ret", "相对全市场: 估值%": "x_val",
                                   "相对全市场: 基本面%": "x_fund"})[["name", "ret", "val", "fund", "x_ret", "x_val", "x_fund"]].round(1))
 r1 = json.load(open(HERE.parents[1] / "rounds" / "r1" / "results" / "r1_summary.json")); r2c = json.load(open(HERE.parents[1] / "rounds" / "r2" / "results" / "r2c_summary.json"))
@@ -187,16 +191,16 @@ EV = [
     ("宏观假设", "H5 名义增长由多种驱动共同解释", "成立", f"扩表 + 出口 + 社零 联合解释比例 {h5['r2']:.2f}", "总课题 第二轮"),
     ("风格映射", "低波红利 = 国家资产负债表扩张的载体", "成立 (长周期)", f"成分里银行占 {lvd_bank['银行权重%'].iloc[-12:].mean():.0f}% (全市场 {lvd_bank['银行在全市场的权重%'].iloc[-12:].mean():.0f}%), "
      f"{int(lvd_bank['银行只数'].iloc[-1])}/{int(lvd_bank['全市场银行只数'].iloc[-1])} 家银行入选; 收益里基本面累积年化 {dm.loc['低波红利', '其中基本面累积%']:.1f}%", "风格子项目 第三、十二轮"),
-    ("风格映射", "高波低流 = 货币活化定价", "成立", f"相对估值对后一季 M1 减 M2 剪刀差 {l2v.loc['M1减M2剪刀差', 'corr']:+.2f} (t {l2v.loc['M1减M2剪刀差', 't']:.1f}); 年化 {dm.loc['高波低流', '年化对数收益%']:.1f}% 里估值占 {dm.loc['高波低流', '其中估值变动%']:.1f}%", "总课题 第四轮"),
-    ("风格映射", "高波低流的流动性是资金空转, 不对应增长", "成立", f"资金空转领先名义 GDP 3 季的相关 {float(l3[(l3['指标'].str.startswith('资金空转')) & (l3['领先季度数'] == 3)]['年变化相关'].iloc[0]):+.2f}; "
+    ("风格映射", "小微 = 货币活化定价", "成立", f"相对估值对后一季 M1 减 M2 剪刀差 {l2v.loc['M1减M2剪刀差', 'corr']:+.2f} (t {l2v.loc['M1减M2剪刀差', 't']:.1f}); 年化 {dm.loc['小微', '年化对数收益%']:.1f}% 里估值占 {dm.loc['小微', '其中估值变动%']:.1f}%", "总课题 第四轮"),
+    ("风格映射", "小微的流动性是资金空转, 不对应增长", "成立", f"资金空转领先名义 GDP 3 季的相关 {float(l3[(l3['指标'].str.startswith('资金空转')) & (l3['领先季度数'] == 3)]['年变化相关'].iloc[0]):+.2f}; "
      f"进实体的信用 {float(l3[(l3['指标'].str.startswith('进实体')) & (l3['领先季度数'] == 3)]['年变化相关'].iloc[0]):+.2f}", "总课题 第四轮"),
-    ("风格映射", "规模小使资金的作用被放大", "成立", f"流通市值十组的敏感度与组序秩相关 {float(l4['系数与组序的秩相关'].iloc[0]):+.2f}; 高波低流成分只占全市场流通市值 {r4['share']['高波低流成分流通市值占全市场%']:.1f}%", "总课题 第四轮"),
-    ("风格映射", "高波低流受益于出口", "不成立", "出口同比对其超额、估值、基本面均不为正", "总课题 第四轮"),
+    ("风格映射", "规模小使资金的作用被放大", "成立", f"流通市值十组的敏感度与组序秩相关 {float(l4['系数与组序的秩相关'].iloc[0]):+.2f}; 小微成分只占全市场流通市值 {r4['share']['高波低流成分流通市值占全市场%']:.1f}%", "总课题 第四轮"),
+    ("风格映射", "小微受益于出口", "不成立", "出口同比对其超额、估值、基本面均不为正", "总课题 第四轮"),
     ("风格映射", "价值 = 消费的经济属性", "身份成立, 宏观联系未获支持", f"成分里消费类行业样本外平均占 {cons_avg:.0f}% (全市场约 27%), 最新一期 {now.loc['valq', 'consumer_share']:.0f}%; 金融业不参与; 相对全市场的超额来自基本面 ({dm.loc['价值', '相对全市场: 基本面%']:+.1f}%/年), 估值是拖累 ({dm.loc['价值', '相对全市场: 估值%']:+.1f}%/年)", "风格子项目 第十一、十二轮"),
     ("风格映射", "成长 = 资产负债表扩张", "身份成立, 宏观联系未获支持", f"相对全市场的超额来自基本面 ({dm.loc['成长', '相对全市场: 基本面%']:+.1f}%/年), 持有期内估值回落 ({dm.loc['成长', '相对全市场: 估值%']:+.1f}%/年)", "总课题 第四轮"),
     ("风格映射", "出口需要一个风格来承接", "设国家风格, 不设出口风格", f"境外收入占比组合 {r6c['四风格对它的解释比例']:.0%} 被四风格解释; 国家风格 (制造业内: 境外收入规模 + 占用上下游资金两项) 只有 {r7e['四风格解释比例']:.0%}", "总课题 第五至七轮"),
     ("风格映射", "国家风格 = 制造业基础设施的对外表现", "身份成立, 与出口的季度联系未获支持", f"先验阶段 (2018 贸易摩擦 / 2020–21 出口高增 / 2023–24 出海) 超额 {r7e['先验阶段(2018 / 2020–21 / 2023–24)%']}%, 三段方向都对; 超额对后一季出口的相关 {r7e['对出口: 市场领先一季']:+.2f}", "总课题 第七轮, 风格子项目 第十三轮"),
-    ("宏观映射", "高波低流跟随货币活化, 市场领先约 3 个月", "成立", f"对 M1 减 M2 的相关 {_pr('micro', 'm1_m2', 'r+3'):+.2f}、M1 同比 {_pr('micro', 'm1_yoy', 'r+3'):+.2f}、资金空转占比 {_pr('micro', 'idle_share', 'r+3'):+.2f} (市场领先 3 个月)", "总课题 第九轮"),
+    ("宏观映射", "小微跟随货币活化, 市场领先约 3 个月", "成立", f"对 M1 减 M2 的相关 {_pr('micro', 'm1_m2', 'r+3'):+.2f}、M1 同比 {_pr('micro', 'm1_yoy', 'r+3'):+.2f}、资金空转占比 {_pr('micro', 'idle_share', 'r+3'):+.2f} (市场领先 3 个月)", "总课题 第九轮"),
     ("宏观映射", "私人部门信用扩张时低波红利落后、成长占优", "成立 (2018 年起的样本)", f"对社融剔除政府债同比: 低波红利 {_pr('lvd', 'tsf_ex_gov_yoy', 'r+1'):+.2f} (市场领先 1 个月), 成长 {_pr('growth', 'tsf_ex_gov_yoy', 'r+6'):+.2f} (市场领先 6 个月); 全样本的中长期贷款余额同比对低波红利 {_pr('lvd', 'mlt_loans_yoy', 'r+1'):+.2f}", "总课题 第九轮"),
     ("宏观映射", "低波红利成分的净资产累积跟随银行体系扩表", "成立 (基本面层)", f"成分基本面累积 (滚动 12 个月) 与银行体系总资产同比的相关 {r9m['lvd_fundamental_corr']['银行体系总资产同比']:+.2f}, 每 12 个月取一个点 {r9m['lvd_fundamental_corr_nonoverlap']['银行体系总资产同比']:+.2f}", "总课题 第九轮"),
     ("宏观映射", "国家风格跟随工业品价格与全球制造业景气", "成立", f"对 PPI 同比 {_pr('nation', 'ppi_yoy', 'r+1'):+.2f} (市场领先 1 个月)、全球制造业 PMI {_pr('nation', 'global_pmi', 'r+0'):+.2f} (同步)、进口同比 {_pr('nation', 'imports_yoy', 'r+1'):+.2f}; 出口交货值上行期之后一个月年化多 {_pr('nation', 'export_delivery_yoy', 'lag_diff_ann'):.1f}%", "总课题 第九轮"),
@@ -205,12 +209,12 @@ EV = [
     ("风格设计", "四个风格好于 Barra 里最贴近的四个", "成立", f"截面解释比例 {bx.loc['四风格', '截面解释比例(月均)'] * 100:.2f}% 对 {bx.loc['B 逐一匹配四个', '截面解释比例(月均)'] * 100:.2f}% (t {bx.loc['B 逐一匹配四个', '差值t']:.1f})", "风格子项目 第十二轮"),
     ("风格设计", "风格的这一头与反面一头不是镜像, 应分开解释", "成立", f"五个风格两头的周收益相关最高 {ends_max:+.2f}; 分开后宽基解释比例 2024 年之后 {t2.loc['U0 现行: 五个得分', '宽基: 2024 之后']:.2f} → {t2.loc['U2 五个风格都两头分开', '宽基: 2024 之后']:.2f} (Barra 十个 {t2.loc['Barra 全部十个', '宽基: 2024 之后']:.2f}), 2013–2023 年 {t2.loc['U0 现行: 五个得分', '宽基: 2013–2023']:.2f} → {t2.loc['U2 五个风格都两头分开', '宽基: 2013–2023']:.2f} (Barra 十个 {t2.loc['Barra 全部十个', '宽基: 2013–2023']:.2f})", "风格子项目 第十三轮"),
     ("风格设计", "五个风格对市场有足够的解释力", "成立", f"两头分开后截面解释力是 Barra 十个的 {float(c_new[0]):.0%} (只用五个得分时 {float(c_old[0]):.0%}); 宽基 {float(c_new[1]):.2f}, 行业 {float(c_new[2]):.2f} (只用五条风格指数时 {float(c_old[1]):.2f} / {float(c_old[2]):.2f})", "风格子项目 第十四轮"),
-    ("风格设计", "七项事前判据", f"部分通过 ({r14['n_pass_new']}/7)", f"未过的两项: 低波红利与成长的月超额相关 {r14['pair_corr_five_index']['低波红利×成长']:+.2f} (门槛 0.70); 行业归属 {c_new[5]} (机械设备落在高波低流, 家用电器落在国家风格)", "风格子项目 第十四轮"),
+    ("风格设计", "七项事前判据", f"部分通过 ({r14['n_pass_new']}/7)", f"未过的两项: 低波红利与成长的月超额相关 {r14['pair_corr_five_index']['低波红利×成长']:+.2f} (门槛 0.70); 行业归属 {c_new[5]} (机械设备落在小微, 家用电器落在国家风格)", "风格子项目 第十四轮"),
     ("风格设计", "经得住先验的风格阶段", "成立", f"先验阶段断言命中 {hit}/{tot}", "风格子项目 第十四轮"),
     ("风格设计", "风格强弱会延续", "成立 (1 个月与 12 个月)", f"五风格里按过去 1 个月强弱: 强减弱年化 {cm['1月']['强减弱_年化%']:.1f}% (t {cm['1月']['强减弱_t']:.2f}); 按过去 12 个月 {cm['12月']['强减弱_年化%']:.1f}% (t {cm['12月']['强减弱_t']:.2f})", "风格子项目 第十四轮"),
     ("风格设计", "状态量 (估值、拥挤、集中度等) 能预测风格", "不成立", f"五风格 {r9['n_tests']} 个检验 {r9['n_sig']} 个显著, 纯运气约 {r9['luck']} 个", "风格子项目 第十四轮"),
     ("因子标签", "因子在所属风格顺风时更有效", "成立", f"{lab['conditional_oos']['n']} 个因子里 {lab['conditional_oos']['share_diff_positive']:.0%} 顺风时更好, {lab['conditional_oos']['share_t_ge_2']:.0%} 显著 (纯运气 {lab['conditional_oos']['luck_baseline_t_ge_2']:.1%})", "总课题 第八轮"),
-    ("因子标签", "国家风格能给因子打标签", "不成立", f"{lab['factors']['labelled']} 个因子里以国家风格为主导的 {lab['explain']['dominant_counts'].get('国家', 0)} 个 (高波低流 {lab['explain']['dominant_counts']['高波低流']}、成长 {lab['explain']['dominant_counts']['成长']}、低波红利 {lab['explain']['dominant_counts']['低波红利']}、价值 {lab['explain']['dominant_counts']['价值']})", "总课题 第八轮"),
+    ("因子标签", "国家风格能给因子打标签", "不成立", f"{lab['factors']['labelled']} 个因子里以国家风格为主导的 {lab['explain']['dominant_counts'].get('国家', 0)} 个 (小微 {lab['explain']['dominant_counts']['高波低流']}、成长 {lab['explain']['dominant_counts']['成长']}、低波红利 {lab['explain']['dominant_counts']['低波红利']}、价值 {lab['explain']['dominant_counts']['价值']})", "总课题 第八轮"),
 ]
 save("evidence", pd.DataFrame(EV, columns=["layer", "claim", "verdict", "numbers", "source"]))
 (OUT / "_built.json").write_text(json.dumps({"asof_style": NOW["asof"].iloc[0], "asof_macro": str(Mm.index[-1].date()), "files": sorted(p.name for p in OUT.glob("*.csv"))}, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -76,9 +76,9 @@ for h in (1, 12):
         px, pz = pd.Series(x).value_counts(normalize=True), pd.Series(z).value_counts(normalize=True)
         l_.append(sum(px.get(k, 0) * pz.get(k, 0) for k in set(px.index) | set(pz.index)))
     agree[f"{h} 个月后"] = {"一致率": float(np.mean(a_)), "纯运气": float(np.mean(l_))}
-cnt = pd.DataFrame({name[k]: (LAB["lab"][RL.T0:TS] == k).sum(axis=1) for k in (0, 1, 2, 3, 4, -1, -9)}, index=sig[RL.T0:TS])
+cnt = pd.DataFrame({name[k]: (LAB["lab"][RL.T0:TS] == k).sum(axis=1) for k in (*range(len(STY)), -1, -9)}, index=sig[RL.T0:TS])
 cnt.to_csv(OUT / "label_counts_by_month.csv", encoding="utf-8")
-signed_now = {f"{CN[STY[k]]}{'正向' if p else '反向'}": int(((LAB["lab"][TS - 1] == k) & ((LAB["sgn"][TS - 1] > 0) == bool(p))).sum()) for k in range(5) for p in (1, 0)} | {
+signed_now = {f"{CN[STY[k]]}{'正向' if p else '反向'}": int(((LAB["lab"][TS - 1] == k) & ((LAB["sgn"][TS - 1] > 0) == bool(p))).sum()) for k in range(len(STY)) for p in (1, 0)} | {
     "残差型": int((LAB["lab"][TS - 1] == -1).sum()), "数据不足": int((LAB["lab"][TS - 1] == -9).sum())}
 summ = {"sig_last": str(sig[TS - 1].date()), "n_sig": TS, "n_realized": TR, "check_vs_r3": chk, "agree": agree, "latest_counts": signed_now,
         "r2_median_latest": float(np.nanmedian(LAB["R2"][TS - 1])), "factors_with_value_last2": {str(sig[t].date()): int((~np.isnan(np.asarray(FA.R[:, t], dtype=np.float32))).any(axis=1).sum()) for t in (TS - 2, TS - 1)}}

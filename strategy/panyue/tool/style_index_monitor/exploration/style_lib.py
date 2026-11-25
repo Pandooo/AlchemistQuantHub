@@ -27,7 +27,7 @@ SIG_START, SIG_END = "2009-12-01", ("2099-12-31" if LIVE else "2026-05-31")
 LOAD_START, LOAD_END = "2009-06-01", ("2099-12-31" if LIVE else "2026-07-10")
 MIN_LISTED_DAYS, TOP_PCT, RESID_THRESHOLD = 120, 0.10, 0.5
 STYLES = ["lvd", "micro", "valq", "growth"]
-CN = {"lvd": "低波红利", "micro": "高波低流", "valq": "价值", "growth": "成长"}
+CN = {"lvd": "低波红利", "micro": "小微", "valq": "价值", "growth": "成长"}
 BARRA = ["size", "beta", "momentum", "residual_volatility", "non_linear_size", "book_to_price", "liquidity", "earnings_yield", "growth", "leverage"]
 # 延伸模式的来源接替 (SPEC.4.45 接替表): 只在旧来源最后一个有值日之后生效
 _RQ = "ricequant_cn_eq_stock_"

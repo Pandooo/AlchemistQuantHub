@@ -19,17 +19,18 @@ import nation_lib as N  # noqa: E402
 SIMR = L.PROJ / "rounds"
 ROUNDS = HERE.parents[1] / "live" / "rounds" if L.LIVE else HERE.parents[1] / "rounds"
 COST = 0.0015
-STY = ["lvd", "micro", "valq", "growth", "nation"]
-CN = {"lvd": "低波红利", "micro": "高波低流", "valq": "价值", "growth": "成长", "nation": "国家"}
-COL = {"lvd": "#2a78d6", "micro": "#eb6834", "valq": "#1baf7a", "growth": "#eda100", "nation": "#8a5cd6"}
+STY = ["lvd", "micro", "valq", "growth", "nation", "big"]                                 # 六风格 (SPEC.4.66; 大市值 = big)
+CN = {"lvd": "低波红利", "micro": "小微", "valq": "价值", "growth": "成长", "nation": "国家", "big": "大市值"}
+COL = {"lvd": "#2a78d6", "micro": "#eb6834", "valq": "#1baf7a", "growth": "#eda100", "nation": "#8a5cd6", "big": "#5b6b7f"}
 
 
 class Ctx:
-    """面板 + 五风格得分 + 风格指数的个股权重。"""
+    """面板 + 六风格得分 (五风格 + 大市值) + 风格指数的个股权重。"""
 
     def __init__(self):
         self.P = L.build_cache()
         self.S5, _ = N.five_style(self.P)
+        self.S5["big"] = pd.read_parquet(N.R13 / "style_score_big.parquet").reindex(index=self.P["sig"], columns=self.P["cols"])   # 大市值 (风格子项目 SPEC.4.46)
         self.E = L.Engine(self.P)
         P = self.P
         self.sig, self.cols, self.T, self.n = P["sig"], P["cols"], len(P["sig"]), len(P["cols"])

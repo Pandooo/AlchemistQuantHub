@@ -135,6 +135,8 @@ strategy/**
 !strategy/**/*.yaml
 !strategy/**/*.yml
 !strategy/**/manifest.json
+# 研究目录下的研报检索输出与全文 (券商版权材料) 不入库, 须放在上面的放行规则之后
+strategy/**/literature/
 
 # ops 一级目录即个人算子 (author 直隔离); 个人算子不入主仓库 git (见 ops/README.md)
 ops/*

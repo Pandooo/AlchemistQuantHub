@@ -64,10 +64,10 @@ def factor_monthly(C: PL.Ctx, FA: EL.Factors, TR: int):
 
 
 def style_hold_excess(C: PL.Ctx, TR: int) -> np.ndarray:
-    """五条风格指数各持有期的超额 (相对中证全指全收益), 期 × 风格。取风格子项目延伸产物的日收益, 按本面板的换仓日切。"""
+    """各风格指数 (六条) 各持有期的超额 (相对中证全指全收益), 期 × 风格。取风格子项目延伸产物的日收益, 按本面板的换仓日切。"""
     sd = pd.read_csv(PL.SIMR / "r13" / "results" / "style_index_ret_daily.csv", index_col=0, parse_dates=True)
     ent, ext = C.P["entry"], C.P["exit"]
-    out = np.full((C.T, 5), np.nan)
+    out = np.full((C.T, len(STY)), np.nan)
     for k in range(TR):
         seg = sd.loc[(sd.index > ent[k]) & (sd.index <= ext[k])]
         h = (1 + seg).prod() - 1
@@ -84,7 +84,7 @@ def fit_labels(ICw: np.ndarray, TOPw: np.ndarray, BOTw: np.ndarray, SXw: np.ndar
     Y = np.where(direction[:, None] > 0, TOPw, BOTw)                       # 因子 × 月: 按方向取的多头超额
     nv = (~np.isnan(Y)).sum(axis=1)
     valid = nv >= int(n * 0.8)
-    B, SB, R2 = np.full((F, 5), np.nan), np.full((F, 5), np.nan), np.full(F, np.nan)
+    B, SB, R2 = np.full((F, len(STY)), np.nan), np.full((F, len(STY)), np.nan), np.full(F, np.nan)
     X1 = np.hstack([np.ones((n, 1)), SXw])
     for j in np.flatnonzero(valid):
         ok = ~np.isnan(Y[j]); y = Y[j, ok]; Xj = X1[ok]
@@ -93,7 +93,7 @@ def fit_labels(ICw: np.ndarray, TOPw: np.ndarray, BOTw: np.ndarray, SXw: np.ndar
             valid[j] = False; continue
         B[j] = b[1:]; R2[j] = 1 - res.var() / y.var(); SB[j] = b[1:] * SXw[ok].std(axis=0) / y.std()
     dom = np.where(valid, np.argmax(np.abs(np.nan_to_num(SB)), axis=1), -9)
-    sgn = np.where(valid, np.sign(np.take_along_axis(np.nan_to_num(SB), np.clip(dom, 0, 4)[:, None], axis=1)[:, 0]), 0)
+    sgn = np.where(valid, np.sign(np.take_along_axis(np.nan_to_num(SB), np.clip(dom, 0, len(STY) - 1)[:, None], axis=1)[:, 0]), 0)
     lab = np.where(valid, np.where(R2 >= RESID_R2, dom, -1), -9)
     return direction, B, SB, R2, lab, sgn
 
@@ -101,7 +101,7 @@ def fit_labels(ICw: np.ndarray, TOPw: np.ndarray, BOTw: np.ndarray, SXw: np.ndar
 def rolling_labels(IC, TOP, BOT, SX, TS: int, win: int = LAB_WIN):
     """每个信号月 t (T0 ≤ t < TS) 用第 t−win−1 至 t−2 期打标。返回各量的 月 × 因子 数组 (前 T0 行为空)。"""
     F = IC.shape[0]
-    out = {"dir": np.zeros((TS, F)), "B": np.full((TS, F, 5), np.nan), "SB": np.full((TS, F, 5), np.nan), "R2": np.full((TS, F), np.nan),
+    out = {"dir": np.zeros((TS, F)), "B": np.full((TS, F, len(STY)), np.nan), "SB": np.full((TS, F, len(STY)), np.nan), "R2": np.full((TS, F), np.nan),
            "lab": np.full((TS, F), -9, dtype=int), "sgn": np.zeros((TS, F))}
     for t in range(T0, TS):
         lo, hi = t - 2 - win + 1, t - 2
