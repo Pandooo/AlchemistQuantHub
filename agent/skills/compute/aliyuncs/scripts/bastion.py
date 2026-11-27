@@ -83,6 +83,21 @@ def load_remote(remote: str) -> dict:
     return ssh
 
 
+def default_remote() -> str:
+    """The sole configured remote; several remotes require an explicit --remote."""
+    import yaml
+
+    with open(CONFIG, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    remotes = ((cfg.get("aliyuncs") or {}).get("remotes") or {})
+    if len(remotes) == 1:
+        return next(iter(remotes))
+    raise SystemExit(
+        f"[bastion] {len(remotes)} remotes under aliyuncs.remotes in {CONFIG}; "
+        "pass --remote <key>"
+    )
+
+
 def load_asset(remote: str, line: int) -> dict:
     """Resolve a curses menu line to its stable configured asset contract."""
     ssh = load_remote(remote)
@@ -112,10 +127,13 @@ def load_lakebase() -> dict:
     with open(CONFIG, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
     lb = (cfg.get("aliyuncs") or {}).get("lakebase") or {}
+    # No fallback: a missing namespace must never resolve to someone else's directory.
+    if not lb.get("personal_ns"):
+        raise SystemExit(f"[bastion] aliyuncs.lakebase.personal_ns is not set in {CONFIG}")
     return {
         "cloud_host_mount": lb.get("cloud_host_mount", "/lakebase"),
         "gpu_pod_mount": lb.get("gpu_pod_mount", "/lakebase"),
-        "personal_ns": lb.get("personal_ns", "panyue"),
+        "personal_ns": lb["personal_ns"],
         "shared_data_dir": lb.get("shared_data_dir", "data"),
     }
 
@@ -1517,7 +1535,8 @@ def _q(s: str) -> str:
 
 def main() -> int:
     # --remote/--session/--run live on a shared parent so they work AFTER the subcommand
-    # (e.g. `bastion.py login --remote panyue`), matching the SKILL examples.
+    # (e.g. `bastion.py login --remote <name>`), matching the SKILL examples.
+    # Without --remote the sole configured remote is used.
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--remote", default=argparse.SUPPRESS,
@@ -1629,7 +1648,7 @@ def main() -> int:
 
     a = ap.parse_args()
     if not hasattr(a, "remote"):
-        a.remote = "panyue"
+        a.remote = default_remote()
     if not hasattr(a, "session"):
         a.session = "default"
     if not hasattr(a, "run"):

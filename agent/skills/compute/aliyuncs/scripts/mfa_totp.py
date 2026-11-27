@@ -326,11 +326,11 @@ def cmd_submit(args: argparse.Namespace) -> int:
         "--code-stdin",
         "--line",
         str(args.line),
-        "--remote",
-        args.remote,
         "--session",
         args.session,
     ]
+    if args.remote:
+        command.extend(["--remote", args.remote])
     if args.run:
         command.extend(["--run", args.run])
     try:
@@ -385,7 +385,7 @@ def build_parser() -> argparse.ArgumentParser:
     status.set_defaults(fn=cmd_status)
 
     submit = subparsers.add_parser("submit")
-    submit.add_argument("--remote", default="panyue")
+    submit.add_argument("--remote", default="", help="default: the sole configured remote")
     submit.add_argument("--session", default="default")
     submit.add_argument("--run", default="")
     submit.add_argument("--line", type=int, default=1)

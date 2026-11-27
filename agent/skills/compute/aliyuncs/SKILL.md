@@ -491,6 +491,7 @@ aliyuncs:
 
 ## §11 关联资源 / 反模式
 
+- 用户上手指南: [[agent/skills/compute/aliyuncs/references/user_guide.md|user_guide.md]] (给其他同事: 前提条件、配置模板 (`<用户名>` 占位)、在 Claude / Codex / 其他 agent 中的用法、GPU 训练流程)
 - 底层驱动器: [[agent/skills/compute/aliyuncs/scripts/bastion_session.py|bastion_session.py]] (通用持久 PTY: start/send/key/read/screen/wait/status/stop)
 - 编排器: [[agent/skills/compute/aliyuncs/scripts/bastion.py|bastion.py]] (connect/keeper/run/launch/jobs/signal/upload/gpu/screen/status/logout; login/mfa 手动兜底)
 - 本地 TOTP: [[agent/skills/compute/aliyuncs/scripts/mfa_totp.py|mfa_totp.py]] (macOS Keychain seed + Python 标准库 RFC 6238; `claim_code` 防同窗口重放)
