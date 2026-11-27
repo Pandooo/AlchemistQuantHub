@@ -2,7 +2,8 @@
 name: aliyuncs
 description: >-
   阿里云堡垒机 (Bastion Host) 远端运维工具。`connect` 一条命令全自动完成「本地钥匙串 TOTP
-  过 MFA → curses 资产菜单选机 → root 落地后 su - panyue」, 维持跨多次工具调用的活会话,
+  过 MFA → curses 资产菜单选跳板机 (quant01/quant02, panyue 直登)」, 维持跨多次工具调用的活会话,
+  `gpu` 经 `sudo -n kubectl exec` 进 ACK GPU Pod (2×8 RTX PRO 5000),
   掉线自动重连 (keeper 守护可保持长期在线)。Lakebase 共享存储：代码、matrix/cache/产物写个人
   overlay，raw 整体链接团队公共 `/lakebase/data/raw`，远端计算。触发词：
   /auto-compute:aliyuncs、阿里云堡垒机、bastion、云子运维、aliyuncs、堡垒机连机、lakebase、
@@ -28,11 +29,11 @@ skip-allowed: true
 
 > **适用场景**: 连接阿里云堡垒机后面的团队资产机做远端运维 —— 跑命令、上传代码、查环境、调度长跑。堡垒机是**交互式**的 (先 MFA, 再从 vim 式资产菜单选机), 一次性 `ssh host cmd` 无法表达, 必须维持一个**活会话**。
 >
-> **拓扑** (2026-11-18 正式账号): `[laptop] → [堡垒机 cnlindvhpy (TOTP MFA)] → 资产 001 (root 落地) → su - panyue`
-> - **资产 001 云主机** (`launch-advisor-20261021` / quant-host01, 32 vCPU / 247 GiB, 无 GPU): matrix 构建、DQ、打包等 CPU/内存型重计算
-> - **个人账户纪律**: 堡垒机以 root 登录资产, 落地后**必须** `su - panyue`; 所有任务在 panyue 下完成 (`connect` 自动完成并用 whoami 校验)
-> - **GPU**: 试用期的 H20 Pod 与 RTX PRO 5000 物理机不在正式账号资产列表里; 本机 K8s 集群 0 节点 (见 §6), `gpu` 子命令保留但当前无可用目标
-> - **Lakebase 共享存储**: 根路径统一为 `/lakebase` (PolarFS 1.0 PB); 历史别名已退役，禁止生成其他挂载根
+> **拓扑** (2026-11-27 管理员《GPU 访问指南》+ 真机实测): `[laptop] → [堡垒机 cnlindvhpy (TOTP MFA)] → 跳板机 ECS (001 quant01 / 002 quant02, panyue 直登) → sudo -n kubectl exec → GPU Pod (nffund-pod-0 / nffund-pod-1)`
+> - **跳板机 ECS** (两台同为 ecs.r8i.8xlarge, 32 vCPU / 247 GiB, **本机无 GPU**): CPU/内存型重计算 (matrix 构建、DQ、打包) + 进 GPU Pod 的入口。001 是默认机 (`/lakebase` 挂载、个人目录可写、聚源同步客户端在此)
+> - **GPU Pod**: ACK 集群 `nffund` 命名空间两个**裸 Pod**, 各 **8× RTX PRO 5000 72GB Blackwell** (sm_120) / 240 vCPU / 1.3 TB 内存, 训练容器 `openclip`; Python 必须用 `/lakebase/envs/torch29-cu128-py310` (见 §6)
+> - **个人账户纪律**: 资产以 panyue 直接登录 (若某资产以 root 落地, `connect` 自动 `su - panyue` 并 whoami 校验); panyue 有 NOPASSWD sudo, **仅用于 `sudo -n kubectl`** (集群凭据只在 root 下), 不用 sudo 改文件属主/系统配置
+> - **Lakebase 共享存储**: 001 与 GPU Pod 挂在 `/lakebase` (PolarFS 1.0 PB); 002 挂在 `/mnt/lakebase` 且账号 uid 与 001 不一致 (见 §6), 默认不在 002 上读写 Lakebase
 >
 > **与 [[agent/skills/compute/featurize/SKILL.md|featurize]] 的分工**: featurize 是「打包代码+数据 → 云 GPU 跑训练 → 回收」的独立批处理流水线; 本 skill 是**团队共享基础设施上的交互式远端运维层** —— SSH 连接、代码上传、指令交互、远端数据计算。
 >
@@ -84,8 +85,10 @@ $PY agent/skills/compute/aliyuncs/scripts/mfa_totp.py enroll    # 换绑时无�
 $PY $B login                      # 拉起 ssh, 停在 MFA 提示符
 $PY $B mfa --code-stdin           # 从 stdin 读验证码 → 选机 → su - panyue; 禁止把码放进 argv
 
-# ── GPU Pod (当前集群 0 节点, 仅保留入口) ──
-$PY $B gpu --pod <pod-name>       # 精确 kubectl exec; --discover 仅在 Pod 名未知时用
+# ── GPU Pod (跳板机上 sudo -n kubectl exec; 默认 config gpu_k8s.pod = nffund-pod-0) ──
+$PY $B gpu                        # 进 nffund-pod-0 (容器 openclip), hostname 校验后 run 即在 Pod 内执行
+$PY $B gpu --pod nffund-pod-1     # 进另一个 Pod; --discover 仅在 Pod 名未知时用 (两个 Running Pod 时会拒绝猜)
+$PY $B send 'exit' --enter        # 退回跳板机 shell
 
 # ── 代码部署 ──
 $PY $B upload <path1> [path2...]  # 仅小包: tar.gz ≤4 MiB，经 PTY 传到个人目录
@@ -113,7 +116,7 @@ $PY $B signal --job <id> --sig STOP --force  # STOP 需显式 --force (风险: �
 # 等待超过 --lock-timeout (默认 300s) 返回 75。
 ```
 
-## §3 连接配方 (2026-11-18 正式账号真机验证)
+## §3 连接配方 (2026-11-18 正式账号建立, 2026-11-27 资产换代后复验)
 
 **标准入口只有一条**: `connect`。它是幂等的 —— 会话健康 (daemon 活、ssh 未退出、已选资产、`whoami` 应答为 panyue) 就直接复用; 否则自动重建:
 
@@ -121,12 +124,15 @@ $PY $B signal --job <id> --sig STOP --force  # STOP 需显式 --force (风险: �
 $PY $B connect
 # 内部: ssh -p 60022 panyue@cnlindvhpy-public.bastionhost.aliyuncs.com
 #   → 提示符 "Please Input Mfa Code (OTP,SMS,Email)" 出现后, 从钥匙串读密钥本地算 TOTP 经 FIFO 提交
-#   → curses 资产菜单 (正式账号仅 1 行: 001 launch-advisor-20261021 172.16.0.199 root)
-#   → 分开发送 ":" / "1" / Enter (必要时二次 Enter) → root shell
-#   → su - panyue → whoami 探针确认 = panyue → 写 selected_asset.json (shell_user=panyue)
+#   → curses 资产菜单 (2026-11-27 为 2 行: 001 quant01-172.16.0.208 / 002 quant02-172.16.0.209, 用户均为 panyue)
+#   → 分开发送 ":" / 行号 / Enter (必要时二次 Enter) → 资产 shell
+#   → whoami 探针确认 = panyue (若以 root 落地则先 su - panyue) → 写 selected_asset.json
 # 实测全程约 6 秒; 失败最多重试 3 次 (每次都换一个从未提交过的 TOTP 窗口)
-$PY $B run 'whoami; hostname'      # → panyue / quant-host01
+$PY $B run 'whoami; hostname'      # → panyue / quant01-208
+$PY $B connect --session gpu --line 2   # 需要 002 时另开命名会话, 不顶掉 default
 ```
+
+> 菜单行号是**按账号看到的列表**定的: 管理员文档里的 4 行菜单 (每台 root + 普通账号各一行) 是管理员账号视角; panyue 账号只看到 2 行。资产换代后先 `connect --force` 再解析 `logs/bastion/<remote>/out.log` 里的菜单行核对, 再同步 `config/auto_compute.yaml#machines`。
 
 ### MFA 来源 (正式账号)
 
@@ -207,9 +213,11 @@ $PY $D --run $S start --cmd \
 # 看到 MFA prompt 后, 用 mfa_totp.claim_code() 取一个未用过的窗口码, 写入 $S/in.fifo
 # (Python 内存直写 FIFO, 不经 argv / send 参数), 再等 sftp>:
 $PY $D --run $S wait 'sftp>' --timeout 30
-# SFTP 根目录把堡垒机资产投影为目录 (2026-11-18 实测名称); 以资产登录账户 root 落盘。
+# SFTP 根目录把堡垒机资产投影为目录, 目录名形如 ssh_<登录账户>@<资产名>_<ip>:22;
+# 资产换代后名称会变 (2026-11-27 换代后未复验), 先 `ls` 看实际名称再 cd。
+$PY $D --run $S send 'ls' --enter
 $PY $D --run $S send \
-  'cd ssh_root@launch-advisor-20261021_172.16.0.199:22' --enter
+  'cd <ls 列出的 001 资产目录>' --enter
 $PY $D --run $S wait 'sftp>' --timeout 30
 $PY $D --run $S send \
   'put /absolute/local/file /lakebase/panyue/aqh-data/path/file' --enter
@@ -245,7 +253,8 @@ $PY $B run 'cd /lakebase/panyue/aqh && ~/.venvs/aqh-cpu/bin/python -m quant_core
 ### 计算放置与并发纪律 (硬约束)
 
 - **CPU/内存型工作在资产 001**: matrix build/update、DQ、CPU pack 和大表聚合在 `/lakebase` 工作区以 panyue 运行。
-- **GPU**: 正式账号当前无 GPU 资产 (K8s 0 节点); 有 GPU 需求先问用户走 featurize/autodl, 不要假定 H20 / RTX 5000 仍在。
+- **GPU 训练在 GPU Pod**: `gpu` 进 Pod 后再 `launch` (Pod 内也是 nohup+setsid, 日志落 `/lakebase/panyue/aqh/logs/jobs/`)。两个 Pod 等价且为团队共用, 动手前先 `nvidia-smi` 看占用; **严禁 `kubectl delete`/重建 Pod** (裸 Pod, 删了根盘数据就没了, 异常找管理员)。Pod 约束: 根盘 10G 临时、`/dev/shm` 仅 64M (`num_workers=0` 或 `file_system` 共享策略, NCCL 报 shm 错设 `NCCL_SHM_DISABLE=1`)、无公网 (装包只走 `http://mirrors.cloud.aliyuncs.com/pypi/simple/`)。
+- **Pod 内身份是 root**: 写到 `/lakebase/panyue/` 的文件在 001 上显示为 root 属主。需要 panyue 属主时, 训练命令用 `setpriv --reuid=1002 --regid=1002 --clear-groups <cmd>` 以 001 侧的 panyue uid 运行 (Pod 内有 setpriv; uid 以 001 上 `id -u panyue` 为准)。
 - **venv 不跨 ABI/挂载复用**: 资产 001 系统 Python 3.11.6; venv 优先放 panyue 家目录 (系统盘), 避免多进程 import/安装争用 PolarFS 元数据; 代码/日志/产物仍落 Lakebase。装包一律走 `mirrors.aliyun.com/pypi/simple` (pythonhosted 在阿里云内被限速, 历史实测)。
 - **同名 matrix 单写者**: 一个多产出 class（例如一次扫描生成 48 个 matrix）只能启动一个 build owner；不得按 output 名开多个进程重复扫描 raw、竞争同名目录。
 - **并行按独立分区发生**: 需要利用 ECS 多核时，优先在实现内部按年度/月份等互不重叠 raw 分区并行，汇总后由单写者校验并原子落盘。开始并行前确认每个分区无跨界状态依赖，并保留顺序实现 parity 测试。
@@ -272,36 +281,41 @@ $PY $B run 'cd /lakebase/panyue/aqh && ~/.venvs/aqh-cpu/bin/python -m quant_core
   - ❌ 用 `run 'nohup ... &'` 裸起 —— 没有 PID/exitcode 文件, `jobs` 无从查询, 也无法精确 `signal`
   - ❌ 对活跃任务发 `signal --sig STOP` (`--force` 才允许) —— 恢复必须发 CONT, 若同时 MFA 失败会导致进程无限停滞 (us_abcm 回测事故直接原因)
 - **交互式程序** (需要连续按键的 TUI): 用 `send` / `key` + `screen` 手动驱动 (与堡垒机菜单同理)。
-- **当前所在层判断**: `run 'whoami; hostname'` — 正常应为 `panyue` / `quant-host01`; 若是 `root` 说明 su 未生效, 执行 `connect --force`。
+- **当前所在层判断**: `run 'whoami; hostname'` — 跳板机上应为 `panyue` / `quant01-208` (或 `quant02-209`); GPU Pod 内为 `root` / `nffund-pod-N`; 跳板机上若是 `root` 说明 su 未生效, 执行 `connect --force`。
 - **文件传输分流**: tar.gz ≤4 MiB 的小代码/配置 bundle 才用带 chunk rc + archive SHA-256 校验的 `upload`；上传器对超限、缺失路径、项目外路径、整个项目根与重复 member 一律 fail-closed。中大型单文件/产物走 §4 已验证的 Bastionhost SFTP，并在 ECS 复核 SHA-256。archive member 必须保留 AQH 根相对路径，禁止 basename 扁平化。未验证的 `tunnel` 不进入正式部署链。共享数据不从本地重复上传；只有用户明确批准且由数据源 skill 生成的点状修复 inventory+parquet+manifest 三件套可传到本人 staging，再按 §4 的单写/校验/原子流程应用到公共 raw。不要把大文件塞进 `run` 的 stdout。
 
-## §6 资产盘点 (2026-11-18 正式账号实测；仅稳定事实, 不记录瞬时健康态)
+## §6 资产盘点 (2026-11-27 资产换代后实测；仅稳定事实, 不记录瞬时健康态)
 
-### 资产 001：云主机 (launch-advisor-20261021) —— 正式账号唯一资产
+> 2026-11-18 的单机资产 `launch-advisor-20261021` (172.16.0.199) 已从菜单下线。
+
+### 跳板机 ECS (两台)
+
+| 项 | 001 quant01 (默认) | 002 quant02 |
+|---|---|---|
+| 资产菜单行 (panyue 视角) | `001: quant01-172.16.0.208  172.16.0.208:22  ssh  panyue` | `002: quant02-172.16.0.209  172.16.0.209:22  ssh  panyue` |
+| 主机名 | `quant01-208` | `quant02-209` |
+| 实例规格 | ecs.r8i.8xlarge (32 vCPU Xeon 8575C / 247 GiB, **无 GPU**) | 同左 |
+| 账户 | panyue 直登, uid **1002**, NOPASSWD sudo | panyue 直登, uid **1011**, NOPASSWD sudo |
+| 磁盘 | 系统盘 49G | 系统盘 50G + 一块未格式化的 500G 数据盘 |
+| Lakebase | `/lakebase`, `/lakebase/panyue` 属主 panyue 可写 | `/mnt/lakebase`; uid 不一致致 `/mnt/lakebase/panyue` 显示属 xugonglei(1002) 且 panyue **不可写** —— 待管理员统一 uid, 不要自行 chown |
+| OS / Python | Alibaba Cloud Linux 4 · `/usr/bin/python3` = 3.11.6 | 同左 |
+| 工具链 | docker ✓ · kubectl ✓ (凭据仅 root, 用 `sudo -n kubectl`) · 无 git/tmux/uv/conda | kubectl ✓ (`/usr/local/bin`) · 无 docker |
+| 常驻进程 | 聚源 datasync 同步客户端 (root) | — |
+
+### GPU Pod (ACK 集群, `nffund` 命名空间)
 
 | 项 | 值 |
 |---|---|
-| 资产菜单行 | `001: launch-advisor-20261021   172.16.0.199:22   ssh   root` (列表仅此 1 行) |
-| 主机名 | `quant-host01` |
-| 账户 | 堡垒机以 `root` 落地 → `su - panyue` (uid 1002, 家目录 `/home/panyue`, 无 sudo) |
-| CPU / 内存 | **32 vCPU** (Intel Xeon Platinum) / **247 GiB** |
-| GPU | **无** |
-| 磁盘 | 系统盘 `/` 49G (余约 24G) · `/lakebase` PolarFS 1.0 PB |
-| OS / Python | Alibaba Cloud Linux 4 · kernel 6.6.102 · `/usr/bin/python3` = 3.11.6 |
-| 工具链 | docker ✓ · kubectl ✓ (kubeconfig 仅 root) · 无 git / tmux / screen / uv / conda |
-| 会话特征 | 资产侧无 `TMOUT`; 同机常有其他成员经堡垒机 (172.16.2.5) 登录的 root 会话 |
-| Lakebase 个人区 | `/lakebase/panyue/{aqh,aqh-data,venvs,...}` 约 37 万文件, 属主 panyue (2026-11-18 修正, 见 §4) |
+| 入口 | 跳板机上 `sudo -n kubectl exec -it nffund-pod-N -c openclip -n nffund -- bash` (`gpu` 子命令封装) |
+| Pod | `nffund-pod-0` / `nffund-pod-1`, 各在一个虚拟节点上, **裸 Pod (无 Deployment), 严禁 delete/重建** |
+| GPU | 每 Pod **8× NVIDIA RTX PRO 5000 72GB Blackwell** (sm_120, 73415 MiB/卡), 驱动 580.126.09 / CUDA 13.0; 共 16 卡 |
+| CPU / 内存 | 每 Pod 240 vCPU / 1.3 TB |
+| 存储 | 根盘 10G (临时) · `/dev/shm` 64M · `/lakebase` PolarFS (与 001 同一个盘) |
+| Python | **`/lakebase/envs/torch29-cu128-py310/bin/python`** (Python 3.10.13, torch 2.9.1+cu128, 含 numpy/pandas/pyarrow/scipy/scikit-learn, **无 PyYAML**); 禁用镜像自带 `/opt/ac2/bin/python` (torch 2.6 无 sm_120 内核, 一跑算子就报 `no kernel image is available`) |
+| 自检 | `/lakebase/envs/torch29-cu128-py310/bin/python /lakebase/envs/tools/gpu_check.py` → `GPU_CHECK PASS` (2026-11-27 实测 8 卡 bf16 115~234 TFLOPS, NCCL all_reduce 通过) |
+| 身份 | 容器内 root (uid 0); 公共 env 是团队共享, 不往里装包, 个人依赖另建 venv 到 `/lakebase/panyue/` |
 
-### K8s / GPU
-
-| 项 | 值 |
-|---|---|
-| kube context | `kubernetes-admin-c7829b...` (仅 root 可用) |
-| 节点 | **0** (`kubectl get nodes` → No resources found); 系统 Pod 全部 Pending |
-| `nffund` namespace | 无 Pod; 试用期 Pod `sample-test-deploy-test-*` 已不存在, config `gpu_k8s.pod` 置空 |
-| 试用期 GPU 资产 | 资产 002 (2×RTX PRO 5000) 与 H20 Pod 不在正式账号资产列表中 |
-
-> **定位**: 资产 001 是 CPU/内存型重计算节点。GPU 需求当前不能在阿里云完成 —— 先问用户 (featurize / autodl / 等待团队开通 GPU 资产), 不要沿用试用期的 GPU 描述。
+> **AQH 代码上 Pod 的缺口**: 公共 env 是 Python 3.10 且无 PyYAML, 而 AQH 要求 Python ≥3.13 (`quant_core` 读配置依赖 yaml)。需要 import `quant_core` 的训练器在上 Pod 前先建个人 venv (Python 版本与 torch cu128 轮子是否可得需先在内网镜像上确认), 或训练脚本只依赖 torch/numpy/pandas。
 
 ## §7 会话生命周期、临时故障与持久化纪律
 
@@ -365,7 +379,11 @@ $PY $B run 'cd /lakebase/panyue/aqh && ~/.venvs/aqh-cpu/bin/python -m quant_core
 | `kubectl exec` 后 `run` 超时 | Pod 内 shell prompt 格式不同; `screen` 看当前屏, 手动 `send 'command\r'` |
 | Pod 重启后名称变了 | 先从可信来源取得新名称并用 `gpu --pod <new>`；或显式 `gpu --discover`，验证后把 config `gpu_k8s.pod` 更新为新名称。 |
 | 进了 Pod 但 lakebase 没挂载 | 检查 `run 'ls /lakebase/'`; Pod 可能未配置 volume mount; 联系 K8s 管理员 |
-| `nvidia-smi` 不存在 | Pod 可能未分配 GPU; 检查 `run 'kubectl describe pod <name> -n nffund'` 看 GPU 资源请求 |
+| `nvidia-smi` 不存在 | Pod 可能未分配 GPU; 在跳板机上 `sudo -n kubectl describe pod <name> -n nffund` 看 GPU 资源请求 |
+| `the server has asked for the client to provide credentials` | 用了 panyue 自己的 kubectl (没有集群凭据)。必须走 `sudo -n kubectl` (config `gpu_k8s.kubectl`); 不要去复制 root 的 kubeconfig |
+| `pods "nffund-pod" not found` | 旧 Pod 名已废弃, 现为 `nffund-pod-0` / `nffund-pod-1` |
+| `no kernel image is available` | 用了镜像自带 Python; 换 `/lakebase/envs/torch29-cu128-py310/bin/python` |
+| DataLoader / NCCL 报共享内存错误 | `/dev/shm` 只有 64M, 见 §4 计算放置纪律 |
 
 ### 长跑任务 (launch/jobs/signal)
 
@@ -402,9 +420,11 @@ aliyuncs:
     personal_ns: panyue                     # 个人命名空间 (只写自己目录)
     shared_data_dir: data                   # 共享数据目录名 (只读, 结构同 .data/)
   gpu_k8s:
-    pod: ''                                 # 集群 0 节点, 无可用 Pod
+    pod: nffund-pod-0                       # gpu 子命令默认进入的 Pod (--pod 覆盖)
+    pods: [nffund-pod-0, nffund-pod-1]      # 两个等价裸 Pod, 严禁 delete/重建
     namespace: nffund
-    container: demo
+    container: openclip
+    kubectl: sudo -n kubectl                # 集群凭据只在 root 下; 只接受 kubectl / sudo -n kubectl
   remotes:
     panyue:
       ssh:
@@ -413,7 +433,7 @@ aliyuncs:
         user: panyue
         mfa_code: true
         mfa_source: totp_keychain           # 钥匙串 TOTP, connect 全自动
-        run_as: panyue                      # 资产 root 落地后 su - panyue
+        run_as: panyue                      # 已是 panyue 则跳过; 以 root 落地时自动 su - panyue
         keepalive:
           server_alive_interval: 30
           server_alive_count_max: 6         # 容忍 3 分钟链路停顿
@@ -422,13 +442,19 @@ aliyuncs:
           app_keepalive_sec: 0              # keeper 应用层空回车心跳 (0=关)
           keeper_hours: 12                  # keeper 寿命上限
           keeper_interval_sec: 30           # keeper 体检间隔
-        default_machine_name: launch-advisor-20261021
-        machines:
+        default_machine_name: quant01-172.16.0.208
+        machines:                           # 键 = panyue 视角的菜单行号 (2026-11-27)
           "001":
-            name: launch-advisor-20261021
-            ip: 172.16.0.199
+            name: quant01-172.16.0.208
+            ip: 172.16.0.208
             port: 22
-            login_user: root
+            login_user: panyue
+            role: ecs_k8s_control           # gpu 子命令只在此角色的跳板机上执行
+          "002":
+            name: quant02-172.16.0.209
+            ip: 172.16.0.209
+            port: 22
+            login_user: panyue
             role: ecs_k8s_control
 ```
 
@@ -478,7 +504,9 @@ aliyuncs:
   - ❌ 把 `/lakebase/panyue/aqh-data/raw` 改回实目录或个人 COW raw（必须整体软链 `/lakebase/data/raw`）
   - ❌ 未经用户对具体数据集显式授权就写公共 raw，或写入其他公共目录/他人目录
   - ❌ 把 checkpoint / 训练结果写到 Pod 临时盘 (Pod 重启即丢, 必须写 lakebase)
-  - ❌ 在 root 身份下干活 (必须 `su - panyue`; `connect` 已自动完成并校验)
+  - ❌ 在跳板机上以 root 身份干活 (必须是 panyue; `connect` 自动校验); sudo 只用于 `sudo -n kubectl`
+  - ❌ `kubectl delete` / 重建 GPU Pod (裸 Pod, 删了就没了; 异常找管理员)
+  - ❌ 往公共 env `/lakebase/envs/torch29-cu128-py310` 里装包 (团队共享; 个人依赖另建 venv)
   - ❌ 自己在 `login` 后手工 `mfa` 取码 —— 正式账号一律 `connect`
   - ❌ 无寿命上限地空挂会话 (长期在线只用带 `keeper_hours` 的 keeper)
   - ❌ 把 rundir 当持久产物依赖

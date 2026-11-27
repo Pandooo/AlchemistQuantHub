@@ -127,10 +127,16 @@ def load_gpu_k8s() -> dict:
     with open(CONFIG, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
     k8s = (cfg.get("aliyuncs") or {}).get("gpu_k8s") or {}
+    kubectl = str(k8s.get("kubectl") or "kubectl").strip()
+    # The personal account has no kubeconfig of its own; the cluster credentials
+    # live under root, so the configured entry is normally `sudo -n kubectl`.
+    if kubectl not in ("kubectl", "sudo -n kubectl"):
+        raise SystemExit(f"[gpu] unsupported gpu_k8s.kubectl: {kubectl!r}")
     return {
         "pod": k8s.get("pod") or k8s.get("default_pod", ""),
         "namespace": k8s.get("namespace", "nffund"),
-        "container": k8s.get("container", "demo"),
+        "container": k8s.get("container", "openclip"),
+        "kubectl": kubectl,
     }
 
 
@@ -883,11 +889,12 @@ def cmd_status(a: argparse.Namespace) -> int:
     return 0
 
 
-def _discover_gpu_pod(rundir: str, namespace: str, timeout: float) -> str:
+def _discover_gpu_pod(rundir: str, namespace: str, timeout: float,
+                      kubectl: str = "kubectl") -> str:
     """Discover exactly one Running pod only when no known pod exists."""
     since = _log_size(rundir)
     find_cmd = (
-        f"kubectl get pod -n {namespace} --field-selector=status.phase=Running "
+        f"{kubectl} get pod -n {namespace} --field-selector=status.phase=Running "
         r"-o jsonpath='{range .items[*]}{.metadata.name}{\"\n\"}{end}'"
     )
     payload = f"{find_cmd}; {_EOC_EMIT}".encode() + b"\r"
@@ -930,7 +937,7 @@ def cmd_gpu(a: argparse.Namespace) -> int:
             "[gpu] REFUSED: selected asset is not the ECS/K8s control host: "
             f"asset={asset.get('asset_key')} role={asset.get('role')}"
         )
-        print("[gpu] asset 002 is already the RTX PRO 5000 physical GPU host")
+        print("[gpu] GPU pods are reached from the jump hosts (quant01/quant02) via kubectl exec")
         return 2
     k8s = load_gpu_k8s()
     ns = _k8s_name(k8s["namespace"], "namespace")
@@ -945,7 +952,7 @@ def cmd_gpu(a: argparse.Namespace) -> int:
         source = "CLI" if cli_pod else "config"
         print(f"[gpu] Using {source} pod directly (no kubectl get): {pod_name}")
     else:
-        pod_name = _discover_gpu_pod(rundir, ns, min(timeout, 20.0))
+        pod_name = _discover_gpu_pod(rundir, ns, min(timeout, 20.0), k8s["kubectl"])
         if not pod_name:
             return 1
         pod_name = _k8s_name(pod_name, "pod")
@@ -953,7 +960,7 @@ def cmd_gpu(a: argparse.Namespace) -> int:
     # Keep this exact interactive entry shape.  A known pod must never depend
     # on list permission/API latency or be replaced by the first item returned.
     since = _log_size(rundir)
-    exec_cmd = f"kubectl exec -it {pod_name} -c {ctr} -n {ns} -- bash"
+    exec_cmd = f"{k8s['kubectl']} exec -it {pod_name} -c {ctr} -n {ns} -- bash"
     _write_fifo(rundir, exec_cmd.encode() + b"\r")
 
     # A failed kubectl exec also returns to a `#` prompt on the cloud host.  A
