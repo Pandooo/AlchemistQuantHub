@@ -103,23 +103,30 @@ class LCPESFactor(BaseFactor):
 
 ROLL_MIN_FRAC = 0.5   # 有效天 ≥ 窗口一半才出值 (20 日窗口 = 10 天, 同 FAA 脚本 min_periods=10)
 
+MX_ACTIVE_SELL_OPEN = "ugreen_cn_eq_stock_h2lder_1d_active_sell_open"
 MX_AMP_VOLATILITY = "ugreen_cn_eq_stock_h2lder_1d_amp_volatility"
 MX_APB_1D = "ugreen_cn_eq_stock_h2lder_1d_apb_1d"
 MX_ARPP_1D = "ugreen_cn_eq_stock_h2lder_1d_arpp_1d"
 MX_BCVP = "ugreen_cn_eq_stock_h2lder_1d_bcvp"
 MX_BCVP15MIN = "ugreen_cn_eq_stock_h2lder_1d_bcvp15min"
 MX_CLOSE_VOLUME_RATE = "ugreen_cn_eq_stock_h2lder_1d_close_volume_rate"
+MX_D_AMIHUD = "ugreen_cn_eq_stock_h2lder_1d_d_amihud"
 MX_D_AOVP5 = "ugreen_cn_eq_stock_h2lder_1d_d_aovp5"
+MX_D_APT_Q50_MEAN = "ugreen_cn_eq_stock_h2lder_1d_d_apt_q50_mean"
 MX_D_CORR_VPL = "ugreen_cn_eq_stock_h2lder_1d_d_corr_vpl"
 MX_D_ISKEW_CO = "ugreen_cn_eq_stock_h2lder_1d_d_iskew_co"
 MX_D_MTE = "ugreen_cn_eq_stock_h2lder_1d_d_mte"
+MX_D_MTS = "ugreen_cn_eq_stock_h2lder_1d_d_mts"
+MX_D_N_SD = "ugreen_cn_eq_stock_h2lder_1d_d_n_sd"
+MX_D_R_MEAN = "ugreen_cn_eq_stock_h2lder_1d_d_r_mean"
 MX_D_RVOLC = "ugreen_cn_eq_stock_h2lder_1d_d_rvolc"
-MX_D_TRP2 = "ugreen_cn_eq_stock_h2lder_1d_d_trp2"
 MX_D_UPP = "ugreen_cn_eq_stock_h2lder_1d_d_upp"
 MX_D_VOLL = "ugreen_cn_eq_stock_h2lder_1d_d_voll"
 MX_D_VR30 = "ugreen_cn_eq_stock_h2lder_1d_d_vr30"
 MX_DP_NEG_DP_NEG_CORR = "ugreen_cn_eq_stock_h2lder_1d_dp_neg_dp_neg_corr"
+MX_DP_NEG_P_CORR = "ugreen_cn_eq_stock_h2lder_1d_dp_neg_p_corr"
 MX_DP_POS_DP_POS_CORR = "ugreen_cn_eq_stock_h2lder_1d_dp_pos_dp_pos_corr"
+MX_DP_POS_P_CORR = "ugreen_cn_eq_stock_h2lder_1d_dp_pos_p_corr"
 MX_DV_NEG_DP_NEG_CORR = "ugreen_cn_eq_stock_h2lder_1d_dv_neg_dp_neg_corr"
 MX_DV_NEG_DP_POS_CORR = "ugreen_cn_eq_stock_h2lder_1d_dv_neg_dp_pos_corr"
 MX_DV_NEG_DV_NEG_CORR = "ugreen_cn_eq_stock_h2lder_1d_dv_neg_dv_neg_corr"
@@ -135,6 +142,7 @@ MX_IKURT_MIN = "ugreen_cn_eq_stock_h2lder_1d_ikurt_min"
 MX_IMPROVED_REVERSE = "ugreen_cn_eq_stock_h2lder_1d_improved_reverse"
 MX_INTRADAY_BETA = "ugreen_cn_eq_stock_h2lder_1d_intraday_beta"
 MX_INTRADAY_CORR = "ugreen_cn_eq_stock_h2lder_1d_intraday_corr"
+MX_INTRADAY_MOMENTUM = "ugreen_cn_eq_stock_h2lder_1d_intraday_momentum"
 MX_INTRADAY_MOMENTUM_0H = "ugreen_cn_eq_stock_h2lder_1d_intraday_momentum_0h"
 MX_INTRADAY_MOMENTUM_1H = "ugreen_cn_eq_stock_h2lder_1d_intraday_momentum_1h"
 MX_INTRADAY_MOMENTUM_2H = "ugreen_cn_eq_stock_h2lder_1d_intraday_momentum_2h"
@@ -164,6 +172,8 @@ MX_RSJ_RATIO = "ugreen_cn_eq_stock_h2lder_1d_rsj_ratio"
 MX_RSKEW = "ugreen_cn_eq_stock_h2lder_1d_rskew"
 MX_RV_CORR = "ugreen_cn_eq_stock_h2lder_1d_rv_corr"
 MX_RVOL = "ugreen_cn_eq_stock_h2lder_1d_rvol"
+MX_TCV = "ugreen_cn_eq_stock_h2lder_1d_tcv"
+MX_TCV_L = "ugreen_cn_eq_stock_h2lder_1d_tcv_l"
 MX_TR_0H = "ugreen_cn_eq_stock_h2lder_1d_tr_0h"
 MX_TR_1H = "ugreen_cn_eq_stock_h2lder_1d_tr_1h"
 MX_TR_2H = "ugreen_cn_eq_stock_h2lder_1d_tr_2h"
@@ -185,16 +195,247 @@ MX_VWAP_1D = "ugreen_cn_eq_stock_h2lder_1d_vwap_1d"
 MX_VWCE = "ugreen_cn_eq_stock_h2lder_1d_vwce"
 MX_VWCR = "ugreen_cn_eq_stock_h2lder_1d_vwcr"
 MX_VWCS = "ugreen_cn_eq_stock_h2lder_1d_vwcs"
+MX_VWPIN = "ugreen_cn_eq_stock_h2lder_1d_vwpin"
 MX_VWTE = "ugreen_cn_eq_stock_h2lder_1d_vwte"
+MX_ACT = "ugreen_cn_eq_stock_tlder_1d_act"
+MX_ACTIVE_BUY_RATIO_INTRA = "ugreen_cn_eq_stock_tlder_1d_active_buy_ratio_intra"
+MX_ACTIVE_NET_BUY_INT_INTRA = "ugreen_cn_eq_stock_tlder_1d_active_net_buy_int_intra"
+MX_ACTIVE_NET_BUY_INT_OPEN = "ugreen_cn_eq_stock_tlder_1d_active_net_buy_int_open"
+MX_APT_EIGHTY = "ugreen_cn_eq_stock_tlder_1d_apt_eighty"
+MX_BB_SB_BS_LS = "ugreen_cn_eq_stock_tlder_1d_bb_sb_bs_ls"
+MX_BB_SB_BS_SS = "ugreen_cn_eq_stock_tlder_1d_bb_sb_bs_ss"
+MX_BB_SB_SS_LS = "ugreen_cn_eq_stock_tlder_1d_bb_sb_ss_ls"
+MX_BEHAVIOR_SENTIMENT = "ugreen_cn_eq_stock_tlder_1d_behavior_sentiment"
+MX_BIG_B_BIG_S_1P0_AFO = "ugreen_cn_eq_stock_tlder_1d_big_b_big_s_1p0_afo"
+MX_BIG_B_BIG_S_1P0_BFC = "ugreen_cn_eq_stock_tlder_1d_big_b_big_s_1p0_bfc"
+MX_BIGBUY_1P0_AFO = "ugreen_cn_eq_stock_tlder_1d_bigbuy_1p0_afo"
+MX_BIGBUY_BIGSELL_1P0 = "ugreen_cn_eq_stock_tlder_1d_bigbuy_bigsell_1p0"
+MX_BUY_ACTIVE_RATE = "ugreen_cn_eq_stock_tlder_1d_buy_active_rate"
+MX_BUY_CONCENTRATE = "ugreen_cn_eq_stock_tlder_1d_buy_concentrate"
+MX_BUY_NUMBER = "ugreen_cn_eq_stock_tlder_1d_buy_number"
+MX_BUY_RATIO_L = "ugreen_cn_eq_stock_tlder_1d_buy_ratio_l"
+MX_BUY_RATIO_L_TRANS_O = "ugreen_cn_eq_stock_tlder_1d_buy_ratio_l_trans_o"
+MX_BUY_T_OR_CP = "ugreen_cn_eq_stock_tlder_1d_buy_t_or_cp"
+MX_BUY_T_OR_OP1 = "ugreen_cn_eq_stock_tlder_1d_buy_t_or_op1"
+MX_BUY_T_OR_OP2 = "ugreen_cn_eq_stock_tlder_1d_buy_t_or_op2"
+MX_BUY_W_OR_OP1 = "ugreen_cn_eq_stock_tlder_1d_buy_w_or_op1"
+MX_BUYSELL_SHEET = "ugreen_cn_eq_stock_tlder_1d_buysell_sheet"
+MX_CPQSI = "ugreen_cn_eq_stock_tlder_1d_cpqsi"
+MX_DEAL_AMOUNT_VOL = "ugreen_cn_eq_stock_tlder_1d_deal_amount_vol"
+MX_DOWN_LIMIT = "ugreen_cn_eq_stock_tlder_1d_down_limit"
+MX_EARLY_BUY_SELL_RATIO = "ugreen_cn_eq_stock_tlder_1d_early_buy_sell_ratio"
+MX_INTENT_INT_OPEN = "ugreen_cn_eq_stock_tlder_1d_intent_int_open"
+MX_INTENT_RATIO_OPEN = "ugreen_cn_eq_stock_tlder_1d_intent_ratio_open"
+MX_JUMP_RET = "ugreen_cn_eq_stock_tlder_1d_jump_ret"
+MX_L_ACT = "ugreen_cn_eq_stock_tlder_1d_l_act"
+MX_L_ORDER_RATIO = "ugreen_cn_eq_stock_tlder_1d_l_order_ratio"
+MX_LAST_HALF_MINUTE_RET = "ugreen_cn_eq_stock_tlder_1d_last_half_minute_ret"
+MX_LAST_MINUTE_RET = "ugreen_cn_eq_stock_tlder_1d_last_minute_ret"
+MX_LAST_QUARTER_MINUTE_RET = "ugreen_cn_eq_stock_tlder_1d_last_quarter_minute_ret"
+MX_LIMIT_BUY_LIMIT_OR = "ugreen_cn_eq_stock_tlder_1d_limit_buy_limit_or"
+MX_LMS = "ugreen_cn_eq_stock_tlder_1d_lms"
+MX_M_ACT = "ugreen_cn_eq_stock_tlder_1d_m_act"
+MX_M_ORDER_RATIO = "ugreen_cn_eq_stock_tlder_1d_m_order_ratio"
+MX_MARKET_B_LIMIT_B_OR = "ugreen_cn_eq_stock_tlder_1d_market_b_limit_b_or"
+MX_MARKET_B_LIMIT_S_OR = "ugreen_cn_eq_stock_tlder_1d_market_b_limit_s_or"
+MX_MARKET_BUY_MARKET_OR = "ugreen_cn_eq_stock_tlder_1d_market_buy_market_or"
+MX_MARKET_LIMIT_OR = "ugreen_cn_eq_stock_tlder_1d_market_limit_or"
+MX_MARKET_OR = "ugreen_cn_eq_stock_tlder_1d_market_or"
+MX_MARKET_S_LIMIT_B_OR = "ugreen_cn_eq_stock_tlder_1d_market_s_limit_b_or"
+MX_MARKET_S_LIMIT_S_OR = "ugreen_cn_eq_stock_tlder_1d_market_s_limit_s_or"
+MX_NET_ACTIVE_INT_OPEN = "ugreen_cn_eq_stock_tlder_1d_net_active_int_open"
+MX_NET_BUY_RATIO_L = "ugreen_cn_eq_stock_tlder_1d_net_buy_ratio_l"
+MX_NET_INFLOW_L_RATIO_L = "ugreen_cn_eq_stock_tlder_1d_net_inflow_l_ratio_l"
+MX_OIR = "ugreen_cn_eq_stock_tlder_1d_oir"
+MX_ORDER_CONCENTRATE = "ugreen_cn_eq_stock_tlder_1d_order_concentrate"
+MX_ORDER_ISLAND_BUY_MU = "ugreen_cn_eq_stock_tlder_1d_order_island_buy_mu"
+MX_ORDER_ISLAND_BUY_SD = "ugreen_cn_eq_stock_tlder_1d_order_island_buy_sd"
+MX_ORDER_ISLAND_SELL_MU = "ugreen_cn_eq_stock_tlder_1d_order_island_sell_mu"
+MX_ORDER_ISLAND_SELL_SD = "ugreen_cn_eq_stock_tlder_1d_order_island_sell_sd"
+MX_ORDER_RATIO_L = "ugreen_cn_eq_stock_tlder_1d_order_ratio_l"
+MX_OVERNIGHT_RET = "ugreen_cn_eq_stock_tlder_1d_overnight_ret"
+MX_PRESSURE = "ugreen_cn_eq_stock_tlder_1d_pressure"
+MX_PRSI = "ugreen_cn_eq_stock_tlder_1d_prsi"
+MX_RL_OBC_ORDER_RATIO = "ugreen_cn_eq_stock_tlder_1d_rl_obc_order_ratio"
+MX_S_ACT = "ugreen_cn_eq_stock_tlder_1d_s_act"
+MX_S_ORDER_RATIO = "ugreen_cn_eq_stock_tlder_1d_s_order_ratio"
+MX_SB_SB_BS_LS_BFC = "ugreen_cn_eq_stock_tlder_1d_sb_sb_bs_ls_bfc"
+MX_SB_SB_SS_LS = "ugreen_cn_eq_stock_tlder_1d_sb_sb_ss_ls"
+MX_SELL_CONCENTRATE = "ugreen_cn_eq_stock_tlder_1d_sell_concentrate"
+MX_SELL_NUMBER = "ugreen_cn_eq_stock_tlder_1d_sell_number"
+MX_SELL_PLUS_BUY = "ugreen_cn_eq_stock_tlder_1d_sell_plus_buy"
+MX_SELL_RATIO_L = "ugreen_cn_eq_stock_tlder_1d_sell_ratio_l"
+MX_SELL_SUB_BUY = "ugreen_cn_eq_stock_tlder_1d_sell_sub_buy"
+MX_SELL_T_OR_CP = "ugreen_cn_eq_stock_tlder_1d_sell_t_or_cp"
+MX_SELL_T_OR_OP1 = "ugreen_cn_eq_stock_tlder_1d_sell_t_or_op1"
+MX_SELL_T_OR_OP2 = "ugreen_cn_eq_stock_tlder_1d_sell_t_or_op2"
+MX_SELL_W_OR_OP1 = "ugreen_cn_eq_stock_tlder_1d_sell_w_or_op1"
+MX_SHORT_B_LONG_S_1P0 = "ugreen_cn_eq_stock_tlder_1d_short_b_long_s_1p0"
+MX_STAGE_ONE_COMMISSION = "ugreen_cn_eq_stock_tlder_1d_stage_one_commission"
+MX_STAGE_ONE_DOWN_LIMIT = "ugreen_cn_eq_stock_tlder_1d_stage_one_down_limit"
+MX_STAGE_ONE_RET = "ugreen_cn_eq_stock_tlder_1d_stage_one_ret"
+MX_STAGE_ONE_UP_LIMIT = "ugreen_cn_eq_stock_tlder_1d_stage_one_up_limit"
+MX_STAGE_TWO_CLOSE = "ugreen_cn_eq_stock_tlder_1d_stage_two_close"
+MX_STAGE_TWO_COMMISSION = "ugreen_cn_eq_stock_tlder_1d_stage_two_commission"
+MX_STAGE_TWO_LAST_UP = "ugreen_cn_eq_stock_tlder_1d_stage_two_last_up"
+MX_STAGE_TWO_LEAVE_RATIO = "ugreen_cn_eq_stock_tlder_1d_stage_two_leave_ratio"
+MX_STAGE_TWO_RET = "ugreen_cn_eq_stock_tlder_1d_stage_two_ret"
+MX_T_OR_CP = "ugreen_cn_eq_stock_tlder_1d_t_or_cp"
+MX_T_OR_OP1 = "ugreen_cn_eq_stock_tlder_1d_t_or_op1"
+MX_T_OR_OP2 = "ugreen_cn_eq_stock_tlder_1d_t_or_op2"
+MX_TOX = "ugreen_cn_eq_stock_tlder_1d_tox"
+MX_TRADE_CBUY_RATIO = "ugreen_cn_eq_stock_tlder_1d_trade_cbuy_ratio"
+MX_TRADE_CRATIO = "ugreen_cn_eq_stock_tlder_1d_trade_cratio"
+MX_TRADE_CSELL_RATIO = "ugreen_cn_eq_stock_tlder_1d_trade_csell_ratio"
+MX_TRADE_IMB_FOLLOW = "ugreen_cn_eq_stock_tlder_1d_trade_imb_follow"
+MX_TRADE_IMB_ISOLATE = "ugreen_cn_eq_stock_tlder_1d_trade_imb_isolate"
+MX_UP_LIMIT = "ugreen_cn_eq_stock_tlder_1d_up_limit"
+MX_VOI = "ugreen_cn_eq_stock_tlder_1d_voi"
+MX_VOLUME_RATIO_AUCTION = "ugreen_cn_eq_stock_tlder_1d_volume_ratio_auction"
+MX_W_OR_OP1 = "ugreen_cn_eq_stock_tlder_1d_w_or_op1"
+MX_WEIGHTED_PRICE = "ugreen_cn_eq_stock_tlder_1d_weighted_price"
+MX_X_ACT = "ugreen_cn_eq_stock_tlder_1d_x_act"
+MX_XLS_ORDER_RATIO = "ugreen_cn_eq_stock_tlder_1d_xls_order_ratio"
+
+
+def _w(data: dict, field: str) -> pd.DataFrame:
+    return data[field].astype("float64").replace([np.inf, -np.inf], np.nan)
 
 
 def _roll(data: dict, field: str, how: str, min_periods: int = 10) -> pd.Series:
-    """窗口内按股票求均值 (mean) / 样本标准差 (std, ddof=1); raw = 当日值。有效天不足 min_periods 置空。"""
-    w = data[field].astype("float64").replace([np.inf, -np.inf], np.nan)
+    """窗口内按股票求均值 (mean) / 样本标准差 (std, ddof=1) / 变异系数 (cv = std ÷ |mean|); raw = 当日值。有效天不足 min_periods 置空。"""
+    w = _w(data, field)
     if how == "raw":
         return w.iloc[-1]
-    out = w.mean(axis=0) if how == "mean" else w.std(axis=0, ddof=1)
+    if how == "cv":
+        out = w.std(axis=0, ddof=1) / w.mean(axis=0).abs()
+    else:
+        out = w.mean(axis=0) if how == "mean" else w.std(axis=0, ddof=1)
     return out.where(w.notna().sum(axis=0) >= min_periods)
+
+
+def _cslogres(data: dict, field: str, refs: tuple, min_periods: int = 10) -> pd.Series:
+    """先滚动、再截面对数回归取残差 (SPEC §13.12): 主列与参与列之和 (缺值按 0 计) 各自窗口均值,
+    再在当日全部有值的股票上 OLS log(主) = a + b·log(和), 返回残差。股票数 < 100 时全空。"""
+    y = _w(data, field)
+    tot = sum(_w(data, f).fillna(0) for f in refs)
+    ym = y.mean(axis=0).where(y.notna().sum(axis=0) >= min_periods)
+    xm = tot.mean(axis=0)
+    a, b = np.log(ym.where(ym > 0)), np.log(xm.where(xm > 0))
+    m = a.notna() & b.notna()
+    if m.sum() < 100:
+        return pd.Series(np.nan, index=ym.index)
+    k, c = np.polyfit(b[m], a[m], 1)
+    return (a - (k * b + c)).where(m)
+
+
+TR_PURE_REFORM_W = (-0.243, -0.213, 1.0, 0.957, -1.209)   # [拟合值] 五段纯净换手权重 (SPEC §13.12)
+
+
+def _cslogres_reform(data: dict, field: str, refs: tuple, min_periods: int = 10) -> pd.Series:
+    """结构化纯净换手: refs (TR_0H..TR_4H) 各自 _cslogres 后按 TR_PURE_REFORM_W 加权求和。"""
+    return sum(wt * _cslogres(data, f, refs, min_periods) for wt, f in zip(TR_PURE_REFORM_W, refs))
+
+
+def _diffmean(data: dict, field: str, refs: tuple, min_periods: int = 20) -> pd.Series:
+    """(主 − 参与列) 的窗口均值, 有效天须 ≥ min_periods。"""
+    d = _w(data, field) - _w(data, refs[0])
+    return d.mean(axis=0).where(d.notna().sum(axis=0) >= min_periods)
+
+
+class DerAct(BaseFactor):
+    """通联 DER ACT — 通联 DER 复现 (ok): ACT 的当日值; 对通联真值 |截面秩相关| 0.967; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ACT"
+    factor_name = "通联 DER ACT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ACT 的当日值; 对通联真值 |截面秩相关| 0.967; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ACT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ACT, "raw", 1)
+
+
+class DerActiveBuyRatioIntra(BaseFactor):
+    """通联 DER ACTIVE_BUY_RATIO_INTRA — 通联 DER 复现 (ok): ACTIVE_BUY_RATIO_INTRA 的当日值; 对通联真值 |截面秩相关| 0.998; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ACTIVE_BUY_RATIO_INTRA"
+    factor_name = "通联 DER ACTIVE_BUY_RATIO_INTRA"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ACTIVE_BUY_RATIO_INTRA 的当日值; 对通联真值 |截面秩相关| 0.998; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ACTIVE_BUY_RATIO_INTRA, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ACTIVE_BUY_RATIO_INTRA, "raw", 1)
+
+
+class DerActiveNetBuyIntIntra(BaseFactor):
+    """通联 DER ACTIVE_NET_BUY_INT_INTRA — 通联 DER 复现 (ok): ACTIVE_NET_BUY_INT_INTRA 的当日值; 对通联真值 |截面秩相关| 0.957; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ACTIVE_NET_BUY_INT_INTRA"
+    factor_name = "通联 DER ACTIVE_NET_BUY_INT_INTRA"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ACTIVE_NET_BUY_INT_INTRA 的当日值; 对通联真值 |截面秩相关| 0.957; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ACTIVE_NET_BUY_INT_INTRA, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ACTIVE_NET_BUY_INT_INTRA, "raw", 1)
+
+
+class DerActiveNetBuyIntOpen(BaseFactor):
+    """通联 DER ACTIVE_NET_BUY_INT_OPEN — 通联 DER 复现 (ok): ACTIVE_NET_BUY_INT_OPEN 的当日值; 对通联真值 |截面秩相关| 0.955; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ACTIVE_NET_BUY_INT_OPEN"
+    factor_name = "通联 DER ACTIVE_NET_BUY_INT_OPEN"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ACTIVE_NET_BUY_INT_OPEN 的当日值; 对通联真值 |截面秩相关| 0.955; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ACTIVE_NET_BUY_INT_OPEN, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ACTIVE_NET_BUY_INT_OPEN, "raw", 1)
+
+
+class DerActiveSellOpen(BaseFactor):
+    """通联 DER ACTIVE_SELL_OPEN — 通联 DER 复现 (partial): ACTIVE_SELL_OPEN 的当日值; 对通联真值 |截面秩相关| 0.802; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ACTIVE_SELL_OPEN"
+    factor_name = "通联 DER ACTIVE_SELL_OPEN"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): ACTIVE_SELL_OPEN 的当日值; 对通联真值 |截面秩相关| 0.802; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ACTIVE_SELL_OPEN, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ACTIVE_SELL_OPEN, "raw", 1)
 
 
 class DerAmpVolatility(BaseFactor):
@@ -235,6 +476,25 @@ class DerApb1d(BaseFactor):
         return _roll(data, MX_APB_1D, "raw", 1)
 
 
+class DerAptEighty(BaseFactor):
+    """通联 DER APT_EIGHTY — 通联 DER 复现 (ok): APT_EIGHTY 的当日值; 对通联真值 |截面秩相关| 0.961; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_APT_EIGHTY"
+    factor_name = "通联 DER APT_EIGHTY"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): APT_EIGHTY 的当日值; 对通联真值 |截面秩相关| 0.961; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_APT_EIGHTY, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_APT_EIGHTY, "raw", 1)
+
+
 class DerArpp1d(BaseFactor):
     """通联 DER ARPP_1D — 通联 DER 复现 (ok): ARPP_1D 的当日值; 对通联真值 |截面秩相关| 0.999; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -252,6 +512,63 @@ class DerArpp1d(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_ARPP_1D, "raw", 1)
+
+
+class DerBbSbBsLs(BaseFactor):
+    """通联 DER BB_SB_BS_LS — 通联 DER 复现 (ok): BB_SB_BS_LS 的当日值; 对通联真值 |截面秩相关| 0.987; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BB_SB_BS_LS"
+    factor_name = "通联 DER BB_SB_BS_LS"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BB_SB_BS_LS 的当日值; 对通联真值 |截面秩相关| 0.987; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BB_SB_BS_LS, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BB_SB_BS_LS, "raw", 1)
+
+
+class DerBbSbBsSs(BaseFactor):
+    """通联 DER BB_SB_BS_SS — 通联 DER 复现 (ok): BB_SB_BS_SS 的当日值; 对通联真值 |截面秩相关| 0.987; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BB_SB_BS_SS"
+    factor_name = "通联 DER BB_SB_BS_SS"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BB_SB_BS_SS 的当日值; 对通联真值 |截面秩相关| 0.987; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BB_SB_BS_SS, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BB_SB_BS_SS, "raw", 1)
+
+
+class DerBbSbSsLs(BaseFactor):
+    """通联 DER BB_SB_SS_LS — 通联 DER 复现 (ok): BB_SB_SS_LS 的当日值; 对通联真值 |截面秩相关| 0.977; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BB_SB_SS_LS"
+    factor_name = "通联 DER BB_SB_SS_LS"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BB_SB_SS_LS 的当日值; 对通联真值 |截面秩相关| 0.977; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BB_SB_SS_LS, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BB_SB_SS_LS, "raw", 1)
 
 
 class DerBcvp(BaseFactor):
@@ -292,6 +609,272 @@ class DerBcvp15min(BaseFactor):
         return _roll(data, MX_BCVP15MIN, "raw", 1)
 
 
+class DerBehaviorSentiment(BaseFactor):
+    """通联 DER BEHAVIOR_SENTIMENT — 通联 DER 复现 (ok): BEHAVIOR_SENTIMENT 的当日值; 对通联真值 |截面秩相关| 0.993; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BEHAVIOR_SENTIMENT"
+    factor_name = "通联 DER BEHAVIOR_SENTIMENT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BEHAVIOR_SENTIMENT 的当日值; 对通联真值 |截面秩相关| 0.993; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BEHAVIOR_SENTIMENT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BEHAVIOR_SENTIMENT, "raw", 1)
+
+
+class DerBigbuy1p0Afo(BaseFactor):
+    """通联 DER BIGBUY_1P0_AFO — 通联 DER 复现 (ok): BIGBUY_1P0_AFO 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BIGBUY_1P0_AFO"
+    factor_name = "通联 DER BIGBUY_1P0_AFO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BIGBUY_1P0_AFO 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BIGBUY_1P0_AFO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BIGBUY_1P0_AFO, "raw", 1)
+
+
+class DerBigbuyBigsell1p0(BaseFactor):
+    """通联 DER BIGBUY_BIGSELL_1P0 — 通联 DER 复现 (ok): BIGBUY_BIGSELL_1P0 的当日值; 对通联真值 |截面秩相关| 0.998; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BIGBUY_BIGSELL_1P0"
+    factor_name = "通联 DER BIGBUY_BIGSELL_1P0"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BIGBUY_BIGSELL_1P0 的当日值; 对通联真值 |截面秩相关| 0.998; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BIGBUY_BIGSELL_1P0, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BIGBUY_BIGSELL_1P0, "raw", 1)
+
+
+class DerBigBBigS1p0Afo(BaseFactor):
+    """通联 DER BIG_B_BIG_S_1P0_AFO — 通联 DER 复现 (ok): BIG_B_BIG_S_1P0_AFO 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BIG_B_BIG_S_1P0_AFO"
+    factor_name = "通联 DER BIG_B_BIG_S_1P0_AFO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BIG_B_BIG_S_1P0_AFO 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BIG_B_BIG_S_1P0_AFO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BIG_B_BIG_S_1P0_AFO, "raw", 1)
+
+
+class DerBigBBigS1p0Bfc(BaseFactor):
+    """通联 DER BIG_B_BIG_S_1P0_BFC — 通联 DER 复现 (ok): BIG_B_BIG_S_1P0_BFC 的当日值; 对通联真值 |截面秩相关| 0.991; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BIG_B_BIG_S_1P0_BFC"
+    factor_name = "通联 DER BIG_B_BIG_S_1P0_BFC"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BIG_B_BIG_S_1P0_BFC 的当日值; 对通联真值 |截面秩相关| 0.991; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BIG_B_BIG_S_1P0_BFC, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BIG_B_BIG_S_1P0_BFC, "raw", 1)
+
+
+class DerBuysellSheet(BaseFactor):
+    """通联 DER BUYSELL_SHEET — 通联 DER 复现 (partial): BUYSELL_SHEET 的当日值; 对通联真值 |截面秩相关| 0.900; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUYSELL_SHEET"
+    factor_name = "通联 DER BUYSELL_SHEET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): BUYSELL_SHEET 的当日值; 对通联真值 |截面秩相关| 0.900; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUYSELL_SHEET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUYSELL_SHEET, "raw", 1)
+
+
+class DerBuyConcentrate(BaseFactor):
+    """通联 DER BUY_CONCENTRATE — 通联 DER 复现 (ok): BUY_CONCENTRATE 的当日值; 对通联真值 |截面秩相关| 0.968; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_CONCENTRATE"
+    factor_name = "通联 DER BUY_CONCENTRATE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_CONCENTRATE 的当日值; 对通联真值 |截面秩相关| 0.968; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_CONCENTRATE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_CONCENTRATE, "raw", 1)
+
+
+class DerBuyNumber(BaseFactor):
+    """通联 DER BUY_NUMBER — 通联 DER 复现 (ok): BUY_NUMBER 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_NUMBER"
+    factor_name = "通联 DER BUY_NUMBER"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_NUMBER 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_NUMBER, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_NUMBER, "raw", 1)
+
+
+class DerBuyRatioL(BaseFactor):
+    """通联 DER BUY_RATIO_L — 通联 DER 复现 (partial): BUY_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.864; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_RATIO_L"
+    factor_name = "通联 DER BUY_RATIO_L"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): BUY_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.864; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_RATIO_L, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_RATIO_L, "raw", 1)
+
+
+class DerBuyRatioLTransO(BaseFactor):
+    """通联 DER BUY_RATIO_L_TRANS_O — 通联 DER 复现 (ok): BUY_RATIO_L_TRANS_O 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_RATIO_L_TRANS_O"
+    factor_name = "通联 DER BUY_RATIO_L_TRANS_O"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_RATIO_L_TRANS_O 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_RATIO_L_TRANS_O, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_RATIO_L_TRANS_O, "raw", 1)
+
+
+class DerBuyTOrCp(BaseFactor):
+    """通联 DER BUY_T_OR_CP — 通联 DER 复现 (ok): BUY_T_OR_CP 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_T_OR_CP"
+    factor_name = "通联 DER BUY_T_OR_CP"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_T_OR_CP 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_T_OR_CP, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_T_OR_CP, "raw", 1)
+
+
+class DerBuyTOrOp1(BaseFactor):
+    """通联 DER BUY_T_OR_OP1 — 通联 DER 复现 (ok): BUY_T_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_T_OR_OP1"
+    factor_name = "通联 DER BUY_T_OR_OP1"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_T_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_T_OR_OP1, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_T_OR_OP1, "raw", 1)
+
+
+class DerBuyTOrOp2(BaseFactor):
+    """通联 DER BUY_T_OR_OP2 — 通联 DER 复现 (ok): BUY_T_OR_OP2 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_T_OR_OP2"
+    factor_name = "通联 DER BUY_T_OR_OP2"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_T_OR_OP2 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_T_OR_OP2, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_T_OR_OP2, "raw", 1)
+
+
+class DerBuyWOrOp1(BaseFactor):
+    """通联 DER BUY_W_OR_OP1 — 通联 DER 复现 (ok): BUY_W_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_BUY_W_OR_OP1"
+    factor_name = "通联 DER BUY_W_OR_OP1"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_W_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_W_OR_OP1, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_W_OR_OP1, "raw", 1)
+
+
 class DerCloseVolumeRate(BaseFactor):
     """通联 DER CLOSE_VOLUME_RATE — 通联 DER 复现 (ok): CLOSE_VOLUME_RATE 的当日值; 对通联真值 |截面秩相关| 0.996; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -309,6 +892,63 @@ class DerCloseVolumeRate(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_CLOSE_VOLUME_RATE, "raw", 1)
+
+
+class DerCpqsi(BaseFactor):
+    """通联 DER CPQSI — 通联 DER 复现 (partial): CPQSI 的当日值; 对通联真值 |截面秩相关| 0.945; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_CPQSI"
+    factor_name = "通联 DER CPQSI"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): CPQSI 的当日值; 对通联真值 |截面秩相关| 0.945; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_CPQSI, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_CPQSI, "raw", 1)
+
+
+class DerDealAmountVol(BaseFactor):
+    """通联 DER DEAL_AMOUNT_VOL — 通联 DER 复现 (partial): DEAL_AMOUNT_VOL 的当日值; 对通联真值 |截面秩相关| 0.863; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_DEAL_AMOUNT_VOL"
+    factor_name = "通联 DER DEAL_AMOUNT_VOL"
+    author = "panyue"
+    version = "0.4.0"
+    category = "volatility"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): DEAL_AMOUNT_VOL 的当日值; 对通联真值 |截面秩相关| 0.863; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_DEAL_AMOUNT_VOL, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_DEAL_AMOUNT_VOL, "raw", 1)
+
+
+class DerDownLimit(BaseFactor):
+    """通联 DER DOWN_LIMIT — 通联 DER 复现 (ok): DOWN_LIMIT 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_DOWN_LIMIT"
+    factor_name = "通联 DER DOWN_LIMIT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): DOWN_LIMIT 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_DOWN_LIMIT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_DOWN_LIMIT, "raw", 1)
 
 
 class DerDpNegDpNegCorr(BaseFactor):
@@ -539,6 +1179,25 @@ class DerDvPosVCorr(BaseFactor):
         return _roll(data, MX_DV_POS_V_CORR, "raw", 1)
 
 
+class DerEarlyBuySellRatio(BaseFactor):
+    """通联 DER EARLY_BUY_SELL_RATIO — 通联 DER 复现 (ok): EARLY_BUY_SELL_RATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_EARLY_BUY_SELL_RATIO"
+    factor_name = "通联 DER EARLY_BUY_SELL_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): EARLY_BUY_SELL_RATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_EARLY_BUY_SELL_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_EARLY_BUY_SELL_RATIO, "raw", 1)
+
+
 class DerEcv(BaseFactor):
     """通联 DER ECV — 通联 DER 复现 (ok): ECV 的当日值; 对通联真值 |截面秩相关| 0.981; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -596,6 +1255,44 @@ class DerImprovedReverse(BaseFactor):
         return _roll(data, MX_IMPROVED_REVERSE, "raw", 1)
 
 
+class DerIntentIntOpen(BaseFactor):
+    """通联 DER INTENT_INT_OPEN — 通联 DER 复现 (partial): INTENT_INT_OPEN 的当日值; 对通联真值 |截面秩相关| 0.902; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_INTENT_INT_OPEN"
+    factor_name = "通联 DER INTENT_INT_OPEN"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): INTENT_INT_OPEN 的当日值; 对通联真值 |截面秩相关| 0.902; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_INTENT_INT_OPEN, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_INTENT_INT_OPEN, "raw", 1)
+
+
+class DerIntentRatioOpen(BaseFactor):
+    """通联 DER INTENT_RATIO_OPEN — 通联 DER 复现 (ok): INTENT_RATIO_OPEN 的当日值; 对通联真值 |截面秩相关| 0.964; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_INTENT_RATIO_OPEN"
+    factor_name = "通联 DER INTENT_RATIO_OPEN"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): INTENT_RATIO_OPEN 的当日值; 对通联真值 |截面秩相关| 0.964; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_INTENT_RATIO_OPEN, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_INTENT_RATIO_OPEN, "raw", 1)
+
+
 class DerIntradayBeta(BaseFactor):
     """通联 DER INTRADAY_BETA — 通联 DER 复现 (partial): INTRADAY_BETA 的当日值; 对通联真值 |截面秩相关| 0.929; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -632,6 +1329,25 @@ class DerIntradayCorr(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_INTRADAY_CORR, "raw", 1)
+
+
+class DerIntradayMomentum(BaseFactor):
+    """通联 DER INTRADAY_MOMENTUM — 通联 DER 复现 (ok): INTRADAY_MOMENTUM 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_INTRADAY_MOMENTUM"
+    factor_name = "通联 DER INTRADAY_MOMENTUM"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): INTRADAY_MOMENTUM 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_INTRADAY_MOMENTUM, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_INTRADAY_MOMENTUM, "raw", 1)
 
 
 class DerIntradayMomentum0h(BaseFactor):
@@ -767,6 +1483,291 @@ class DerIvolMin(BaseFactor):
         return _roll(data, MX_IVOL_MIN, "raw", 1)
 
 
+class DerJumpRet(BaseFactor):
+    """通联 DER JUMP_RET — 通联 DER 复现 (partial): JUMP_RET 的当日值; 对通联真值 |截面秩相关| 0.803; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_JUMP_RET"
+    factor_name = "通联 DER JUMP_RET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): JUMP_RET 的当日值; 对通联真值 |截面秩相关| 0.803; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_JUMP_RET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_JUMP_RET, "raw", 1)
+
+
+class DerLastHalfMinuteRet(BaseFactor):
+    """通联 DER LAST_HALF_MINUTE_RET — 通联 DER 复现 (partial): LAST_HALF_MINUTE_RET 的当日值; 对通联真值 |截面秩相关| 0.888; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_LAST_HALF_MINUTE_RET"
+    factor_name = "通联 DER LAST_HALF_MINUTE_RET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): LAST_HALF_MINUTE_RET 的当日值; 对通联真值 |截面秩相关| 0.888; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_LAST_HALF_MINUTE_RET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_LAST_HALF_MINUTE_RET, "raw", 1)
+
+
+class DerLastMinuteRet(BaseFactor):
+    """通联 DER LAST_MINUTE_RET — 通联 DER 复现 (partial): LAST_MINUTE_RET 的当日值; 对通联真值 |截面秩相关| 0.911; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_LAST_MINUTE_RET"
+    factor_name = "通联 DER LAST_MINUTE_RET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): LAST_MINUTE_RET 的当日值; 对通联真值 |截面秩相关| 0.911; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_LAST_MINUTE_RET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_LAST_MINUTE_RET, "raw", 1)
+
+
+class DerLastQuarterMinuteRet(BaseFactor):
+    """通联 DER LAST_QUARTER_MINUTE_RET — 通联 DER 复现 (partial): LAST_QUARTER_MINUTE_RET 的当日值; 对通联真值 |截面秩相关| 0.876; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_LAST_QUARTER_MINUTE_RET"
+    factor_name = "通联 DER LAST_QUARTER_MINUTE_RET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): LAST_QUARTER_MINUTE_RET 的当日值; 对通联真值 |截面秩相关| 0.876; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_LAST_QUARTER_MINUTE_RET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_LAST_QUARTER_MINUTE_RET, "raw", 1)
+
+
+class DerLimitBuyLimitOr(BaseFactor):
+    """通联 DER LIMIT_BUY_LIMIT_OR — 通联 DER 复现 (ok): LIMIT_BUY_LIMIT_OR 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_LIMIT_BUY_LIMIT_OR"
+    factor_name = "通联 DER LIMIT_BUY_LIMIT_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): LIMIT_BUY_LIMIT_OR 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_LIMIT_BUY_LIMIT_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_LIMIT_BUY_LIMIT_OR, "raw", 1)
+
+
+class DerLms(BaseFactor):
+    """通联 DER LMS — 通联 DER 复现 (ok): LMS 的当日值; 对通联真值 |截面秩相关| 0.983; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_LMS"
+    factor_name = "通联 DER LMS"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): LMS 的当日值; 对通联真值 |截面秩相关| 0.983; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_LMS, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_LMS, "raw", 1)
+
+
+class DerLAct(BaseFactor):
+    """通联 DER L_ACT — 通联 DER 复现 (ok): L_ACT 的当日值; 对通联真值 |截面秩相关| 0.974; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_L_ACT"
+    factor_name = "通联 DER L_ACT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): L_ACT 的当日值; 对通联真值 |截面秩相关| 0.974; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_L_ACT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_L_ACT, "raw", 1)
+
+
+class DerLOrderRatio(BaseFactor):
+    """通联 DER L_ORDER_RATIO — 通联 DER 复现 (ok): L_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.991; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_L_ORDER_RATIO"
+    factor_name = "通联 DER L_ORDER_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): L_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.991; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_L_ORDER_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_L_ORDER_RATIO, "raw", 1)
+
+
+class DerMarketBuyMarketOr(BaseFactor):
+    """通联 DER MARKET_BUY_MARKET_OR — 通联 DER 复现 (ok): MARKET_BUY_MARKET_OR 的当日值; 对通联真值 |截面秩相关| 0.970; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_MARKET_BUY_MARKET_OR"
+    factor_name = "通联 DER MARKET_BUY_MARKET_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): MARKET_BUY_MARKET_OR 的当日值; 对通联真值 |截面秩相关| 0.970; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_MARKET_BUY_MARKET_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_MARKET_BUY_MARKET_OR, "raw", 1)
+
+
+class DerMarketBLimitBOr(BaseFactor):
+    """通联 DER MARKET_B_LIMIT_B_OR — 通联 DER 复现 (ok): MARKET_B_LIMIT_B_OR 的当日值; 对通联真值 |截面秩相关| 0.977; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_MARKET_B_LIMIT_B_OR"
+    factor_name = "通联 DER MARKET_B_LIMIT_B_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): MARKET_B_LIMIT_B_OR 的当日值; 对通联真值 |截面秩相关| 0.977; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_MARKET_B_LIMIT_B_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_MARKET_B_LIMIT_B_OR, "raw", 1)
+
+
+class DerMarketBLimitSOr(BaseFactor):
+    """通联 DER MARKET_B_LIMIT_S_OR — 通联 DER 复现 (ok): MARKET_B_LIMIT_S_OR 的当日值; 对通联真值 |截面秩相关| 0.979; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_MARKET_B_LIMIT_S_OR"
+    factor_name = "通联 DER MARKET_B_LIMIT_S_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): MARKET_B_LIMIT_S_OR 的当日值; 对通联真值 |截面秩相关| 0.979; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_MARKET_B_LIMIT_S_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_MARKET_B_LIMIT_S_OR, "raw", 1)
+
+
+class DerMarketLimitOr(BaseFactor):
+    """通联 DER MARKET_LIMIT_OR — 通联 DER 复现 (ok): MARKET_LIMIT_OR 的当日值; 对通联真值 |截面秩相关| 0.985; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_MARKET_LIMIT_OR"
+    factor_name = "通联 DER MARKET_LIMIT_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): MARKET_LIMIT_OR 的当日值; 对通联真值 |截面秩相关| 0.985; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_MARKET_LIMIT_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_MARKET_LIMIT_OR, "raw", 1)
+
+
+class DerMarketOr(BaseFactor):
+    """通联 DER MARKET_OR — 通联 DER 复现 (ok): MARKET_OR 的当日值; 对通联真值 |截面秩相关| 0.985; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_MARKET_OR"
+    factor_name = "通联 DER MARKET_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): MARKET_OR 的当日值; 对通联真值 |截面秩相关| 0.985; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_MARKET_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_MARKET_OR, "raw", 1)
+
+
+class DerMarketSLimitBOr(BaseFactor):
+    """通联 DER MARKET_S_LIMIT_B_OR — 通联 DER 复现 (ok): MARKET_S_LIMIT_B_OR 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_MARKET_S_LIMIT_B_OR"
+    factor_name = "通联 DER MARKET_S_LIMIT_B_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): MARKET_S_LIMIT_B_OR 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_MARKET_S_LIMIT_B_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_MARKET_S_LIMIT_B_OR, "raw", 1)
+
+
+class DerMarketSLimitSOr(BaseFactor):
+    """通联 DER MARKET_S_LIMIT_S_OR — 通联 DER 复现 (ok): MARKET_S_LIMIT_S_OR 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_MARKET_S_LIMIT_S_OR"
+    factor_name = "通联 DER MARKET_S_LIMIT_S_OR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): MARKET_S_LIMIT_S_OR 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_MARKET_S_LIMIT_S_OR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_MARKET_S_LIMIT_S_OR, "raw", 1)
+
+
 class DerMomL(BaseFactor):
     """通联 DER MOM_L — 通联 DER 复现 (partial): MOM_L 的当日值; 对通联真值 |截面秩相关| 0.934; 方向: 反向 (越低越好) [按本地 IC 符号]"""
 
@@ -784,6 +1785,44 @@ class DerMomL(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_MOM_L, "raw", 1)
+
+
+class DerMAct(BaseFactor):
+    """通联 DER M_ACT — 通联 DER 复现 (ok): M_ACT 的当日值; 对通联真值 |截面秩相关| 0.990; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_M_ACT"
+    factor_name = "通联 DER M_ACT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): M_ACT 的当日值; 对通联真值 |截面秩相关| 0.990; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_M_ACT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_M_ACT, "raw", 1)
+
+
+class DerMOrderRatio(BaseFactor):
+    """通联 DER M_ORDER_RATIO — 通联 DER 复现 (ok): M_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.990; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_M_ORDER_RATIO"
+    factor_name = "通联 DER M_ORDER_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): M_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.990; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_M_ORDER_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_M_ORDER_RATIO, "raw", 1)
 
 
 class DerNcv(BaseFactor):
@@ -824,6 +1863,44 @@ class DerNcvGe(BaseFactor):
         return _roll(data, MX_NCV_GE, "raw", 1)
 
 
+class DerNetActiveIntOpen(BaseFactor):
+    """通联 DER NET_ACTIVE_INT_OPEN — 通联 DER 复现 (ok): NET_ACTIVE_INT_OPEN 的当日值; 对通联真值 |截面秩相关| 0.955; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_NET_ACTIVE_INT_OPEN"
+    factor_name = "通联 DER NET_ACTIVE_INT_OPEN"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): NET_ACTIVE_INT_OPEN 的当日值; 对通联真值 |截面秩相关| 0.955; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_NET_ACTIVE_INT_OPEN, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_NET_ACTIVE_INT_OPEN, "raw", 1)
+
+
+class DerNetBuyRatioL(BaseFactor):
+    """通联 DER NET_BUY_RATIO_L — 通联 DER 复现 (partial): NET_BUY_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.864; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_NET_BUY_RATIO_L"
+    factor_name = "通联 DER NET_BUY_RATIO_L"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): NET_BUY_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.864; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_NET_BUY_RATIO_L, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_NET_BUY_RATIO_L, "raw", 1)
+
+
 class DerNetInflowLRatio(BaseFactor):
     """通联 DER NET_INFLOW_L_RATIO — 通联 DER 复现 (partial): NET_INFLOW_L_RATIO 的当日值; 对通联真值 |截面秩相关| 0.930; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -841,6 +1918,25 @@ class DerNetInflowLRatio(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_NET_INFLOW_L_RATIO, "raw", 1)
+
+
+class DerNetInflowLRatioL(BaseFactor):
+    """通联 DER NET_INFLOW_L_RATIO_L — 通联 DER 复现 (partial): NET_INFLOW_L_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.851; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_NET_INFLOW_L_RATIO_L"
+    factor_name = "通联 DER NET_INFLOW_L_RATIO_L"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): NET_INFLOW_L_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.851; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_NET_INFLOW_L_RATIO_L, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_NET_INFLOW_L_RATIO_L, "raw", 1)
 
 
 class DerObcvpOri(BaseFactor):
@@ -881,6 +1977,25 @@ class DerOcvp(BaseFactor):
         return _roll(data, MX_OCVP, "raw", 1)
 
 
+class DerOir(BaseFactor):
+    """通联 DER OIR — 通联 DER 复现 (ok): OIR 的当日值; 对通联真值 |截面秩相关| 0.978; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_OIR"
+    factor_name = "通联 DER OIR"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): OIR 的当日值; 对通联真值 |截面秩相关| 0.978; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_OIR, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_OIR, "raw", 1)
+
+
 class DerOpenVolumeRate(BaseFactor):
     """通联 DER OPEN_VOLUME_RATE — 通联 DER 复现 (ok): OPEN_VOLUME_RATE 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
 
@@ -898,6 +2013,139 @@ class DerOpenVolumeRate(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_OPEN_VOLUME_RATE, "raw", 1)
+
+
+class DerOrderConcentrate(BaseFactor):
+    """通联 DER ORDER_CONCENTRATE — 通联 DER 复现 (ok): ORDER_CONCENTRATE 的当日值; 对通联真值 |截面秩相关| 0.973; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ORDER_CONCENTRATE"
+    factor_name = "通联 DER ORDER_CONCENTRATE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ORDER_CONCENTRATE 的当日值; 对通联真值 |截面秩相关| 0.973; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ORDER_CONCENTRATE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ORDER_CONCENTRATE, "raw", 1)
+
+
+class DerOrderIslandBuyMu(BaseFactor):
+    """通联 DER ORDER_ISLAND_BUY_MU — 通联 DER 复现 (ok): ORDER_ISLAND_BUY_MU 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ORDER_ISLAND_BUY_MU"
+    factor_name = "通联 DER ORDER_ISLAND_BUY_MU"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ORDER_ISLAND_BUY_MU 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ORDER_ISLAND_BUY_MU, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ORDER_ISLAND_BUY_MU, "raw", 1)
+
+
+class DerOrderIslandBuySd(BaseFactor):
+    """通联 DER ORDER_ISLAND_BUY_SD — 通联 DER 复现 (ok): ORDER_ISLAND_BUY_SD 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ORDER_ISLAND_BUY_SD"
+    factor_name = "通联 DER ORDER_ISLAND_BUY_SD"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ORDER_ISLAND_BUY_SD 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ORDER_ISLAND_BUY_SD, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ORDER_ISLAND_BUY_SD, "raw", 1)
+
+
+class DerOrderIslandSellMu(BaseFactor):
+    """通联 DER ORDER_ISLAND_SELL_MU — 通联 DER 复现 (ok): ORDER_ISLAND_SELL_MU 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ORDER_ISLAND_SELL_MU"
+    factor_name = "通联 DER ORDER_ISLAND_SELL_MU"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ORDER_ISLAND_SELL_MU 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ORDER_ISLAND_SELL_MU, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ORDER_ISLAND_SELL_MU, "raw", 1)
+
+
+class DerOrderIslandSellSd(BaseFactor):
+    """通联 DER ORDER_ISLAND_SELL_SD — 通联 DER 复现 (ok): ORDER_ISLAND_SELL_SD 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ORDER_ISLAND_SELL_SD"
+    factor_name = "通联 DER ORDER_ISLAND_SELL_SD"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): ORDER_ISLAND_SELL_SD 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ORDER_ISLAND_SELL_SD, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ORDER_ISLAND_SELL_SD, "raw", 1)
+
+
+class DerOrderRatioL(BaseFactor):
+    """通联 DER ORDER_RATIO_L — 通联 DER 复现 (partial): ORDER_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.841; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_ORDER_RATIO_L"
+    factor_name = "通联 DER ORDER_RATIO_L"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): ORDER_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.841; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_ORDER_RATIO_L, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_ORDER_RATIO_L, "raw", 1)
+
+
+class DerOvernightRet(BaseFactor):
+    """通联 DER OVERNIGHT_RET — 通联 DER 复现 (ok): OVERNIGHT_RET 的当日值; 对通联真值 |截面秩相关| 0.973; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_OVERNIGHT_RET"
+    factor_name = "通联 DER OVERNIGHT_RET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): OVERNIGHT_RET 的当日值; 对通联真值 |截面秩相关| 0.973; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_OVERNIGHT_RET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_OVERNIGHT_RET, "raw", 1)
 
 
 class DerOvp(BaseFactor):
@@ -974,6 +2222,44 @@ class DerPcvGe(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_PCV_GE, "raw", 1)
+
+
+class DerPressure(BaseFactor):
+    """通联 DER PRESSURE — 通联 DER 复现 (ok): PRESSURE 的当日值; 对通联真值 |截面秩相关| 0.961; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_PRESSURE"
+    factor_name = "通联 DER PRESSURE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): PRESSURE 的当日值; 对通联真值 |截面秩相关| 0.961; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_PRESSURE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_PRESSURE, "raw", 1)
+
+
+class DerPrsi(BaseFactor):
+    """通联 DER PRSI — 通联 DER 复现 (ok): PRSI 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_PRSI"
+    factor_name = "通联 DER PRSI"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): PRSI 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_PRSI, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_PRSI, "raw", 1)
 
 
 class DerRetAm(BaseFactor):
@@ -1090,6 +2376,25 @@ class DerRkurt(BaseFactor):
         return _roll(data, MX_RKURT, "raw", 1)
 
 
+class DerRlObcOrderRatio(BaseFactor):
+    """通联 DER RL_OBC_ORDER_RATIO — 通联 DER 复现 (ok): RL_OBC_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.953; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_RL_OBC_ORDER_RATIO"
+    factor_name = "通联 DER RL_OBC_ORDER_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): RL_OBC_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.953; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_RL_OBC_ORDER_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_RL_OBC_ORDER_RATIO, "raw", 1)
+
+
 class DerRskew(BaseFactor):
     """通联 DER RSKEW — 通联 DER 复现 (partial): RSKEW 的当日值; 对通联真值 |截面秩相关| 0.874; 方向: 反向 (越低越好) [按本地 IC 符号]"""
 
@@ -1145,6 +2450,614 @@ class DerRvCorr(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_RV_CORR, "raw", 1)
+
+
+class DerSbSbBsLsBfc(BaseFactor):
+    """通联 DER SB_SB_BS_LS_BFC — 通联 DER 复现 (ok): SB_SB_BS_LS_BFC 的当日值; 对通联真值 |截面秩相关| 0.989; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SB_SB_BS_LS_BFC"
+    factor_name = "通联 DER SB_SB_BS_LS_BFC"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SB_SB_BS_LS_BFC 的当日值; 对通联真值 |截面秩相关| 0.989; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SB_SB_BS_LS_BFC, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SB_SB_BS_LS_BFC, "raw", 1)
+
+
+class DerSbSbSsLs(BaseFactor):
+    """通联 DER SB_SB_SS_LS — 通联 DER 复现 (ok): SB_SB_SS_LS 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SB_SB_SS_LS"
+    factor_name = "通联 DER SB_SB_SS_LS"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SB_SB_SS_LS 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SB_SB_SS_LS, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SB_SB_SS_LS, "raw", 1)
+
+
+class DerSellActiveRate(BaseFactor):
+    """通联 DER SELL_ACTIVE_RATE — 通联 DER 复现 (ok): BUY_ACTIVE_RATE 的当日值; 对通联真值 |截面秩相关| 0.998; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_ACTIVE_RATE"
+    factor_name = "通联 DER SELL_ACTIVE_RATE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): BUY_ACTIVE_RATE 的当日值; 对通联真值 |截面秩相关| 0.998; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_BUY_ACTIVE_RATE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_BUY_ACTIVE_RATE, "raw", 1)
+
+
+class DerSellConcentrate(BaseFactor):
+    """通联 DER SELL_CONCENTRATE — 通联 DER 复现 (ok): SELL_CONCENTRATE 的当日值; 对通联真值 |截面秩相关| 0.967; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_CONCENTRATE"
+    factor_name = "通联 DER SELL_CONCENTRATE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_CONCENTRATE 的当日值; 对通联真值 |截面秩相关| 0.967; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_CONCENTRATE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_CONCENTRATE, "raw", 1)
+
+
+class DerSellNumber(BaseFactor):
+    """通联 DER SELL_NUMBER — 通联 DER 复现 (ok): SELL_NUMBER 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_NUMBER"
+    factor_name = "通联 DER SELL_NUMBER"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_NUMBER 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_NUMBER, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_NUMBER, "raw", 1)
+
+
+class DerSellPlusBuy(BaseFactor):
+    """通联 DER SELL_PLUS_BUY — 通联 DER 复现 (ok): SELL_PLUS_BUY 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_PLUS_BUY"
+    factor_name = "通联 DER SELL_PLUS_BUY"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_PLUS_BUY 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_PLUS_BUY, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_PLUS_BUY, "raw", 1)
+
+
+class DerSellRatioL(BaseFactor):
+    """通联 DER SELL_RATIO_L — 通联 DER 复现 (partial): SELL_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.864; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_RATIO_L"
+    factor_name = "通联 DER SELL_RATIO_L"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): SELL_RATIO_L 的当日值; 对通联真值 |截面秩相关| 0.864; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_RATIO_L, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_RATIO_L, "raw", 1)
+
+
+class DerSellSubBuy(BaseFactor):
+    """通联 DER SELL_SUB_BUY — 通联 DER 复现 (ok): SELL_SUB_BUY 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_SUB_BUY"
+    factor_name = "通联 DER SELL_SUB_BUY"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_SUB_BUY 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_SUB_BUY, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_SUB_BUY, "raw", 1)
+
+
+class DerSellTOrCp(BaseFactor):
+    """通联 DER SELL_T_OR_CP — 通联 DER 复现 (ok): SELL_T_OR_CP 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_T_OR_CP"
+    factor_name = "通联 DER SELL_T_OR_CP"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_T_OR_CP 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_T_OR_CP, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_T_OR_CP, "raw", 1)
+
+
+class DerSellTOrOp1(BaseFactor):
+    """通联 DER SELL_T_OR_OP1 — 通联 DER 复现 (ok): SELL_T_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_T_OR_OP1"
+    factor_name = "通联 DER SELL_T_OR_OP1"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_T_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_T_OR_OP1, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_T_OR_OP1, "raw", 1)
+
+
+class DerSellTOrOp2(BaseFactor):
+    """通联 DER SELL_T_OR_OP2 — 通联 DER 复现 (ok): SELL_T_OR_OP2 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_T_OR_OP2"
+    factor_name = "通联 DER SELL_T_OR_OP2"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_T_OR_OP2 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_T_OR_OP2, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_T_OR_OP2, "raw", 1)
+
+
+class DerSellWOrOp1(BaseFactor):
+    """通联 DER SELL_W_OR_OP1 — 通联 DER 复现 (ok): SELL_W_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SELL_W_OR_OP1"
+    factor_name = "通联 DER SELL_W_OR_OP1"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SELL_W_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SELL_W_OR_OP1, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SELL_W_OR_OP1, "raw", 1)
+
+
+class DerShortBLongS1p0(BaseFactor):
+    """通联 DER SHORT_B_LONG_S_1P0 — 通联 DER 复现 (ok): SHORT_B_LONG_S_1P0 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_SHORT_B_LONG_S_1P0"
+    factor_name = "通联 DER SHORT_B_LONG_S_1P0"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): SHORT_B_LONG_S_1P0 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_SHORT_B_LONG_S_1P0, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_SHORT_B_LONG_S_1P0, "raw", 1)
+
+
+class DerStageOneCommission(BaseFactor):
+    """通联 DER STAGE_ONE_COMMISSION — 通联 DER 复现 (partial): STAGE_ONE_COMMISSION 的当日值; 对通联真值 |截面秩相关| 0.834; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_ONE_COMMISSION"
+    factor_name = "通联 DER STAGE_ONE_COMMISSION"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): STAGE_ONE_COMMISSION 的当日值; 对通联真值 |截面秩相关| 0.834; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_ONE_COMMISSION, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_ONE_COMMISSION, "raw", 1)
+
+
+class DerStageOneDownLimit(BaseFactor):
+    """通联 DER STAGE_ONE_DOWN_LIMIT — 通联 DER 复现 (ok): STAGE_ONE_DOWN_LIMIT 的当日值; 对通联真值 |截面秩相关| 0.999; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_ONE_DOWN_LIMIT"
+    factor_name = "通联 DER STAGE_ONE_DOWN_LIMIT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): STAGE_ONE_DOWN_LIMIT 的当日值; 对通联真值 |截面秩相关| 0.999; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_ONE_DOWN_LIMIT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_ONE_DOWN_LIMIT, "raw", 1)
+
+
+class DerStageOneRet(BaseFactor):
+    """通联 DER STAGE_ONE_RET — 通联 DER 复现 (ok): STAGE_ONE_RET 的当日值; 对通联真值 |截面秩相关| 0.993; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_ONE_RET"
+    factor_name = "通联 DER STAGE_ONE_RET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): STAGE_ONE_RET 的当日值; 对通联真值 |截面秩相关| 0.993; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_ONE_RET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_ONE_RET, "raw", 1)
+
+
+class DerStageOneUpLimit(BaseFactor):
+    """通联 DER STAGE_ONE_UP_LIMIT — 通联 DER 复现 (ok): STAGE_ONE_UP_LIMIT 的当日值; 对通联真值 |截面秩相关| 0.999; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_ONE_UP_LIMIT"
+    factor_name = "通联 DER STAGE_ONE_UP_LIMIT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): STAGE_ONE_UP_LIMIT 的当日值; 对通联真值 |截面秩相关| 0.999; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_ONE_UP_LIMIT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_ONE_UP_LIMIT, "raw", 1)
+
+
+class DerStageTwoClose(BaseFactor):
+    """通联 DER STAGE_TWO_CLOSE — 通联 DER 复现 (ok): STAGE_TWO_CLOSE 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_TWO_CLOSE"
+    factor_name = "通联 DER STAGE_TWO_CLOSE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): STAGE_TWO_CLOSE 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_TWO_CLOSE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_TWO_CLOSE, "raw", 1)
+
+
+class DerStageTwoCommission(BaseFactor):
+    """通联 DER STAGE_TWO_COMMISSION — 通联 DER 复现 (partial): STAGE_TWO_COMMISSION 的当日值; 对通联真值 |截面秩相关| 0.813; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_TWO_COMMISSION"
+    factor_name = "通联 DER STAGE_TWO_COMMISSION"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): STAGE_TWO_COMMISSION 的当日值; 对通联真值 |截面秩相关| 0.813; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_TWO_COMMISSION, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_TWO_COMMISSION, "raw", 1)
+
+
+class DerStageTwoLastUp(BaseFactor):
+    """通联 DER STAGE_TWO_LAST_UP — 通联 DER 复现 (partial): STAGE_TWO_LAST_UP 的当日值; 对通联真值 |截面秩相关| 0.834; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_TWO_LAST_UP"
+    factor_name = "通联 DER STAGE_TWO_LAST_UP"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): STAGE_TWO_LAST_UP 的当日值; 对通联真值 |截面秩相关| 0.834; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_TWO_LAST_UP, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_TWO_LAST_UP, "raw", 1)
+
+
+class DerStageTwoLeaveRatio(BaseFactor):
+    """通联 DER STAGE_TWO_LEAVE_RATIO — 通联 DER 复现 (ok): STAGE_TWO_LEAVE_RATIO 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_TWO_LEAVE_RATIO"
+    factor_name = "通联 DER STAGE_TWO_LEAVE_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): STAGE_TWO_LEAVE_RATIO 的当日值; 对通联真值 |截面秩相关| 0.986; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_TWO_LEAVE_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_TWO_LEAVE_RATIO, "raw", 1)
+
+
+class DerStageTwoRet(BaseFactor):
+    """通联 DER STAGE_TWO_RET — 通联 DER 复现 (partial): STAGE_TWO_RET 的当日值; 对通联真值 |截面秩相关| 0.916; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_STAGE_TWO_RET"
+    factor_name = "通联 DER STAGE_TWO_RET"
+    author = "panyue"
+    version = "0.4.0"
+    category = "reversal"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): STAGE_TWO_RET 的当日值; 对通联真值 |截面秩相关| 0.916; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_STAGE_TWO_RET, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_STAGE_TWO_RET, "raw", 1)
+
+
+class DerSAct(BaseFactor):
+    """通联 DER S_ACT — 通联 DER 复现 (ok): S_ACT 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_S_ACT"
+    factor_name = "通联 DER S_ACT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): S_ACT 的当日值; 对通联真值 |截面秩相关| 0.997; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_S_ACT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_S_ACT, "raw", 1)
+
+
+class DerSOrderRatio(BaseFactor):
+    """通联 DER S_ORDER_RATIO — 通联 DER 复现 (ok): S_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.995; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_S_ORDER_RATIO"
+    factor_name = "通联 DER S_ORDER_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): S_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.995; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_S_ORDER_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_S_ORDER_RATIO, "raw", 1)
+
+
+class DerTcv(BaseFactor):
+    """通联 DER TCV — 通联 DER 复现 (ok): TCV 的当日值; 对通联真值 |截面秩相关| 0.991; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TCV"
+    factor_name = "通联 DER TCV"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): TCV 的当日值; 对通联真值 |截面秩相关| 0.991; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TCV, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TCV, "raw", 1)
+
+
+class DerTcvL(BaseFactor):
+    """通联 DER TCV_L — 通联 DER 复现 (ok): TCV_L 的当日值; 对通联真值 |截面秩相关| 0.995; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TCV_L"
+    factor_name = "通联 DER TCV_L"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): TCV_L 的当日值; 对通联真值 |截面秩相关| 0.995; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TCV_L, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TCV_L, "raw", 1)
+
+
+class DerTox(BaseFactor):
+    """通联 DER TOX — 通联 DER 复现 (partial): TOX 的当日值; 对通联真值 |截面秩相关| 0.928; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TOX"
+    factor_name = "通联 DER TOX"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): TOX 的当日值; 对通联真值 |截面秩相关| 0.928; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TOX, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TOX, "raw", 1)
+
+
+class DerTradeCbuyRatio(BaseFactor):
+    """通联 DER TRADE_CBUY_RATIO — 通联 DER 复现 (ok): TRADE_CBUY_RATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TRADE_CBUY_RATIO"
+    factor_name = "通联 DER TRADE_CBUY_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): TRADE_CBUY_RATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TRADE_CBUY_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TRADE_CBUY_RATIO, "raw", 1)
+
+
+class DerTradeCratio(BaseFactor):
+    """通联 DER TRADE_CRATIO — 通联 DER 复现 (ok): TRADE_CRATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TRADE_CRATIO"
+    factor_name = "通联 DER TRADE_CRATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): TRADE_CRATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TRADE_CRATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TRADE_CRATIO, "raw", 1)
+
+
+class DerTradeCsellRatio(BaseFactor):
+    """通联 DER TRADE_CSELL_RATIO — 通联 DER 复现 (ok): TRADE_CSELL_RATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TRADE_CSELL_RATIO"
+    factor_name = "通联 DER TRADE_CSELL_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): TRADE_CSELL_RATIO 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TRADE_CSELL_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TRADE_CSELL_RATIO, "raw", 1)
+
+
+class DerTradeImbFollow(BaseFactor):
+    """通联 DER TRADE_IMB_FOLLOW — 通联 DER 复现 (ok): TRADE_IMB_FOLLOW 的当日值; 对通联真值 |截面秩相关| 0.957; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TRADE_IMB_FOLLOW"
+    factor_name = "通联 DER TRADE_IMB_FOLLOW"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): TRADE_IMB_FOLLOW 的当日值; 对通联真值 |截面秩相关| 0.957; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TRADE_IMB_FOLLOW, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TRADE_IMB_FOLLOW, "raw", 1)
+
+
+class DerTradeImbIsolate(BaseFactor):
+    """通联 DER TRADE_IMB_ISOLATE — 通联 DER 复现 (ok): TRADE_IMB_ISOLATE 的当日值; 对通联真值 |截面秩相关| 0.982; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_TRADE_IMB_ISOLATE"
+    factor_name = "通联 DER TRADE_IMB_ISOLATE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): TRADE_IMB_ISOLATE 的当日值; 对通联真值 |截面秩相关| 0.982; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TRADE_IMB_ISOLATE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_TRADE_IMB_ISOLATE, "raw", 1)
 
 
 class DerTrajLiq(BaseFactor):
@@ -1375,6 +3288,82 @@ class DerTrYesterday(BaseFactor):
         return _roll(data, MX_TR_YESTERDAY, "raw", 1)
 
 
+class DerTOrCp(BaseFactor):
+    """通联 DER T_OR_CP — 通联 DER 复现 (ok): T_OR_CP 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_T_OR_CP"
+    factor_name = "通联 DER T_OR_CP"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): T_OR_CP 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_T_OR_CP, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_T_OR_CP, "raw", 1)
+
+
+class DerTOrOp1(BaseFactor):
+    """通联 DER T_OR_OP1 — 通联 DER 复现 (ok): T_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_T_OR_OP1"
+    factor_name = "通联 DER T_OR_OP1"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): T_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_T_OR_OP1, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_T_OR_OP1, "raw", 1)
+
+
+class DerTOrOp2(BaseFactor):
+    """通联 DER T_OR_OP2 — 通联 DER 复现 (ok): T_OR_OP2 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_T_OR_OP2"
+    factor_name = "通联 DER T_OR_OP2"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): T_OR_OP2 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_T_OR_OP2, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_T_OR_OP2, "raw", 1)
+
+
+class DerUpLimit(BaseFactor):
+    """通联 DER UP_LIMIT — 通联 DER 复现 (ok): UP_LIMIT 的当日值; 对通联真值 |截面秩相关| 0.999; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_UP_LIMIT"
+    factor_name = "通联 DER UP_LIMIT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): UP_LIMIT 的当日值; 对通联真值 |截面秩相关| 0.999; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_UP_LIMIT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_UP_LIMIT, "raw", 1)
+
+
 class DerUpVolRatio(BaseFactor):
     """通联 DER UP_VOL_RATIO — 通联 DER 复现 (partial): UP_VOL_RATIO 的当日值; 对通联真值 |截面秩相关| 0.925; 方向: 反向 (越低越好) [按本地 IC 符号]"""
 
@@ -1413,6 +3402,25 @@ class DerVkurt(BaseFactor):
         return _roll(data, MX_VKURT, "raw", 1)
 
 
+class DerVoi(BaseFactor):
+    """通联 DER VOI — 通联 DER 复现 (partial): VOI 的当日值; 对通联真值 |截面秩相关| 0.895; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_VOI"
+    factor_name = "通联 DER VOI"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): VOI 的当日值; 对通联真值 |截面秩相关| 0.895; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_VOI, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_VOI, "raw", 1)
+
+
 class DerVolumePeakCount(BaseFactor):
     """通联 DER VOLUME_PEAK_COUNT — 通联 DER 复现 (ok): VOLUME_PEAK_COUNT 的当日值; 对通联真值 |截面秩相关| 0.957; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -1449,6 +3457,25 @@ class DerVolumeRatio(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_VOLUME_RATIO, "raw", 1)
+
+
+class DerVolumeRatioAuction(BaseFactor):
+    """通联 DER VOLUME_RATIO_AUCTION — 通联 DER 复现 (ok): VOLUME_RATIO_AUCTION 的当日值; 对通联真值 |截面秩相关| 0.951; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_VOLUME_RATIO_AUCTION"
+    factor_name = "通联 DER VOLUME_RATIO_AUCTION"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): VOLUME_RATIO_AUCTION 的当日值; 对通联真值 |截面秩相关| 0.951; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_VOLUME_RATIO_AUCTION, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_VOLUME_RATIO_AUCTION, "raw", 1)
 
 
 class DerVvol(BaseFactor):
@@ -1546,6 +3573,25 @@ class DerVwcs(BaseFactor):
         return _roll(data, MX_VWCS, "raw", 1)
 
 
+class DerVwpin(BaseFactor):
+    """通联 DER VWPIN — 通联 DER 复现 (partial): VWPIN 的当日值; 对通联真值 |截面秩相关| 0.927; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_VWPIN"
+    factor_name = "通联 DER VWPIN"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): VWPIN 的当日值; 对通联真值 |截面秩相关| 0.927; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_VWPIN, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_VWPIN, "raw", 1)
+
+
 class DerVwte(BaseFactor):
     """通联 DER VWTE — 通联 DER 复现 (ok): VWTE 的当日值; 对通联真值 |截面秩相关| 0.998; 方向: 反向 (越低越好) [按本地 IC 符号]"""
 
@@ -1563,6 +3609,82 @@ class DerVwte(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_VWTE, "raw", 1)
+
+
+class DerWeightedPrice(BaseFactor):
+    """通联 DER WEIGHTED_PRICE — 通联 DER 复现 (ok): WEIGHTED_PRICE 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_WEIGHTED_PRICE"
+    factor_name = "通联 DER WEIGHTED_PRICE"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): WEIGHTED_PRICE 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_WEIGHTED_PRICE, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_WEIGHTED_PRICE, "raw", 1)
+
+
+class DerWOrOp1(BaseFactor):
+    """通联 DER W_OR_OP1 — 通联 DER 复现 (ok): W_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_W_OR_OP1"
+    factor_name = "通联 DER W_OR_OP1"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): W_OR_OP1 的当日值; 对通联真值 |截面秩相关| 1.000; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_W_OR_OP1, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_W_OR_OP1, "raw", 1)
+
+
+class DerXlsOrderRatio(BaseFactor):
+    """通联 DER XLS_ORDER_RATIO — 通联 DER 复现 (ok): XLS_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.993; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_XLS_ORDER_RATIO"
+    factor_name = "通联 DER XLS_ORDER_RATIO"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (ok): XLS_ORDER_RATIO 的当日值; 对通联真值 |截面秩相关| 0.993; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_XLS_ORDER_RATIO, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_XLS_ORDER_RATIO, "raw", 1)
+
+
+class DerXAct(BaseFactor):
+    """通联 DER X_ACT — 通联 DER 复现 (partial): X_ACT 的当日值; 对通联真值 |截面秩相关| 0.936; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "DER_X_ACT"
+    factor_name = "通联 DER X_ACT"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 DER 复现 (partial): X_ACT 的当日值; 对通联真值 |截面秩相关| 0.936; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_X_ACT, window=1),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_X_ACT, "raw", 1)
 
 
 class AmpStd(BaseFactor):
@@ -1603,6 +3725,25 @@ class Aovp5min10d(BaseFactor):
         return _roll(data, MX_D_AOVP5, "mean", 5)
 
 
+class ApdStd(BaseFactor):
+    """成交笔数波动 — 通联 H2L 复现 (ok): D_N_SD 的20 日变异系数; 对通联真值 |截面秩相关| 0.997; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "APD_STD"
+    factor_name = "成交笔数波动"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (ok): D_N_SD 的20 日变异系数; 对通联真值 |截面秩相关| 0.997; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_D_N_SD, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_D_N_SD, "cv", 10)
+
+
 class Arpp(BaseFactor):
     """基于时间尺度度量的日内买卖压 — 通联 H2L 复现 (ok): ARPP_1D 的20 日均值; 对通联真值 |截面秩相关| 0.994; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -1610,7 +3751,7 @@ class Arpp(BaseFactor):
     factor_name = "基于时间尺度度量的日内买卖压"
     author = "panyue"
     version = "0.4.0"
-    category = "money_flow"
+    category = "sentiment"
     market = "CN_STOCK"
     frequency = "D"
     description = "通联 H2L 复现 (ok): ARPP_1D 的20 日均值; 对通联真值 |截面秩相关| 0.994; 方向: 正向 (越高越好) [按本地 IC 符号]"
@@ -1658,6 +3799,44 @@ class Bcvp5min(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_BCVP, "mean", 10)
+
+
+class BuyIlliq(BaseFactor):
+    """买单非流动性 — 通联 H2L 复现 (partial): D_AMIHUD 的40 日均值; 对通联真值 |截面秩相关| 0.938; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "BUY_ILLIQ"
+    factor_name = "买单非流动性"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (partial): D_AMIHUD 的40 日均值; 对通联真值 |截面秩相关| 0.938; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_D_AMIHUD, window=40),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_D_AMIHUD, "mean", 20)
+
+
+class Cdpp(BaseFactor):
+    """价格单差分相关合成 — 通联 H2L 复现 (partial): DP_POS_P_CORR 的(减去 DP_NEG_P_CORR) 的 20 日均值; 对通联真值 |截面秩相关| 0.863; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "CDPP"
+    factor_name = "价格单差分相关合成"
+    author = "panyue"
+    version = "0.4.0"
+    category = "other"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (partial): DP_POS_P_CORR 的(减去 DP_NEG_P_CORR) 的 20 日均值; 对通联真值 |截面秩相关| 0.863; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_DP_POS_P_CORR, window=20), Dependency(MX_DP_NEG_P_CORR, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _diffmean(data, MX_DP_POS_P_CORR, (MX_DP_NEG_P_CORR,), 20)
 
 
 class CorrVpl(BaseFactor):
@@ -1926,6 +4105,25 @@ class DvpVCorr(BaseFactor):
         return _roll(data, MX_DV_POS_V_CORR, "mean", 10)
 
 
+class GmmMean(BaseFactor):
+    """分钟收益率短期跳价均值 — 通联 H2L 复现 (ok): D_R_MEAN 的20 日均值; 对通联真值 |截面秩相关| 0.954; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "GMM_MEAN"
+    factor_name = "分钟收益率短期跳价均值"
+    author = "panyue"
+    version = "0.4.0"
+    category = "volatility"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (ok): D_R_MEAN 的20 日均值; 对通联真值 |截面秩相关| 0.954; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_D_R_MEAN, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_D_R_MEAN, "mean", 10)
+
+
 class Illiq(BaseFactor):
     """K线最短路径非流动性 — 通联 H2L 复现 (partial): TRAJ_LIQ_1 的20 日均值; 对通联真值 |截面秩相关| 0.874; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
@@ -2085,7 +4283,7 @@ class MintvalMte(BaseFactor):
     factor_name = "主力交易情绪"
     author = "panyue"
     version = "0.4.0"
-    category = "money_flow"
+    category = "sentiment"
     market = "CN_STOCK"
     frequency = "D"
     description = "通联 H2L 复现 (ok): D_MTE 的20 日均值; 对通联真值 |截面秩相关| 0.974; 方向: 反向 (越低越好) [按本地 IC 符号]"
@@ -2095,6 +4293,44 @@ class MintvalMte(BaseFactor):
 
     def calc(self, data: dict) -> pd.Series:
         return _roll(data, MX_D_MTE, "mean", 10)
+
+
+class MintvalMts(BaseFactor):
+    """主力交易强度 — 通联 H2L 复现 (ok): D_MTS 的20 日均值; 对通联真值 |截面秩相关| 0.964; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "MINTVAL_MTS"
+    factor_name = "主力交易强度"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (ok): D_MTS 的20 日均值; 对通联真值 |截面秩相关| 0.964; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_D_MTS, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_D_MTS, "mean", 10)
+
+
+class MintvalQua(BaseFactor):
+    """分钟平均交易额分位数 — 通联 H2L 复现 (partial): D_APT_Q50_MEAN 的20 日均值; 对通联真值 |截面秩相关| 0.876; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "MINTVAL_QUA"
+    factor_name = "分钟平均交易额分位数"
+    author = "panyue"
+    version = "0.4.0"
+    category = "sentiment"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (partial): D_APT_Q50_MEAN 的20 日均值; 对通联真值 |截面秩相关| 0.876; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_D_APT_Q50_MEAN, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _roll(data, MX_D_APT_Q50_MEAN, "mean", 10)
 
 
 class MinBeta(BaseFactor):
@@ -2427,7 +4663,7 @@ class NetInflowLRatio(BaseFactor):
     factor_name = "大单资金净流入率"
     author = "panyue"
     version = "0.4.0"
-    category = "money_flow"
+    category = "sentiment"
     market = "CN_STOCK"
     frequency = "D"
     description = "通联 H2L 复现 (partial): NET_INFLOW_L_RATIO 的20 日均值; 对通联真值 |截面秩相关| 0.935; 方向: 反向 (越低越好) [按本地 IC 符号]"
@@ -2705,8 +4941,46 @@ class Tr4h(BaseFactor):
         return _roll(data, MX_TR_4H, "mean", 10)
 
 
+class TrPure0h(BaseFactor):
+    """隔夜纯净换手率 — 通联 H2L 复现 (partial): TR_0H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.941; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "TR_PURE_0H"
+    factor_name = "隔夜纯净换手率"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (partial): TR_0H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.941; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TR_0H, window=20), Dependency(MX_TR_1H, window=20), Dependency(MX_TR_2H, window=20), Dependency(MX_TR_3H, window=20), Dependency(MX_TR_4H, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _cslogres(data, MX_TR_0H, (MX_TR_0H, MX_TR_1H, MX_TR_2H, MX_TR_3H, MX_TR_4H,), 10)
+
+
+class TrPure1h(BaseFactor):
+    """第1小时纯净换手率 — 通联 H2L 复现 (ok): TR_1H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.969; 方向: 反向 (越低越好) [按本地 IC 符号]"""
+
+    factor_code = "TR_PURE_1H"
+    factor_name = "第1小时纯净换手率"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (ok): TR_1H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.969; 方向: 反向 (越低越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TR_1H, window=20), Dependency(MX_TR_0H, window=20), Dependency(MX_TR_2H, window=20), Dependency(MX_TR_3H, window=20), Dependency(MX_TR_4H, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _cslogres(data, MX_TR_1H, (MX_TR_0H, MX_TR_1H, MX_TR_2H, MX_TR_3H, MX_TR_4H,), 10)
+
+
 class TrPure2h(BaseFactor):
-    """第2小时纯净换手率 — 通联 H2L 复现 (partial): D_TRP2 的20 日均值; 对通联真值 |截面秩相关| 0.848; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+    """第2小时纯净换手率 — 通联 H2L 复现 (ok): TR_2H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.984; 方向: 正向 (越高越好) [按本地 IC 符号]"""
 
     factor_code = "TR_PURE_2H"
     factor_name = "第2小时纯净换手率"
@@ -2715,13 +4989,70 @@ class TrPure2h(BaseFactor):
     category = "liquidity"
     market = "CN_STOCK"
     frequency = "D"
-    description = "通联 H2L 复现 (partial): D_TRP2 的20 日均值; 对通联真值 |截面秩相关| 0.848; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    description = "通联 H2L 复现 (ok): TR_2H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.984; 方向: 正向 (越高越好) [按本地 IC 符号]"
     origin = "research_replication"
 
-    dependencies = (Dependency(MX_D_TRP2, window=20),)
+    dependencies = (Dependency(MX_TR_2H, window=20), Dependency(MX_TR_0H, window=20), Dependency(MX_TR_1H, window=20), Dependency(MX_TR_3H, window=20), Dependency(MX_TR_4H, window=20),)
 
     def calc(self, data: dict) -> pd.Series:
-        return _roll(data, MX_D_TRP2, "mean", 10)
+        return _cslogres(data, MX_TR_2H, (MX_TR_0H, MX_TR_1H, MX_TR_2H, MX_TR_3H, MX_TR_4H,), 10)
+
+
+class TrPure3h(BaseFactor):
+    """第3小时纯净换手率 — 通联 H2L 复现 (ok): TR_3H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.994; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "TR_PURE_3H"
+    factor_name = "第3小时纯净换手率"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (ok): TR_3H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.994; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TR_3H, window=20), Dependency(MX_TR_0H, window=20), Dependency(MX_TR_1H, window=20), Dependency(MX_TR_2H, window=20), Dependency(MX_TR_4H, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _cslogres(data, MX_TR_3H, (MX_TR_0H, MX_TR_1H, MX_TR_2H, MX_TR_3H, MX_TR_4H,), 10)
+
+
+class TrPure4h(BaseFactor):
+    """第4小时纯净换手率 — 通联 H2L 复现 (partial): TR_4H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.941; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "TR_PURE_4H"
+    factor_name = "第4小时纯净换手率"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (partial): TR_4H 的20 日均值后对参与列之和做截面对数回归的残差; 对通联真值 |截面秩相关| 0.941; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TR_4H, window=20), Dependency(MX_TR_0H, window=20), Dependency(MX_TR_1H, window=20), Dependency(MX_TR_2H, window=20), Dependency(MX_TR_3H, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _cslogres(data, MX_TR_4H, (MX_TR_0H, MX_TR_1H, MX_TR_2H, MX_TR_3H, MX_TR_4H,), 10)
+
+
+class TrPureReform(BaseFactor):
+    """结构化纯净换手率 — 通联 H2L 复现 (ok): TR_2H 的五段 20 日纯净换手的固定加权和 [拟合值]; 对通联真值 |截面秩相关| 0.971; 方向: 正向 (越高越好) [按本地 IC 符号]"""
+
+    factor_code = "TR_PURE_REFORM"
+    factor_name = "结构化纯净换手率"
+    author = "panyue"
+    version = "0.4.0"
+    category = "liquidity"
+    market = "CN_STOCK"
+    frequency = "D"
+    description = "通联 H2L 复现 (ok): TR_2H 的五段 20 日纯净换手的固定加权和 [拟合值]; 对通联真值 |截面秩相关| 0.971; 方向: 正向 (越高越好) [按本地 IC 符号]"
+    origin = "research_replication"
+
+    dependencies = (Dependency(MX_TR_2H, window=20), Dependency(MX_TR_0H, window=20), Dependency(MX_TR_1H, window=20), Dependency(MX_TR_3H, window=20), Dependency(MX_TR_4H, window=20),)
+
+    def calc(self, data: dict) -> pd.Series:
+        return _cslogres_reform(data, MX_TR_2H, (MX_TR_0H, MX_TR_1H, MX_TR_2H, MX_TR_3H, MX_TR_4H,), 10)
 
 
 class Upp(BaseFactor):

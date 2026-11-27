@@ -65,21 +65,26 @@ def _seg(col: str) -> str:
     return "CASE " + " ".join(f"WHEN {col} >= {a} AND {col} < {b} THEN '{n}'" for n, (a, b) in SEGS.items()) + " ELSE 'PRE' END"
 
 
-def extract(arc: Path, date: str, kind: str, out: Path) -> int:
+def extract(arc: Path, date: str, kind: str, out: Path, norm: bool = False) -> int:
     """kind = 逐笔委托 / 逐笔成交 → 本地 parquet (只留 A 股; 价格保留万分之一元整数)。返回行数。"""
     names = ORD_NAMES if kind == "逐笔委托" else TRD_NAMES
+    base = names[:-1]   # 去掉行尾空列的实际字段
+    # tr 删空字节: 2024-02-08 深市逐笔成交把本该留空的成交编号 / 买卖方向写成 \\0 (平时为空字段), 删掉即还原; 平时数据无空字节
     cmd = (f"{SEVENZ} x -so '{arc}' '{kind}.csv' -r 2>/dev/null | "
-           "LC_ALL=C grep -aE '^(00|30|60|68)[0-9]{4}\\.(SZ|SH),'")
+           "LC_ALL=C grep -aE '^(00|30|60|68)[0-9]{4}\\.(SZ|SH),' | tr -d '\\000'")
+    if norm:   # 同一天沪深文件列数不一时截成实际字段数统一 (只在解析报列数不符后重读时用)
+        cmd += f" | LC_ALL=C cut -d, -f1-{len(base)}"
     p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE)
     head = p.stdout.peek(1 << 16)
     if not head:
         p.wait()
         return 0
     nf = head.split(b"\n", 1)[0].rstrip(b"\r").count(b",") + 1
-    if nf not in (len(names) - 1, len(names)):
+    if nf < len(base):
         p.kill()
         raise RuntimeError(f"{kind} 列数 {nf} 不支持 {date}")
-    names = names[:nf]
+    # 2021-09-06~08 逐笔委托末尾多一列落地时间 (12 列), 多出的列起占位名不读
+    names = names[:nf] if nf <= len(names) else base + [f"_x{i}" for i in range(nf - len(base))]
     if kind == "逐笔委托":
         # 价格 / 数量按浮点读: 源文件偶有负价以无符号整数写出 (如 18446744073709541616 = −1 元, 深市市价委托), 聚合时 > 1e12 视为无价格
         keep = {"wind": pa.string(), "time": pa.int64(), "oid": pa.int64(), "ty": pa.string(), "side": pa.string(), "price": pa.float64(), "qty": pa.float64()}
@@ -95,12 +100,18 @@ def extract(arc: Path, date: str, kind: str, out: Path) -> int:
                 w = pq.ParquetWriter(out, b.schema, compression="zstd", compression_level=1)
             w.write_batch(b)
             n += b.num_rows
+    except pa.ArrowInvalid as e:
+        if norm or "Expected" not in str(e) or "columns" not in str(e):
+            raise
+        retry = True
+    else:
+        retry = False
     finally:
         if w is not None:
             w.close()
         p.stdout.close()
         p.wait()
-    return n
+    return extract(arc, date, kind, out, norm=True) if retry else n
 
 
 def aggregate(op: Path, tp: Path, tmp: Path, mem: str = "2GB", threads: int = 3, prof: dict | None = None, nch: int = NCH) -> dict[str, pd.DataFrame]:

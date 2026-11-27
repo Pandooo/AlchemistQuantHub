@@ -62,7 +62,8 @@ def snap_days(start: str = "20200101", end: str = "20991231") -> list[str]:
             if not (start[:4] <= y.name <= end[:4]):
                 continue
             for m in sorted(x for x in y.iterdir() if x.is_dir()):   # 月目录: 2022 起 yyyymm, 之前 mm
-                out |= {f.stem for f in m.glob("*.7z") if start <= f.stem <= end}
+                # 只认 8 位日期名: 续存归档有重复拷贝 (20260701(1).7z / 20260707(1).7z), 同一天选哪份由 snap.archive 决定
+                out |= {f.stem for f in m.glob("*.7z") if len(f.stem) == 8 and f.stem.isdigit() and start <= f.stem <= end}
     return sorted(out)
 
 
@@ -132,11 +133,12 @@ def _snap_phase(date: str, arc: str) -> dict:
 
     t = time.time()
     out = snap.build(date, arc=Path(arc))
+    fix = out.pop("_fix", {})   # 快照累计量修复的股票数 (正常日为空)
     for k, df in out.items():
         p = out_path(k, date)
         p.parent.mkdir(parents=True, exist_ok=True)
         snap.write(df, p)
-    return {"snap_s": round(time.time() - t, 1)}
+    return {"snap_s": round(time.time() - t, 1), **fix}
 
 
 def _flow_phase(date: str, arc: str) -> dict:

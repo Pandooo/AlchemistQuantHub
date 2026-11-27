@@ -2,6 +2,7 @@
 
     D=factor/panyue/tonglian_factors/exploration/build_dashboard.py
     TLF_ROUND=r6 .venv/bin/python3 $D run --shard 0/4      # 各开一个进程并行; 已有产物跳过, 可续跑
+    TLF_SKIP=<代码清单文件> 可让这些因子暂不跑 (分数还在重算时用)
     TLF_ROUND=r6 .venv/bin/python3 $D export               # 产物 → rounds/<轮>/dashboard/data/*.json (默认 r6; r5 为 34 因子版)
 
 run: 逐 (域, 方向, 因子) 调平台 run_score_backtest (lightbacktest, 其余参数同 r4 = SPEC §7.2), 产物落
@@ -130,6 +131,10 @@ def run(shard: str) -> None:
     from quant_core.factor.backtest import run_score_backtest
     i, n = (int(x) for x in shard.split("/"))
     facs = factors()
+    skip = os.environ.get("TLF_SKIP")   # 可选: 每行一个因子代码的文件, 这些因子暂不跑 (如分数还在重算)
+    if skip:
+        drop = {ln.strip() for ln in Path(skip).read_text(encoding="utf-8").splitlines() if ln.strip()}
+        facs = [f for f in facs if f["code"] not in drop]
     tasks = [(d, dr, f) for f in facs for d in DOMAINS for dr in DIRS]
     # 同一分数族 (尾盘 / H2L 列集合相同) 连着跑, 行情面板缓存命中
     tasks.sort(key=lambda t: (t[2]["family"], t[0][0], t[1], t[2]["code"]))

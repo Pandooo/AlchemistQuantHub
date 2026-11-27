@@ -2,7 +2,8 @@
 
 收录规则 (SPEC §13.8): 对通联真值 |截面秩相关| ≥ 0.95 = ok; 0.80~0.95 = partial (近似, 收录); < 0.80 不收录 (未复现, 写入 rounds/r6/align/unreplicated.csv)。
 H2L: 来源 = h2l_best.csv (DER 20 日变换) 与 H2L_DIRECT (分钟线直接日值) 取较优。
-DER: 分钟线类一致度取 2024-05 整月管线核对 (cn_eq_stock_tonglian_der_min_vs_truth.csv), 逐笔类取 4 个抽样日管线核对 (build_l2.STATUS)。
+DER: 分钟线类一致度取 2024-05 整月管线核对 (cn_eq_stock_tonglian_der_min_vs_truth.csv);
+     逐笔 / 快照 / 竞价类状态取第二层状态表 (l2_cagg.der.STATUS / ALIAS), 一致度取 195 个真值日全量核对 (der_l2c_vs_truth.csv, SPEC §13.13)。
 方向: 先占位 high, 由 set_direction.py 按本地全样本月末 IC 符号改写 [假设]。
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 ALIGN = HERE.parent / "rounds/r6/align"
 sys.path.insert(0, str(ROOT))
-from data.pipeline.sources.ugreen.tonglian_der.build_l2 import STATUS as L2_STATUS  # noqa: E402
+from data.pipeline.sources.ugreen.l2_cagg.der import ALIAS as L2_ALIAS, STATUS as L2_STATUS  # noqa: E402
 
 MIN_P = "ugreen_cn_eq_stock_h2lder_1d_"
 L2_P = "ugreen_cn_eq_stock_tlder_1d_"
@@ -67,10 +68,11 @@ H2L_TRANSFORM: dict[str, tuple[str, str, str, int, int, float]] = {
     "CDPP": ("diffmean", "DP_POS_P_CORR", "DP_NEG_P_CORR", 20, 20, 0.8628),
 }
 
+# 资金流 / 买卖压力类记 sentiment: 标准入库的分类清单没有 money_flow (2026-11-28 入库时改, 分类只是标注, 不影响计算与落库路径)
 CAT_H2L = {"Volume Distribution": "liquidity", "Liquidity": "liquidity", "Correlation Between Price and Volume": "other",
-           "Buy and Sell Pressure": "money_flow", "Smart Money Flow": "money_flow"}
+           "Buy and Sell Pressure": "sentiment", "Smart Money Flow": "sentiment"}
 CAT_DER = {"CORRELATION": "other", "LIQUIDITY": "liquidity", "MOMENTUM": "reversal", "VOLATILITY": "volatility",
-           "VOLUME_RATIO": "liquidity", "MONEY_FLOW": "money_flow", "OTHER": "other"}
+           "VOLUME_RATIO": "liquidity", "MONEY_FLOW": "sentiment", "OTHER": "other"}
 
 
 def h2l_cat(r) -> str:
@@ -117,11 +119,14 @@ def main() -> None:
                "abs_corr": round(a, 4), "status": "ok" if a >= 0.95 else "partial", "direction": "high",
                "category": CAT_DER.get(di.loc[c, "CATEGORY1"], "other") if c in di.index else "other"}
         (rows if a >= KEEP else drop).append(rec if a >= KEEP else {**rec, "reason": "一致度 < 0.80"})
-    # ---- DER 逐笔类 ----
-    for c, (stt, a) in L2_STATUS.items():
+    # ---- DER 逐笔 / 快照 / 竞价类 (第二层; 别名列指向源列, 下面按同来源同变换去重记别名) ----
+    full = pd.read_csv(ALIGN / "der_l2c_vs_truth.csv").set_index("col")["median"]
+    for c in [*L2_STATUS, *L2_ALIAS]:
+        src = L2_ALIAS[c][0] if c in L2_ALIAS else c
+        a = float(full[c]) if c in full.index else float(L2_STATUS[src][1])
         if c in mv.index or not np.isfinite(a):
             continue
-        rec = {"code": f"DER_{c}", "cn": f"通联 DER {c}", "kind": "DER", "matrix": L2_P + c.lower(), "stat": "raw", "window": 1, "min_periods": 1,
+        rec = {"code": f"DER_{c}", "cn": f"通联 DER {c}", "kind": "DER", "matrix": L2_P + src.lower(), "stat": "raw", "window": 1, "min_periods": 1,
                "abs_corr": round(float(a), 4), "status": "ok" if a >= 0.95 else "partial", "direction": "high",
                "category": CAT_DER.get(di.loc[c, "CATEGORY1"], "other") if c in di.index else "other"}
         (rows if a >= KEEP else drop).append(rec if a >= KEEP else {**rec, "reason": "一致度 < 0.80"})

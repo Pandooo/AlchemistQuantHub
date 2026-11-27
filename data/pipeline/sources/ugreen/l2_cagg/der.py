@@ -2,6 +2,7 @@
 
 产出 `.data/raw/derived/cn_eq_stock_tonglian_der_l2c/<yyyymmdd>.parquet` (symbol = 000001.XSHE 风格 + 各列)。
 口径与对通联真值的一致度见 factor/panyue/tonglian_factors SPEC §13.9 / §13.10; STATUS 记 (状态, 抽样日截面秩相关)。
+2026-11-25 对 195 个真值日全量核对 (factor/panyue/tonglian_factors/rounds/r6/align/der_l2c_vs_truth.csv, SPEC §13.13), 档位变动的列已改为全量值; 收录等级以全量核对表为准。
 替代旧的 tonglian_der/build_l2.py (al2 成交配对口径, 看不到全天挂单)。
 """
 from __future__ import annotations
@@ -30,9 +31,9 @@ STATUS = {
     "S_ORDER_RATIO": ("ok", 0.972), "M_ORDER_RATIO": ("ok", 0.968), "L_ORDER_RATIO": ("ok", 0.975), "XLS_ORDER_RATIO": ("ok", 0.990),
     "ORDER_ISLAND_BUY_MU": ("ok", 0.998), "ORDER_ISLAND_BUY_SD": ("ok", 0.995), "ORDER_ISLAND_SELL_MU": ("ok", 0.998), "ORDER_ISLAND_SELL_SD": ("ok", 0.994),
     # 成交类 (沿用 §13.6 已定口径, 改由全量逐笔算)
-    "ACT": ("ok", 0.973), "S_ACT": ("ok", 0.9975), "M_ACT": ("ok", 0.992), "L_ACT": ("ok", 0.979), "X_ACT": ("partial", 0.948),
+    "ACT": ("ok", 0.973), "S_ACT": ("ok", 0.9975), "M_ACT": ("ok", 0.992), "L_ACT": ("ok", 0.979), "X_ACT": ("partial", 0.936),  # 全量
     "NET_ACTIVE_INT_OPEN": ("ok", 0.955), "INTENT_RATIO_OPEN": ("ok", 0.972), "INTENT_INT_OPEN": ("partial", 0.919),
-    "ACTIVE_NET_BUY_INT_OPEN": ("partial", 0.949), "ACTIVE_NET_BUY_INT_INTRA": ("partial", 0.941),
+    "ACTIVE_NET_BUY_INT_OPEN": ("ok", 0.955), "ACTIVE_NET_BUY_INT_INTRA": ("ok", 0.957),  # 全量 (抽样 0.949 / 0.941)
     "BUY_NUMBER": ("ok", 1.0), "SELL_NUMBER": ("ok", 0.9999), "SELL_PLUS_BUY": ("ok", 0.998), "WEIGHTED_PRICE": ("ok", 1.0),
     "BUY_CONCENTRATE": ("ok", 0.968), "SELL_CONCENTRATE": ("ok", 0.968), "ORDER_CONCENTRATE": ("ok", 0.974), "APT_EIGHTY": ("ok", 0.966),
     "BUYSELL_SHEET": ("partial", 0.902), "NET_BUY_RATIO_L": ("partial", 0.865),
@@ -46,16 +47,17 @@ STATUS = {
     "BB_SB_BS_LS": ("ok", 0.989), "BB_SB_BS_SS": ("ok", 0.986), "BB_SB_SS_LS": ("ok", 0.978), "SB_SB_BS_LS_BFC": ("ok", 0.989),
     "SB_SB_SS_LS": ("ok", 0.985), "SHORT_B_LONG_S_1P0": ("ok", 0.987), "BUY_RATIO_L_TRANS_O": ("ok", 0.988),
     # 快照类
-    "OIR": ("ok", 0.984), "PRESSURE": ("ok", 0.965), "PRSI": ("ok", 0.991), "CPQSI": ("ok", 0.965),
-    "VOI": ("partial", 0.906), "DEAL_AMOUNT_VOL": ("partial", 0.924), "ESI": ("partial", 0.837),
+    "OIR": ("ok", 0.984), "PRESSURE": ("ok", 0.965), "PRSI": ("ok", 0.991), "CPQSI": ("partial", 0.945),  # 全量 (抽样 0.965)
+    "VOI": ("partial", 0.906), "DEAL_AMOUNT_VOL": ("partial", 0.924), "ESI": ("todo", 0.797),  # 全量 (抽样 0.837), 低于 0.80 不收录
     # 开盘集合竞价 (快照虚拟价); 2026-11-23 起最后一分钟 / 半分钟 / 隔夜按交易所分截止时点 (A 组发现), 数值为 10 个真值月各 1 天中位
     "STAGE_TWO_CLOSE": ("ok", 1.0), "STAGE_ONE_RET": ("ok", 1.0), "STAGE_TWO_RET": ("partial", 0.927), "LAST_MINUTE_RET": ("partial", 0.912),
-    "LAST_HALF_MINUTE_RET": ("partial", 0.883), "JUMP_RET": ("partial", 0.794), "OVERNIGHT_RET": ("ok", 0.976),
+    "LAST_HALF_MINUTE_RET": ("partial", 0.883), "JUMP_RET": ("partial", 0.803), "OVERNIGHT_RET": ("ok", 0.976),  # JUMP_RET 为全量值 (抽样 0.794)
     # A 组 (SPEC §13.11, exploration/crack_A.py; 数值 = 10 个真值月各 1 天中位, 行为情绪为第一层段表单日; 全量核对后更新)
     "STAGE_TWO_LEAVE_RATIO": ("ok", 0.985), "VOLUME_RATIO_AUCTION": ("ok", 0.958), "BEHAVIOR_SENTIMENT": ("ok", 0.996),
     "LAST_QUARTER_MINUTE_RET": ("partial", 0.869), "STAGE_TWO_LAST_UP": ("partial", 0.837), "STAGE_ONE_COMMISSION": ("partial", 0.827),
     "STAGE_TWO_COMMISSION": ("partial", 0.817),
-    "STAGE_ONE_UP_LIMIT": ("todo", np.nan), "STAGE_ONE_DOWN_LIMIT": ("todo", np.nan), "UP_LIMIT": ("todo", np.nan), "DOWN_LIMIT": ("todo", np.nan),
+    # 涨跌停 0/1 标记: 值为全量逐值命中率
+    "STAGE_ONE_UP_LIMIT": ("ok", 0.999), "STAGE_ONE_DOWN_LIMIT": ("ok", 0.999), "UP_LIMIT": ("ok", 0.999), "DOWN_LIMIT": ("ok", 1.0),
 }
 # 与上表某列截面排序 (几乎) 相同 / 相反的列: 不单独出值, 记别名 (列 → (来源列, 符号))
 ALIAS = {"AUCTION_CANCEL_RATIO": ("W_OR_OP1", 1), "SPREAD_DATE": ("OIR", 1), "MCI_IMB": ("OIR", -1),
