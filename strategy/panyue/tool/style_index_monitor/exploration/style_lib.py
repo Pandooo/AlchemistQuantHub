@@ -26,6 +26,22 @@ CACHE = PROJ / "rounds" / "cache"
 SIG_START, SIG_END = "2009-12-01", ("2099-12-31" if LIVE else "2026-05-31")
 LOAD_START, LOAD_END = "2009-06-01", ("2099-12-31" if LIVE else "2026-07-10")
 MIN_LISTED_DAYS, TOP_PCT, RESID_THRESHOLD = 120, 0.10, 0.5
+POOL_COVER = 0.975          # 风格指数成分的规模下限: 流通市值从大到小累计覆盖可投股票流通市值的比例 (SPEC.4.47–4.49); None = 不设下限 (2026-11-25 之前的定义)
+
+
+def pick_pool(univ: np.ndarray, mv: np.ndarray, cover: float | None = POOL_COVER) -> np.ndarray:
+    """风格指数的可选池 (期 × 股票): 可投股票按流通市值从大到小, 累计占比 ≤ cover 的股票加上越过 cover 的那一只。"""
+    if cover is None:
+        return univ.copy()
+    pool = np.zeros_like(univ, dtype=bool)
+    for k in range(univ.shape[0]):
+        ix = np.flatnonzero(univ[k] & ~np.isnan(mv[k]))
+        if not len(ix):
+            continue
+        o = ix[np.argsort(-mv[k, ix], kind="stable")]
+        cs = np.cumsum(mv[k, o]) / mv[k, o].sum()
+        pool[k, o[:int(np.searchsorted(cs, cover, side="left")) + 1]] = True
+    return pool
 STYLES = ["lvd", "micro", "valq", "growth"]
 CN = {"lvd": "低波红利", "micro": "小微", "valq": "价值", "growth": "成长"}
 BARRA = ["size", "beta", "momentum", "residual_volatility", "non_linear_size", "book_to_price", "liquidity", "earnings_yield", "growth", "leverage"]
@@ -267,11 +283,39 @@ def add_pool_descriptors(P: dict) -> dict:
     dym = dy.resample("ME").last()
     paid = (dym > 0).astype(float).where(dym.notna())
     D["L10"] = _at(paid.rolling(60, min_periods=24).mean(), sig, cols, 5)
-    for k, code, lim in [("M6", "remote_gf_amihud_illiq", 5), ("M8", "remote_zxjt_turn_retail", 25), ("V11", "takeup", 5), ("V12", "advooper", 5),
+    for k, code, lim in [("V11", "takeup", 5), ("V12", "advooper", 5),
                          ("V13", "cash_equi", 5), ("V15", "gpm_ttm_yoy", 5), ("G12", "con_forecast_np_3mchg", 5), ("G13", "np_ttm_acceleration", 5),
                          ("G15", "forecast_np_yoy_fy2", 5)]:
         D[k] = _at(_score(code), sig, cols, lim)
     D["V15"] = D["V15"].abs()
+    return refresh_selfbuilt_micro(P)                                                    # 非流动性、散户交易占比: 原始数据自建 (SPEC.4.50)
+
+
+def selfbuilt_micro(P: dict) -> dict[str, pd.DataFrame]:
+    """小微的两个特征, 只用原始数据 (SPEC.4.50; 外部因子只作拟合目标, 不再读取):
+    M6 非流动性 = 过去 5 个交易日 |日收益| ÷ 成交额 的平均 (至少 3 天; 成交额为 0 的日子不计; 日收益用后复权收盘价);
+    M8 散户交易占比 = 过去 20 个交易日 (小单 + 中单) 买卖额之和的一半 ÷ 流通市值的平均 (至少 10 天; 聚源资金流向, 小单 < 5 万、中单 5–30 万)。"""
+    a = MatrixAdapter()
+    sig, cols = P["sig"], P["cols"]
+    px = _mat(a, "ricequant_cn_eq_stock_quote_1d_close_adj").reindex(columns=cols)
+    amt = _mat(a, "ricequant_cn_eq_stock_quote_1d_total_turnover").reindex(columns=cols)
+    mvd = _mat(a, "gild_cn_eq_stock_valuation_1d_negotiablemv").reindex(columns=cols)
+    days = px.index
+    il = (px.pct_change(fill_method=None).abs() / amt.where(amt > 0)).replace([np.inf, -np.inf], np.nan) * 1e8
+    cf = []
+    for side in ("buy", "sell"):
+        for sz in ("s", "m"):
+            m = _daily(a, f"gild_cn_eq_stock_capflow_1d_{side}_value_{sz}")
+            cf.append(m[~m.index.duplicated(keep="last")].reindex(index=days, columns=cols))
+    sm = cf[0] + cf[1] + cf[2] + cf[3]
+    turn = sm.rolling(20, min_periods=10).sum() / 2 / mvd.where(mvd > 0).rolling(20, min_periods=10).mean()
+    return {"M6": _at(il.rolling(5, min_periods=3).mean(), sig, cols, 5), "M8": _at(turn, sig, cols, 5)}
+
+
+def refresh_selfbuilt_micro(P: dict) -> dict:
+    """把面板里的 M6、M8 换成原始数据自建的版本并存盘 (只动这两列)。"""
+    P["D"].update(selfbuilt_micro(P))
+    P["micro_selfbuilt"] = True
     (CACHE / "panel.pkl").write_bytes(pickle.dumps(P, protocol=4))
     return P
 
@@ -401,7 +445,7 @@ def apply_structure(P, S: dict, structure: str) -> dict:
 
 
 class Engine:
-    def __init__(self, P):
+    def __init__(self, P, cover: float | None | str = "default"):
         self.P = P
         self.px = P["px"].values.astype("float64")
         self.days = P["days"]
@@ -411,6 +455,8 @@ class Engine:
         self.n_univ = P["univ"].sum(axis=1).values
         self.univ = P["univ"].values
         self.mv = P["mv"].values.astype("float64")
+        self.pool = pick_pool(self.univ, self.mv, POOL_COVER if cover == "default" else cover)   # 选成分只在可选池里 (SPEC.4.49); cover=None 复现旧定义; 截面回归等仍用全部可投股票
+        self.n_pool = self.pool.sum(axis=1)
         self.out_days = self.days[self.e[0] + 1: self.x[-1] + 1]
         idx = P["idx_px"].reindex(self.out_days.insert(0, self.days[self.e[0]]))
         # 基准 = 中证全指全收益 (官方, 含分红, 自由流通加权)。SPEC 0.1.1: 不用自建的流通市值加权组合 ——
@@ -451,18 +497,18 @@ class Engine:
         out = []
         for k in range(len(self.e)):
             r = R[k]
-            ok = np.flatnonzero(~np.isnan(r) & self.univ[k])
+            ok = np.flatnonzero(~np.isnan(r) & self.pool[k])
             if size_groups <= 1:
-                n = min(max(int(self.n_univ[k] * pct), 20), len(ok))
+                n = min(max(int(self.n_pool[k] * pct), 20), len(ok))
                 out.append(ok[np.argsort(r[ok], kind="stable")[-n:]])
                 continue
             mvk = self.mv[k]
-            cut = np.quantile(mvk[self.univ[k]], np.linspace(0, 1, size_groups + 1)[1:-1])
+            cut = np.quantile(mvk[self.pool[k]], np.linspace(0, 1, size_groups + 1)[1:-1])
             grp = np.searchsorted(cut, mvk[ok])
             sel = []
             for g in range(size_groups):
                 og = ok[grp == g]
-                n = min(max(int((self.univ[k] & (np.searchsorted(cut, mvk) == g)).sum() * pct), 7), len(og))
+                n = min(max(int((self.pool[k] & (np.searchsorted(cut, mvk) == g)).sum() * pct), 7), len(og))
                 sel.append(og[np.argsort(r[og], kind="stable")[-n:]])
             out.append(np.concatenate(sel))
         return out

@@ -154,8 +154,8 @@ def _port(k, p, w):
     return float(np.log1p((r[ok] * w[ok]).sum() / w[ok].sum())), (float((v[okv] * w[okv]).sum() / w[okv].sum()) if okv.any() else 0.0)
 
 
-l1["组合"] = l1["组合"].replace({"高波低流": "小微"})                                   # 第四轮的表用的是旧名
-for s_ in ("nation", "big"):                                                             # 国家、大市值不在第四轮的表里, 按同一算法补
+l1 = l1[l1["组合"] == "全市场"].reset_index(drop=True)                                 # 六个风格都按现行成分现算 (第四轮的表是旧定义; 风格子项目 SPEC.4.49 起成分有规模下限), 只留全市场一行
+for s_ in STY:                                                                          # 与第四轮同一算法
     pk = E.picks(S[s_]); rows = []
     for k in range(len(sig)):
         uu = np.flatnonzero(U[k]); a_ = _port(k, uu, np.sqrt(MV[k, uu])); n_ = _port(k, pk[k], np.sqrt(MV[k, pk[k]]))
@@ -183,6 +183,7 @@ t2 = pd.read_csv(R13 / "two_ends_all_styles.csv", index_col=0)
 ends_max = float(pd.read_csv(R13 / "two_ends_by_style.csv", index_col=0)[["两头周收益相关: 2013–2023", "两头周收益相关: 2024 之后"]].values.max())
 _pr = lambda s_, k_, col: float(PR[(PR["style"] == s_) & (PR["macro"] == k_)][col].iloc[0])  # noqa: E731
 cons_avg = float(pd.read_csv(R12 / "results" / "cashflow_candidates_eval.csv").set_index("版本").loc["只加 自由现金流占总资产", "价值里消费类占比%"])
+_rot = pd.read_csv(HERE.parents[1] / "live" / "rounds" / "r36" / "results" / "rotation_table.csv").query("风格范围 == '六风格' and 规则 != '等权'")   # 第三十六轮只在延伸样本上做
 EV = [
     ("宏观假设", "H1 消费是增长的结果", "部分成立", f"消费与名义 GDP 同季相关 {r1['H1']['leadlag_quarterly']['nominal_gdp_yoy|full']['corr_lag0']:.2f}, 没有领先关系", "总课题 第一轮"),
     ("宏观假设", "H2 银行体系扩表领先名义增长", "成立, 2017 年后变弱", f"领先 {h2['best_lead_quarters']} 个季度相关 {h2['corr_at_best']:.2f}; 2017 年后 {h2s['odc_assets_yoy|2017-2026']['corr_at_best']:.2f}", "总课题 第一轮"),
@@ -212,6 +213,8 @@ EV = [
     ("风格设计", "七项事前判据", f"部分通过 ({r14['n_pass_new']}/7)", f"未过的两项: 低波红利与成长的月超额相关 {r14['pair_corr_five_index']['低波红利×成长']:+.2f} (门槛 0.70); 行业归属 {c_new[5]} (机械设备落在小微, 家用电器落在国家风格)", "风格子项目 第十四轮"),
     ("风格设计", "经得住先验的风格阶段", "成立", f"先验阶段断言命中 {hit}/{tot}", "风格子项目 第十四轮"),
     ("风格设计", "风格强弱会延续", "成立 (1 个月与 12 个月)", f"五风格里按过去 1 个月强弱: 强减弱年化 {cm['1月']['强减弱_年化%']:.1f}% (t {cm['1月']['强减弱_t']:.2f}); 按过去 12 个月 {cm['12月']['强减弱_年化%']:.1f}% (t {cm['12月']['强减弱_t']:.2f})", "风格子项目 第十四轮"),
+    ("风格设计", "按过去强弱选下个月持有的风格 (六风格轮动, 数据延长后)", "不成立",
+     f"六风格 {len(_rot)} 条规则无一按事前判据成立; 对等权 t 最高 {_rot['对等权t'].max():.2f}, 对同平均持仓的静态组合 t 最高 {_rot['对静态t'].max():.2f}; 多出的收益来自长期多配小微与成长, 不是择时", "总课题 第三十六轮"),
     ("风格设计", "状态量 (估值、拥挤、集中度等) 能预测风格", "不成立", f"五风格 {r9['n_tests']} 个检验 {r9['n_sig']} 个显著, 纯运气约 {r9['luck']} 个", "风格子项目 第十四轮"),
     ("因子标签", "因子在所属风格顺风时更有效", "成立", f"{lab['conditional_oos']['n']} 个因子里 {lab['conditional_oos']['share_diff_positive']:.0%} 顺风时更好, {lab['conditional_oos']['share_t_ge_2']:.0%} 显著 (纯运气 {lab['conditional_oos']['luck_baseline_t_ge_2']:.1%})", "总课题 第八轮"),
     ("因子标签", "国家风格能给因子打标签", "不成立", f"{lab['factors']['labelled']} 个因子里以国家风格为主导的 {lab['explain']['dominant_counts'].get('国家', 0)} 个 (小微 {lab['explain']['dominant_counts']['高波低流']}、成长 {lab['explain']['dominant_counts']['成长']}、低波红利 {lab['explain']['dominant_counts']['低波红利']}、价值 {lab['explain']['dominant_counts']['价值']})", "总课题 第八轮"),

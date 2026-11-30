@@ -50,7 +50,7 @@ def line(nm, m, mk):
     return {"方案": nm, "硬判据通过(7项)": int(sum(v for k, v in m["pass"].items() if k not in ("c8", "c9"))), "截面解释力比": round(m["c1_xs_ratio"], 3),
             "宽基": round(m["c2_broad_median"], 3), "行业": round(m["c3_sw_median"], 3), "低波红利×成长": m["pair_corr"]["低波红利×成长"], "行业归属": m["c6_industry_hits"],
             "阶段命中": f"{m['c7_stage_hit']}/{m['c7_stage_total']}", "残差市值占比": round(m["resid_mv_share_mean"], 2), "红利低波锚": m["anchors"]["低波红利"].get("中证红利低波"),
-            "中证银行锚": m["anchors"]["低波红利"].get("中证银行"), "中证2000锚": m["anchors"]["高波低流"].get("中证2000"), "中证消费锚": m["anchors"]["价值"].get("中证消费"),
+            "中证银行锚": m["anchors"]["低波红利"].get("中证银行"), "中证2000锚": m["anchors"][L.CN["micro"]].get("中证2000"), "中证消费锚": m["anchors"]["价值"].get("中证消费"),
             "创业板锚": m["anchors"]["成长"].get("创业板指"), "低波红利市场类权重": mk, **{f"{L.CN[s]}超额": m["perf"][L.CN[s]]["年化超额"] for s in STY},
             **{f"{L.CN[s]}超额回撤": m["perf"][L.CN[s]]["超额最大回撤"] for s in STY}}
 

@@ -105,7 +105,7 @@ ok_rule = {"截面解释力比不退": bool(fin["截面解释力比"] >= base["�
 V.SERIES[final_name]["score"].astype("float32").to_parquet(OUT / "style_score_valq.parquet")
 V.SERIES[final_name]["weights"].round(4).to_csv(OUT / "valq_feature_weights_monthly.csv", encoding="utf-8")
 wf = V.SERIES[final_name]["weights"].iloc[K0:].mean().sort_values(ascending=False)
-cols_show = ["特征个数", "价值单独解释比例%", "价值独有贡献%", "合成保留比例", "价值与其余风格月超额相关(最大绝对值)", "月超额相关 低波红利×价值", "月超额相关 高波低流×价值", "月超额相关 价值×成长",
+cols_show = ["特征个数", "价值单独解释比例%", "价值独有贡献%", "合成保留比例", "价值与其余风格月超额相关(最大绝对值)", "月超额相关 低波红利×价值", f"月超额相关 {L.CN['micro']}×价值", "月超额相关 价值×成长",
              "截面解释力比", "宽基", "行业", "行业归属", "阶段命中", "中证消费锚", "价值里金融业占比%", "价值里消费类占比%", "价值年化超额%", "价值超额最大回撤%"]
 print("\n[入池后的整体评估]\n", TAB[cols_show].round(3).T.to_string())
 print("\n[未命中]"); [print(" ", k, "→", v) for k, v in TAB["未命中"].items()]

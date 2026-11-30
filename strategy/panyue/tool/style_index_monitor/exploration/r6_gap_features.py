@@ -138,7 +138,7 @@ for nm, S, W, pool in (("等权 17 个描述符", S_w0, None, None), ("第四轮
     res.append({"方案": nm, "硬判据通过(7项)": int(sum(v for k, v in m["pass"].items() if k not in ("c8", "c9"))), "1截面解释力比": round(m["c1_xs_ratio"], 3),
                 "2宽基": round(m["c2_broad_median"], 3), "3行业": round(m["c3_sw_median"], 3), "低波红利×成长": m["pair_corr"]["低波红利×成长"],
                 "6行业归属": m["c6_industry_hits"], "7阶段命中": f"{m['c7_stage_hit']}/{m['c7_stage_total']}", "残差市值占比": round(m["resid_mv_share_mean"], 2),
-                "红利低波锚": m["anchors"]["低波红利"].get("中证红利低波"), "中证银行锚": m["anchors"]["低波红利"].get("中证银行"), "中证2000锚": m["anchors"]["高波低流"].get("中证2000"),
+                "红利低波锚": m["anchors"]["低波红利"].get("中证红利低波"), "中证银行锚": m["anchors"]["低波红利"].get("中证银行"), "中证2000锚": m["anchors"][L.CN["micro"]].get("中证2000"),
                 "中证消费锚": m["anchors"]["价值"].get("中证消费"), "创业板锚": m["anchors"]["成长"].get("创业板指"),
                 "低波红利市场类权重": mk, "低波红利被Barra复述": span(S, "lvd"), "价值被Barra复述": span(S, "valq"), "成长被Barra复述": span(S, "growth"),
                 **{f"{L.CN[s]}超额": m["perf"][L.CN[s]]["年化超额"] for s in STY}, "未命中": "；".join(m["stage_miss"])})

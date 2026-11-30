@@ -2,8 +2,8 @@
   "name": "style_index_monitor",
   "author": "panyue",
   "category": "tool",
-  "status": "five_style_frozen_two_ends_adopted",
-  "latest_round": "r14",
+  "status": "archived",
+  "latest_round": "r18",
   "created_at": "2026-11-23",
   "pipeline_method": {
     "plugin": "auto-strategy-replicate",
@@ -26,7 +26,7 @@
       "Barra CNE6 描述符与编制流程 (文献池: 渤海证券 2019 / 国泰君安 2024 / 江海证券 2025 三篇 CNE6 报告)",
       "总课题 SPEC.1 的宏观假设 H1–H5 与风格映射 S-a ~ S-e"
     ],
-    "standardization_note": "定版后风格得分与风格指数以派生 matrix 落地 (是否同时注册为标准因子在定版时与用户确认)。"
+    "standardization_note": "已定: 不注册标准因子; 风格得分与风格指数以 raw/style/macro_style + matrix 落地 (2026-11-30)。"
   },
   "schema_version": "research_manifest.v1",
   "domain": "strategy",
@@ -54,11 +54,25 @@
     "r10": "与 Barra 对标: 对成长/账面市值比/流动性/残差波动四个明显更好 (截面 9.5% 对 6.7%); 对 Barra 最贴近的四个持平 (9.1%/9.2%, t<2); 高波低流与 Barra 规模相关 -0.91",
     "r11": "价值偏弱诊断与候选: 按事前规则仅纠错成立 (类现金资产占比原为预收款占比的重复); 归属复核移出 4 个特征后独有贡献 0.68→0.94、截面解释力比 0.692→0.711、与低波红利月超额相关 0.53→-0.04, 但单独解释比例 1.71→1.53; 取代与否待用户定",
     "r12": "四风格定义冻结 (第三版): 价值 11 个特征 (归属复核后 10 个 + 自由现金流占总资产), 银行与非银金融不参与价值打分; 截面解释力比 0.718, 阶段命中 34/37, 宽基 0.712; 三轮在新版上重跑 (rounds/r12/persistence|state|barra)",
-    "r13": "第五个风格「国家风格」(制造业内: 境外收入规模 + 占用上下游资金两项): 截面解释力比 0.718→0.734, 宽基 0.712→0.758, 行业 0.274→0.294, 中证500 0.25→0.45, 残差占比 11.1%→8.2%; 截面增量仅 0.23pp, 与 Barra 五个打平; 行业归属 6/8"
+    "r13": "第五个风格「国家风格」(制造业内: 境外收入规模 + 占用上下游资金两项): 截面解释力比 0.718→0.734, 宽基 0.712→0.758, 行业 0.274→0.294, 中证500 0.25→0.45, 残差占比 11.1%→8.2%; 截面增量仅 0.23pp, 与 Barra 五个打平; 行业归属 6/8",
+    "r15": "加「大市值」风格 (流通市值最大 10%), 「高波低流」改名「小微」; 下游已接入六风格并重跑, 用户裁定保留",
+    "r16": "风格指数加规模下限 (流通市值累计覆盖 97.5%, 平滑衔接中证 1800 与 3800): 市场解释力不损 (三组中位数略升); 小微年化超额 15.5% → 4.6%、成交额中位数近乎翻倍; 是否替换现行指数待用户定",
+    "report_r16": "rounds/R16_SIZE_FLOOR_REPORT.md",
+    "r17": "风格定义去掉外部因子: 小微的非流动性 (5 日 |日收益|÷成交额, 拟合 0.76) 与散户交易占比 (20 日小中单换手, 拟合 0.94) 改由原始数据自建; 已替换并重建, 小微得分与替换前秩相关 0.97, 市场解释力不变",
+    "report_r17": "rounds/R17_SELFBUILT_MICRO_REPORT.md",
+    "r18": "诊断: 内部风格打分 (l2_scores.py) 与手册四处不同 (成长少在建工程占比、合成除以个数、权重 12 期规则、大市值截顶), 在我们数据上风格指数年化差 ≤ 0.7 个点, 解释不了第四十轮风格池差距; 不改现行产物"
   },
   "adopted": {
     "pool": "exploration/pool.py::POOL_ADOPTED",
     "weighting": "trailing 36m univariate cross-sectional explanatory share",
     "products": "rounds/r7/results"
+  },
+  "archive": {
+    "date": "2026-11-30",
+    "decision": "定版产物转独立数据管线, 子项目归档 (SPEC.4.53)",
+    "pipeline": "data/pipeline/sources/style/macro_style/",
+    "raw": ".data/raw/style/macro_style/",
+    "matrix": "matrix/style/macro_style.py (14 个)",
+    "reconciliation": "六得分逐元素相等; 日收益 ≤3.7e-16; 成分与权重差 0"
   }
 }
