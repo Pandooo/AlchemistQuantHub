@@ -1,0 +1,67 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "prism_vq_research",
+  "factor_code": "PRISM_VQ_JKP13",
+  "factor_name": "PRISM-VQ 先验+离散隐因子打分 (JKP13 先验)",
+  "path": "factor/panyue/prism_vq_research",
+  "spec_path": "factor/panyue/prism_vq_research/SPEC.md",
+  "origin": "research_replication",
+  "status": "r3_backtested",
+  "current_round": "r3",
+  "updated_at": "2026-11-30",
+  "source_report": "PRISM-VQ (Kim & Song, IJCAI 2026, arXiv 2605.13407) + 官方代码 finxlab/PRISM-VQ",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "deep_model_paper_replicate",
+    "workflow_kind": "research_replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "variants": {
+    "jkp13": {
+      "factor_code": "PRISM_VQ_JKP13",
+      "prior": "jkp_cn_eq_market_theme_return_1d_vw_cap",
+      "train_start": "2009-01-01",
+      "test_end": "2025-12-31"
+    },
+    "rq10": {
+      "factor_code": "PRISM_VQ_RQ10",
+      "prior": "ricequant_cn_eq_market_risk_factor_return_1d",
+      "train_start": "2009-01-01",
+      "test_end": "data_end"
+    },
+    "style6": {
+      "factor_code": "PRISM_VQ_STYLE6",
+      "prior": "cache panyue_factor_prism_vq_priors/prior_style6_excess",
+      "train_start": "2010-02-02",
+      "test_end": "data_end"
+    }
+  },
+  "review_gates": [
+    "r1 = 官方代码口径忠实复现; 原文与代码冲突时以代码为准 (SPEC.4.4)",
+    "平台周度口径为主结论; 原文 TopK30/Drop5 口径只作对账 (SPEC.7.2.2)",
+    "六风格训练起点 2010-02-02 为 [数据妥协] (用户 2026-11-29 裁定)",
+    "standard 入库须另走 backtest/align/standard 门控",
+    "r1 结论: RankIC/ICIR 对上原文; 原文口径组合收益对不上 (官方仓库无回测代码); 分数约一半为低贝塔/低流动性风格暴露",
+    "r2 结论 (2026-11-29, SPEC.8.4): 逐年滚动 2016–2026 共 128 个模型年 (pod-0+pod-1 16 卡); 2016–2025 扣费后第 10 组年化超额 周度 +18.6~+20.3%, 双周 +12.2~+14.9%, 月度 +10.7~+14.8%, 月度60日回看 +9.1~+11.0%; 风格中性后 IC 保留 56–63%; 2025 年 12 组中 11 组跑输",
+    "r3 结论 (2026-11-30, SPEC.8.5/8.7): 周度打分按月持有不衰退 → 只训周度×六风格; 全 A 逐年热启动重训 66 任务完成, 全 A 日 RankIC 0.106; 18 域按月调仓前 10% 全部正超额 (中位 +7.9%, 单调性 0.92–1.00), 但 2018 起中位 +4.9%、2024-07 起 +1.6% (7 域为负); 沪深300 域 +8.7% 低于 r2 只训沪深300 的 +11.5% (差距在 2024–2025)",
+    "分域训练对照 (2026-11-30~12-01, SPEC.8.9/8.10): 沪深300 域只在本域训练高 3.6 个点 (t=0.77), 中证500 域低 1.2~1.5 个点 (t=−0.37/−0.80), 方向相反均不显著, 训练池不是稳定因素; 热启动在两个域都未显示拖累; 产物 rounds/r3_cold、rounds/r3_csi500",
+    "创业板分域 + 合并 (2026-12-01, SPEC.8.11/8.12): 创业板全期 +7.7% vs 全 A +7.0% (t=0.44); 三个域分域训练两正一负均不显著 → 不作为默认做法; 创业板是最好用的域 (+7~8%/年, 相对回撤约 −10%); 风格画像: 域内偏低波动/低流动性/价值/正动量, 贝塔为负, 成长与市值近零",
+    "用法与分域扩展 (2026-12-01, SPEC.4.12/8.13/8.14): 用户定域内训练 + 冷启动; 加训科技(TMT)/消费/中证1000(2018 起), 科创板不做; 六域 24 个比较无一显著, 沪深300/创业板/消费一致为正, 中证1000 一致为负 → 中证1000 用全 A 版, 中证500 不建议用"
+  ],
+  "artifact_location": {
+    "platform": "aliyuncs",
+    "project_root": "/lakebase/panyue/aqh",
+    "round": "factor/panyue/prism_vq_research/rounds/r3",
+    "local_policy": "只持久化代码、规约、报告与远端产物索引; checkpoint 与训练包留在 Lakebase"
+  }
+}
