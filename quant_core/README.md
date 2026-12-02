@@ -29,6 +29,10 @@ quant_core/
 │   ├── store.py                  经验库目录读写封装
 │   ├── retriever.py              main agent 经验检索 (替代旧版 subagent)
 │   └── citation.py               引用记录 (append-only citations.jsonl)
+├── evolution/                    ★ 研究试验记录 (研究进化树; 见 evolution/README.md)
+│   ├── ledger.py                 事实源 <研究目录>/EVOLUTION.jsonl: 事件 schema + 文件锁追加 + 写前校验 + 归约
+│   ├── analysis.py               主线 / 层级 / 防偏离软提示 / 文本树 / 看板数据
+│   └── __main__.py               python -m quant_core.evolution {init|add|update|goal|mainline|import|tree|path|show|check|export|list}
 ├── matrix/                       ★ matrix 层唯一公共入口 (2026-07-02 起 data/matrix + data/adapter 的 matrix 部分统一收束于此)
 │   ├── matrix_query.py           MatrixAdapter (PIT 查询)
 │   ├── preload.py                只读 mmap matrix bundle（spawn worker 共享物理帧）
@@ -204,6 +208,13 @@ from quant_core.lightbacktest import (
     month_end_schedule, week_end_schedule, fixed_interval_schedule,
 )
 
+# 研究试验记录 (研究进化树; 事实源 = 研究目录 EVOLUTION.jsonl, 状态库 research_ledger/research_node 汇总)
+from quant_core.evolution import (
+    LedgerState, LedgerError, make_event, append_events, load_ledger, read_events,
+    discover_ledgers, resolve_project, analyze, board_payload, render_tree, path_to,
+    KINDS, STATUSES, VERDICTS,
+)
+
 from quant_core.scorer import ic_score, ir_score, grouping_test
 from quant_core.scorer import LinearScorer, NNScorer, TreeScorer, CombineScorer
 
@@ -239,6 +250,7 @@ from quant_core.runtime import (
 | optimizer | 组合优化 | 不做信号生成 |
 | runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry + 模型 manifest PIT 审计 | 不做业务调度 / 不启动进程 (gateway / skill 的事) |
 | version | 版本管理 + 兼容 | 不强制业务模块版本 |
+| evolution | 研究试验记录: 事件 schema、加锁追加与写前校验、归约、主线 / 防偏离软提示、看板数据; 状态库 scanner 汇总 | 不判定试验结果 (agent / 用户判), 不跑任何计算, 不阻断研究流程, 不复制 SPEC 正文 |
 
 ## 数据飞轮 (P7 + P8 + 自迭代)
 

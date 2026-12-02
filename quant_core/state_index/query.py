@@ -323,3 +323,70 @@ def _safe_json(val: str | None) -> Any:
         return json.loads(val)
     except (json.JSONDecodeError, TypeError):
         return val
+
+
+# ── 研究试验记录 (research_ledger / research_node; 事实源见 quant_core.evolution) ──
+
+
+def list_research_ledgers(*, with_board: bool = False, author: str | None = None) -> list[dict[str, Any]]:
+    """全部研究的试验记录概要; with_board=True 时附看板数据 (节点全集 + 派生字段)。"""
+    from quant_core.state_index.models import ResearchLedger
+
+    ensure_db()
+    session = get_session()
+    try:
+        q = session.query(ResearchLedger)
+        if author:
+            q = q.filter(ResearchLedger.author == author)
+        out = []
+        for r in q.order_by(ResearchLedger.last_event_at.desc()).all():
+            item = {
+                "project": r.project_path, "domain": r.domain, "author": r.author, "name": r.name,
+                "entity_code": r.entity_code, "display_name": r.display_name,
+                "node_count": r.node_count, "open_count": r.open_count,
+                "mainline_head": r.mainline_head, "goal_changes": r.goal_changes,
+                "hint_count": r.hint_count, "last_event_at": r.last_event_at,
+                "scanned_at": r.scanned_at,
+            }
+            if with_board:
+                item["board"] = _safe_json(r.board_json)
+            out.append(item)
+        return out
+    finally:
+        session.close()
+
+
+def list_research_nodes(
+    project: str | None = None, *, verdict: str | None = None, kind: str | None = None,
+    keyword: str | None = None, on_mainline: bool | None = None,
+) -> list[dict[str, Any]]:
+    """跨项目检索试验节点 (例: 全部判负的消融 / 标题或结论含某关键词)。"""
+    from quant_core.state_index.models import ResearchNode
+
+    ensure_db()
+    session = get_session()
+    try:
+        q = session.query(ResearchNode)
+        if project:
+            q = q.filter(ResearchNode.project_path == project)
+        if verdict:
+            q = q.filter(ResearchNode.verdict == verdict)
+        if kind:
+            q = q.filter(ResearchNode.kind == kind)
+        if on_mainline is not None:
+            q = q.filter(ResearchNode.on_mainline == int(on_mainline))
+        if keyword:
+            like = f"%{keyword}%"
+            q = q.filter(or_(ResearchNode.title.ilike(like), ResearchNode.conclusion.ilike(like)))
+        return [
+            {
+                "project": r.project_path, "id": r.node_id, "title": r.title, "kind": r.kind,
+                "status": r.status, "verdict": r.verdict, "parents": _safe_json(r.parents_json),
+                "caliber": r.caliber, "batch": r.batch, "decided_by": r.decided_by,
+                "date": r.node_date, "depth": r.depth, "on_mainline": bool(r.on_mainline),
+                "hint_count": r.hint_count, "conclusion": r.conclusion,
+            }
+            for r in q.order_by(ResearchNode.project_path, ResearchNode.id).all()
+        ]
+    finally:
+        session.close()

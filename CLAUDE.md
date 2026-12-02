@@ -28,6 +28,7 @@
 ┌──────────────────────────────────────────────────────────────────┐
 │ 数据 (data/)   ──→  factor/  + strategy/  ──→  Web (旁路由)      │
 │       │                  │           │                            │
+│       │             研究定版结论 ──→ frame/ (固定跟踪, 各自独立)  │
 │       └──────── quant_core 横向收束 ──┘                          │
 │                  + agent (plugin / skill / gateway)               │
 └──────────────────────────────────────────────────────────────────┘
@@ -40,8 +41,9 @@
 | ③ | 策略 **(beta)** | `strategy/<author>/<cat>/<name>/` (一级即 research) → standard 入池 `.data/strategy/code/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/plugins/{common,public,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 三层 / skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
-| ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,runtime,spec,version,state_index}/` | 横向收束工具改进 (P1 计算落点) + StateIndex 统一状态管理 (P12) |
+| ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,runtime,spec,version,state_index,evolution}/` | 横向收束工具改进 (P1 计算落点) + StateIndex 统一状态管理 (P12) + 研究试验记录 (evolution, 见执行约束) |
 | ⑦ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
+| ⑧ | Frame **(设计稿)** | `frame/<module>/<author>/[<cat>/]<name>/` (与研究目录镜像对齐) | 把研究的定版结论封成独立跟踪页: 抽 standalone pipeline、写页面、封板验收、定时更新 (P15; 规范 `frame/README.md`, 实施前与用户确认待定细节); 例外: 全局研究过程看板 `frame/research_evolution/` (跨项目试验树) |
 
 > **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
 > - **strategy / auto-strategy-replicate**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
@@ -113,6 +115,7 @@
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
 | "上云跑 GPU" | `auto-compute` (featurize) |
+| "把研究结论做成跟踪页 / 做成 frame" | 按 `frame/README.md` (P15): 先写封板计划 (哪些结论、对应哪些 round 与 SPEC 条目) 请用户审 → 抽 standalone pipeline + 页面 → 封板验收对账后再提交。**frame 目前是设计稿, 实施前先与用户确认 `frame/README.md` §11 的待定细节** |
 
 > **跨 plugin 不直接调用** — 由用户指令路由层决定; plugin 只编排, 不写业务逻辑 (业务逻辑在 skill 内)。
 
@@ -173,7 +176,7 @@ research 项目必须显式声明流水线方法:
 
 ---
 
-## 核心架构原则 (P1-P14)
+## 核心架构原则 (P1-P15)
 
 **P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
@@ -188,7 +191,7 @@ research 项目必须显式声明流水线方法:
 
 **P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索 (git 层 `factor|strategy/<author>/`, 一级目录即 research), 不达标也无所谓, 可承载不同研究员和 private plugin 的方法差异; standard 是不可变成熟产物库 (数据池 code|result 两域), 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 import 任何 research 目录代码 / 任何对 `factor/<author>/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行 (这也使其可作为数据资产分发)。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
 
-**P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。
+**P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。单个研究定版结论的跟踪展示不进 Web, 走 frame (P15)。
 
 **P7 — 三步飞轮**: 任何流程 forward / align / backward 三步闭环, 包括 quant_core 自身的迭代。
 
@@ -238,6 +241,14 @@ research 项目必须显式声明流水线方法:
 
 > 详细模式规范 (代码结构/检查清单/参考实现) 见各 compute skill 的「深度学习训练工程标准」章节; construct skill 的「深度学习模型构建指引」章节。参考实现: `factor/panyue/abcm_research/exploration/train_r2.py`。
 
+**P15 — Frame: 研究的固定跟踪产物 (用户 2026-11-25 提出; 设计稿, 未实施)**: 研究的定版确定性结论封成 `frame/` 下的跟踪页面组, 路径与研究目录镜像对齐 (`frame/factor/<author>/<name>/`、`frame/strategy/<author>/<cat>/<name>/`)。规范见 `frame/README.md`, 要点:
+- **每个 frame 一个独立微服务**: 自带 `package.json` (start / update / check / schedule / push)、`*.html` 跟踪页、`dist/` (运行脚本与前端库本地副本)、`assets/` (静态文件 + update 生成的数据); 不起整体服务, 不依赖 Web。
+- **封板指向明确**: `frame.json` 记 frame_version、研究路径、SPEC 版本、各跟踪页对应的 round 与 SPEC 条目、提交号; README 第一行用 wiki link 指向研究目录。研究出新的定版结论 → 重新封板、升主版本。
+- **处理过程抽成独立代码封板** (用户选定): `pipeline/` 与 standard 包一样 standalone, 只依赖 quant_core 与第三方包, 禁止 import 研究目录与 `ops/<user>/`; 输入只能是 matrix / cache / standard 产物, frame 不维护基础数据; 中间产物写 `.data/cache/<user>_frame_<name>/`; 截止日是唯一运行参数, 逐月只追加新月份。
+- **封板验收**: 在研究的截止日上重算, 与研究报告的数字对账, 对不上不封板。
+- **只展示确定性结果**: 不放探索过程、被否定的方案与参数剖面; 每页先一句话现状, 主体是时序图。
+- **推送当前只做本地**, 外部目标只留接口, 细节待用户定。
+
 ---
 
 ## 执行约束
@@ -282,6 +293,18 @@ research 项目必须显式声明流水线方法:
 - 用户催促推进时 (如"快点""别管 X""直接做"), **不得**用"质量把关"为由自行加码 agent 规模;
   确有必须先解决的阻断性问题, 用**主 agent 自己查**并用一两句话说明, 而不是起一队 agent。
 - ultracode 等"尽量彻底"的会话设定, **不覆盖**本闸门。
+
+### ★ 研究试验记录 (用户 2026-12-02 提出)
+
+每个 factor / strategy 研究的**每次试验** (r[N] 与 r[N][X], 含没有独立目录的消融 / 对照 / 诊断) 都记进该研究目录的 `EVOLUTION.jsonl` (只追加), **只经 `python -m quant_core.evolution` 写入**, 规范见 `quant_core/evolution/README.md`:
+
+- **新研究**写 SPEC 时 `init` 初心 (研究问题 / 目标 / 目标指标 / 标杆 / 不变约束 / 核心指标定义)
+- **开试验前** `add` 登记: 从哪个版本改起 (出发节点, 不按编号)、动机及依据哪个节点的结论、改动、口径; 读一遍命令打印的「初心 → 现目标 → 从初心到出发节点」
+- **跑完** `update` 补: 指标、相对出发节点的差与 t、判定 (采纳 / 判负 / 无差别 / 待定 / 提供信息)、一句话结论、SPEC 条目号、产物路径
+- 用户拍板的节点写 `--decided-by user`; 改目标用 `goal` 单独留痕; 定版用 `mainline`
+- 规划下一步前先看 `tree` / `check`; 防偏离提示是**软提示** (用户裁定不阻断), 但有提示时要在给用户的方案里说明
+- manifest 的 review_gates 不再追加结论 (写进节点); 节点不复制 SPEC 正文, 只写摘要 + SPEC 条目号
+- 跨项目汇总在状态库 (research_ledger / research_node, `rebuild --type research_evolution` 刷新), 看板 `frame/research_evolution/`
 
 ### SPEC 强制对齐 (因子/策略代码专项, 最高优先级)
 
@@ -442,7 +465,7 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 ## 文档跳转
 
 - 顶层架构 / 用户视角: `README.md`
-- 模块规范 (操作 / 禁忌 / 上下游): `<module>/README.md` (data / factor / strategy / agent / web / quant_core)
+- 模块规范 (操作 / 禁忌 / 上下游): `<module>/README.md` (data / factor / strategy / agent / web / quant_core / frame)
 - 数据源机读元数据: 统一状态库 `raw_registry` 表 (registry yaml 已退役; 新增数据集 `registry-import raw <声明yaml>`)
 - raw 数据字典 (人读): `.data/raw/<source>/README.md` (随数据池维护, 不入 git)
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)

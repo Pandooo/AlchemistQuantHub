@@ -1,0 +1,14 @@
+{
+  "name": "aqh-frame-research-evolution",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "研究试验看板 (AQH frame, 全局研究过程看板)",
+  "scripts": {
+    "start": "node dist/server.mjs",
+    "update": "cd ../.. && .venv/bin/python3 frame/research_evolution/pipeline/update.py",
+    "check": "node dist/check.mjs",
+    "schedule": "node dist/schedule.mjs",
+    "push": "node dist/push.mjs"
+  }
+}

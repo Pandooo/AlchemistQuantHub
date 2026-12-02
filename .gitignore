@@ -110,6 +110,8 @@ factor/**
 !factor/**/*.yaml
 !factor/**/*.yml
 !factor/**/manifest.json
+# 研究试验记录事实源 (quant_core/evolution), 只追加, 随 git
+!factor/**/EVOLUTION.jsonl
 
 # cloud_deploy/ 内 pack.py 的 6 项生成产物 —— 每次打包重建, 不入 git。
 # 该目录同时承载研究员手写、已入 git 的部署资产 (us_execution.py / validate_*.py /
@@ -135,6 +137,7 @@ strategy/**
 !strategy/**/*.yaml
 !strategy/**/*.yml
 !strategy/**/manifest.json
+!strategy/**/EVOLUTION.jsonl
 # 研究目录下的研报检索输出与全文 (券商版权材料) 不入库, 须放在上面的放行规则之后
 strategy/**/literature/
 
@@ -159,3 +162,9 @@ agent/skills/data/gild/scripts/gild_export_config.json
 # 合并冲突残留
 *.orig
 *.rej
+
+# frame 运行产物 (frame/README.md §9): update 生成的页面数据与运行区不入 git
+frame/**/assets/data/
+frame/**/.runtime/
+# frame 的 dist/ 是运行脚本与前端库本地副本 (frame/README.md), 入 git; 须在全局 dist/ 规则之后放行
+!frame/**/dist/

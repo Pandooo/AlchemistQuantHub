@@ -22,6 +22,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 - **quant_core 横向收束** — BaseFactor 因子计算器 / 算子公式库 / 回测引擎 / 优化器 / 归因 / cache 全链路追溯
 - **agent 编排层** — common / private plugin + 60+ skill 按 forward / align / backward 三步飞轮组织, 暴露给 Claude / Codex 自动发现
 - **Web 旁路由** — 监控 / 查看 / 配置 / 轻编辑, 不取代 IDE 与终端
+- **Frame 跟踪产物 (设计稿)** — 每个研究的定版结论封成独立的跟踪页面组, 各自以微服务存活, 随数据逐月更新 (规范 `frame/README.md`)
 - **经验池** — 每轮 SPEC / 报告 / 失败教训沉淀, 跨用户跨会话 RAG 检索
 
 ## 为什么构建这个项目
@@ -37,7 +38,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 
 ---
 
-## 6 大模块
+## 模块
 
 | # | 模块 | 路径 | 职责 |
 |---|------|------|------|
@@ -47,6 +48,8 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 | ④ | Agent | `agent/` | common/private plugins + skills + gateway 集中管理, 60+ skill |
 | ⑤ | Web | `web/` | 旁路由可视化 (三级菜单 + 多主题), 不替代 IDE |
 | ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor BaseFactor + 算子公式 / data adapter / strategy 引擎 / scorer / optimizer / runtime) |
+| ⑦ | logs | `logs/` | 长跑任务运行态与本地排障 (不入版本) |
+| ⑧ | Frame **(设计稿, 未实施)** | `frame/` | 研究的固定跟踪产物: 路径与研究目录镜像对齐; 封板指向研究的 SPEC 版本与 round; 处理过程抽成 standalone 代码, 只读数据层; 每个 frame 自带 package.json, 独立起服务、更新数据、定时推送 (当前只本地) |
 
 ## 数据三层
 
@@ -83,6 +86,7 @@ AlchemistQuantHub/
 │   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
 │   └── gateway/        scheduler + task_queue
 ├── web/                ⑤ React + FastAPI 旁路由
+├── frame/              ⑧ 研究定版结论的固定跟踪页 (设计稿; 每个 frame 独立微服务, 规范见 frame/README.md)
 ├── quant_core/         ⑥ 横向收束工具 (factor / data / strategy / scorer / optimizer / runtime / spec / version)
 ├── config/             settings.example.yaml → settings.yaml
 ├── bin/                start.sh + sync_agent_context.py

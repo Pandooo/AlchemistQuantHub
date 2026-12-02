@@ -56,6 +56,13 @@ def scan_all(*, full: bool = False) -> dict[str, int]:
         logger.exception("scan_cache failed")
         results["cache"] = -1
 
+    # research evolution ledgers (研究试验记录, 只读文件 → 汇总表)
+    try:
+        results["research_evolution"] = scan_research_evolution()
+    except Exception:
+        logger.exception("scan_research_evolution failed")
+        results["research_evolution"] = -1
+
     # rebuild path index
     try:
         from quant_core.state_index.path_index import rebuild_path_index
@@ -831,6 +838,77 @@ def scan_strategy_research() -> int:
 
 
 # ── matrix scanner ────────────────────────────────────────────────────────
+
+
+def scan_research_evolution() -> int:
+    """扫描各研究目录的试验记录 EVOLUTION.jsonl → research_ledger / research_node.
+
+    事实源是文件 (quant_core.evolution), 本表可随时重建; 文件消失的研究从表里删除。
+    单个研究记录损坏只跳过该研究并记日志, 不影响其他研究。
+    """
+    from quant_core.evolution import analyze, board_payload, discover_ledgers, load_ledger, read_manifest
+    from quant_core.evolution.analysis import project_summary
+    from quant_core.state_index.models import ResearchLedger, ResearchNode
+
+    ensure_db()
+    session = get_session()
+    now = _NOW()
+    count = 0
+    seen: set[str] = set()
+    try:
+        for project_dir in discover_ledgers(_PROJECT_ROOT):
+            rel = rel_to_project(project_dir)
+            try:
+                state = load_ledger(project_dir)
+                an = analyze(state, project_dir)
+                manifest = read_manifest(project_dir)
+                summ = project_summary(state, an, manifest)
+                board = board_payload(state, an, manifest)
+            except Exception:
+                logger.exception("scan research evolution %s failed", rel)
+                seen.add(rel)  # 损坏时保留旧快照, 不当作文件消失
+                continue
+            seen.add(rel)
+            row = session.query(ResearchLedger).filter_by(project_path=rel).first()
+            if row is None:
+                row = ResearchLedger(project_path=rel, scanned_at=now)
+                session.add(row)
+            for key in ("domain", "author", "name", "entity_code", "display_name", "node_count",
+                        "open_count", "mainline_head", "goal_changes", "hint_count", "last_event_at"):
+                setattr(row, key, summ.get(key))
+            row.state_json = json.dumps(state.to_dict(), ensure_ascii=False)
+            row.board_json = json.dumps(board, ensure_ascii=False)
+            ledger_file = project_dir / "EVOLUTION.jsonl"
+            row.file_mtime = ledger_file.stat().st_mtime if ledger_file.exists() else None
+            row.scanned_at = now
+
+            session.query(ResearchNode).filter_by(project_path=rel).delete()
+            for nid, nd in state.nodes.items():
+                meta = an["nodes"][nid]
+                payload = {k: v for k, v in nd.items() if k != "history"}
+                payload.update({f"_{k}": v for k, v in meta.items()})
+                session.add(ResearchNode(
+                    project_path=rel, node_id=nid, title=nd.get("title"), kind=nd.get("kind"),
+                    status=nd.get("status"), verdict=nd.get("verdict"),
+                    parents_json=json.dumps(nd.get("parents") or [], ensure_ascii=False),
+                    caliber=nd.get("caliber"), batch=nd.get("batch"),
+                    decided_by=nd.get("decided_by"), node_date=nd.get("date"),
+                    depth=meta["depth"], on_mainline=int(bool(meta["on_mainline"])),
+                    hint_count=len(meta["hints"]), conclusion=nd.get("conclusion"),
+                    payload_json=json.dumps(payload, ensure_ascii=False), scanned_at=now,
+                ))
+            count += 1
+        for row in session.query(ResearchLedger).all():
+            if row.project_path not in seen:
+                session.query(ResearchNode).filter_by(project_path=row.project_path).delete()
+                session.delete(row)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    return count
 
 
 def scan_matrix(root: Path | None = None) -> int:

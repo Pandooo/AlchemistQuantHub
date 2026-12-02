@@ -19,6 +19,8 @@ ENTITY_TYPES = [
     "strategy_standard", "strategy_research",
     "matrix", "raw_dataset",
 ]
+# 只可重建、不属实体类型的汇总表 (研究试验记录, 事实源见 quant_core.evolution)
+REBUILD_ONLY_TYPES = ["research_evolution"]
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -107,8 +109,8 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
         scan_cache,
     )
     target = args.type
-    if target and target not in ENTITY_TYPES:
-        print(f"未知类型: {target}, 可选: {', '.join(ENTITY_TYPES)}", file=sys.stderr)
+    if target and target not in ENTITY_TYPES + REBUILD_ONLY_TYPES:
+        print(f"未知类型: {target}, 可选: {', '.join(ENTITY_TYPES + REBUILD_ONLY_TYPES)}", file=sys.stderr)
         return 1
 
     if target == "factor_standard":
@@ -124,6 +126,11 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
     elif target == "strategy_research":
         n = scan_strategy_research()
         print(f"strategy_research: {n} 实体已扫描")
+    elif target == "research_evolution":
+        from quant_core.state_index.scanner import scan_research_evolution
+        n = scan_research_evolution()
+        print(f"research_evolution: {n} 个研究的试验记录已扫描")
+        return 0
     else:
         result = scan_all()
         for k, v in result.items():
@@ -236,7 +243,7 @@ def main() -> int:
     p_exp.set_defaults(func=cmd_registry_export)
 
     p_rebuild = sub.add_parser("rebuild", help="重建索引")
-    p_rebuild.add_argument("--type", "-t", choices=ENTITY_TYPES, help="仅重建指定类型 (默认全量)")
+    p_rebuild.add_argument("--type", "-t", choices=ENTITY_TYPES + REBUILD_ONLY_TYPES, help="仅重建指定类型 (默认全量)")
     p_rebuild.set_defaults(func=cmd_rebuild)
 
     p_summary = sub.add_parser("summary", help="显示汇总")
