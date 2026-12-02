@@ -1,17 +1,18 @@
 ---
 name: literature-arxiv
 description: arXiv 论文检索 / 查看 / 下载工具，把 arXiv 作为 auto-literature 的第三个清单来源接入。触发词：/auto-literature:literature-arxiv、arxiv、检索论文、找论文、下载论文、查 arxiv。当用户想从 arXiv 找量化/金融工程/机器学习相关论文、按关键词或分类检索、查看某篇 arxiv 论文摘要、或下载某个 arxiv id 的 PDF 时，使用本 skill；不要自己手写 arxiv 爬虫或绕过 catalog 直接 to_parquet。
-argument-hint: [search|view|download] [--query KW] [--category q-fin] [--id ARXIV_ID]
+argument-hint: [search|view|download|harvest] [--query KW] [--category q-fin] [--id ARXIV_ID] [--set cs.LG]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
 depends-on:
-  - "外网可达 export.arxiv.org (研究员本机, 非沙箱)"
+  - "外网可达 export.arxiv.org / oaipmh.arxiv.org / arxiv.org (研究员本机, 非沙箱)"
   - ".venv 含 pandas + pyarrow (catalog parquet 读写)"
   - "download 动作需系统 pdftotext (poppler)"
 produces:
   - ".data/literature/catalog/arxiv/<year>.parquet (清单层, 新来源)"
   - ".data/literature/pools/triage.parquet (命中论文入初检池)"
   - ".data/literature/docs/arxiv/<arxiv_id>.{pdf,md} (download 时正文)"
+  - ".data/literature/mirror/arxiv/<集合>.parquet + state.json (检索接口被拦时的 OAI-PMH 本地镜像)"
 ---
 
 # /auto-literature:literature-arxiv — arXiv 检索 / 查看 / 下载
@@ -46,8 +47,25 @@ produces:
 | | `--date-start` | 起始日期 `YYYY-MM-DD`, 客户端后过滤 (可选) |
 | | `--max-results` | 返回上限, 默认 20 |
 | | `--no-triage` | 只落 catalog 不入 triage (纯盘点时用) |
+| | `--source` | `auto` (默认: 检索接口被拦时改用本地镜像) / `api` / `mirror` |
 | `view` | `--id` | arxiv id (如 `2406.01234`, 可带或不带版本号) |
 | `download` | `--id` | arxiv id, 下 PDF + 抽正文 |
+| `harvest` | `--set` | 分类 (`q-fin` / `cs.LG` / `stat.ML`) 或 OAI 集合名 (`cs:cs:LG`); 预先收割本地镜像 |
+| | `--from` / `--until` | 按记录最后修改日的收割区间; `--from` 缺省接上次收割日 |
+
+### ★ 检索接口被拦时的兜底 (2026-12-02)
+
+`export.arxiv.org/api/query` 自 2026-12-01 前后被 arXiv 防火墙拦截: 美国代理出口、阿里云、上海移动家宽三条线路
+同样 403, 同域名首页/摘要页与 arxiv.org 主站、PDF 均正常, 状态页无公告; 其他开源项目同日报同样的 403。
+**不是本机或代理配置问题, 换代理无效**。脚本在 403/406 时自动改走官方 OAI-PMH (`oaipmh.arxiv.org/oai`, arXivRaw 格式):
+
+- `view` / `download`: GetRecord 按编号取元数据 (含最新版本号), PDF 仍从 arxiv.org/pdf 下载
+- `search`: 先把所需分类增量收割到 `.data/literature/mirror/arxiv/` (首次: q-fin 从 2007 年起全量、其他分类从
+  2024-01-01 起; 之后只补新增), 再在本地按"短语匹配标题+摘要、分类取交集、按提交日倒序"检索, 命中照旧写
+  catalog + triage。输出会标注"来源: OAI-PMH 本地镜像"与覆盖区间 —— **覆盖区间之外的论文搜不到**, 汇报时要说明
+- 物理类分类无法自动映射集合名, 用 `harvest --set <集合名>` 显式指定 (集合名见 `oaipmh.arxiv.org/oai?verb=ListSets`)
+- **禁止**: 抓 `arxiv.org/search` (robots 禁止)、伪装浏览器身份绕过拦截
+- 接口恢复后 `auto` 自动回到检索接口, 无需改动
 
 `--query` 与 `--category` 至少给一个。用户只说"找点动量因子的论文"这类模糊需求时,
 你来翻译成具体的 `--query`(英文关键词) + 合适的分类。
@@ -57,6 +75,7 @@ produces:
 - `search`: 更新 `catalog/arxiv/<year>.parquet` + `triage.parquet`, 输出命中清单 (前 10 条标题/分类/日期)
 - `view`: 打印单篇完整元数据 + 摘要 (不落盘)
 - `download`: `docs/arxiv/<id>.pdf` + `docs/arxiv/<id>.md` (带 frontmatter 的正文)
+- `harvest`: 更新 `mirror/arxiv/<集合>.parquet` + `state.json` (只是检索底座, 不入三池、不进文献库页面)
 
 ## 执行步骤
 
