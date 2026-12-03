@@ -204,3 +204,83 @@ class HoldingStatLegacyReportdateMatrix(BaseMatrix):
             "symbols": sorted(frame["secu_code"].drop_duplicates().astype(str)),
         })
         return normalize_columns(wide, "stock")
+
+# ════════ 机构 / 公募持股比例 (2026-11-23 新增, 消费方: style_index_monitor 的「机构定价缺位」特征) ════════
+#: 只落机构合计口径。公募口径 FundsHoldProp 在原表里 2013 年以来各报告期全为空 (2026-11-23 实测), 不落 matrix。
+_INST: tuple[str, ...] = ("institutionsholdprop",)
+
+
+def _inst_output(matrix_name: str, field: str) -> MatrixOutput:
+    return MatrixOutput(
+        matrix_name=matrix_name,
+        fields_spec={"field": field},
+        md_overrides={
+            "matrix_source": f"gild.LC_StockHoldingSt — {field}",
+            "raw_fields": [*_RAW_COLS, field],
+            "extract_snippet": (
+                "read LC_StockHoldingSt all yearly partitions; join SecuMain for secu_code; "
+                "ann_date=COALESCE(InsertTime,StatDate,UpdateTime,EndDate); "
+                f"sort by secu_code,EndDate,ann_date,jsid; pivot field={field}"
+            ),
+        },
+    )
+
+
+class HoldingStatInstitutionMatrix(BaseMatrix):
+    matrix_name = "gild_cn_eq_stock_holding_stat_institutionsholdprop"
+    source = "gild"
+    author = "panyue"
+    form = "OTV"
+    raw_cache_dir = "gild/LC_StockHoldingSt"
+    matrix_source = "gild.LC_StockHoldingSt — 机构持有无限售流通 A 股的比例"
+    transform_desc = (
+        "OTV: pivot MultiIndex(ann_date,enddate) x secu_code -> supplier institution holding proportion field"
+    )
+    scope = "A 股全市场 (SecuMain SecuCategory=1, SecuMarket 83/90; 不含北交所)"
+    adjusted = "不复权"
+    frequency = "quarterly/PIT"
+    known_limitations = (
+        "raw 来源为 LC_StockHoldingSt 主表-only, 科创板 688/689 覆盖不完整",
+        "字段为聚源供应商统计口径: InstitutionsHoldProp = 机构持有无限售流通 A 股数量合计占无限售流通 A 股的比例 (%), "
+        "来自定期报告披露的股东持股统计, 一季报与三季报只有前十大口径, 偏低",
+        "可见日: COALESCE(InsertTime, StatDate, UpdateTime, EndDate) 落在 [报告期, 法定披露截止日] 内则沿用, 否则取法定截止日 "
+        "(一季报与年报 4-30, 半年报 8-31, 三季报 10-31); 原可见日对早年记录是入库时间 (90 分位滞后 1244 天), 不能直接当公告日",
+        "该报告期无机构持有时原表为空值而非 0; 两个字段都为空的行不入表",
+    )
+    # ★ outputs 内联字面量调用 (AST 分派/投影按产出名命中的前提, 禁改回生成式)
+    outputs = (
+        _inst_output("gild_cn_eq_stock_holding_stat_institutionsholdprop", "institutionsholdprop"),
+    )
+    dependencies = (
+        MatrixDependency(ref=_RAW, ref_type="raw", fields=_RAW_COLS + _INST),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_COLS),
+    )
+
+    def build(self, ctx):
+        raw, codes = _load(ctx, self.dependencies)
+        frame = _prepare(raw, codes)
+        for f in _INST:
+            frame[f] = pd.to_numeric(frame[f], errors="coerce")
+        frame = frame[frame[list(_INST)].notna().any(axis=1)].copy()
+        # ★ 可见日修正 (只对本类): COALESCE(InsertTime, …) 对早年记录取到的是入库时间 —— 实测有机构数据的行里
+        #   「可见日 − 报告期」的 90 分位是 1244 天 (批量回补), 按它做时点切片历史会大片不可见;
+        #   另有个别行可见日早于报告期。定期报告有法定披露截止日 (一季报与年报 4-30, 半年报 8-31, 三季报 10-31),
+        #   截止日当天全市场已披露完毕。规则: 原可见日落在 [报告期, 截止日] 内则沿用, 否则取截止日。
+        end = frame["enddate"]
+        y, m = end.dt.year, end.dt.month
+        deadline = pd.to_datetime(pd.DataFrame({
+            "year": y + (m == 12).astype(int),
+            "month": m.map({3: 4, 6: 8, 9: 10, 12: 4}).fillna(1).astype(int), "day": 1})) + pd.offsets.MonthEnd(0)
+        deadline = deadline.where(m.isin([3, 6, 9, 12]), end + pd.Timedelta(days=60))
+        ok = (frame["ann_date"] >= end) & (frame["ann_date"] <= deadline)
+        frame["ann_date"] = frame["ann_date"].where(ok, deadline).dt.normalize()
+        frame = frame.sort_values(["secu_code", "enddate", "ann_date", "jsid"])
+        symbols = sorted(frame["secu_code"].drop_duplicates().astype(str))
+        handler = OTVHandler()
+        frames: dict[str, pd.DataFrame] = {}
+        for name, field in ((o.matrix_name, o.fields_spec["field"]) for o in self.outputs):
+            sub = frame.assign(_has=frame[field].notna()).sort_values("_has", kind="stable").drop(columns="_has")
+            wide = handler.fit(sub, {"date_col": "ann_date", "ann_date_col": "ann_date", "biz_date_col": "enddate",
+                                     "symbol_col": "secu_code", "field": field, "symbols": symbols})
+            frames[name] = normalize_columns(wide, "stock")
+        return frames

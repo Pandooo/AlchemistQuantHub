@@ -11,6 +11,8 @@
     hit      连续竞价内的成交  (按主动方) 被吃挂单的挂出时长 9 档 × 被吃挂单金额 5 档 → 笔数 / 成交金额
     hitsz    连续竞价内的成交  (按主动方) 被吃挂单金额 42 档                   → 笔数 / 成交金额
     kind     全部委托 (含集合竞价与市价委托)  时段 11 段 (8 个半小时块 + 开盘集合竞价 + 收盘集合竞价 + 其他) × 类型 3 类 × 金额 5 档 → 笔数 / 委托金额 / 成交金额 / 撤单笔数
+    trade    连续竞价内的成交 (只用成交配对表; 2026-11-18 新增, 两市全区间)  按成交 / 按委托号归并 × 主动 / 被动 × 金额 42 档 → 笔数 / 成交金额 / 成交笔数 / 成交笔数对数之和
+             2021-07-23 之前沪市只有这一张 (上游沪市没有委托流与撤单, 只有成交与双方委托号)
 各表按键排序后落盘 (压缩率明显更好)。每张表只交叉一到两个细分维度: 六维全交叉的体积接近逐笔本身 (实测全市场 407 MB/天), 不可行。
 
 从项目根运行:
@@ -33,6 +35,7 @@ import time
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -42,7 +45,8 @@ import intraday as I  # noqa: E402
 GRID = Path(".data/tmp/lhbfp_grid")
 TMP = GRID / "_stream"
 MARKETS = ("SZ", "SH")
-FIRST_DAY = "20210802"
+SH_FIRST_DAY = "20210723"   # 上交所逐笔委托首日; 此前上游撤单表沪市为 0 行 (2026-11-18 在 NAS 抽查 20200102 / 20210722 确认), 沪市第一层无法构建
+FIRST_DAY = "20200102"   # 2026-11-18 起: 上游 L2 派生表覆盖 2020-01-02 ~ 2026-10-22 (此前本地从 2021-08-02 建)
 SHARDS = 16           # 每个市场按股票代码切几片 (控制内存; 2026-11-16 由 8 加到 16)
 MEMORY = "3GB"        # 单进程 DuckDB 内存上限。四个进程并行时合计须远小于整机 24 GB:
                       # 原先 6GB × 4 = 整机内存, 2026-11-16 00:30 把机器撑到重启
@@ -120,9 +124,62 @@ QUERIES = {
 }
 TABLES = tuple(QUERIES)
 
+# 成交侧表 (SPEC §4.32, 用户 2026-11-18 裁定): 只用成交配对表就能确定的统计, 两市全区间同一口径。
+# 主动方 = 委托号较大的一方 (后到; 与被吃挂单表同一判定)。unit 0 = 按成交 (每笔成交买卖各一行), 1 = 按委托号归并 (该委托在连续竞价内的全部成交,
+# 半小时块与主动 / 被动取它的第一笔成交, 金额档按它的成交金额合计)。role 0 = 主动, 1 = 被动。
+TRADE = "trade"
+TRADE_SQL = f"""
+WITH t AS (SELECT thscode, tt, trade_price * trade_quantity AS famt, buy_order_id AS bid, sell_order_id AS sid, {I.bucket('tt')} // 600 AS hb
+           FROM src WHERE {I.cont('tt')} AND trade_price > 0 AND trade_quantity > 0 AND buy_order_id IS NOT NULL AND sell_order_id IS NOT NULL),
+legs AS (SELECT thscode, hb, tt, famt, 1 AS side, bid AS oid, (bid > sid)::INT AS taker FROM t
+         UNION ALL SELECT thscode, hb, tt, famt, -1 AS side, sid AS oid, (sid > bid)::INT AS taker FROM t),
+ords AS (SELECT thscode, side, oid, arg_min(hb, tt) AS hb, arg_min(taker, tt) AS taker, count(*) AS nf, sum(famt) AS amt FROM legs GROUP BY thscode, side, oid)
+SELECT thscode, side::TINYINT AS side, hb::TINYINT AS hb, 0::TINYINT AS unit, (1 - taker)::TINYINT AS role, {SZ_SQL('famt')}::TINYINT AS sz,
+       count(*)::INT AS n, sum(famt) AS amt, count(*)::BIGINT AS nf, 0.0::DOUBLE AS sln
+FROM legs GROUP BY ALL
+UNION ALL
+SELECT thscode, side::TINYINT, hb::TINYINT, 1::TINYINT, (1 - taker)::TINYINT, {SZ_SQL('amt')}::TINYINT,
+       count(*)::INT, sum(amt), sum(nf)::BIGINT, sum(ln(nf))::DOUBLE
+FROM ords GROUP BY ALL
+ORDER BY ALL"""
+
+
+def compute_trade(date: str, market: str, f_tp, shards: int = SHARDS) -> pd.DataFrame | None:
+    """一个 (交易日, 市场) 的成交侧表。按股票代码分片 (控制内存), 各片股票不重叠。"""
+    TMP.mkdir(parents=True, exist_ok=True)
+    suffix = f"%.{market}"
+    syms = [r[0] for r in duckdb.sql(f"SELECT DISTINCT thscode FROM '{f_tp}' WHERE thscode LIKE '{suffix}' ORDER BY 1").fetchall()]
+    if not syms:
+        return None
+    step = -(-len(syms) // shards)
+    parts = []
+    for i in range(0, len(syms), step):
+        lo, hi = syms[i], syms[min(i + step, len(syms)) - 1]
+        wait_memory()
+        con = duckdb.connect()
+        con.execute("SET threads = 4")
+        con.execute(f"SET temp_directory = '{TMP / f'duck_{os.getpid()}'}'")
+        con.execute(f"SET memory_limit = '{MEMORY}'")
+        con.execute(f"""CREATE TEMP VIEW src AS SELECT thscode, trade_time_ms AS tt, trade_price, trade_quantity, buy_order_id, sell_order_id
+                        FROM '{f_tp}' WHERE thscode >= '{lo}' AND thscode <= '{hi}' AND thscode LIKE '{suffix}'""")
+        parts.append(con.execute(TRADE_SQL).df())
+        con.close()
+    res = pd.concat(parts, ignore_index=True)
+    a0 = res[res["unit"] == 0].groupby("side")["amt"].sum()
+    a1 = res[res["unit"] == 1].groupby("side")["amt"].sum()
+    n0 = res[res["unit"] == 0].groupby("side")["n"].sum()
+    assert np.allclose(a0, a1, rtol=1e-9) and np.allclose(a0.loc[1], a0.loc[-1], rtol=1e-9), "按成交与按委托的成交金额合计、买卖两侧的成交金额合计都应相等"
+    assert int(n0.loc[1]) == int(n0.loc[-1]) == int(res[res["unit"] == 1].groupby("side")["nf"].sum().loc[1]), "两侧成交笔数、按委托归并后的成交笔数合计应相等"
+    return res
+
 
 def grid_file(table: str, date: str, market: str) -> Path:
     return GRID / table / f"{table}_{market}_{date}.parquet"
+
+
+def markets_for(date: str) -> tuple:
+    """该交易日能建第一层的市场: 2021-07-23 之前只有深市。"""
+    return MARKETS if date >= SH_FIRST_DAY else ("SZ",)
 
 
 def done(date: str, market: str) -> bool:
@@ -178,7 +235,18 @@ def compute(date: str, market: str, src: tuple, shards: int = SHARDS, threads: i
     assert int(res["size"]["n"].sum()) == n_oc == int(res["fate"]["n"].sum()) == int(res["price"]["n"].sum()) == int(res["pricesz"]["n"].sum()), "四张全量表的笔数合计应等于有效限价委托数"
     assert int(res["life"]["n"].sum()) == int(res["fate"].loc[res["fate"]["fate"] % 2 == 1, "n"].sum()), "存活时间表应覆盖全部有撤单的委托"
     assert int(res["wait"]["n"].sum()) == int(res["nfill"]["n"].sum()) and int(res["hit"]["n"].sum()) == int(res["hitsz"]["n"].sum()) and int(res["kind"]["n"].sum()) <= chk["委托"]
+    if int(res["life"]["n"].sum()) == 0:   # 整个市场一天没有一笔撤单 = 基础表这一天缺撤单 (沪市 2024-06-17 / 2025-09-25): 不落盘, 等源头补好后重跑自动补上
+        return None
     return res, chk
+
+
+def write_one(table: str, date: str, market: str, df: pd.DataFrame) -> int:
+    f = grid_file(table, date, market)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    df.to_parquet(tmp, index=False, compression="zstd", compression_level=9)
+    tmp.replace(f)
+    return f.stat().st_size
 
 
 def write(date: str, market: str, res: dict) -> int:
@@ -194,10 +262,11 @@ def write(date: str, market: str, res: dict) -> int:
 
 
 # ── 从 NAS 流入 (只读; NAS 侧不落文件) ──
-def pull(date: str, stocks: list[str] | None) -> tuple[Path, Path]:
+def pull(date: str, stocks: list[str] | None, trade_only: bool = False) -> tuple[Path, Path | None]:
     TMP.mkdir(parents=True, exist_ok=True)
     out = []
-    for table, cols in (("trade_pair", X.TP_COLS), ("cancel_pair", X.CP_COLS)):
+    pairs = (("trade_pair", X.TP_COLS),) if trade_only else (("trade_pair", X.TP_COLS), ("cancel_pair", X.CP_COLS))
+    for table, cols in pairs:
         dst = TMP / f"{table}_{date}_{os.getpid()}.parquet"
         path = f"{X.NAS_AL2}/{table}/{table}_{date}.parquet"
         if stocks is None:
@@ -211,7 +280,7 @@ def pull(date: str, stocks: list[str] | None) -> tuple[Path, Path]:
                 f.unlink(missing_ok=True)
             raise RuntimeError(f"NAS 读取失败 {table} {date}: {r.stderr.decode()[-200:]}")
         out.append(dst)
-    return out[0], out[1]
+    return out[0], (out[1] if len(out) > 1 else None)
 
 
 def nas_days() -> list[str]:
@@ -221,28 +290,38 @@ def nas_days() -> list[str]:
     return sorted(tp & cp)
 
 
+def trade_done(date: str, market: str) -> bool:
+    return grid_file(TRADE, date, market).exists()
+
+
 def run_day(date: str, src: tuple | None, stocks: list[str] | None = None) -> dict:
     t0 = time.time()
-    todo = [m for m in MARKETS if not done(date, m)]
-    if not todo:
+    todo = [m for m in markets_for(date) if not done(date, m)]
+    todo_t = [m for m in MARKETS if not trade_done(date, m)]
+    if not todo and not todo_t:
         return {"date": date, "status": "已有, 跳过"}
     pulled = src is None
     if pulled:
-        src = pull(date, stocks)
-    rec = {"date": date, "status": "ok", "读取秒": round(time.time() - t0, 1), "读取MB": round(sum(Path(f).stat().st_size for f in src) / 1e6)}
+        src = pull(date, stocks, trade_only=not todo)
+    rec = {"date": date, "status": "ok", "读取秒": round(time.time() - t0, 1), "读取MB": round(sum(Path(f).stat().st_size for f in src if f is not None) / 1e6)}
     try:
+        for m in todo_t:
+            t1 = time.time()
+            tr = compute_trade(date, m, src[0])
+            rec[f"{m}_成交侧"] = "无数据" if tr is None else {"行": len(tr), "落盘MB": round(write_one(TRADE, date, m, tr) / 1e6, 1), "秒": round(time.time() - t1, 1)}
         for m in todo:
             t1 = time.time()
             out = compute(date, m, src)
             if out is None:
-                rec[m] = "无数据"
+                rec[m] = "无数据, 或基础表这一天缺撤单; 不落盘"
                 continue
             res, chk = out
             rec[m] = {**chk, "落盘MB": round(write(date, m, res) / 1e6, 1), "行": {t: len(res[t]) for t in TABLES}, "秒": round(time.time() - t1, 1)}
     finally:
         if pulled:
             for f in src:
-                Path(f).unlink(missing_ok=True)
+                if f is not None:
+                    Path(f).unlink(missing_ok=True)
     rec["总秒"] = round(time.time() - t0, 1)
     return rec
 
@@ -251,7 +330,7 @@ def work_main(arg: str, lo: str = FIRST_DAY, hi: str = "99999999") -> None:
     k, n = (int(x) for x in arg.split("/"))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))   # 被停掉时走正常退出, 在途文件由 run_day 的 finally 删掉
     sample = pd.read_parquet(os.environ["LHBFP_STOCKS"]) if os.environ.get("LHBFP_STOCKS") else None
-    days = [d for d in nas_days() if lo <= d <= hi and not all(done(d, m) for m in MARKETS)]
+    days = [d for d in nas_days() if lo <= d <= hi and not (all(done(d, m) for m in markets_for(d)) and all(trade_done(d, m) for m in MARKETS))]
     asc = os.environ.get("LHBFP_ORDER") == "asc"   # 两组进程从两头往中间建 (一组从最近往前, 一组从最早往后), 互不重复; 相遇后已有的日期自动跳过
     days = sorted(days, reverse=not asc)[k::n]
     print(json.dumps({"分片": arg, "方向": "从最早往后" if asc else "从最近往前", "待算天数": len(days), "股票范围": "清单" if sample is not None else "全市场"}, ensure_ascii=False), flush=True)

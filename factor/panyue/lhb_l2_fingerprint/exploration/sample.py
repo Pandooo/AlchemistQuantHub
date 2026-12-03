@@ -2,11 +2,13 @@
 
 从项目根运行:
     PYTHONPATH=$PWD .venv/bin/python3 factor/panyue/lhb_l2_fingerprint/exploration/sample.py
-产出 (非持久, 不入 git): logs/runs/lhb_l2_trial/bags.parquet
+    PYTHONPATH=$PWD .venv/bin/python3 factor/panyue/lhb_l2_fingerprint/exploration/sample.py expand   # 未上榜对照扩到每市场每天 500 只 (§4.18), 原 100 只保留为子集
+产出 (非持久, 不入 git): logs/runs/lhb_l2_trial/bags.parquet; expand → bags500.parquet (不改 bags.parquet)
 """
 
 from __future__ import annotations
 
+import sys
 import warnings
 from pathlib import Path
 
@@ -24,6 +26,7 @@ START, END = str(pd.Period(FIRST_MONTH, freq="M").start_time.date()), str(pd.Per
 E1_BAGS = Path("logs/runs/lhb_l2_trial/bags_e1.parquet")   # E1 用过的 37 天样本, 原样沿用 (不重抽对照)
 SEED = 20261113
 N_CONTROL = 100
+N_EXPAND = 500      # §4.18: 第一层是全市场, 对照不再受取数限制
 SZ_PREFIX = ("000", "001", "002", "003", "300", "301")
 SH_PREFIX = ("600", "601", "603", "605", "688", "689")
 # 市场 → (米筐后缀, 代码前缀, L2 代码后缀, 第二板块的首位, 抽样种子附加项)。深市的种子不带附加项, 与此前逐日抽样完全一致
@@ -50,6 +53,78 @@ def _wide(ad: MatrixAdapter, name: str, start: str, end: str) -> pd.DataFrame:
     return m[~m.index.duplicated(keep="last")]
 
 
+def _read(ad: MatrixAdapter, start: str, end: str) -> tuple[dict, dict]:
+    st = {k: _wide(ad, v, start, end) for k, v in STATE.items()}
+    lab = {f"{g}_{s}": _wide(ad, f"ricequant_cn_eq_stock_abnormal_seat_1d_{g}_{s}_amount", start, end) for g in GROUPS + EXTRA for s in SIDES}
+    return st, lab
+
+
+def _day_frame(day: pd.Timestamp, mk: str, st: dict, lab: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """某 (交易日, 市场) 的全部有成交股票 (带标签与是否上榜) 与未上榜股票池 (带 板块 × 成交额五分位 的分层)。"""
+    suffix, prefix, _, board2, _ = MARKETS[mk]
+    row = {k: v.loc[day] if day in v.index else pd.Series(dtype=float) for k, v in st.items()}
+    df = pd.DataFrame(row)
+    df = df[df.index.str.endswith(suffix) & df.index.str[:3].isin(prefix)]
+    df = df[df["turnover_amt"] > 0]
+    for k, v in lab.items():
+        df[k] = v.loc[day].reindex(df.index) if day in v.index else np.nan
+    df["is_listed"] = df[[f"{g}_{s}" for g in GROUPS for s in SIDES]].notna().any(axis=1)
+    pool = df[~df["is_listed"]].copy()
+    pool["board"] = np.where(pool.index.str.startswith(board2), "second", "main")   # 深市创业板 / 沪市科创板
+    pool["tq"] = pool.groupby("board")["turnover_amt"].transform(lambda x: pd.qcut(x.rank(method="first"), 5, labels=False))
+    return df, pool
+
+
+def _derive(bags: pd.DataFrame) -> pd.DataFrame:
+    bags["thscode"] = bags["symbol"].str[:6] + "." + bags["market"]
+    bags["month"] = bags["date"].dt.strftime("%Y-%m")
+    bags["ret"] = bags["close"] / bags["prev_close"] - 1
+    bags["amplitude"] = (bags["high"] - bags["low"]) / bags["prev_close"]
+    bags["ln_float_cap"] = np.log(bags["float_shares"] * bags["close"])
+    bags["hit_limit"] = ((bags["high"] >= bags["limit_up"] - 1e-6) | (bags["low"] <= bags["limit_down"] + 1e-6)).astype(int)
+    bags["up_day"] = (bags["ret"] >= 0).astype(int)
+    for g in GROUPS + EXTRA:
+        for s in SIDES:
+            bags[f"share_{g}_{s}"] = bags[f"{g}_{s}"] / bags["turnover_amt"]
+    return bags
+
+
+def expand(n: int = N_EXPAND) -> None:
+    """未上榜对照扩到每市场每天 n 只: 分层与原来相同 (板块 × 成交额五分位, 每格等量), 原有对照原样保留, 只在各格里补足差额。"""
+    old = pd.read_parquet(OUT / "bags.parquet")
+    st, lab = _read(MatrixAdapter(), START, END)
+    had = old[~old["is_listed"]].groupby(["date", "market"])["symbol"].agg(set)
+    parts, gone = [], 0
+    for day, mk in sorted(set(zip(old["date"], old["market"]))):
+        salt = MARKETS[mk][4]
+        rng = np.random.default_rng([SEED, int(day.strftime("%Y%m%d")), n] + ([salt] if salt is not None else []))
+        df, pool = _day_frame(day, mk, st, lab)
+        mine = had.get((day, mk), set())
+        gone += len(mine - set(pool.index))
+        pick = []
+        for _, cell in pool.groupby(["board", "tq"]):
+            idx = cell.index.to_numpy()
+            rest = idx[~np.isin(idx, list(mine))]
+            need = n // 10 - (len(idx) - len(rest))
+            if need > 0:
+                pick.extend(rng.choice(rest, size=min(need, len(rest)), replace=False).tolist())
+        add = df[df.index.isin(pick)].copy()
+        add["date"], add["market"] = day, mk
+        add = add.reset_index()
+        parts.append(add.rename(columns={add.columns[0]: "symbol"}))
+    extra = _derive(pd.concat(parts, ignore_index=True))
+    assert set(extra.columns) == set(old.columns), sorted(set(extra.columns) ^ set(old.columns))
+    assert not extra["is_listed"].any()
+    bags = pd.concat([old, extra[old.columns]], ignore_index=True).sort_values(["date", "symbol"], kind="stable", ignore_index=True)
+    assert not bags.duplicated(["date", "thscode"]).any()
+    bags.to_parquet(OUT / "bags500.parquet.tmp", index=False)
+    (OUT / "bags500.parquet.tmp").replace(OUT / "bags500.parquet")
+    per = bags[~bags["is_listed"]].groupby(["market", "date"]).size()
+    print(f"原清单 {len(old)} 个票-日 (对照 {int((~old['is_listed']).sum())}); 新增对照 {len(extra)}; 合计 {len(bags)}")
+    print("每市场每天的对照只数:", per.groupby(level=0).describe()[["min", "50%", "max"]].to_dict("index"))
+    print(f"原有对照里按现在的 matrix 已不在未上榜股票池的 (标签或行情后来有修订): {gone} 个票-日, 原样保留")
+
+
 def main() -> None:
     ad = MatrixAdapter()
     parts = []
@@ -63,26 +138,14 @@ def main() -> None:
         done = set(zip(old["date"], old["market"]))                                # 已在清单里的 (日期, 市场) 不重抽
     # 整段一次读完 (每次读 matrix 约 20 秒, 按月读要几百次); 抽样逐日独立, 与怎么分批读无关
     for start, end in ((START, END),):
-        st = {k: _wide(ad, v, start, end) for k, v in STATE.items()}
+        st, lab = _read(ad, start, end)
         days = st["turnover_amt"].dropna(how="all").index
-        lab = {f"{g}_{s}": _wide(ad, f"ricequant_cn_eq_stock_abnormal_seat_1d_{g}_{s}_amount", start, end)
-               for g in GROUPS + EXTRA for s in SIDES}
         print(f"matrix 读完: {len(days)} 个交易日 {days[0].date()} ~ {days[-1].date()}", flush=True)
-        for day, (mk, (suffix, prefix, _, board2, salt)) in ((d, m) for d in days for m in MARKETS.items()):
+        for day, (mk, (_, _, _, _, salt)) in ((d, m) for d in days for m in MARKETS.items()):
             if day.to_datetime64() in e1_days or (day, mk) in done:
                 continue
             rng = np.random.default_rng([SEED, int(day.strftime("%Y%m%d"))] + ([salt] if salt is not None else []))   # 逐日、逐市场独立抽样
-            row = {k: v.loc[day] if day in v.index else pd.Series(dtype=float) for k, v in st.items()}
-            df = pd.DataFrame(row)
-            df = df[df.index.str.endswith(suffix) & df.index.str[:3].isin(prefix)]
-            df = df[df["turnover_amt"] > 0]
-            for k, v in lab.items():
-                df[k] = v.loc[day].reindex(df.index) if day in v.index else np.nan
-            df["is_listed"] = df[[f"{g}_{s}" for g in GROUPS for s in SIDES]].notna().any(axis=1)
-            # 对照: 未上榜, 按 板块 × 成交额五分位 分层, 每格等量
-            pool = df[~df["is_listed"]].copy()
-            pool["board"] = np.where(pool.index.str.startswith(board2), "second", "main")   # 深市创业板 / 沪市科创板
-            pool["tq"] = pool.groupby("board")["turnover_amt"].transform(lambda x: pd.qcut(x.rank(method="first"), 5, labels=False))
+            df, pool = _day_frame(day, mk, st, lab)   # 对照: 未上榜, 按 板块 × 成交额五分位 分层, 每格等量
             per_cell = N_CONTROL // 10
             pick = []
             for _, cell in pool.groupby(["board", "tq"]):
@@ -99,16 +162,7 @@ def main() -> None:
         keep_cols = [x for x in bags.columns if x in e1.columns]
         bags = pd.concat([bags, e1[keep_cols]], ignore_index=True)
     bags = bags.rename(columns={bags.columns[0]: "symbol"}) if "symbol" not in bags.columns else bags
-    bags["thscode"] = bags["symbol"].str[:6] + "." + bags["market"]
-    bags["month"] = bags["date"].dt.strftime("%Y-%m")
-    bags["ret"] = bags["close"] / bags["prev_close"] - 1
-    bags["amplitude"] = (bags["high"] - bags["low"]) / bags["prev_close"]
-    bags["ln_float_cap"] = np.log(bags["float_shares"] * bags["close"])
-    bags["hit_limit"] = ((bags["high"] >= bags["limit_up"] - 1e-6) | (bags["low"] <= bags["limit_down"] + 1e-6)).astype(int)
-    bags["up_day"] = (bags["ret"] >= 0).astype(int)
-    for g in GROUPS + EXTRA:
-        for s in SIDES:
-            bags[f"share_{g}_{s}"] = bags[f"{g}_{s}"] / bags["turnover_amt"]
+    bags = _derive(bags)
     if old is not None:
         assert set(bags.columns) == set(old.columns), (sorted(set(bags.columns) ^ set(old.columns)))
         print(f"追加 {bags['date'].nunique()} 个新交易日 {len(bags)} 个票-日; 原有 {old['date'].nunique()} 天 {len(old)} 个票-日原样保留")
@@ -127,4 +181,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    expand() if sys.argv[1:] == ["expand"] else main()

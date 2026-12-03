@@ -19,6 +19,7 @@ sources/
 ├── gangtise/               港股通开放平台 (cn_eq_brokerreport 券商研报)
 ├── remote_factor/          远端因子池 raw 拉取 (matrix/derived/remote_*.py 的 raw 生产者)
 ├── fmp/                    FMP 美股数据 (info/eod/mkt_cap + NASDAQ/NYSE/AMEX 官方 calendar)
+├── style/                  平台自算风格数据 (macro_style: 六风格月末得分 + 风格指数日收益/成分权重, 研究定版口径的独立管线)
 └── factor_standard/        standard factor score cache 调度 CLI (/auto-data:factor-standard 后端)
 ```
 

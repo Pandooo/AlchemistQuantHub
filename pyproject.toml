@@ -55,6 +55,7 @@ dependencies = [
   # level2 7z 归档流式解压 (data/pipeline/sources/ugreen/l2_cancel_pair)
   # —— 需要 WriterFactory 钩子把 CSV 直接读进内存, 单日解压 27–49GB 落不了本地盘
   "py7zr>=1.1.3",
+  "numba>=0.68.1",
 ]
 
 [project.optional-dependencies]

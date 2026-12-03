@@ -263,3 +263,65 @@ class MatrixContract(Base):
         Index("idx_matrix_contract_id", "contract_id"),
         Index("idx_matrix_contract_shard", "shard"),
     )
+
+
+class ResearchLedger(Base):
+    """研究试验记录汇总 (每个研究一行; 事实源 = 研究目录 EVOLUTION.jsonl, 可重建)。
+
+    由 scanner.scan_research_evolution() 从文件系统扫描写入, 规范见 quant_core/evolution/README.md。
+    """
+
+    __tablename__ = "research_ledger"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_path = Column(Text, nullable=False, unique=True)   # factor/<author>/<name> 等
+    domain = Column(Text)                                      # factor / strategy
+    author = Column(Text)
+    name = Column(Text)
+    entity_code = Column(Text)                                 # manifest factor_code / strategy_code
+    display_name = Column(Text)
+    node_count = Column(Integer)
+    open_count = Column(Integer)                               # 已登记 + 进行中
+    mainline_head = Column(Text)
+    goal_changes = Column(Integer)
+    hint_count = Column(Integer)
+    last_event_at = Column(Text)
+    state_json = Column(Text)                                  # 归约后的完整状态 (LedgerState.to_dict)
+    board_json = Column(Text)                                  # 看板数据 (analysis.board_payload)
+    file_mtime = Column(Float)
+    scanned_at = Column(Text, nullable=False)
+
+    __table_args__ = (
+        Index("idx_research_ledger_author", "author"),
+    )
+
+
+class ResearchNode(Base):
+    """研究试验节点 (每个试验一行, 供跨项目检索; 随所属研究整体重写)。"""
+
+    __tablename__ = "research_node"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_path = Column(Text, nullable=False)
+    node_id = Column(Text, nullable=False)
+    title = Column(Text)
+    kind = Column(Text)
+    status = Column(Text)
+    verdict = Column(Text)
+    parents_json = Column(Text)
+    caliber = Column(Text)
+    batch = Column(Text)
+    decided_by = Column(Text)
+    node_date = Column(Text)
+    depth = Column(Integer)
+    on_mainline = Column(Integer)                              # 0/1
+    hint_count = Column(Integer)
+    conclusion = Column(Text)
+    payload_json = Column(Text)                                # 节点完整字段 + 派生字段
+    scanned_at = Column(Text, nullable=False)
+
+    __table_args__ = (
+        Index("uq_research_node", "project_path", "node_id", unique=True),
+        Index("idx_research_node_verdict", "verdict"),
+        Index("idx_research_node_kind", "kind"),
+    )

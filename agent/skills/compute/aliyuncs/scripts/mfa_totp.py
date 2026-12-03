@@ -275,24 +275,50 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _fresh_code(secret: str, min_remaining: int) -> str:
+_STATE_DIR = HERE.parents[4] / "logs" / "bastion" / ".sessions"
+
+
+def claim_code(
+    account: str = DEFAULT_ACCOUNT, min_remaining: int = 20
+) -> str:
+    """Return a TOTP code whose 30 s window has never been submitted before.
+
+    The bastion may reject a code that was already consumed by a concurrent
+    login (another agent, the keeper, or a retry).  The last claimed *counter*
+    (time // 30, not the code) is persisted under an flock so every login uses a
+    fresh window; a back-to-back login waits at most one period.
+    """
+    import fcntl
+
     if not 1 <= min_remaining < DEFAULT_PERIOD:
-        raise TotpError(
-            f"min_remaining must be between 1 and {DEFAULT_PERIOD - 1}"
-        )
-    now = time.time()
-    remaining = seconds_remaining(now)
-    if remaining < min_remaining:
-        time.sleep(remaining + 0.2)
-        now = time.time()
-    return totp_at(secret, now)
+        raise TotpError(f"min_remaining must be between 1 and {DEFAULT_PERIOD - 1}")
+    secret = load_secret(account)
+    _STATE_DIR.mkdir(parents=True, exist_ok=True)
+    state = _STATE_DIR / "totp.last_counter"
+    with open(_STATE_DIR / "totp.lock", "a+", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            last = int(state.read_text(encoding="utf-8").strip() or -1)
+        except (FileNotFoundError, ValueError):
+            last = -1
+        while True:
+            now = time.time()
+            counter = int(now) // DEFAULT_PERIOD
+            if counter <= last:
+                time.sleep(seconds_remaining(now) + 0.2)
+                continue
+            if seconds_remaining(now) < min_remaining:
+                time.sleep(seconds_remaining(now) + 0.2)
+                continue
+            break
+        state.write_text(f"{counter}\n", encoding="utf-8")
+        return hotp(secret, counter)
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
     if args.line < 1:
         raise TotpError("asset line must be a positive integer")
-    secret = load_secret(args.account)
-    code = _fresh_code(secret, args.min_remaining)
+    code = claim_code(args.account, args.min_remaining)
     command = [
         sys.executable,
         str(BASTION),
@@ -300,11 +326,11 @@ def cmd_submit(args: argparse.Namespace) -> int:
         "--code-stdin",
         "--line",
         str(args.line),
-        "--remote",
-        args.remote,
         "--session",
         args.session,
     ]
+    if args.remote:
+        command.extend(["--remote", args.remote])
     if args.run:
         command.extend(["--run", args.run])
     try:
@@ -316,7 +342,6 @@ def cmd_submit(args: argparse.Namespace) -> int:
         )
     finally:
         code = ""
-        secret = ""
     return result.returncode
 
 
@@ -360,7 +385,7 @@ def build_parser() -> argparse.ArgumentParser:
     status.set_defaults(fn=cmd_status)
 
     submit = subparsers.add_parser("submit")
-    submit.add_argument("--remote", default="panyue")
+    submit.add_argument("--remote", default="", help="default: the sole configured remote")
     submit.add_argument("--session", default="default")
     submit.add_argument("--run", default="")
     submit.add_argument("--line", type=int, default=1)

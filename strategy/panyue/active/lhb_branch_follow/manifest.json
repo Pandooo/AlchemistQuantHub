@@ -1,0 +1,21 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "author": "panyue",
+  "category": "active",
+  "name": "lhb_branch_follow",
+  "strategy_code": "LHB_BRANCH_FOLLOW_V1",
+  "strategy_name": "龙虎榜营业部优选跟随",
+  "path": "strategy/panyue/active/lhb_branch_follow",
+  "spec_path": "strategy/panyue/active/lhb_branch_follow/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "method_transfer",
+    "workflow_kind": "self_built",
+    "entry_command": "/auto-strategy-replicate:strategy",
+    "skills": ["spec", "construct", "backtest", "align", "experience"]
+  },
+  "origin": "self_built",
+  "source_report": "开源证券量化评论（112）：基于港交所CCASS数据的港股投资策略 (2025-09-14) —— 方法迁移, 不复现其数字",
+  "stage": "research"
+}

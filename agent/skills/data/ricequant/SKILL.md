@@ -256,6 +256,10 @@ Phase 11 — 个股新闻舆情（rqdatac_news；2024-07 起接续 Smartag）
   --fields "new_field_a,new_field_b"
 
 # 全量因子库分类增量更新 (默认维护 cn_cs_factor_1d/<category>/{year}.parquet)
+# 起点 = 年度宽表末日回看 3 个交易日 (config update.overlap_trading_days); 20 点前不把今天列为目标日;
+# 缺口超过 5 个交易日按窗口串行分段 (update.factor_window_trading_days)。
+# ★ eod_indicator / financial_indicator / income_statement 三类已由 NAS 日更托管 (update_all 的 factor_lib 档),
+#   本机勿再手动跑, 见 references/nas_delegation.md §11
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py update-all-factors
 
 # 分类级 4 进程并行 (默认): 4 个 category worker 分别写 cn_cs_factor_1d/<category>/，互不共享 parquet 输出
