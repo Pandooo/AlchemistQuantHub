@@ -91,6 +91,12 @@ py export_internal_ai_scores.py --output D:\handoff\internal_ai_factor_scores.zi
   不加载矩阵数据本体。财务 PIT 矩阵不再被报告期 (biz_date) 截断 —— 季报间隙照常推进日度 as-of 值。
 - 因子 `dependency_end` = 所有常规依赖边界的 `min`；依赖边界离散超过 5 天时按 Dependency
   稀疏标志 (sparse_ffill / as_industry_dummy / calendar_fill_value) 剔除低频快照依赖再取 min。
+- **原表空档核验 (2026-12-03)**: 离散超 5 天后仍落后的**低频原表直译字段** (声明式类、OTV、
+  频率为季报/年报/半年报/事件、loader 只保留该字段非空行) 只存非空行, 无人披露该科目时水位会停住
+  (例: idoa 的「短期债务」10-27 后原表 7,916 条资产负债表公告全空, 曾把 idoa 卡在 10-27)。
+  此时只读原表的公告日列 + 该字段列: 字段水位之后到原表最新公告日之间**无任何非空值** → 水位抬到
+  原表最新公告日; **有非空值** → matrix 确实没更新, 保持卡住 (需 `matrix update`)。不参考同源兄弟
+  matrix 水位 (兄弟更新过 ≠ 本字段更新过)。日频字段一律不适用。抬升明细写进 plan 的 reason。
 - 任一依赖 matrix 缺失 → `blocked` + 缺失清单，**绝不 fallback 到 today()** 伪造水位。
 - StateIndex 运行记录缺失但 score.parquet 存在 → plan 自动执行 repair-registry 后继续增量，
   不再静默 fallback 全量 init。

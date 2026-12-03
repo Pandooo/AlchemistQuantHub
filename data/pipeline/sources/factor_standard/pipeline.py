@@ -944,6 +944,11 @@ class FactorStandardPipeline:
 
     # 依赖边界离散容忍 (日): 超过该跨度才加载 factor 类用稀疏标志甄别
     _SPARSE_END_TOLERANCE_DAYS = 5
+    # 原表空档核验只对这些低频 matrix 生效 (季报/年报/半年报/事件); 日频/静态/分钟一律不适用 —
+    # 日频字段某天原表有行但该字段全空, 多是供应商当天未补齐, 不能当「无人报该科目」放行。
+    _RAW_GAP_PROBE_FREQ_PREFIXES = ("1q", "1y", "event", "半年")
+    # 原表文件过多时放弃核验 (保持旧行为), 避免调度层误扫大型日分区目录
+    _RAW_GAP_PROBE_MAX_FILES = 400
 
     def _matrix_visibility_end(self, field: str, *, level_preference: str = "ann_date") -> pd.Timestamp | None:
         """matrix 数据可见性边界 = max(ann_date); 单层 index 取 max(index).
@@ -1027,6 +1032,7 @@ class FactorStandardPipeline:
         if factor_code is None:
             self._score_end_cache = {}
             self._matrix_end_cache = {}
+            self._raw_gap_end_cache = {}
             return
         cache = getattr(self, "_score_end_cache", None)
         if cache is not None:
@@ -1051,15 +1057,130 @@ class FactorStandardPipeline:
                 sparse.add(str(field))
         return sparse
 
+    def _raw_gap_probe_spec(self, field: str) -> dict | None:
+        """matrix 字段是否适用原表空档核验; 适用返回 {raw_dir, field, ann_col, recursive}.
+
+        适用条件 (全部满足, 否则 None = 保持旧行为):
+        声明式原表直译类 (未覆盖 build) + form OTV + 低频 (``_RAW_GAP_PROBE_FREQ_PREFIXES``)
+        + fields_spec 声明 field 与公告日列 + loader.dropna_subset 含该字段 (matrix 只存非空行)
+        + raw_cache_dir 目录存在。进程级缓存。
+        """
+        cache = getattr(self, "_raw_gap_spec_cache", None)
+        if cache is None:
+            cache = {}
+            self._raw_gap_spec_cache = cache
+        if field in cache:
+            return cache[field]
+        spec: dict | None = None
+        try:
+            from quant_core.matrix.base import BaseMatrix
+            from quant_core.matrix.matrix_class_registry import resolve_matrix_class
+            from quant_core.runtime.paths import data_root
+
+            cls = resolve_matrix_class(field)
+            if cls is not None and cls.matrix_name == field and cls.build is BaseMatrix.build:
+                freq = str(getattr(cls, "frequency", "") or "").strip().lower()
+                fields_spec = dict(getattr(cls, "fields_spec", {}) or {})
+                loader = dict(getattr(cls, "loader", {}) or {})
+                column = fields_spec.get("field")
+                ann_col = fields_spec.get("ann_date_col") or fields_spec.get("date_col")
+                raw_cache_dir = str(getattr(cls, "raw_cache_dir", "") or "")
+                if (
+                    str(getattr(cls, "form", "")).upper() == "OTV"
+                    and freq.startswith(self._RAW_GAP_PROBE_FREQ_PREFIXES)
+                    and column
+                    and ann_col
+                    and column in tuple(loader.get("dropna_subset") or ())
+                    and raw_cache_dir
+                ):
+                    raw_dir = data_root() / "raw" / raw_cache_dir
+                    if raw_dir.is_dir():
+                        spec = {
+                            "raw_dir": raw_dir,
+                            "field": str(column),
+                            "ann_col": str(ann_col),
+                            "recursive": bool(loader.get("recursive", False)),
+                        }
+        except Exception:  # noqa: BLE001 — 类解析失败一律回到旧行为
+            spec = None
+        cache[field] = spec
+        return spec
+
+    def _raw_gap_end(self, field: str, field_end: pd.Timestamp) -> tuple[pd.Timestamp | None, str]:
+        """低频原表直译字段的有效水位 (原表空档核验).
+
+        这类 matrix 只存该字段非空的行, 一段时间没有公司披露该科目时水位就停住,
+        但 matrix 内容与原表一致 (例: 「短期债务」10-27 后原表 7,916 条资产负债表公告全空)。
+        只读原表的公告日列 + 该字段列:
+        - (field_end, 原表最新公告日] 内该字段无非空值 → 返回原表最新公告日 (matrix 已完整)
+        - 有非空值 → None (matrix 确实未更新, 保持卡住)
+        不参考同源兄弟 matrix 的水位: 兄弟更新过不代表本字段更新过。
+        Returns: (有效水位 | None, 说明)
+        """
+        cache = getattr(self, "_raw_gap_end_cache", None)
+        if cache is None:
+            cache = {}
+            self._raw_gap_end_cache = cache
+        lo = pd.Timestamp(field_end).normalize()
+        key = (field, lo)
+        if key in cache:
+            return cache[key]
+        spec = self._raw_gap_probe_spec(field)
+        if spec is None:
+            cache[key] = (None, "不适用原表空档核验")
+            return cache[key]
+        import pyarrow.parquet as pq
+
+        raw_dir: Path = spec["raw_dir"]
+        pattern = raw_dir.rglob("*.parquet") if spec["recursive"] else raw_dir.glob("*.parquet")
+        files = sorted(f for f in pattern if f.is_file())
+        if not files or len(files) > self._RAW_GAP_PROBE_MAX_FILES:
+            cache[key] = (None, f"原表文件数 {len(files)} 不在核验范围")
+            return cache[key]
+        raw_end: pd.Timestamp | None = None
+        n_new = 0
+        try:
+            # 原表可能按报告期分区 (旧年份文件里也有新公告日的修订版本), 必须扫全部文件
+            for path in files:
+                names = set(pq.read_schema(path).names)
+                if spec["ann_col"] not in names:
+                    continue
+                columns = [spec["ann_col"]] + ([spec["field"]] if spec["field"] in names else [])
+                frame = pq.read_table(path, columns=columns).to_pandas()
+                ann = pd.to_datetime(frame[spec["ann_col"]], errors="coerce").dt.normalize()
+                file_end = ann.max()
+                if pd.notna(file_end) and (raw_end is None or file_end > raw_end):
+                    raw_end = pd.Timestamp(file_end)
+                if spec["field"] in frame.columns:
+                    n_new += int(((ann > lo) & frame[spec["field"]].notna()).sum())
+        except Exception as exc:  # noqa: BLE001
+            cache[key] = (None, f"原表读取失败: {exc}")
+            return cache[key]
+        if n_new > 0:
+            cache[key] = (None, f"原表 {lo.date()} 后有 {n_new} 条非空值, matrix 未更新")
+        elif raw_end is None or raw_end <= lo:
+            cache[key] = (None, "原表无更晚公告")
+        else:
+            cache[key] = (raw_end, f"原表 {lo.date()}~{raw_end.date()} 该字段无非空值")
+        return cache[key]
+
     def _dependency_end_light(self, entry: dict) -> tuple[str, str]:
         """轻量解析增量 dependency_end, 不加载矩阵数据本体.
 
         end = min over 依赖可见边界 (matrix: max(ann_date); 上游因子: score max)。
         依赖缺失 → ("", 原因) — 调用方应 blocked, 禁止 fallback 到 today()。
         依赖边界离散超容忍时, 用 Dependency 稀疏标志剔除低频快照依赖再取 min,
-        避免行业/静态快照截断日频因子。
+        避免行业/静态快照截断日频因子; 仍落后的低频原表直译字段 (季报科目等)
+        走原表空档核验 (``_raw_gap_end``), 无新值则水位抬到原表最新公告日。
+        抬升明细记入 ``self._dependency_end_notes[factor_code]`` 供计划理由展示。
         Returns: (end_str | "", reason)
         """
+        notes_by_code = getattr(self, "_dependency_end_notes", None)
+        if notes_by_code is None:
+            notes_by_code = {}
+            self._dependency_end_notes = notes_by_code
+        factor_key = str(entry.get("factor_code") or "").upper()
+        notes_by_code.pop(factor_key, None)
         sparse_fields = self._sparse_dependency_fields(entry)
         ends: dict[str, pd.Timestamp] = {}
         missing: list[str] = []
@@ -1090,10 +1211,21 @@ class FactorStandardPipeline:
             return "", "无 matrix/factor 依赖, 无法解析水位"
         max_end = max(ends.values())
         min_end = min(ends.values())
-        if (max_end - min_end) > pd.Timedelta(days=self._SPARSE_END_TOLERANCE_DAYS):
+        tolerance = pd.Timedelta(days=self._SPARSE_END_TOLERANCE_DAYS)
+        if (max_end - min_end) > tolerance:
             regular = {f: ts for f, ts in ends.items() if f not in sparse_fields}
             if regular:
                 ends = regular
+            notes: list[str] = []
+            for field, ts in list(ends.items()):
+                if field.startswith("factor:") or (max_end - ts) <= tolerance:
+                    continue
+                lifted, why = self._raw_gap_end(field, ts)
+                if lifted is not None and lifted > ts:
+                    ends[field] = lifted
+                    notes.append(f"{field} {ts.date()}→{lifted.date()} ({why})")
+            if notes:
+                notes_by_code[factor_key] = notes
         return min(ends.values()).strftime("%Y-%m-%d"), ""
 
     def _cache_score_time_range(self, entry: dict) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -1364,6 +1496,8 @@ class FactorStandardPipeline:
         # 解析失败必须 blocked — 禁止 fallback 到 today(), 否则伪造超过实际数据的水位
         # (历史 bug: UMR_6M 计划区间 [06-05, 06-12] 实际数据止于 06-04 → calc 报无可用交易日)。
         dependency_end, end_reason = self._dependency_end_light(entry)
+        lift_notes = (getattr(self, "_dependency_end_notes", None) or {}).get(str(factor_code).upper()) or []
+        lift_suffix = f"; 稀疏字段原表核验抬升: {'; '.join(lift_notes)}" if lift_notes else ""
         if not dependency_end:
             return FactorRunSpec(
                 factor_code,
@@ -1402,7 +1536,7 @@ class FactorStandardPipeline:
                 "skip",
                 start,
                 dependency_end,
-                reason=f"cache 已最新 ({last_date} >= dependency_end {dependency_end})",
+                reason=f"cache 已最新 ({last_date} >= dependency_end {dependency_end}){lift_suffix}",
             )
         model_plan = self._plan_model_update_for(entry, start, dependency_end)
         if model_plan and model_plan.get("status") in {"requires_training", "blocked"}:
@@ -1421,7 +1555,7 @@ class FactorStandardPipeline:
             dependency_end,
             force=True,
             merge_cache=True,
-            reason=f"cache {last_date} → dependency {dependency_end}",
+            reason=f"cache {last_date} → dependency {dependency_end}{lift_suffix}",
             model_plan=model_plan,
         )
 
