@@ -211,11 +211,17 @@ def _aggregate_quote_30m(df: pd.DataFrame) -> pd.DataFrame:
     return out.loc[:, columns]
 
 
-def _quote30m_from_year_file(path: Path) -> pd.DataFrame:
-    """1 个年度分区 -> 8 slot 日频长表，逐月 predicate-pushdown 控内存。"""
+def _quote30m_from_year_file(path: Path, since: pd.Timestamp | None = None) -> pd.DataFrame:
+    """1 个年度分区 -> 8 slot 日频长表，逐月 predicate-pushdown 控内存。
+
+    ``since`` (增量水位): 只读水位所在月及之后的月份。聚合以日为粒度、无跨日依赖,
+    跳过更早的月份不改变 >= since 各日的值; 落盘阶段本就只写 >= since 的日文件。
+    """
     year = int(path.stem)
     parts: list[pd.DataFrame] = []
     for month in range(1, 13):
+        if since is not None and (year, month) < (since.year, since.month):
+            continue
         lo, hi = _month_bounds(year, month)
         raw = pd.read_parquet(
             path,
@@ -249,9 +255,10 @@ def _matrix_build_workers() -> int:
 def _quote30m_year_frames(
     path: Path,
     output_specs: tuple[tuple[str, str, int], ...],
+    since: pd.Timestamp | None = None,
 ) -> dict[str, pd.DataFrame]:
     """单年度 raw 聚合并转为年度宽表；只返回内存对象，不写 matrix。"""
-    long = _quote30m_from_year_file(path)
+    long = _quote30m_from_year_file(path, since)
     if long.empty:
         return {}
 
@@ -284,11 +291,12 @@ def _iter_quote30m_year_frames(
     paths: Sequence[Path],
     output_specs: tuple[tuple[str, str, int], ...],
     workers: int,
+    since: pd.Timestamp | None = None,
 ) -> Iterator[tuple[Path, dict[str, pd.DataFrame]]]:
     """有界年度并行聚合；父进程逐年接收，最终仍是唯一汇总/写入者。"""
     if workers == 1:
         for path in paths:
-            yield path, _quote30m_year_frames(path, output_specs)
+            yield path, _quote30m_year_frames(path, output_specs, since)
         return
 
     try:
@@ -306,7 +314,7 @@ def _iter_quote30m_year_frames(
             path = next(path_iter, None)
             if path is None:
                 break
-            pending[executor.submit(_quote30m_year_frames, path, output_specs)] = path
+            pending[executor.submit(_quote30m_year_frames, path, output_specs, since)] = path
 
         while pending:
             done, _ = wait(pending, return_when=FIRST_COMPLETED)
@@ -322,7 +330,7 @@ def _iter_quote30m_year_frames(
 
                 next_path = next(path_iter, None)
                 if next_path is not None:
-                    pending[executor.submit(_quote30m_year_frames, next_path, output_specs)] = next_path
+                    pending[executor.submit(_quote30m_year_frames, next_path, output_specs, since)] = next_path
 
 
 def _quote30m_output(
@@ -470,6 +478,14 @@ class Quote1m30mSlotsMatrix(BaseMatrix):
         if not year_files:
             raise FileNotFoundError(f"1m raw 目录无年度 parquet: {raw_dir}")
 
+        # 增量 (ctx.since 非 None): 只扫水位所在年份及之后的年度分区、年内只读水位所在月起的月份。
+        # 聚合无跨日依赖, 与全量扫描后只落 >= since 日文件的结果逐值相同, 省掉对历史 20 余年 raw 的重扫。
+        since = pd.Timestamp(ctx.since) if getattr(ctx, "since", None) is not None else None
+        if since is not None:
+            year_files = [p for p in year_files if int(p.stem) >= since.year]
+            if not year_files:
+                raise FileNotFoundError(f"1m raw 无 {since.year} 年及之后的年度 parquet: {raw_dir}")
+
         workers = _matrix_build_workers()
         output_specs = tuple(
             (
@@ -484,7 +500,7 @@ class Quote1m30mSlotsMatrix(BaseMatrix):
         # 并作为唯一汇总者返回 48 个 frame。MatrixRunner 落盘仍只有父进程一处。
         handler = OTVHandler()
         yearly: dict[str, list[pd.DataFrame]] = {output.matrix_name: [] for output in self.outputs}
-        for _, year_frames in _iter_quote30m_year_frames(year_files, output_specs, workers):
+        for _, year_frames in _iter_quote30m_year_frames(year_files, output_specs, workers, since):
             for name, frame in year_frames.items():
                 yearly[name].append(frame)
             del year_frames

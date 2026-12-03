@@ -79,6 +79,18 @@ indicator_groups:
       - code: M004891021
         name: "社会融资规模存量:期末同比"
         tags: [social_financing]
+      # --- 宏观预测 (同花顺金融; 每期发布前的机构预测, 无历史版本) ---
+      # 工业增加值 / 固投 / 社融 / 新增贷款的预测 (M012370750 / M005682259 / M012370764 / M012370760) 经 MCP 按名称取数时
+      # 稳定地模糊命中实际值序列 (2026-11-24 实测, 名称校验拦下), 有正式 QuantAPI 令牌后再加回
+      - code: M012370765
+        name: "预测中位值:PMI"
+        tags: [macro_style_framework_r29]
+      - code: M012901248
+        name: "预测中位值:M1:同比"
+        tags: [macro_style_framework_r29]
+      - code: M005682251
+        name: "预测平均值:GDP:当季同比"
+        tags: [macro_style_framework_r29]
 
   # ── 利率走势分析 (L-prefix) ─────────────────────────────────
   interest_rate:
@@ -194,6 +206,10 @@ indicator_groups:
     enabled: true
     startdate: "1971-01-01"
     indicators:
+      # --- 经济意外指数 (花旗; 实际公布相对调查预期的标准化偏离, 日频) ---
+      - code: G005432431
+        name: "花旗经济意外指数:中国"
+        tags: [macro_style_framework_r29]
       # --- 美元指数 & 通胀预期 ---
       - code: G002600885
         name: "美国:美元指数"

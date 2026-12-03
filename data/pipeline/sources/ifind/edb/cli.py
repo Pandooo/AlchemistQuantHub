@@ -21,7 +21,8 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     pipeline = EdbDataPipeline()
     groups = [args.group] if args.group else None
-    stats = pipeline.run(force=args.force, groups=groups)
+    codes = [c.strip() for c in args.codes.split(",") if c.strip()] if getattr(args, "codes", None) else None
+    stats = pipeline.run(force=args.force, groups=groups, codes=codes)
 
     print(f"\n完成: {len(stats)} 个指标组")
     for gname, count in stats.items():
@@ -80,6 +81,7 @@ def main() -> None:
     p_run = sub.add_parser("run", help="执行 pipeline")
     p_run.add_argument("--force", action="store_true", help="强制全量重跑")
     p_run.add_argument("--group", "-g", help="只运行指定的指标组")
+    p_run.add_argument("--codes", help="只取这些指标代码 (逗号分隔; 仅增量模式)")
 
     p_status = sub.add_parser("status", help="查看数据状态")
     p_status.add_argument("--group", "-g", help="只查看指定的指标组")

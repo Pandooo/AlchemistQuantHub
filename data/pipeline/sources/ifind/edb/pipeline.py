@@ -52,9 +52,16 @@ class EdbDataPipeline:
 
     @property
     def client(self):
+        """正式通道 = ThsClient (要 refresh_token); 令牌缺失时改走 iFinD MCP 直连 (2026-11-24, 同形接口)。"""
         if self._client is None:
-            from data.pipeline.clients.ths_client import create_ths_client
-            self._client = create_ths_client()
+            from data.pipeline.clients.ths_client import ThsTokenError, create_ths_client
+            try:
+                self._client = create_ths_client()
+            except ThsTokenError:
+                from data.pipeline.clients.ifind_mcp_client import IfindMcpEdbClient
+                name_map = {ind["code"]: ind["name"] for g in self.cfg.get("indicator_groups", {}).values() for ind in g.get("indicators", [])}
+                logger.warning("ifind.refresh_token 缺失, 改走 iFinD MCP 直连通道 (按指标名称取数并校验名称)")
+                self._client = IfindMcpEdbClient(name_map)
         return self._client
 
     @property
@@ -192,24 +199,30 @@ class EdbDataPipeline:
         # 如果 existing 缺少 config 中的某些指标(新增指标), 需要回溯到该指标的 startdate
         existing_codes = set(existing_df["code"].unique())
         new_codes = [c for c in codes if c not in existing_codes]
+        old_codes = [c for c in codes if c in existing_codes]
+        # 新增指标从 group 的 startdate 全量拉; 已有指标按**各自**的最后日期续取 (2026-11-24: 原先用整组最大日期,
+        # 某个指标一次取数失败后会被整组水位越过, 永久缺一段; 也不再因新增指标把整组回溯全量)
+        batches = []
         if new_codes:
-            # 有新增指标, 从 group 的 startdate 开始全量拉取
-            fetch_startdate = group_cfg.get("startdate", last_date_str)
-            logger.info("%s: 检测到新增指标 %s, 从 %s 全量拉取", group_name, new_codes, fetch_startdate)
-        else:
-            fetch_startdate = last_date_str
+            logger.info("%s: 检测到新增指标 %s, 从 %s 全量拉取", group_name, new_codes, group_cfg.get("startdate", last_date_str))
+            batches.append((new_codes, group_cfg.get("startdate", last_date_str)))
+        if old_codes:
+            per_code = existing_df[existing_df["code"].isin(old_codes)].groupby("code")["date"].max().dt.strftime("%Y-%m-%d")
+            for start_str, grp in per_code.groupby(per_code):
+                batches.append((list(grp.index), start_str))
 
-        result = self.client._post("/edb_service", {
-            "indicators": ",".join(codes),
-            "startdate": fetch_startdate,
-            "enddate": enddate,
-        })
-
-        if result.get("errorcode", -1) != 0:
-            logger.error("增量获取失败: %s", result.get("errmsg", ""))
-            return existing_df
-
-        new_df = self._parse_edb_response(result, code_name_map)
+        parts = []
+        for bcodes, bstart in batches:
+            result = self.client._post("/edb_service", {
+                "indicators": ",".join(bcodes),
+                "startdate": bstart,
+                "enddate": enddate,
+            })
+            if result.get("errorcode", -1) != 0:
+                logger.error("增量获取失败 (%d 个指标, 起 %s): %s", len(bcodes), bstart, result.get("errmsg", ""))
+                continue
+            parts.append(self._parse_edb_response(result, code_name_map))
+        new_df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["code", "name", "date", "value", "rtime"])
         if new_df.empty:
             logger.info("%s: 无新数据", group_name)
             return existing_df
@@ -243,16 +256,20 @@ class EdbDataPipeline:
         self,
         force: bool = False,
         groups: list[str] | None = None,
+        codes: list[str] | None = None,
     ) -> dict[str, int]:
         """执行 pipeline。
 
         Args:
             force: True=全量重跑, False=增量更新
             groups: 指定要运行的指标组名称列表, None=全部 enabled 的组
+            codes: 只取这些指标 (2026-11-24; 仅增量模式, 组内其余指标的已有数据原样保留)
         Returns:
             {group_name: row_count}
         """
         self._validate_groups()
+        if codes and force:
+            raise ValueError("--codes 只能用于增量模式: 全量模式会用指标子集覆盖整组文件")
 
         all_groups = self.cfg.get("indicator_groups", {})
         stats: dict[str, int] = {}
@@ -262,6 +279,10 @@ class EdbDataPipeline:
                 continue
             if groups and gname not in groups:
                 continue
+            if codes:
+                gcfg = {**gcfg, "indicators": [i for i in gcfg.get("indicators", []) if i["code"] in codes]}
+                if not gcfg["indicators"]:
+                    continue
 
             path = self.parquet_path(gname)
 
