@@ -101,7 +101,7 @@ SKIP_PATTERNS = [
     "cn_trading_calendar", # legacy: 旧 A 股单市场 calendar
     "cn_cs_basic_info",    # 快照
     "cn_cs_concept",       # 快照
-    "cn_cs_st",            # 快照
+    # cn_cs_st: 2026-12-03 起移入 pipeline_pit (按日 is_st_stock, 可按 date 增量)
     "cn_cs_special_treatment",
     "cn_cs_margin_eligible",
     "cn_cs_margin_stocks",
@@ -115,7 +115,7 @@ SKIP_PATTERNS = [
     "cn_cs_consensus_exceed",
     "cn_cs_consensus_momentum",
     "cn_cs_share_transformation",
-    "cn_cs_fin",  # 与 cn_cs_fin_pit 重复 (PIT 已覆盖), 跳过避免歧义
+    # cn_cs_fin: 2026-12-03 起移入 pipeline_pit (cn_cs_fin_pit 已于 2026-05-12 删除, 三表 ALL 是唯一财报源)
     "cn_cs_forecast_date",  # 偏快照
     # 以下 API 签名特殊 (start_quarter / fiscal_year / 无时段参数), 不在
     # generic_by_symbols 通用模板覆盖范围, 后续按需单独实现:
@@ -184,11 +184,31 @@ GENERIC_MARKET_WIDE = {
 # (米筐 v3.5 API 多数接受 order_book_ids 复数, 真正单标的 API 罕见, 暂留空)
 GENERIC_PER_SYMBOL = {}
 
-# tier 8: pipeline_pit — PIT 滚动日期数据集, 委派给 pipeline 增量更新
+# tier 8: pipeline_pit — 委派给 RqPipeline.update_dataset 增量更新
+# (按 config.yaml 的 mode / 日期列, 回看 update.overlap_trading_days 个交易日重拉)
 PIPELINE_PIT_DATASETS = [
     "cn_cs_performance",
     "cn_cs_forecast",
+    # 2026-12-03 纳入 NAS 托管: 风格月度更新必需 (此前停在 11-18/11-20, 每月要在本机手动补)
+    "cn_cs_st",
+    "cn_risk_style_1d",
+    "cn_cs_fin",
 ]
+
+# 顶层目录 ≠ pipeline 数据集名的情形: 目录下分若干 pipeline 数据集, 逐个委派
+PIPELINE_SUBDATASETS = {
+    "cn_cs_fin": ["cn_cs_fin/bs/ALL", "cn_cs_fin/is/ALL", "cn_cs_fin/cf/ALL"],
+}
+
+# tier 9: factor_lib — 全量因子库 cn_cs_factor_1d 的指定分类, 委派给 RqPipeline.update_all_factors
+# 只托管风格月度更新与标准因子日更依赖的三类; 其余 10 类 (含 balance_sheet 4,836 列等巨宽表) 未纳入。
+# 放在所有 tier 之后串行执行: 内部自带子任务进程池, 且三类中 income_statement 一类就占日更大半时长。
+FACTOR_LIB_CATEGORIES = {
+    "cn_cs_factor_1d": ["eod_indicator", "financial_indicator", "income_statement"],
+}
+# NAS 仅 7.2 GB 内存，子任务池默认限制为 4; 下载结束、worker 退出后才合并宽表。
+# --factor-pool-workers 可调；不要与其他内存密集作业同时扩并发。
+FACTOR_LIB_POOL_WORKERS = 4
 
 # 同属 pipeline 委派档, 但不走 pipeline 的增量水位, 而是每次「全历史拉取 + 按注册主键合并写」。
 # 适用于日期列带未来值的事件表: 分红的除权日是预告出来的, 最大值常在今天之后,
@@ -343,6 +363,8 @@ def _classify(dataset: str) -> str:
         return "generic_market_wide"
     if dataset in GENERIC_PER_SYMBOL:
         return "generic_per_symbol"
+    if dataset in FACTOR_LIB_CATEGORIES:
+        return "factor_lib"
     return "UNSUPPORTED"
 
 
@@ -503,29 +525,131 @@ def _update_generic_per_symbol(dataset: str, force: bool, meta: dict) -> dict:
     )
 
 
+def _rq_pipeline(update_overrides: dict | None = None):
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline, _load_config
+    if not update_overrides:
+        return RqPipeline()
+    cfg = _load_config()
+    cfg["update"] = {**(cfg.get("update") or {}), **update_overrides}
+    return RqPipeline(config=cfg)
+
+
 def _update_pipeline_pit(dataset: str) -> dict:
-    """委派给 pipeline: PIT 滚动日期数据集走增量更新; 全历史合并类走 run_dataset(force)。"""
-    from rq_fetcher import _new_stats
+    """委派给 pipeline: 增量类走 update_dataset; 全历史合并类走 run_dataset(force)。
+
+    顶层目录下分若干 pipeline 数据集的 (cn_cs_fin → 三表) 逐个委派, 互不阻断。
+    """
+    from rq_fetcher import _new_stats, _record_fail
     stats = _new_stats()
     print(f"\n────── [pipeline_pit] {dataset} ──────")
+    for name in PIPELINE_SUBDATASETS.get(dataset, [dataset]):
+        stats["total"] += 1
+        try:
+            pipeline = _rq_pipeline()
+            if dataset in {"cn_cs_st", "cn_risk_style_1d", "cn_cs_fin"}:
+                # 新增托管表必须完整取完批次才可报成功; 不把 API 错误当无数据。
+                pipeline.fetcher.strict_batches = True
+            if name in PIPELINE_FULL_MERGE_DATASETS:
+                # merge 写 (不 replace): 历史行保留, 同主键以新值覆盖
+                result = pipeline.run_dataset(name, force=True)
+            else:
+                result = pipeline.update_dataset(name)
+            rows = result.get("rows", 0)
+            stats["ok"] += 1
+            stats["rows_written"] += rows
+            print(f"  ✓ {name}: pipeline 增量更新完成, {rows} rows")
+        except Exception as e:  # noqa: BLE001
+            _record_fail(stats, e)
+            print(f"  ❌ {name}: pipeline 增量更新失败: {e}")
+    return stats
+
+
+def _factor_lib_child(dataset: str, categories: list[str], pool_workers: int, queue) -> None:
     try:
-        PROJECT_ROOT = Path(__file__).resolve().parents[5]
-        sys.path.insert(0, str(PROJECT_ROOT))
-        from data.pipeline.sources.ricequant.pipeline import RqPipeline
-        pipeline = RqPipeline()
-        if dataset in PIPELINE_FULL_MERGE_DATASETS:
-            # merge 写 (不 replace): 历史行保留, 同主键以新值覆盖
-            result = pipeline.run_dataset(dataset, force=True)
-        else:
-            result = pipeline.update_dataset(dataset)
-        rows = result.get("rows", 0)
-        stats["ok"] += 1
-        stats["rows_written"] += rows
-        print(f"  ✓ {dataset}: pipeline 增量更新完成, {rows} rows")
-    except Exception as e:
-        from rq_fetcher import _record_fail
+        # 合并推迟到子任务池关闭之后, 合并宽表时 worker 进程已退出 (NAS 内存)
+        result = _rq_pipeline({"factor_merge_after_pool": True}).update_all_factors(
+            dataset_root=dataset, categories=categories, pool_workers=pool_workers,
+        )
+        queue.put(("ok", result))
+    except Exception as e:  # noqa: BLE001
+        queue.put(("error", f"{type(e).__name__}: {e}"))
+
+
+def _run_factor_lib_isolated(dataset: str, categories: list[str], pool_workers: int) -> dict:
+    """在全新的 spawn 子进程里跑因子库增量, 返回 update_all_factors 的汇总。
+
+    串行模式下前面几十个数据集都在同一进程里合并过, 内存不还给系统 (NAS 实测因子库开跑前
+    父进程已占 1.5 GB); 再叠加 income_statement 宽表合并 (~2 GB) 与子任务池, 7.2 GB 的 NAS
+    会落进交换区甚至 OOM。子进程用完即退, 内存随之归还。
+    """
+    import multiprocessing as mp
+    import queue as queue_mod
+
+    ctx = mp.get_context("spawn")
+    q = ctx.Queue()
+    proc = ctx.Process(target=_factor_lib_child, args=(dataset, categories, pool_workers, q))
+    proc.start()
+    msg = None
+    while True:
+        try:
+            msg = q.get(timeout=30)
+            break
+        except queue_mod.Empty:
+            if not proc.is_alive():
+                try:  # 子进程退出前已把结果冲进管道, 再取一次防竞态
+                    msg = q.get(timeout=5)
+                except queue_mod.Empty:
+                    msg = None
+                break
+    proc.join()
+    q.close()
+    q.join_thread()
+    if msg is None or proc.exitcode != 0:
+        raise RuntimeError(f"因子库子进程异常退出 (exitcode={proc.exitcode}, -9 多为 OOM)")
+    status, payload = msg
+    if status != "ok":
+        raise RuntimeError(payload)
+    return payload
+
+
+def _update_factor_lib(dataset: str) -> dict:
+    """委派给 pipeline.update_all_factors: 只刷新 FACTOR_LIB_CATEGORIES 列出的分类 (当前年)。
+
+    增量起点 = 各分类年度宽表末日回看 update.overlap_trading_days 个交易日;
+    长缺口按 update.factor_window_trading_days 分窗串行, 单次合并帧有上限 (NAS 内存)。
+    """
+    from rq_fetcher import _new_stats, _record_fail
+    stats = _new_stats()
+    categories = FACTOR_LIB_CATEGORIES[dataset]
+    print(f"\n────── [factor_lib] {dataset} → {categories} ──────", flush=True)
+    stats["total"] = len(categories)
+    try:
+        result = _run_factor_lib_isolated(dataset, categories, FACTOR_LIB_POOL_WORKERS)
+    except Exception as e:  # noqa: BLE001
         _record_fail(stats, e)
-        print(f"  ❌ {dataset}: pipeline 增量更新失败: {e}")
+        stats["failed"] = len(categories)
+        print(f"  ❌ {dataset}: 因子库增量失败: {e}")
+        return stats
+    for entry in result.get("errors", []):
+        _record_fail(stats, RuntimeError(f"{entry.get('dataset')}: {entry.get('error')}"))
+    for entry in result.get("completed", []):
+        stats["ok"] += 1
+        stats["rows_written"] += int(entry.get("rows", 0))
+        print(f"  ✓ {entry['dataset']}: 年度宽表 {entry.get('rows', 0):,} 行 (起 {entry.get('start_date')})")
+    for entry in result.get("skipped", []):
+        stats["ok"] += 1
+        stats["empty"] += 1
+        print(f"  · {entry['dataset']}: {entry.get('reason', 'up_to_date')}")
+    for entry in result.get("empty", []):
+        _record_fail(stats, RuntimeError(f"{entry['dataset']}: 因子窗口全空，不能判为成功"))
+    unfinished = stats["total"] - stats["ok"] - stats["failed"]
+    if unfinished > 0:
+        reason = "配额耗尽中断" if result.get("quota_stopped") else "未执行"
+        for _ in range(unfinished):
+            _record_fail(stats, RuntimeError(f"{dataset}: {reason}"))
+        print(f"  🔴 {dataset}: {unfinished} 个分类{reason}")
     return stats
 
 
@@ -548,7 +672,7 @@ def plan(window: int = 20, tiers: set[str] | None = None,
 
     EXEC_TIERS = {"price", "factor", "financial",
                   "pipeline_pit", "generic_by_symbols",
-                  "generic_market_wide", "generic_per_symbol"}
+                  "generic_market_wide", "generic_per_symbol", "factor_lib"}
     by_tier = {t: [] for t in EXEC_TIERS}
     by_tier["SKIP"] = []
     by_tier["UNSUPPORTED"] = []
@@ -594,6 +718,8 @@ def _execute_dataset(tier: str, ds: str, meta: dict | None,
         return _update_generic_market_wide(ds, start, end, force, meta)
     if tier == "generic_per_symbol":
         return _update_generic_per_symbol(ds, force, meta)
+    if tier == "factor_lib":
+        return _update_factor_lib(ds)
     return ("SKIPPED", f"未知 tier {tier}")
 
 
@@ -653,6 +779,7 @@ def _run_update_parallel(p: dict, *, workers: int, force: bool, batch_size: int)
 
     start, end = p["start"], p["end"]
     by_tier = p["by_tier"]
+    # factor_lib 自带子任务进程池, 不进本任务池 (避免进程嵌套), 池结束后在主进程串行跑
     tier_order = ["price", "factor", "financial",
                   "pipeline_pit", "generic_by_symbols",
                   "generic_market_wide", "generic_per_symbol"]
@@ -660,9 +787,11 @@ def _run_update_parallel(p: dict, *, workers: int, force: bool, batch_size: int)
     for tier in tier_order:
         for it in by_tier.get(tier, []):
             tasks.append((tier, it["dataset"], it["meta"], start, end, force, batch_size))
+    serial_tail = [("factor_lib", it["dataset"]) for it in by_tier.get("factor_lib", [])]
+    summary = {"OK": [], "PARTIAL": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}
     if not tasks:
-        print("无可执行任务")
-        return _print_summary({"OK": [], "PARTIAL": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}, by_tier)
+        _run_serial_tail(serial_tail, summary, start, end, force, batch_size)
+        return _print_summary(summary, by_tier)
 
     n_workers = min(workers, len(tasks))
     slots = rq_parallel.build_account_slots(n_workers)
@@ -673,7 +802,6 @@ def _run_update_parallel(p: dict, *, workers: int, force: bool, batch_size: int)
     print(f"\n🚀 任务池并行: {len(tasks)} 个 dataset × {n_workers} workers, "
           f"账号槽位 {slots}")
 
-    summary = {"OK": [], "PARTIAL": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}
     quota_stopped = False
     ctx = mp.get_context("spawn")
     with ProcessPoolExecutor(
@@ -699,7 +827,19 @@ def _run_update_parallel(p: dict, *, workers: int, force: bool, batch_size: int)
                 summary["QUOTA_STOP"].append("ALL_ACCOUNTS_STOP")
                 for f in futures:
                     f.cancel()
-    _print_summary(summary, by_tier)
+    if not quota_stopped:
+        _run_serial_tail(serial_tail, summary, start, end, force, batch_size)
+    return _print_summary(summary, by_tier)
+
+
+def _run_serial_tail(items: list[tuple[str, str]], summary: dict, start: str, end: str,
+                     force: bool, batch_size: int) -> None:
+    for tier, ds in items:
+        try:
+            _classify_result(ds, _execute_dataset(tier, ds, None, start, end, force, batch_size), summary)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ❌ {ds} 失败: {e}")
+            summary["FAIL"].append((ds, str(e)))
 
 
 def run_update(window: int = 20, tiers: set[str] | None = None,
@@ -714,8 +854,8 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
     # 配额预检
     n_acct = get_account_count()
     if n_acct == 0:
-        print("❌ 未配置 license_key (config/settings.yaml 或 AQH__RICEQUANT__LICENSE_KEY)")
-        return
+        print("未配置米筐账号，更新未执行")
+        return 1
     total_remain = get_total_remaining_all()
     print(f"\n📊 配额检查: {n_acct} 账号, 剩余 {total_remain // 1024 // 1024} MB / "
           f"{n_acct * 1024} MB 总额度")
@@ -724,7 +864,7 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
         avail = find_available_account()
         if avail is None:
             print("   所有账号已达 STOP 阈值, 等待明日配额重置")
-            return
+            return 1
 
     if workers > 1:
         return _run_update_parallel(p, workers=workers, force=force, batch_size=batch_size)
@@ -734,7 +874,7 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
     # 按 tier 顺序执行
     tier_order = ["price", "factor", "financial",
                   "pipeline_pit", "generic_by_symbols",
-                  "generic_market_wide", "generic_per_symbol"]
+                  "generic_market_wide", "generic_per_symbol", "factor_lib"]
     for tier in tier_order:
         items = by_tier.get(tier, [])
         if not items:
@@ -758,7 +898,7 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
                 print(f"  ❌ {ds} 失败: {e}")
                 summary["FAIL"].append((ds, str(e)))
 
-    _print_summary(summary, by_tier)
+    return _print_summary(summary, by_tier)
 
 
 def _print_summary(summary: dict, by_tier: dict):
@@ -780,7 +920,7 @@ def _print_summary(summary: dict, by_tier: dict):
     print(f"\n  本次涉及:")
     for tier in ["price", "factor", "financial",
                  "pipeline_pit", "generic_by_symbols",
-                 "generic_market_wide", "generic_per_symbol"]:
+                 "generic_market_wide", "generic_per_symbol", "factor_lib"]:
         items = by_tier.get(tier, [])
         if items:
             print(f"     - {tier}: {len(items)} 个 → {[i['dataset'] for i in items]}")
@@ -798,6 +938,7 @@ def _print_summary(summary: dict, by_tier: dict):
             print(f"     - {it['dataset']}")
         if len(unsup) > 20:
             print(f"     ... 还有 {len(unsup) - 20} 个")
+    return int(any(summary.get(key) for key in ("FAIL", "PARTIAL", "QUOTA_STOP", "SKIPPED")))
 
 
 def print_plan(window: int = 20, tiers: set[str] | None = None,
@@ -810,7 +951,7 @@ def print_plan(window: int = 20, tiers: set[str] | None = None,
 
     for tier in ["price", "factor", "financial",
                  "pipeline_pit", "generic_by_symbols",
-                 "generic_market_wide", "generic_per_symbol"]:
+                 "generic_market_wide", "generic_per_symbol", "factor_lib"]:
         items = by_tier.get(tier, [])
         if not items:
             continue
@@ -822,6 +963,9 @@ def print_plan(window: int = 20, tiers: set[str] | None = None,
                 last = meta["last_date"].strftime("%Y-%m-%d") if meta["last_date"] is not None else "?"
                 print(f"     ✓ {ds:<35} 最新文件={meta['latest_file']}, "
                       f"末日={last}, 行={meta['rows']:,}, dedup_keys={meta['dedup_keys']}")
+            elif ds in PIPELINE_SUBDATASETS or ds in FACTOR_LIB_CATEGORIES:
+                subs = PIPELINE_SUBDATASETS.get(ds) or FACTOR_LIB_CATEGORIES.get(ds)
+                print(f"     ✓ {ds:<35} 委派 → {subs}")
             else:
                 print(f"     ⚠ {ds:<35} (无数据)")
 
@@ -842,12 +986,13 @@ def print_plan(window: int = 20, tiers: set[str] | None = None,
 # ─── CLI ─────────────────────────────────────────────────────────────
 
 def main():
+    global FACTOR_LIB_POOL_WORKERS
     ap = argparse.ArgumentParser(description="米筐 update_all 编排脚本")
     ap.add_argument("--window", type=int, default=20,
                     help="lookback 窗口 (自然日, 默认 20)")
     ap.add_argument("--tier", type=str, default=None,
-                    help="只跑指定 tier (逗号分隔: price,factor,financial,"
-                         "generic_by_symbols,generic_market_wide,generic_per_symbol)")
+                    help="只跑指定 tier (逗号分隔: price,factor,financial,pipeline_pit,"
+                         "generic_by_symbols,generic_market_wide,generic_per_symbol,factor_lib)")
     ap.add_argument("--datasets", type=str, default=None,
                     help="只跑指定 dataset (逗号分隔)")
     ap.add_argument("--batch-size", type=int, default=200)
@@ -859,6 +1004,8 @@ def main():
     ap.add_argument("--workers", type=int, default=1,
                     help="并行 worker 数 (0=settings parallel 段自动, 即账号数×2; "
                          "1=串行旧路径; >1 显式指定)")
+    ap.add_argument("--factor-pool-workers", type=int, default=FACTOR_LIB_POOL_WORKERS,
+                    help=f"全量因子库子任务池并发 (默认 {FACTOR_LIB_POOL_WORKERS}, NAS 内存约束; 0=账号数×2)")
     ap.add_argument("--account", type=int, default=None,
                     help="调试用: 全程 pin 单账号 idx (等价 env AQH__RICEQUANT__PINNED_ACCOUNT)")
     args = ap.parse_args()
@@ -866,6 +1013,8 @@ def main():
     if args.quota:
         print_status()
         return
+
+    FACTOR_LIB_POOL_WORKERS = args.factor_pool_workers
 
     if args.account is not None:
         import os
@@ -884,9 +1033,9 @@ def main():
     if args.dry_run:
         print_plan(args.window, tiers, only)
     else:
-        run_update(args.window, tiers, only, args.batch_size, args.force,
-                   workers=workers)
+        return run_update(args.window, tiers, only, args.batch_size, args.force,
+                          workers=workers)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

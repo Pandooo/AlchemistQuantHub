@@ -2,7 +2,8 @@
 
 > 目标: 把「每日增量拉取」从本机搬到 NAS, 解决**本机关机/带走就漏更新**的痛点。
 > 相关: [[../SKILL|/auto-data:ricequant]] · [[../../ugreen/SKILL|/auto-data:ugreen]]
-> 状态: **2026-09-10 已部署并端到端验证通过**; 仅剩 linger 一步需 root (见 §7)。
+> 状态: **2026-12-03 新增 8 集托管，白天试跑与回拉验收通过，收尾修复已部署**；首次正式夜间日更仍待验收（见 §12）。`Linger=yes` 已实查，无需再开启。
+> 授权提醒: NAS 日志提示当前米筐授权约于 **2026-12-27** 到期，需提前续期；不在日志或本文展示 license。
 
 ## 1. 架构 — NAS 负责拉, 本地负责读
 
@@ -119,6 +120,37 @@ pandas==2.3.3  pyarrow==24.0.0  PyYAML==6.0.3  rqdatac==3.5.1  click  loguru
 `/var/spool/cron/` 与 `/etc/cron.*` 均不可写 (`mkstemp: Permission denied`),
 `rc.local` / `init.d` 也不可写。改用 **systemd user timer** (见 §6)。
 
+**坑⑨ 全量因子库宽表合并 OOM（2026-12-03 修复）**
+原 `_write_factor_category_year` 逐行组 `read_row_group` + `to_pandas`。income_statement 有 3,644 个因子，
+旧文件单个约 48 万行的行组解码后约 **14 GB**，超过 NAS 7.2 GB 内存。
+现改为小批、单线程读取，按列数换算攒成约 512 MB 解码体积的行组，再追加增量；
+该预算约束的是数值列批量，不是进程总内存硬上限。长缺口按 `factor_window_trading_days=5` 顺序分窗，
+每个窗口原子替换，失败保留旧文件及暂存 parts，不越过失败窗口。NAS 专用 `factor_merge_after_pool=True`
+等下载 worker 退出后才合并，避免多进程与宽表合并同时占用内存。
+
+12-03 三分类联合试验耗时 **1,139 秒**，最终 `errors=[] / skipped=[] / rc=0`。
+但系统最低 `MemAvailable` 仅 **143 MB**，当时进程 PSS 约 2,879 MB、swap 约 2.18 GB：
+**通过不等于余量充足**，不提高并发，不与其他大内存任务叠加；首次完整夜间轮次仍须观察。
+
+**坑⑩ 因子库「末日+1」会永久跳过白天空行（2026-12-03 修复）**
+当日因子盘后才就绪。现回看 `overlap_trading_days=3` 个交易日，末日等于目标日时也照常回补；
+`factor_ready_hour=20` 之前不把今天列为目标日。写入前拒绝整市场全空日、缺交易日、字段组主键不一致；
+替换窗口若缺旧主键也拒绝写入，只替换完整取得的区间，并保留后续尚未处理日期。
+白天已落地因子截至 **12-02**，**12-03 必须待夜间验证，不能提前判为修好**。
+历史已发现的 **06-12 / 06-16 / 06-17 / 07-09** 空日超出滚动回看范围，不在本次修补范围；
+其他十类因子也不因本次托管而自动修复。
+
+**坑⑪ NAS 的 scp/SFTP 路径与 shell 不一致**
+scp 可能报 `dest open ... No such file or directory`；本次用 SSH stdin 传输，先备份，
+再同目录临时文件原子替换，部署后核对 SHA256。NAS 无 `/usr/bin/time`、psutil 或 pytest，
+不为验收安装依赖；内存观测用 `/proc`，Python 3.11 语法/导入和 dry-run 用现有环境验证。
+
+**坑⑫ 失败可能被误记成成功（2026-12-03 收尾修复）**
+新增 ST、风险风格及 ALL 三表启用 A/C/E 严格批次：普通错误直接上抛，配额接力后重试同一批，
+不产出不完整年度；ST 全 False 和财报无新披露是合法空结果，不误判为 API 故障。
+因子空窗口、子进程异常退出及未完成分类均记失败，`update_all.py` 有失败/部分完成/配额中断时返回非零。
+外层 shell 必须立即保存 Python 的退出码，不能让最后的 echo 把 systemd 状态变成成功（见 §6）。
+
 ## 6. 定时任务 (systemd user timer)
 
 unit 落 `/home/panyue10/.config/systemd/user/`:
@@ -134,9 +166,23 @@ ssh panyue10@192.168.31.127 'journalctl --user -u aqh-ricequant-update -n 50'
 tail -f /Volumes/market/aqh_worker/logs/ricequant/update_$(date +%Y%m).log   # 本机看日志
 ```
 
-## 7. ⚠ 唯一未完成项: 开启 linger
+2026-12-03 仅修复现有 `ops/ricequant_update.sh` 的退出码透传，**未改 service/timer 或运行参数**。
+入口的日志块末尾必须保持如下顺序（在原脚本中，不是另建任务）：
 
-`Linger=no` 时, **SSH 断开后 user session 结束, timer 随之停止**。必须开:
+```bash
+  .venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py --window 20
+  rc=$?
+  echo "$(date '+%F %T') 结束 (rc=$rc)"
+  exit "$rc"
+```
+
+已用不调用米筐的 stub 验证 `0 / 1 / 37` 三种返回值可原样传出，`bash -n` 通过。
+定时安排仍为工作日 22:30 加 0–300 秒随机延时，12-03 实查下一次为 **22:33:25 CST**。
+新增长跑诊断须用 `systemd-run --user`；不要用 nohup/setsid，以免 SSH 断开后任务被终止。
+
+## 7. linger（2026-12-03 实查已开）
+
+当前为 **`Linger=yes`**。若重装后变为 `Linger=no`，SSH 断开后 user session 结束，timer 会停止，届时再开启：
 
 ```bash
 sudo loginctl enable-linger panyue10          # 在 NAS 上执行, 需要密码
@@ -167,15 +213,21 @@ sudo loginctl enable-linger panyue10          # 在 NAS 上执行, 需要密码
 ```bash
 S=agent/skills/data/ugreen/scripts/ugreen_nas.py
 .venv/bin/python3 $S pull ricequant .data/raw/ricequant \
-    --exclude cn_news_smartag --exclude cn_cs_news_sentiment   # 取回 NAS 拉到的新数据 (新闻两集本地不留, 见下)
+    --exclude cn_news_smartag --exclude cn_cs_news_sentiment \
+    --exclude .tmp_factor_categories --bwlimit 20000
 .venv/bin/python3 $S verify .data/raw/ricequant ricequant --sample 30
 ```
+
+新闻两集本机不留，子任务暂存目录也不回拉。pull 默认带 `-u`，不覆盖本地更新的文件；
+**本机不要再调用米筐取数**，避免与 NAS 抢登录以及本地新文件被 `-u` 跳过后形成分叉。
+若发现分叉先备份和核对，不直接改用 `--overwrite-newer` 或 `--delete`。
 
 默认走 **rsync daemon (873)**, 比 SMB 挂载点快 4 倍 (差异扫描 6s vs 25s) —— 详见
 [[../../ugreen/SKILL|ugreen skill]] 的「通道选择」。2026-09-11 首次 pull 实测:
 32 文件增量、传 314 MB、**21 秒**, 校验 0 差异。
 
-建议本机每交易日 23:10 跑一次 pull (依赖本机开机; **NAS 侧的拉取不会漏**, 这正是委托的意义)。
+先确认当晚 service 已结束且目标数据集成功，再回拉；扩容后**不再假定 23:10 已完成**。
+NAS 定时拉取不依赖本机开机，但仍可能受配额、授权、网络或资源限制；本机 pull 与自动验收需本机开机联网。
 
 **新闻两集本地不留 (2026-11-18 用户裁定)**: `cn_news_smartag` (28 GB) 与 `cn_cs_news_sentiment` 的本地 parquet
 已在全量 md5 一致后删除, NAS 是唯一副本; 日常 pull 必须带上面两个 `--exclude`, 否则会把 28 GB 原样拉回。
@@ -194,3 +246,81 @@ S=agent/skills/data/ugreen/scripts/ugreen_nas.py
 | 可增量数据集 | **40 个** (price 5 / pipeline_pit 2 / generic_by_symbols 30 / generic_market_wide 5) |
 | 端到端实拉 | `cn_cb_quote_1d` 319 标的 4388 行 0.6 MB, 末日 2026-08-17 → **2026-09-09** |
 | 配额 | 5 账号共 24576 MB/天 (acct0 20480 + 其余各 1024) |
+
+## 11. 托管范围（2026-12-03 扩容）
+
+本次新增 **4 个顶层目录、8 个数据集**，不改变其他目录已有调度：
+
+| 目录 | 调度档 | 委派与范围 |
+|---|---|---|
+| `cn_cs_st` | pipeline_pit | `RqPipeline.update_dataset`；按日 ST=True 关系集合，不是一次性快照 |
+| `cn_risk_style_1d` | pipeline_pit | 同上；风险风格日频数据 |
+| `cn_cs_fin` | pipeline_pit | 逐个更新 `cn_cs_fin/{bs,is,cf}/ALL`；mode E 包含上一报告年度以覆盖跨年披露，某表失败不阻断其他表，但总体返回失败 |
+| `cn_cs_factor_1d` | factor_lib | `update_all_factors`，仅 `eod_indicator / financial_indicator / income_statement` |
+
+factor_lib 始终最后执行，在全新 spawn 子进程中运行，结束后释放其内存；子任务池默认 **4 workers**。
+即使外层使用 `--workers>1`，也先关闭数据集池，再执行 factor_lib；NAS 的因子下载池退出后才合并宽表。
+3 日回看与 5 交易日分窗控制单次增量规模，不是全量年度重建。实际每日配额/全轮次耗时需夜间日志确认，
+不能把白天追补的 1,139 秒当作每日固定耗时，或把整年行数当作当天新增行数。
+
+**不在本次新增托管范围**：其余十类因子（如 balance_sheet、cash_flow_statement、other），以及风险暴露、
+描述子、股票 beta 等未实现数据集。若以后需要，另行确认范围/配额/资源，仍由 NAS 执行，不恢复本机取数。
+历史空日、其他分类暂存文件及 matrix 构建均未处理；不得借验收顺手全量重拉或删数据。
+
+## 12. 本次验收与待办（2026-12-03）
+
+### 12.1 已完成：白天数据、回拉与离线保护
+
+白天原版本试跑日志 `trial_20261203.log`、`trial2_20261203.log` 返回 0；后续三分类联合测试
+`logs/ricequant/memtest_20261203/memtest2.log` 在 13:21:17 完成，3 类均为 1,150,294 行。
+这些记录验证已产生的数据与内存路径，**不能代替下述收尾新版本的首次真实夜间执行**。
+
+正式回拉使用 §9 命令，默认 `-u`，没有 `--delete / --overwrite-newer / --inplace`。
+本次传回 **15 个文件，文件总大小 1,588,597,429 字节**；两新闻集及暂存 parts 未回拉。
+操作前本机约 302 GiB 可用，逐文件 APFS clone 备份原副本；不重算此前约半小时产生的数据，
+只做分钟级增量 I/O。回拉后逐文件流式 **SHA256 15/15 与 NAS 一致**，8 集主键无重复、无空键及无效日期。
+
+| 数据集 | 本次检查分区 | 列数 | 检查行数 | 最新日期 |
+|---|---|---:|---:|---|
+| `cn_cs_st` | 2026 | 2 | 44,619 | 2026-12-03 |
+| `cn_risk_style_1d` | 2026 | 12 | 1,150,294 | 2026-12-02 |
+| `cn_cs_fin/bs/ALL` | 2025 + 2026 | 198 | 57,863 | info_date 2026-12-02 |
+| `cn_cs_fin/is/ALL` | 2025 + 2026 | 132 | 57,863 | info_date 2026-12-02 |
+| `cn_cs_fin/cf/ALL` | 2025 + 2026 | 79 | 57,863 | info_date 2026-12-02 |
+| `cn_cs_factor_1d/eod_indicator` | 2026 | 44 | 1,150,294 | 2026-12-02 |
+| `cn_cs_factor_1d/financial_indicator` | 2026 | 128 | 1,150,294 | 2026-12-02 |
+| `cn_cs_factor_1d/income_statement` | 2026 | 3,646 | 1,150,294 | 2026-12-02 |
+
+检查边界：raw align 结构检查通过，README 字段漂移解析属于 best-effort，不能据此声称全字段语义核对。
+值检查只抽每集最多 8 列、最近 5 个有记录的日期，不是全历史/全字段或完整交易日日历验收。
+ST 仅有主键，行存在即 True，以每日成员数检查（最近五期 194 / 193 / 193 / 193 / 192），
+不对不存在的数值列计算非空率。三表为稀疏披露事件，通用资产数检查的“环比下降 87.5%”保留为 WARN，
+不是全市场覆盖率下降的证据，不据此补数；ST 轻微下降告警也已保留。
+
+本地 **104 项离线测试通过**，覆盖流式逐值等价、schema 漂移、同末日回看、分窗失败停步、
+缺主键/缺交易日/全空窗口拒写与旧文件保留、严格批次错误/配额接力，以及调度退出码。
+测试仅用合成数据，不登录 RQData；临时脚本在根 `tests/`，不提交。
+
+### 12.2 已完成：最小代码部署与回退证据
+
+12-03 14:24 部署三份 Python：`update_all.py / pipeline.py / fetcher.py`，并修复现有 shell 退出码透传。
+NAS `config.yaml` 已与本机一致，仅核验 SHA256，未重复覆盖；没有重跑取数、安装依赖、修改 settings 凭据，
+也没有修改 service/timer（部署前后两个 unit 的 SHA256 一致）。
+
+- NAS 备份：`/volume2/market/aqh_worker/logs/ricequant/deploy_acceptance_20261203_142445/`，含原文件、hash 清单、dry-run/import 日志。
+- 本地证据：`logs/runs/rq_nas_acceptance_20261203/` 的 `before_pull.json / before_pull/ / pull.log / acceptance.json / quality.log / deployment.json / deployment.log`。
+- 已验证：三份 Python 在 NAS Python 3.11 上 AST 与模块导入通过；shell `bash -n` 和模拟退出码 0/1/37 通过；部署字节哈希一致；限定 4 目录的 dry-run 展开全部 8 集，无 SKIP/UNSUPPORTED。
+- 尚未验证：新严格批次及新增保护在真实夜间 API 返回上的表现、完整轮次资源峰值。NAS 无 pytest，未把本地 104 项测试冒称为 NAS 全部执行。
+
+回退代码可从该备份逐文件原子恢复到原位，先确认 service 已停止；不要恢复数据或改定时器。
+日志为本地排障产物，不入 git，未来可能清理；长期操作规范以本文和提交代码为准。
+
+### 12.3 待完成：首次正式夜间日更
+
+已安排本机一次性验收：**2026-12-04 00:30 北京时间**，任务名“米筐 NAS 首次夜间日更验收”，
+任务 ID `b74087d9-9d36-4b02-a4ed-8ccdcbe1b7b2`，独立会话报告。本机需保持开机、联网并能 SSH 到 NAS。
+这是本机验收任务，不是 NAS 拉取 timer 的变更；建立任务不等于验收已通过。
+
+验收须逐项检查当晚 service 与 8 集日志、日期和最新有效值，再备份、排除新闻/parts 回拉并对账。
+财报无新披露不要求日期强行推进。若服务仍运行，报告待完成，不重跑取数；若失败，保存证据，
+不自动扩大范围、修历史空日或修改代码/数据。**在这次验收完成前，原任务只能标为“代码收尾及白天验收完成，夜间验收待完成”。**

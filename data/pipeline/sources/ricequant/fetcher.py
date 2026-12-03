@@ -110,6 +110,28 @@ class RqFetcher:
     def __init__(self, quota: QuotaManager, structurer: RqStructurer):
         self.quota = quota
         self.structurer = structurer
+        # 仅 A/C/E 可选启用：任一批次失败都不产出不完整年度。
+        self.strict_batches = False
+
+    def _call_strict_batch(self, dataset, year, api_name, *args, **kwargs):
+        """严格批次：配额接力后重试原请求，不把失败批次当作已完成。"""
+        for attempt in range(5):
+            if self.quota.should_stop():
+                raise RuntimeError(f"{dataset} {year}: quota_stop ({api_name})")
+            try:
+                # should_stop / handle_api_quota_error 都可能切换连接。
+                api_func = self._resolve_api(self.quota.rq, api_name)
+                return api_func(*args, **kwargs)
+            except Exception as exc:
+                self.quota.check_network_error(exc)
+                if not self.quota.is_quota_error(exc):
+                    raise
+                can_retry = self.quota.handle_api_quota_error()
+                if not can_retry or attempt == 4:
+                    reason = "账号耗尽" if not can_retry else "同批次配额重试次数耗尽"
+                    raise RuntimeError(
+                        f"{dataset} {year}: quota_stop ({api_name}, {reason})"
+                    ) from exc
 
     def _structure(self, df: pd.DataFrame | None, cfg: dict) -> pd.DataFrame:
         structured = self.structurer.structure(df, rename_columns=cfg.get("rename_columns"))
@@ -183,6 +205,8 @@ class RqFetcher:
 
         codes = cfg.get("_codes") or self.quota.get_all_codes(asset_type)
         if not codes:
+            if self.strict_batches:
+                raise RuntimeError(f"{dataset}: no_codes，未取得标的列表")
             return
 
         api_func = self._resolve_api(rq, api_name)
@@ -191,6 +215,8 @@ class RqFetcher:
             if skip_check and skip_check(dataset, year):
                 continue
             if self.quota.should_stop():
+                if self.strict_batches:
+                    raise RuntimeError(f"{dataset} {year}: quota_stop")
                 return
 
             # 增量模式: 当年使用 incremental_start 而非 1月1日
@@ -205,11 +231,20 @@ class RqFetcher:
 
             for batch in _chunk_list(codes, batch_size):
                 if self.quota.should_stop():
+                    if self.strict_batches:
+                        raise RuntimeError(f"{dataset} {year}: quota_stop")
                     quota_stopped = True
                     break
                 try:
-                    df = api_func(batch, start_date=sd, end_date=ed, **api_kwargs)
+                    if self.strict_batches:
+                        df = self._call_strict_batch(
+                            dataset, year, api_name, batch,
+                            start_date=sd, end_date=ed, **api_kwargs)
+                    else:
+                        df = api_func(batch, start_date=sd, end_date=ed, **api_kwargs)
                     if df is None or (hasattr(df, "empty") and df.empty):
+                        if self.strict_batches:
+                            raise RuntimeError(f"{dataset} {year}: empty_batch ({api_name})")
                         continue
                     df = self._structure(df, cfg)
                     if df.empty:
@@ -218,6 +253,8 @@ class RqFetcher:
                     self.quota.record(api_name, dataset, len(batch), len(df), int(df_bytes))
                     year_parts.append(df)
                 except Exception as e:
+                    if self.strict_batches:
+                        raise
                     self.quota.check_network_error(e)
                     if self.quota.is_quota_error(e):
                         if not self.quota.handle_api_quota_error():
@@ -290,6 +327,8 @@ class RqFetcher:
 
         codes = self.quota.get_all_codes(asset_type)
         if not codes:
+            if self.strict_batches:
+                raise RuntimeError(f"{dataset}: no_codes，未取得标的列表")
             return
         api_func = self._resolve_api(rq, api_name)
 
@@ -297,6 +336,8 @@ class RqFetcher:
             if skip_check and skip_check(dataset, year):
                 continue
             if self.quota.should_stop():
+                if self.strict_batches:
+                    raise RuntimeError(f"{dataset} {year}: quota_stop")
                 return
 
             sd, ed = _incremental_year_start(year, incremental_start), _end_date_for_year(year)
@@ -304,10 +345,18 @@ class RqFetcher:
 
             for batch in _chunk_list(codes, batch_size):
                 if self.quota.should_stop():
+                    if self.strict_batches:
+                        raise RuntimeError(f"{dataset} {year}: quota_stop")
                     return
                 try:
-                    df = api_func(batch, start_date=sd, end_date=ed)
+                    if self.strict_batches:
+                        df = self._call_strict_batch(
+                            dataset, year, api_name, batch, start_date=sd, end_date=ed)
+                    else:
+                        df = api_func(batch, start_date=sd, end_date=ed)
                     if df is None or df.empty:
+                        if self.strict_batches:
+                            raise RuntimeError(f"{dataset} {year}: empty_batch ({api_name})")
                         continue
                     long = self.structurer.structure_boolean(df)
                     if not long.empty:
@@ -315,6 +364,8 @@ class RqFetcher:
                     df_bytes = df.memory_usage(deep=True).sum()
                     self.quota.record(api_name, dataset, len(batch), len(df), int(df_bytes))
                 except Exception as e:
+                    if self.strict_batches:
+                        raise
                     self.quota.check_network_error(e)
                     if self.quota.is_quota_error(e):
                         if not self.quota.handle_api_quota_error():
@@ -552,9 +603,11 @@ class RqFetcher:
 
         codes = self.quota.get_all_codes(asset_type)
         if not codes:
+            if self.strict_batches:
+                raise RuntimeError(f"{dataset}: no_codes，未取得标的列表")
             return
 
-        # 字段验证: 首批试探, 遇到无效字段自动移除
+        # 旧模式首批试探并移除无效字段；严格模式不允许改变字段合约。
         validated = False
         invalid_fields: set = set()
 
@@ -562,6 +615,8 @@ class RqFetcher:
             if skip_check and skip_check(dataset, year):
                 continue
             if self.quota.should_stop():
+                if self.strict_batches:
+                    raise RuntimeError(f"{dataset} {year}: quota_stop")
                 return
 
             start_q, end_q = _quarter_range_for_year(year, incremental_start)
@@ -573,6 +628,8 @@ class RqFetcher:
 
             for batch in _chunk_list(codes, batch_size):
                 if self.quota.should_stop():
+                    if self.strict_batches:
+                        raise RuntimeError(f"{dataset} {year}: quota_stop")
                     quota_stopped = True
                     break
                 try:
@@ -580,8 +637,13 @@ class RqFetcher:
                     extra = {}
                     if "statements" in api_kwargs:
                         extra["statements"] = api_kwargs["statements"]
-                    df = rq.get_pit_financials_ex(
-                        batch, active_fields, start_quarter=start_q, end_quarter=end_q, **extra)
+                    if self.strict_batches:
+                        df = self._call_strict_batch(
+                            dataset, year, "get_pit_financials_ex", batch, active_fields,
+                            start_quarter=start_q, end_quarter=end_q, **extra)
+                    else:
+                        df = rq.get_pit_financials_ex(
+                            batch, active_fields, start_quarter=start_q, end_quarter=end_q, **extra)
                     if df is None or df.empty:
                         continue
                     validated = True
@@ -597,6 +659,8 @@ class RqFetcher:
                     self.quota.record("get_pit_financials_ex", dataset, len(batch), len(df), int(df_bytes))
                     year_parts.append(df)
                 except Exception as e:
+                    if self.strict_batches:
+                        raise
                     self.quota.check_network_error(e)
                     if self.quota.is_quota_error(e):
                         if not self.quota.handle_api_quota_error():

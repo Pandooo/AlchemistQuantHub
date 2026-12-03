@@ -34,6 +34,25 @@ FACTOR_CATEGORY_DATASET_ROOT = "cn_cs_factor_1d"
 FACTOR_CHUNK_DATASET_ROOT = "cn_cs_factor_all_1d_chunk1000"
 FACTOR_ALL_DATASET_ROOT = FACTOR_CATEGORY_DATASET_ROOT
 DEPRECATED_FACTOR_ALL_DATASET_ROOTS = {"cn_cs_factor_all_1d"}
+# 因子分类年度宽表流式重写时, 每批 (= 每行组) 解码后的体积上限; 行数按列数换算
+FACTOR_WRITE_BATCH_BYTES = 512 * 1024 * 1024
+
+
+def _conform_record_batch(batch: pa.RecordBatch, target: pa.Schema) -> pa.RecordBatch:
+    """把 batch 对齐到目标 schema: 按目标列序取列、缺列补空、类型不符则转换。"""
+    if batch.schema.equals(target, check_metadata=False):
+        return batch
+    names = batch.schema.names
+    arrays = []
+    for field in target:
+        if field.name in names:
+            arr = batch.column(names.index(field.name))
+            if arr.type != field.type:
+                arr = arr.cast(field.type, safe=False)
+        else:
+            arr = pa.nulls(batch.num_rows, type=field.type)
+        arrays.append(arr)
+    return pa.RecordBatch.from_arrays(arrays, schema=target)
 
 
 def _load_config() -> dict[str, Any]:
@@ -1339,7 +1358,7 @@ class RqPipeline:
                 break
 
             if scheduler == "subtask":
-                category_results = self._execute_factor_subtask_pool(
+                category_results = self._execute_factor_subtasks_windowed(
                     pending_tasks,
                     pool_workers=pool_workers,
                 )
@@ -1874,9 +1893,18 @@ class RqPipeline:
             return year_start.isoformat(), "read_existing_failed"
 
         target_end_date = date.fromisoformat(str(target_end)[:10])
-        if last_date >= target_end_date:
+        overlap_days = int(self.cfg.get("update", {}).get("overlap_trading_days", 3))
+        if last_date > target_end_date or (last_date == target_end_date and overlap_days <= 0):
             return None, "up_to_date"
-        return (last_date + timedelta(days=1)).isoformat(), "tail_incremental"
+        # 回看 N 个交易日重拉 (与普通数据集同一口径 update.overlap_trading_days)。
+        # 原先从 last_date+1 起步: 某日在数据就绪前被写进一整天空行后, 下次增量就越过它,
+        # 空行永不回补 —— 2026 年 06-12/06-16/06-17/07-09/11-24/12-03 都是这样留下的空日。
+        if overlap_days <= 0:
+            return (last_date + timedelta(days=1)).isoformat(), "tail_incremental"
+        start = date.fromisoformat(
+            self._trading_day_incremental_start(last_date.isoformat(), overlap_days=overlap_days)
+        )
+        return max(start, year_start).isoformat(), "tail_incremental"
 
     def _factor_chunk_dir(self, dataset_root: str, chunk_idx: int) -> Path:
         return self.storage.cache_root / dataset_root / f"chunk_{chunk_idx:04d}"
@@ -1926,6 +1954,10 @@ class RqPipeline:
         year_end = date(year, 12, 31)
         today = date.today()
         upper = min(year_end, today)
+        # 盘后就绪时点前不把"今天"列为目标日: 白天跑会拿到整天空行 (米筐当日因子尚未生成)
+        ready_hour = int(self.cfg.get("update", {}).get("factor_ready_hour", 20))
+        if upper == today and datetime.now().hour < ready_hour:
+            upper = max(today - timedelta(days=1), date(year, 1, 1))
         try:
             cal_path = self.storage.cache_root / "trading_calendar" / "calendar.parquet"
             cal = pd.read_parquet(cal_path, columns=["market", "trading_date"])
@@ -2063,6 +2095,95 @@ class RqPipeline:
             {"col_count": len(fields) + 2, "col_hash": self._factor_field_hash(fields)},
         )
 
+    def _cn_trading_days(self, start: str, end: str) -> list[date]:
+        cal_path = self.storage.cache_root / "trading_calendar" / "calendar.parquet"
+        cal = pd.read_parquet(cal_path, columns=["market", "trading_date"])
+        cal = cal[cal["market"].astype(str).str.lower() == "cn"]
+        days = pd.to_datetime(cal["trading_date"], errors="coerce").dropna().dt.date
+        lo, hi = date.fromisoformat(str(start)[:10]), date.fromisoformat(str(end)[:10])
+        return sorted({d for d in days.tolist() if lo <= d <= hi})
+
+    def _factor_trading_windows(self, start: str, end: str, max_days: int) -> list[tuple[str, str]]:
+        """把 [start, end] 切成按时间顺序、每段 ≤ max_days 个交易日的窗口 (首尾保留原边界)。"""
+        if max_days <= 0:
+            return [(start, end)]
+        try:
+            days = self._cn_trading_days(start, end)
+        except Exception as e:  # noqa: BLE001 — 日历不可用时不切分, 退回单窗口
+            logger.warning("读取交易日历失败，因子增量不分窗: %s", e)
+            return [(start, end)]
+        if len(days) <= max_days:
+            return [(start, end)]
+        windows: list[tuple[str, str]] = []
+        for i in range(0, len(days), max_days):
+            chunk = days[i: i + max_days]
+            w_start = start if i == 0 else chunk[0].isoformat()
+            w_end = end if i + max_days >= len(days) else chunk[-1].isoformat()
+            windows.append((w_start, w_end))
+        return windows
+
+    def _execute_factor_subtasks_windowed(
+        self,
+        pending_tasks: list[dict[str, Any]],
+        *,
+        pool_workers: int,
+    ) -> list[dict[str, Any]]:
+        """按交易日窗口顺序分段跑子任务池, 给单次合并的增量帧设上限。
+
+        income_statement 有 3,644 列, 每个交易日约 5.2k 行 → 解码后约 0.15 GB/日。
+        停机或账号续费空窗后一次补几十天, 合并帧会在 7.2 GB 内存的 NAS 上 OOM,
+        且每晚都重试同一个窗口、永远过不去。窗口大小 = update.factor_window_trading_days
+        (0 = 不分窗)。窗口严格按时间先后串行: 后一窗口合并时以其起点为 overlap 截断,
+        前一窗口已落盘的行不受影响; 某分类某窗口失败即停止该分类后续窗口 (不越过缺口)。
+        """
+        max_days = int(self.cfg.get("update", {}).get("factor_window_trading_days", 0) or 0)
+        # 只给尾部增量 (replace=False) 分窗; 整年重建 (replace=True) 保持单窗,
+        # 否则一年被切成几十窗、每窗重写一遍越来越大的年文件
+        plans = [
+            [(str(t["start_date"])[:10], str(t["end_date"])[:10])] if t.get("replace")
+            else self._factor_trading_windows(str(t["start_date"])[:10], str(t["end_date"])[:10], max_days)
+            for t in pending_tasks
+        ]
+        n_windows = max((len(p) for p in plans), default=0)
+        if n_windows <= 1:
+            return self._execute_factor_subtask_pool(pending_tasks, pool_workers=pool_workers)
+
+        combined: list[dict[str, Any] | None] = [None] * len(pending_tasks)
+        for w in range(n_windows):
+            idxs = [
+                i for i, plan in enumerate(plans)
+                if w < len(plan) and not (
+                    combined[i] and (combined[i].get("error") or combined[i].get("quota_stopped"))
+                )
+            ]
+            if not idxs:
+                break
+            window_tasks = []
+            for i in idxs:
+                w_start, w_end = plans[i][w]
+                task = {**pending_tasks[i], "start_date": w_start, "end_date": w_end}
+                if w > 0:
+                    task["replace"] = False
+                window_tasks.append(task)
+            logger.info(
+                "因子库分窗增量: 窗口 %d/%d (≤%d 交易日) × %d 个分类",
+                w + 1, n_windows, max_days, len(window_tasks),
+            )
+            results = self._execute_factor_subtask_pool(window_tasks, pool_workers=pool_workers)
+            for i, res in zip(idxs, results, strict=True):
+                prev = combined[i]
+                merged = dict(res)
+                if prev:
+                    merged["parts"] = int(prev.get("parts", 0)) + int(res.get("parts", 0))
+                    merged["api_rows"] = int(prev.get("api_rows", 0)) + int(res.get("api_rows", 0))
+                combined[i] = merged
+            if any(r.get("quota_stopped") for r in results):
+                break
+        return [
+            res if res is not None else {"rows": 0, "parts": 0, "error": "window_not_run"}
+            for res in combined
+        ]
+
     def _execute_factor_subtask_pool(
         self,
         pending_tasks: list[dict[str, Any]],
@@ -2149,8 +2270,20 @@ class RqPipeline:
         n_workers = max(1, min(int(pool_workers), len(subtasks)))
         quota_stop = False
         retry_pool: list[dict[str, Any]] = []
+        # 合并推迟到子任务池关闭之后: 宽表合并时各 worker 进程 (每个约 0.4 GB) 已退出。
+        # 默认关 (边下边合并, 多分类时合并与下载重叠更快); NAS 日更 (内存 7.2 GB) 打开
+        merge_after_pool = bool(self.cfg.get("update", {}).get("factor_merge_after_pool", False))
+        ready_groups: list[int] = []
 
         def _merge_group(gi: int) -> None:
+            # 合并验证失败也要保留分类错误，不让后续窗口越过缺口。
+            try:
+                _merge_group_checked(gi)
+            except Exception as exc:
+                groups[gi]["errors"].append(str(exc))
+                logger.error("因子分类合并失败，保留原文件与暂存 parts: %s", exc)
+
+        def _merge_group_checked(gi: int) -> None:
             """(category, year) 全部子任务成功后, 父进程单写者合并 parts → 年度宽表。"""
             group = groups[gi]
             task = group["task"]
@@ -2167,7 +2300,7 @@ class RqPipeline:
             for group_idx, group_fields in enumerate(group["field_groups"]):
                 part_paths = sorted(run_dir.glob(f"group_{group_idx:04d}_batch_*.parquet"))
                 if not part_paths:
-                    continue
+                    raise ValueError(f"{dataset}: 字段组 {group_idx} 全空，拒绝合并")
                 frames = [pd.read_parquet(path) for path in part_paths]
                 frame = pd.concat(frames, ignore_index=True, sort=False)
                 frame = frame.drop_duplicates(subset=["secu_code", "date"], keep="last")
@@ -2177,6 +2310,10 @@ class RqPipeline:
                 if incoming is None:
                     incoming = frame
                 else:
+                    left_keys = pd.MultiIndex.from_frame(incoming[["secu_code", "date"]])
+                    right_keys = pd.MultiIndex.from_frame(frame[["secu_code", "date"]])
+                    if not left_keys.equals(right_keys):
+                        raise ValueError(f"{dataset}: 字段组主键覆盖不一致，拒绝用空值覆盖旧列")
                     incoming = incoming.merge(frame, on=["secu_code", "date"], how="outer")
 
             base = {
@@ -2186,11 +2323,13 @@ class RqPipeline:
                 "synced": True,
             }
             if incoming is None or incoming.empty:
-                shutil.rmtree(run_dir, ignore_errors=True)
-                group["result"] = {"rows": 0, **base}
-                return
+                raise ValueError(f"{dataset}: 因子窗口全空，拒绝跳过缺口")
 
             incoming = self._prepare_factor_category_frame(incoming, fields)
+            expected_days = set(self._cn_trading_days(start.isoformat(), end.isoformat()))
+            actual_days = set(incoming["date"].dt.date)
+            if expected_days - actual_days:
+                raise ValueError(f"{dataset}: 因子窗口缺交易日 {sorted(expected_days - actual_days)}")
             rewrite_from_start = bool(task["replace"]) or start <= date(year, 1, 1)
             rows = self._write_factor_category_year(
                 dataset=dataset,
@@ -2247,7 +2386,10 @@ class RqPipeline:
                 group["api_rows"] += int(res.get("rows", 0))
             group["pending"] -= 1
             if group["pending"] == 0 and not group["errors"] and not group["quota_stopped"]:
-                _merge_group(int(task["task_idx"]))
+                if merge_after_pool:
+                    ready_groups.append(int(task["task_idx"]))
+                else:
+                    _merge_group(int(task["task_idx"]))
 
         def _drain_wave(executor: ProcessPoolExecutor, wave_tasks: list[dict[str, Any]], *, allow_retry: bool) -> None:
             """有界 in-flight 窗口 (2×workers) 分批 submit + 流式回收。"""
@@ -2307,6 +2449,8 @@ class RqPipeline:
                     _drain_wave(executor, retry_tasks, allow_retry=False)
         finally:
             manager.shutdown()
+        for gi in ready_groups:
+            _merge_group(gi)
 
         # 兜底定格: quota 中断/补投未跑的组 → 结果对齐 (parts 留盘, 下次续跑命中)
         results: list[dict[str, Any]] = []
@@ -2488,6 +2632,15 @@ class RqPipeline:
         path.parent.mkdir(parents=True, exist_ok=True)
         expected_cols = ["secu_code", "date", *fields]
         frame = frame[expected_cols]
+        if frame.empty:
+            raise ValueError(f"{dataset}: 因子窗口全空，拒绝写入")
+        # 财务科目可稀疏，但整市场某日所有因子全空不应推进水位。
+        valid_rows = pd.Series(False, index=frame.index)
+        for i in range(0, len(fields), 128):
+            valid_rows |= frame[fields[i:i + 128]].notna().any(axis=1)
+        valid_days = valid_rows.groupby(frame["date"]).any()
+        if not valid_days.all():
+            raise ValueError(f"{dataset}: 存在整市场因子全空日 {valid_days.index[~valid_days].tolist()}")
         if replace or not path.exists():
             return self.storage._write_parquet(
                 frame,
@@ -2496,48 +2649,77 @@ class RqPipeline:
                 write_mode="replace",
             )
 
+        # 流式重写: 已有行按小批读出、截掉 overlap 起点之后的行, 攒成解码后
+        # ≤ FACTOR_WRITE_BATCH_BYTES 的行组 (行数按列数换算) 写出, 最后追加增量。
+        # 原实现整行组 read_row_group + to_pandas: income_statement 一个 48 万行的行组
+        # 解码后约 14 GB, 7.2 GB 内存的 NAS 必然 OOM; 同时每次增量追加一个小行组,
+        # 一年下来行组数线性膨胀 (3,644 列 × 每行组 ~140 字节元数据)。
         schema = pq.read_schema(path)
         schema_cols = list(schema.names)
-        if set(schema_cols) != set(expected_cols):
-            logger.warning("%s: schema 变化，回退到 pandas merge 重写", path)
-            existing = pd.read_parquet(path)
-            if overlap_start and "date" in existing.columns:
-                existing = existing[pd.to_datetime(existing["date"], errors="coerce") < pd.Timestamp(overlap_start)]
-            combined = pd.concat([existing, frame], ignore_index=True, sort=False)
-            for col in expected_cols:
-                if col not in combined.columns:
-                    combined[col] = float("nan")
-            return self.storage._write_parquet(
-                combined[expected_cols],
-                path,
-                ["secu_code", "date"],
-                write_mode="replace",
+        if set(schema_cols) == set(expected_cols):
+            target = schema
+        else:
+            logger.warning(
+                "%s: schema 变化 (%d → %d 列)，按目标列流式重写",
+                path, len(schema_cols), len(expected_cols),
             )
+            incoming_schema = pa.Schema.from_pandas(frame, preserve_index=False)
+            target = pa.schema([
+                schema.field(c) if c in schema_cols else incoming_schema.field(c)
+                for c in expected_cols
+            ])
+        rows_per_group = max(1024, FACTOR_WRITE_BATCH_BYTES // (8 * max(1, len(target))))
+        cutoff = pd.Timestamp(overlap_start) if overlap_start else None
+        incoming_end = pd.to_datetime(frame["date"]).max()
+        incoming_keys = pd.MultiIndex.from_frame(frame[["secu_code", "date"]])
 
-        frame = frame[schema_cols]
         tmp = path.with_suffix(".tmp")
-        writer = pq.ParquetWriter(str(tmp), schema, compression="snappy")
+        writer = pq.ParquetWriter(str(tmp), target, compression="snappy")
         total_rows = 0
+        buffer: list[pa.RecordBatch] = []
+        buffered = 0
+
+        def _flush() -> None:
+            nonlocal buffer, buffered, total_rows
+            if buffered:
+                writer.write_table(pa.Table.from_batches(buffer, schema=target), row_group_size=buffered)
+                total_rows += buffered
+            buffer, buffered = [], 0
+
         try:
             parquet_file = pq.ParquetFile(path)
-            cutoff = pd.Timestamp(overlap_start) if overlap_start else None
-            for idx in range(parquet_file.num_row_groups):
-                table = parquet_file.read_row_group(idx)
+            read_cols = [c for c in target.names if c in schema_cols]
+            # 小批 + 单线程解码, 攒满一个行组再写: Arrow 读宽表时每列按批大小预留缓冲,
+            # 读侧占用约为一批体积的 3~4 倍; 多线程还会并行预读多列。income_statement 实测
+            # (整行组批 + 多线程) 2.8 GB → (1/8 行组批 + 单线程) 1.2 GB, 行组大小不变
+            read_rows = max(256, rows_per_group // 8)
+            for batch in parquet_file.iter_batches(batch_size=read_rows, columns=read_cols, use_threads=False):
                 if cutoff is not None:
-                    existing_part = table.to_pandas()
-                    existing_part = existing_part[
-                        pd.to_datetime(existing_part["date"], errors="coerce") < cutoff
-                    ]
-                    if existing_part.empty:
-                        continue
-                    table = pa.Table.from_pandas(existing_part[schema_cols], preserve_index=False).cast(
-                        schema,
-                        safe=False,
-                    )
-                writer.write_table(table)
-                total_rows += table.num_rows
-            incoming = pa.Table.from_pandas(frame, preserve_index=False).cast(schema, safe=False)
-            writer.write_table(incoming)
+                    dates = pd.to_datetime(batch.column("date").to_pandas(), errors="coerce")
+                    overlap = (dates >= cutoff) & (dates <= incoming_end)
+                    old_keys = pd.MultiIndex.from_arrays([
+                        batch.column("secu_code").to_pandas()[overlap], dates[overlap],
+                    ], names=["secu_code", "date"])
+                    missing = old_keys.difference(incoming_keys)
+                    if len(missing):
+                        raise ValueError(f"{dataset}: 重叠窗口缺少 {len(missing)} 个旧主键，拒绝截尾")
+                    # 分窗回补时保留尚未处理的后续日期；只替换已完整取回的区间。
+                    keep = (~overlap).to_numpy()
+                    if not keep.all():
+                        batch = batch.filter(pa.array(keep))
+                if batch.num_rows == 0:
+                    continue
+                batch = _conform_record_batch(batch, target)
+                if buffered and buffered + batch.num_rows > rows_per_group:
+                    _flush()
+                buffer.append(batch)
+                buffered += batch.num_rows
+            _flush()
+            # 一次转换, 类型已一致时不再 cast (宽表上每多一次拷贝就多一份增量帧体积)
+            incoming = pa.Table.from_pandas(frame, preserve_index=False, columns=list(target.names))
+            if not incoming.schema.equals(target, check_metadata=False):
+                incoming = incoming.cast(target, safe=False)
+            writer.write_table(incoming, row_group_size=rows_per_group)
             total_rows += incoming.num_rows
         except Exception:
             writer.close()

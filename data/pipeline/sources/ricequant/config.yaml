@@ -10,6 +10,13 @@ defaults:
   dedup_keys: [secu_code, date]
 
 update:
+  # 增量回看交易日数 (普通数据集与全量因子库 cn_cs_factor_1d 共用): 每次重拉末尾 N 个交易日,
+  # 覆盖"当晚数据未就绪先写了空行"的情形
+  overlap_trading_days: 3
+  # 全量因子库: 早于该小时运行时不把今天列为目标日 (白天跑只会拿到整天空行)
+  factor_ready_hour: 20
+  # 全量因子库: 单次合并的增量窗口上限 (交易日); 长缺口按此串行分段, 防止宽表合并 OOM。0 = 不分窗
+  factor_window_trading_days: 5
   exclude:
     - cn_cs_connect_quota_sh_to_hk
     - cn_cs_connect_quota_hk_to_sh
