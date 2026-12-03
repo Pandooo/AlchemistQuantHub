@@ -224,6 +224,6 @@ verify_standard.py 校验中:
   - gateway cron (每日 matrix 更新后 → 自动 update_all)
   - /auto-data:align 补齐文档钩子
 
-注意: 当前 update_factor 已按依赖覆盖水位 (matrix 字段 + 上游 factor cache) 规划 end date, 并将新区间结果 merge 回旧 cache; 数据维护链中的 update/update-all 默认只更新 score 与 meta。若要随 score 更新同步刷新回测, 必须显式传 `--with-backtest`；通常应改走 `backtest/backtest-all`。update-all 按 upstream_factor_codes 拓扑分层执行, `-j` 只在同一拓扑层内并行。交易日历精确增量窗口仍留给 M3+ gateway / calendar planner 细化。
+注意: 当前 update_factor 已按依赖覆盖水位 (matrix 字段 + 上游 factor cache) 规划 end date (低频原表直译字段走原表空档核验, 见 `agent/skills/data/factor-standard/SKILL.md`「增量水位语义」), 并将新区间结果 merge 回旧 cache; 数据维护链中的 update/update-all 默认只更新 score 与 meta。若要随 score 更新同步刷新回测, 必须显式传 `--with-backtest`；通常应改走 `backtest/backtest-all`。update-all 按 upstream_factor_codes 拓扑分层执行, `-j` 只在同一拓扑层内并行。交易日历精确增量窗口仍留给 M3+ gateway / calendar planner 细化。
 
 边界说明: 本 pipeline 与 `FactorRunner` 都不读取 `SPEC.md`。需要按 SPEC 研报窗口初始化时, 由 factor backtest/standard skill 先把 SPEC 解析成显式 `start/end` 后再调用 `init_factor`; `time_strategy=spec` 不再在 pipeline 内做隐式解析。
