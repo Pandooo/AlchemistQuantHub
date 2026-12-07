@@ -17,8 +17,8 @@
     {
       "name": "auto-compute",
       "source": "./agent/plugins/common/auto-compute",
-      "description": "云计算流程总控插件 — 3 skills (featurize/autodl/aliyuncs); 把因子/策略代码 + 数据打包同步到 Featurize/AutoDL 云 GPU 平台远程执行回收结果 (featurize/autodl), 以及连接阿里云堡垒机后的团队资产机做交互式远端运维 (aliyuncs, MFA + 持久 PTY 会话). 触发: construct §2.3 Level 3 / debug 总耗时 > 2.5h 路由 GPU 流水线; 云子运维 / 堡垒机连机路由 aliyuncs",
-      "version": "1.1.0",
+      "description": "云计算流程总控插件 — 4 skills (featurize/autodl/aliyuncs/dl-train); 把因子/策略代码 + 数据打包同步到 Featurize/AutoDL 云 GPU 平台远程执行回收结果 (featurize/autodl), 以及连接阿里云堡垒机后的团队资产机做交互式远端运维 (aliyuncs, MFA + 持久 PTY 会话); dl-train 沉淀量化深度学习训练方法 (特征/标签包、数据常驻 GPU、训练循环、逐轮中继与检查点、多卡排程), 并提供训练器上云前静态门禁与显存预算. 触发: construct §2.3 Level 3 / debug 总耗时 > 2.5h 路由 GPU 流水线; 云子运维 / 堡垒机连机路由 aliyuncs",
+      "version": "1.2.0",
       "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops",
@@ -32,8 +32,8 @@
     {
       "name": "auto-data",
       "source": "./agent/plugins/common/auto-data",
-      "description": "数据模块编排插件 — 8 源 skill (gild/ricequant/fmp/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix/factor-standard/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; raw 更新后 matrix → factor → strategy 全局增量的血缘更新流程 (data-pipeline-update) 已内联到 /data command (脚本落 scripts/). 走 raw → matrix → cache → align/dq 数据飞轮. FMP 提供全球行情/财报/新闻/宏观等 REST 与官方远程 MCP 入口; Gangtise 系为外部 Open API 便捷投研数据/文档旁路 (需 GTS_ACCESS_KEY/GTS_SECRET_KEY), 直接产出 CSV/Markdown 到数据池旁路; 若要供因子/策略消费仍须按 P3 经 raw → matrix 落地",
-      "version": "1.9.0",
+      "description": "数据模块编排插件 — 11 源 skill (gild/ricequant/fmp/crsp/ifind/wind/mysteel/gogoal/mkt/ugreen/tinysoft) + 4 数据 skill (matrix/factor-standard/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; raw 更新后 matrix → factor → strategy 全局增量的血缘更新流程 (data-pipeline-update) 已内联到 /data command. CRSP skill 通过 WRDS PostgreSQL 以MFA安全、只读、schema-first方式访问CIZ 2.0。走 raw → matrix → cache → align/dq 数据飞轮。 ugreen 为绿联 NAS 内网私有数据池 (level2 归档 + 衍生因子 parquet), 经 SMB 挂载 + symlink 接入 raw 层。",
+      "version": "1.10.0",
       "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops",
