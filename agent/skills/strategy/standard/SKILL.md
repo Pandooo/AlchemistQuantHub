@@ -1,7 +1,7 @@
 ---
 name: standard
 description: 策略标准化入库工具 — 把策略产物按 .data/strategy/code/<cat>/<name>/v{N}/ 标准包结构入库, 接入数据维护管线 (result 域) + 注册定时跑批. 触发词：/auto-strategy-replicate:standard、标准化、入库、定版
-argument-hint: [strategy_name] [--bump major|minor|patch]
+argument-hint: "[strategy_name] [--bump major|minor|patch]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 5

@@ -1,0 +1,41 @@
+{
+  "entries": [
+    {
+      "path": "agent/skills/data",
+      "include_only": [
+        "gild_db",
+        "tinysoft",
+        "ugreen",
+        "weibo"
+      ]
+    },
+    {
+      "path": "agent/skills/handoff",
+      "include_only": [
+        "handoff-pack",
+        "handoff-unpack"
+      ]
+    },
+    {
+      "path": "agent/skills/literature",
+      "include_only": [
+        "literature-arxiv",
+        "literature-review",
+        "literature-screen"
+      ]
+    },
+    {
+      "path": "agent/skills/scaffold",
+      "include_only": [
+        "knowledge"
+      ]
+    },
+    {
+      "path": "agent/skills/web",
+      "include_only": [
+        "chart-build",
+        "framework-build"
+      ]
+    }
+  ]
+}

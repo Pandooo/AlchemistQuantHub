@@ -1,7 +1,7 @@
 ---
 name: experience
 description: 经验沉淀工具。在每次因子标准化或 align 出陷阱后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-factor-replicate:experience、经验沉淀、研究复盘、经验审计
-argument-hint: [factor_name | --action audit] [--version vN]
+argument-hint: "[factor_name | --action audit] [--version vN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: null  # 旁路由，非固定阶段

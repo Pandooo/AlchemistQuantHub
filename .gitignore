@@ -168,3 +168,9 @@ frame/**/assets/data/
 frame/**/.runtime/
 # frame 的 dist/ 是运行脚本与前端库本地副本 (frame/README.md), 入 git; 须在全局 dist/ 规则之后放行
 !frame/**/dist/
+
+# 本机全局个人共享知识库 (仅本机多 agent 共享, 不入团队 git; 仅框架文档与脚本入库)
+agent/knowledge/*
+!agent/knowledge/README.md
+!agent/knowledge/scripts/
+agent/knowledge/scripts/__pycache__/

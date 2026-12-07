@@ -1,0 +1,7 @@
+{
+  "name": "auto-web",
+  "version": "1.0.0",
+  "author": "panyue",
+  "description": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
+  "tier": "common"
+}

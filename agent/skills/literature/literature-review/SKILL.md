@@ -1,7 +1,7 @@
 ---
 name: literature-review
 description: 文献粗读评估工具。下载报告正文、快速评估研究价值、分流到研究池/废弃池。触发词：/auto-literature:literature-review
-argument-hint: [--doc-id ID] [--batch N]
+argument-hint: "[--doc-id ID] [--batch N]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch]
 phase: forward
 depends-on:

@@ -1,7 +1,7 @@
 ---
 name: ai-committee-align
 description: "AI 委员会策略审计工具 — 检查 feature_pack 前视、decision ledger 可复现性、handle_bar 禁用 LLM/直读 parquet."
-argument-hint: [research_dir] --round rN
+argument-hint: "[research_dir] --round rN"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 7
 depends-on: ["backtest 已完成或至少存在 replay artifacts"]

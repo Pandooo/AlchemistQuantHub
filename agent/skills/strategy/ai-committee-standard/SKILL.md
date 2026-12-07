@@ -1,7 +1,7 @@
 ---
 name: ai-committee-standard
 description: "AI 委员会策略标准化前置工具 — 冻结 decision ledger 后委托 strategy standard 入库."
-argument-hint: [strategy_name] [--round rN]
+argument-hint: "[strategy_name] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 8
 depends-on: ["ai-committee-align PASS"]

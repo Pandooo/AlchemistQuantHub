@@ -1,7 +1,7 @@
 ---
 name: evolve
 description: 治理后处置工具 — 重建 StateIndex + matrix CATALOG.md + 孤儿数据归档清理 + 经验沉淀到 .data/experience/auto-scaffold/{user}/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀
-argument-hint: [--action rebuild-index|archive-orphans|distill] [--target factor|strategy|matrix|cache|all]
+argument-hint: "[--action rebuild-index|archive-orphans|distill] [--target factor|strategy|matrix|cache|all]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: backward

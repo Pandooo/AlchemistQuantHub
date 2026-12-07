@@ -1,0 +1,7 @@
+{
+  "name": "auto-compute",
+  "version": "1.2.0",
+  "author": "panyue",
+  "description": "云计算流程总控插件 — 4 skills (featurize/autodl/aliyuncs/dl-train); 把因子/策略代码 + 数据打包同步到 Featurize/AutoDL 云 GPU 平台远程执行回收结果 (featurize/autodl), 以及连接阿里云堡垒机后的团队资产机做交互式远端运维 (aliyuncs, MFA + 持久 PTY 会话); dl-train 沉淀量化深度学习训练方法 (特征/标签包、数据常驻 GPU、训练循环、逐轮中继与检查点、多卡排程), 并提供训练器上云前静态门禁与显存预算. 触发: construct §2.3 Level 3 / debug 总耗时 > 2.5h 路由 GPU 流水线; 云子运维 / 堡垒机连机路由 aliyuncs",
+  "tier": "common"
+}

@@ -1,7 +1,7 @@
 ---
 name: featurize
 description: 云GPU计算工具 (Featurize 平台)。将因子/策略代码+数据打包、同步到 Featurize 云平台、远程执行、回收结果。触发词：/auto-compute:featurize、云计算、GPU训练
-argument-hint: [name] [--ssh "ssh命令"]
+argument-hint: "[name] [--ssh \"ssh命令\"]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: forward

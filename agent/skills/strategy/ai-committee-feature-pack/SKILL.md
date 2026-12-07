@@ -1,7 +1,7 @@
 ---
 name: ai-committee-feature-pack
 description: "AI 委员会制策略输入包工具 — 对每个调仓日构建 PIT 安全 feature_pack."
-argument-hint: [research_dir] --asof-date YYYY-MM-DD --rebalance-date YYYY-MM-DD
+argument-hint: "[research_dir] --asof-date YYYY-MM-DD --rebalance-date YYYY-MM-DD"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 2
 depends-on: ["SPEC.md 已声明数据合约"]

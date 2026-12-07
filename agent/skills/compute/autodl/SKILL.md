@@ -1,7 +1,7 @@
 ---
 name: autodl
 description: 云GPU计算工具 (AutoDL 平台)。将 AQH 因子/策略代码+matrix/cache 打包，经 SSH/密码连接 AutoDL，上传数据、配置环境、守护进程多进程训练并回收结果。触发词：/auto-compute:autodl、AutoDL、云计算、GPU训练、SSH接管
-argument-hint: [name] [--ssh "ssh -p PORT root@HOST"]
+argument-hint: "[name] [--ssh \"ssh -p PORT root@HOST\"]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
 depends-on:

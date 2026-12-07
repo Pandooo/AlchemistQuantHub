@@ -1,7 +1,7 @@
 ---
 name: literature-arxiv
 description: arXiv 论文检索 / 查看 / 下载工具，把 arXiv 作为 auto-literature 的第三个清单来源接入。触发词：/auto-literature:literature-arxiv、arxiv、检索论文、找论文、下载论文、查 arxiv。当用户想从 arXiv 找量化/金融工程/机器学习相关论文、按关键词或分类检索、查看某篇 arxiv 论文摘要、或下载某个 arxiv id 的 PDF 时，使用本 skill；不要自己手写 arxiv 爬虫或绕过 catalog 直接 to_parquet。
-argument-hint: [search|view|download|harvest] [--query KW] [--category q-fin] [--id ARXIV_ID] [--set cs.LG]
+argument-hint: "[search|view|download|harvest] [--query KW] [--category q-fin] [--id ARXIV_ID] [--set cs.LG]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
 depends-on:

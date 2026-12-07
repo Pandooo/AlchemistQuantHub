@@ -31,6 +31,9 @@ MARKETPLACE_PATH = CLAUDE_PLUGIN_DIR / "marketplace.json"
 CODEX_MARKETPLACE_DIR = ROOT / ".agents" / "plugins"
 CODEX_MARKETPLACE_PATH = CODEX_MARKETPLACE_DIR / "marketplace.json"
 CODEX_SKILLS_DIRNAME = "codex-skills"
+ANTIGRAVITY_DIR = ROOT / ".agents"
+ANTIGRAVITY_PLUGINS_JSON = ANTIGRAVITY_DIR / "plugins.json"
+ANTIGRAVITY_SKILLS_JSON = ANTIGRAVITY_DIR / "skills.json"
 
 OWNER_NAME = "panyue"
 PROJECT_NAME = "alchemist-quant-hub"
@@ -565,6 +568,74 @@ def sync_codex_marketplace() -> dict:
     return payload
 
 
+def sync_antigravity_plugin_manifests() -> dict[str, list[str]]:
+    """确保每个 plugin 根目录存在 plugin.json，供 Antigravity 原生插件发现。
+
+    已有 plugin.json 的目录保留原文件不覆盖（由插件自身维护）；缺失的按 marketplace.json 生成。
+    """
+    actions: dict[str, list[str]] = {"created": [], "unchanged": []}
+    for plugin_dir in _iter_plugin_dirs():
+        manifest_path = plugin_dir / "plugin.json"
+        if manifest_path.is_file():
+            actions["unchanged"].append(plugin_dir.name)
+            continue
+        meta = _read_plugin_meta(plugin_dir)
+        payload = {
+            "name": meta.get("name", plugin_dir.name),
+            "version": meta.get("version", "0.1.0"),
+            "author": OWNER_NAME,
+            "description": meta.get("description", f"{plugin_dir.name} plugin"),
+            "tier": meta.get("tier", plugin_dir.parent.name),
+        }
+        _write_json_if_changed(manifest_path, payload)
+        actions["created"].append(plugin_dir.name)
+    return actions
+
+
+def sync_antigravity_configs() -> dict[str, int]:
+    """生成 .agents/plugins.json 与 .agents/skills.json，供 Antigravity 发现全量插件与独立 skill。"""
+    ANTIGRAVITY_DIR.mkdir(parents=True, exist_ok=True)
+    plugins_payload = {
+        "entries": [
+            {"path": "agent/plugins/common"},
+            {"path": "agent/plugins/public"},
+            {"path": "agent/plugins/private"},
+        ]
+    }
+    _write_json_if_changed(ANTIGRAVITY_PLUGINS_JSON, plugins_payload)
+
+    plugin_owned = _collect_plugin_owned_skills()
+    domain_skills: dict[str, list[str]] = {}
+    if SKILLS_SRC.exists():
+        for domain_dir in sorted(SKILLS_SRC.iterdir()):
+            if not domain_dir.is_dir():
+                continue
+            standalone: list[str] = []
+            for skill_dir in sorted(domain_dir.iterdir()):
+                if not skill_dir.is_dir() or not (skill_dir / "SKILL.md").is_file():
+                    continue
+                if str(skill_dir.resolve()) in plugin_owned:
+                    continue
+                standalone.append(skill_dir.name)
+            if standalone:
+                domain_skills[domain_dir.name] = standalone
+
+    skills_payload = {
+        "entries": [
+            {
+                "path": f"agent/skills/{domain}",
+                "include_only": names,
+            }
+            for domain, names in sorted(domain_skills.items())
+        ]
+    }
+    _write_json_if_changed(ANTIGRAVITY_SKILLS_JSON, skills_payload)
+    return {
+        "plugin_roots": len(plugins_payload["entries"]),
+        "standalone_skills": sum(len(v) for v in domain_skills.values()),
+    }
+
+
 def main() -> int:
     print(f"AQH agent context sync (root: {ROOT})")
     print()
@@ -625,7 +696,7 @@ def main() -> int:
         print(f"    - 移除: {', '.join(skill_actions['removed'])}")
 
     print()
-    print("[7/7] 同步 agent/subagents/*.md → .claude/agents/")
+    print("[7/9] 同步 agent/subagents/*.md → .claude/agents/")
     sub_actions = sync_subagents()
     total = sum(len(v) for v in sub_actions.values())
     print(f"  共 {total} subagent (created/updated/unchanged/removed: "
@@ -633,7 +704,18 @@ def main() -> int:
           f"{len(sub_actions['unchanged'])}/{len(sub_actions['removed'])})")
 
     print()
-    print("✅ agent context 注册完成. Claude (.claude/.claude-plugin) 与 Codex (.agents/plugins) 已就位")
+    print("[8/9] 同步 Antigravity plugin.json → agent/plugins/{common,public,private}/*/plugin.json")
+    agy_manifest_actions = sync_antigravity_plugin_manifests()
+    print(f"  共 {len(agy_manifest_actions['created']) + len(agy_manifest_actions['unchanged'])} plugin.json "
+          f"(created/unchanged: {len(agy_manifest_actions['created'])}/{len(agy_manifest_actions['unchanged'])})")
+
+    print()
+    print("[9/9] 同步 Antigravity 发现配置 → .agents/{plugins,skills}.json")
+    agy_cfg = sync_antigravity_configs()
+    print(f"  注册 {agy_cfg['plugin_roots']} 个 plugin 根目录, {agy_cfg['standalone_skills']} 个独立 skill")
+
+    print()
+    print("✅ agent context 注册完成. Claude (.claude/.claude-plugin)、Codex (.agents/plugins) 与 Antigravity (.agents/{plugins,skills}.json) 已就位")
     return 0
 
 

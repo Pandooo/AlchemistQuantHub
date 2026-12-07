@@ -1,7 +1,7 @@
 ---
 name: backtest
 description: 因子回测工具。先用 FactorRunner 计算 score，再用 run_score_backtest 生成标准回测产物。触发词：/auto-factor-replicate:backtest、回测、跑因子
-argument-hint: [factor_name] [--round rN]
+argument-hint: "[factor_name] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 3
 depends-on:

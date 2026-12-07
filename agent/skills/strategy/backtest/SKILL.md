@@ -1,7 +1,7 @@
 ---
 name: backtest
 description: 策略回测工具. 走 StrategyRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy-replicate:backtest、回测、跑策略
-argument-hint: [strategy_name] [--round rN]
+argument-hint: "[strategy_name] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 3

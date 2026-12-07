@@ -1,7 +1,7 @@
 ---
 name: ai-committee-construct
 description: "AI 委员会 replay 策略构建工具 — 生成只读 decision ledger 的 StrategyBase 策略骨架."
-argument-hint: [research_dir] --round rN
+argument-hint: "[research_dir] --round rN"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 5
 depends-on: ["decision_ledger 已存在并校验通过"]

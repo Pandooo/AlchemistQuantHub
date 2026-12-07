@@ -1,7 +1,7 @@
 ---
 name: align
 description: 因子对齐与锚点审计。对比 SPEC / 代码 / backtest 标准产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 决策卡) + SPEC 审计 (因子参数/Backtest参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-factor-replicate:align、对齐对比、研报对比、锚点对齐
-argument-hint: [factor_name] [--mode spec-only|full] [--round rN]
+argument-hint: "[factor_name] [--mode spec-only|full] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: null                                # 非固定阶段, 条件触发
 depends-on:

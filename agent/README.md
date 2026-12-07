@@ -9,7 +9,8 @@
 ```
 agent/
 ├── README.md                        本文档 (含操作规范 — 给人 + agent 共读)
-├── plugins/                         插件编排 (common 公共能力 + private 私域研究范式)
+├── knowledge/                       本机跨 Agent 个人共享知识库 (Claude/Codex/Antigravity 共用; 数据目录 gitignore, 仅 README 与 scripts/kb_cli.py 入库)
+├── plugins/                         插件编排 (common 公共能力 + public 团队标准范式 + private 私域研究范式)
 │   ├── common/
 │   │   ├── auto-data/               数据 forward/align/backward
 │   │   ├── auto-compute/            云 GPU 计算
@@ -17,16 +18,19 @@ agent/
 │   │   ├── auto-literature/         文献筛选 / 粗读
 │   │   ├── auto-web/                Web 图表 / 框架管理
 │   │   └── auto-scaffold/           全局脚手架 + 治理
+│   ├── public/
+│   │   ├── auto-factor-replicate/   因子复现 public plugin
+│   │   └── auto-strategy-replicate/ 策略复现 public plugin
 │   └── private/
-│       ├── auto-factor-replicate/   因子复现 private plugin
-│       └── auto-strategy-replicate/ 策略复现 private plugin
+│       ├── auto-factor-physics/     物理因子研究 private plugin
+│       └── auto-strategy-ai-committee/ AI 委员会策略 private plugin
 ├── skills/                          skill 源码 (按业务分组)
 │   ├── data/
 │   ├── factor/
 │   ├── strategy/
 │   ├── compute/
 │   ├── web/
-│   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve
+│   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve / knowledge
 │   ├── core/                        quant_core improve / align / archive
 │   ├── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
 │   └── handoff/                     研究交付 pack / unpack (gitignore 的 research + matrix 依赖点对点交付; 设计 DESIGN.md)
@@ -78,7 +82,18 @@ agent/plugins/<common|private>/auto-<stem>/
 
 顶层发现面:
 - Claude: `.claude-plugin/marketplace.json` + `.claude/skills/` + `.claude/agents/`
-- Codex: `.agents/plugins/marketplace.json` + `agent/plugins/{common,private}/*/.codex-plugin/plugin.json`
+- Codex: `.agents/plugins/marketplace.json` + `agent/plugins/{common,public,private}/*/.codex-plugin/plugin.json`
+- Antigravity: `.agents/plugins.json` + `.agents/skills.json` + `agent/plugins/{common,public,private}/*/plugin.json`
+
+## 共享个人知识库 (`agent/knowledge/`)
+
+- **定位**：本机跨 Agent（Claude Code / Codex / Antigravity）共享的**全局个人知识库**，统一沉淀跨项目个人偏好、AQH 核心铁律与运维参考、subagent 审计模式及其他项目长期知识（详见 `agent/knowledge/README.md`）。
+- **隐私边界**：`.gitignore` 排除 `agent/knowledge/*`（仅放行 `README.md` 与 `scripts/kb_cli.py`），知识内容仅本机多 Agent 共享，不入团队远程仓库。
+- **读写约定**：
+  - 检索先读 `agent/knowledge/INDEX.md` 或 `grep -rni "关键词" agent/knowledge/{global,aqh,agents,other_projects}/`；
+  - 新经验一律按 `agent/skills/scaffold/knowledge/SKILL.md` 写入 `agent/knowledge/inbox/<agent>/<slug>.md`；
+  - 定期运行 `.venv/bin/python3 agent/knowledge/scripts/kb_cli.py lint && .venv/bin/python3 agent/knowledge/scripts/kb_cli.py index` 校验并刷新总索引。
+- **与 `.data/experience/` 分工**：`.data/experience/` 记录具体因子/策略研究结论（团队/数据池层）；`agent/knowledge/` 记录跨项目工程/运维/排障/口径个人经验（本机多 Agent 共享层）。
 
 ## 三步飞轮判断 (给 agent 自我检查)
 

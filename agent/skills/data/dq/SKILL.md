@@ -1,7 +1,7 @@
 ---
 name: dq
 description: 数据质量检测工具。对本地缓存(parquet)和数据库执行通用质量检查：日历交叉检验、数据量趋势、资产/指标覆盖变化、重复检测、静默不变检测。触发词：/auto-data:dq、数据质检、质量检查。插件：auto-data
-argument-hint: [full|incremental] [--source SOURCE] [--stale]
+argument-hint: "[full|incremental] [--source SOURCE] [--stale]"
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 phase: align
 depends-on: ["raw / matrix 数据已落地 (任一数据源 skill + matrix 完成)"]

@@ -1,7 +1,7 @@
 ---
 name: standard
 description: 因子标准化入库工具 — 把研究产物按 .data/factor/code/<factor_code>/v{N}/ 当前标准包结构入库 (factor.py 保留计算契约, StateIndex 管状态), StateIndex 统一状态管理 → result 域自动维护. 四来源 (research_replication / matrix_derived / self_built / third_party_score). 触发词：/auto-factor-replicate:standard、标准化、入库、定版
-argument-hint: [factor_name] [--origin research_replication|matrix_derived|self_built|third_party_score] [--bump major|minor|patch]
+argument-hint: "[factor_name] [--origin research_replication|matrix_derived|self_built|third_party_score] [--bump major|minor|patch]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: 4

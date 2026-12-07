@@ -1,7 +1,7 @@
 ---
 name: physics-improve
 description: 物理因子改进。瓶颈诊断→≤8 改进方向→选优迭代。触发词：/auto-factor-physics:physics-improve、改进因子、瓶颈诊断
-argument-hint: [factor_name] [--round rN]
+argument-hint: "[factor_name] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: 2.5
 depends-on:

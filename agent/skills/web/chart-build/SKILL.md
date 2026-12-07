@@ -1,7 +1,7 @@
 ---
 name: chart-build
 description: 图表构建工具。通过 web 存储层 API 创建/更新图表产品 (source_code + visualization + controllers)。触发词：/auto-web:chart-build、构建图表、新建图表
-argument-hint: [chart_id | --new] [--source-code FILE] [--viz FILE] [--controllers FILE]
+argument-hint: "[chart_id | --new] [--source-code FILE] [--viz FILE] [--controllers FILE]"
 allowed-tools: [Read, Bash, Write, Edit]
 phase: forward
 depends-on:

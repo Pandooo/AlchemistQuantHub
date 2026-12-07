@@ -1,3 +1,8 @@
+---
+name: gild_db
+description: 聚源数据字典与缺口补拉规划 — 查询 .data/raw/gild/ parquet 字典与字段映射，规划缺失表补拉。
+---
+
 # gild_db — 聚源数据字典 + 缺口补拉规划
 
 > 上游: [[../gild/SKILL.md|gild 导出搬运 skill]] · 事故档案: [[references/INCIDENTS.md|INCIDENTS.md]]

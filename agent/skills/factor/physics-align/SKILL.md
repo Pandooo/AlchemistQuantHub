@@ -1,7 +1,7 @@
 ---
 name: physics-align
 description: 物理因子理论对齐审计。对比 SPEC / 代码 / backtest 产物与源论文物理理论的一致性 — 理论对齐 + Alpha 纯度 + Barra 暴露 + 经验启示。触发词：/auto-factor-physics:physics-align、理论对齐、物理审计
-argument-hint: [factor_name] [--mode spec-only|full] [--round rN]
+argument-hint: "[factor_name] [--mode spec-only|full] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: null
 depends-on:

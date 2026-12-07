@@ -1,7 +1,7 @@
 ---
 name: audit
 description: 全局健康治理审计工具 — 8 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix 三方对齐 (class↔md↔parquet) / standard 包完整性 / cache 孤儿 / factor quant_core 收敛). 触发词：/auto-scaffold:audit、全局审计、治理巡检
-argument-hint: [--check all|p11|skills|marketplace|pool|matrix|standard|cache|factor_core] [--strict]
+argument-hint: "[--check all|p11|skills|marketplace|pool|matrix|standard|cache|factor_core] [--strict]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: align

@@ -1,7 +1,7 @@
 ---
 name: literature-screen
 description: 文献清单筛选工具。更新清单、基于规则筛选、分流到初检池/废弃池。触发词：/auto-literature:literature-screen
-argument-hint: [--source gangtise|manual] [--since YYYY-MM-DD]
+argument-hint: "[--source gangtise|manual] [--since YYYY-MM-DD]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch]
 phase: forward
 depends-on:

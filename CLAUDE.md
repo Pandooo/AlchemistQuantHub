@@ -471,4 +471,5 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)
 - skill 入口: `agent/skills/<domain>/<skill>/SKILL.md`
 - subagent 规范: `agent/subagents/<name>.md` (含 `auto-data-ops` 三层数据盘点 / 获取统一入口)
-- 插件清单: Claude 用 `.claude-plugin/marketplace.json`; Codex 用 `.agents/plugins/marketplace.json` + `agent/plugins/{common,public,private}/*/.codex-plugin/plugin.json`
+- 插件清单: Claude 用 `.claude-plugin/marketplace.json`; Codex 用 `.agents/plugins/marketplace.json` + `agent/plugins/{common,public,private}/*/.codex-plugin/plugin.json`; Antigravity 用 `.agents/{plugins,skills}.json`
+- **本机个人共享知识库**: `agent/knowledge/INDEX.md` (仅本机跨 Claude / Codex / Antigravity 共享, 已 gitignore; 查经验先看索引或 `grep -rni`, 新经验按 `knowledge` skill 写入 `agent/knowledge/inbox/<agent>/`)
