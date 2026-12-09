@@ -47,6 +47,7 @@ _SECU = ".data/raw/gild/SecuMain"
 
 #: 分类/变更表共用的取数列 (三张表列名一致)
 _CLS_FIELDS = ("companycode", "infopubldate", "canceldate", "standard", "firstindustrycode")
+_CLS_FIELDS_L2 = ("companycode", "infopubldate", "canceldate", "standard", "secondindustrycode")
 _SECU_FIELDS = ("innercode", "secucode", "secumarket", "secucategory", "companycode")
 
 #: 行业分类覆盖全 A 股, 含北交所 —— 与行情类 matrix 的沪深口径不同, 是有意的:
@@ -70,22 +71,25 @@ def _company_to_code(secu: pd.DataFrame) -> pd.Series:
 
 
 def _normalize_classification(raw: pd.DataFrame, standards: tuple[str, ...],
-                              code_map: pd.Series, what: str) -> pd.DataFrame:
+                              code_map: pd.Series, what: str,
+                              value_col: str = "firstindustrycode") -> pd.DataFrame:
     """区间行归一 + 贴 A 股代码轴 (非 A 股的行在这里被筛掉)。"""
-    missing = set(_CLS_FIELDS) - set(raw.columns)
+    need_fields = ("companycode", "infopubldate", "canceldate", "standard", value_col)
+    missing = set(need_fields) - set(raw.columns)
     if missing:
         raise ValueError(f"{what} 缺列: {sorted(missing)}; 实际 {list(raw.columns)[:10]}")
-    df = raw.loc[raw["standard"].astype(str).isin(standards), list(_CLS_FIELDS)].copy()
+    df = raw.loc[raw["standard"].astype(str).isin(standards), list(need_fields)].copy()
     df["standard"] = df["standard"].astype(str)
     df = df.merge(code_map.rename("secucode"), left_on="companycode",
                   right_index=True, how="inner")
     df["infopubldate"] = pd.to_datetime(df["infopubldate"]).dt.normalize()
     df["canceldate"] = pd.to_datetime(df["canceldate"], errors="coerce").dt.normalize()
-    df["firstindustrycode"] = pd.to_numeric(df["firstindustrycode"], errors="coerce")
-    return df.dropna(subset=["infopubldate", "secucode", "firstindustrycode"])
+    df[value_col] = pd.to_numeric(df[value_col], errors="coerce")
+    return df.dropna(subset=["infopubldate", "secucode", value_col])
 
 
-def _load_raw(ctx, deps, classification_standards, change_standards) -> pd.DataFrame:
+def _load_raw(ctx, deps, classification_standards, change_standards,
+              value_col: str = "firstindustrycode") -> pd.DataFrame:
     """装载分类 (主板 ∪ 科创板) + 变更, 贴代码轴, 拼成一张长表。"""
     main_dep, stib_dep, chg_dep, secu_dep = deps
     secu = ctx.load_raw(secu_dep, loader={"select_columns": list(secu_dep.fields)})
@@ -93,10 +97,10 @@ def _load_raw(ctx, deps, classification_standards, change_standards) -> pd.DataF
     frames = []
     for dep, what in ((main_dep, "LC_ExgIndustry"), (stib_dep, "LC_STIBExgIndustry")):
         raw = ctx.load_raw(dep, loader={"select_columns": list(dep.fields)})
-        frames.append(_normalize_classification(raw, classification_standards, codes, what))
+        frames.append(_normalize_classification(raw, classification_standards, codes, what, value_col))
     if change_standards:
         raw = ctx.load_raw(chg_dep, loader={"select_columns": list(chg_dep.fields)})
-        frames.append(_normalize_classification(raw, change_standards, codes, "LC_ExgIndChange"))
+        frames.append(_normalize_classification(raw, change_standards, codes, "LC_ExgIndChange", value_col))
     return pd.concat(frames, ignore_index=True).sort_values(
         ["infopubldate", "secucode", "standard"])
 
@@ -123,19 +127,22 @@ class _IndustryStateBase(BaseMatrix):
     )
 
     # 子类覆盖: matrix_name / matrix_source / known_limitations + 三个 scheme 参数
+    _value_col: str = "firstindustrycode"
     _classification_standards: tuple[str, ...] = ()
     _change_standards: tuple[str, ...] = ()
     _priority: dict[str, int] = {}  # noqa: RUF012 — 类级只读配置, build 内 dict() 复制
 
     def build(self, ctx):
+        vcol = self._value_col
         raw_df = _load_raw(ctx, self.dependencies,
-                           self._classification_standards, self._change_standards)
+                           self._classification_standards, self._change_standards,
+                           value_col=vcol)
         snapshots = build_event_state_snapshots(
             raw_df,
             symbol_col="secucode",
             start_col="infopubldate",
             end_col="canceldate",
-            value_col="firstindustrycode",
+            value_col=vcol,
             priority_col="standard",
             priority_map=dict(self._priority),
             dtype="float32",
@@ -144,7 +151,7 @@ class _IndustryStateBase(BaseMatrix):
             snapshots,
             date_col="infopubldate",
             symbol_col="secucode",
-            value_col="firstindustrycode",
+            value_col=vcol,
         )
         wide = OTVHandler().fit(
             long_df,
@@ -153,7 +160,7 @@ class _IndustryStateBase(BaseMatrix):
                 "ann_date_col": "infopubldate",
                 "biz_date_col": "infopubldate",
                 "symbol_col": "secucode",
-                "field": "firstindustrycode",
+                "field": vcol,
                 "symbols": list(snapshots.columns),
             },
         )
@@ -190,6 +197,29 @@ class IndustrySw1FirstIndustryCodeMatrix(_IndustryStateBase):
         "index 为行业事件发生日期, 不是日频交易日",
         "NaN 表示该事件日无 active 行业状态, 消费端不得列级 ffill 覆盖",
     )
+    _classification_standards = ("9", "24", "38")
+    _change_standards = ("41",)
+    _priority = {"9": 1, "24": 2, "38": 3, "41": 4}  # noqa: RUF012
+
+
+class IndustrySw2SecondIndustryCodeMatrix(_IndustryStateBase):
+    matrix_name = "gild_cn_eq_stock_industry_sw2_secondindustrycode"
+    matrix_source = "gild LC_ExgIndustry + LC_STIBExgIndustry + LC_ExgIndChange PIT stitched SW2/SW2021"
+    dependencies = (
+        MatrixDependency(ref=_CLS_MAIN, ref_type="raw", fields=_CLS_FIELDS_L2),
+        MatrixDependency(ref=_CLS_STIB, ref_type="raw", fields=_CLS_FIELDS_L2),
+        MatrixDependency(ref=_CHANGE, ref_type="raw", fields=_CLS_FIELDS_L2),
+        MatrixDependency(ref=_SECU, ref_type="raw", fields=_SECU_FIELDS),
+    )
+    known_limitations = (
+        "PIT 拼接申万二级行业: standard=41 (申万 2021 变更表, 133 个二级行业) 新版发布前沿用 "
+        "standard=9/24/38 (申万历史版 87/104/196 个二级行业), 发布后由 41 接管, 口径与 sw1 matrix 同一张 priority 表。",
+        "列轴由 SecuMain 决定: companycode → (SecuCategory ∈ {1 A股, 41 CDR}) × "
+        "(SecuMarket ∈ {83 沪, 90 深, 18 北}) × 6 位纯数字代码。",
+        "聚源 raw 导出止于 2026-09-02; 消费端在 2026-09-02 之后按最近已知事件日快照沿用 (row-level as-of 展开)。",
+        "index 为行业事件发生日期, 不是日频交易日; NaN 表示该事件日无 active 行业状态, 消费端不得列级 ffill 覆盖。",
+    )
+    _value_col = "secondindustrycode"
     _classification_standards = ("9", "24", "38")
     _change_standards = ("41",)
     _priority = {"9": 1, "24": 2, "38": 3, "41": 4}  # noqa: RUF012
