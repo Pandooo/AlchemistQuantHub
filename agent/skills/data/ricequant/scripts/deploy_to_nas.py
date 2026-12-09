@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -116,8 +117,15 @@ def _minimal_settings() -> str:
     cur = {}
     if remote.exists():
         cur = yaml.safe_load(remote.read_text(encoding="utf-8")) or {}
-    cur.setdefault("project", {"name": "AlchemistQuantHub-NASWorker",
-                               "user": full.get("project", {}).get("user", "panyue")})
+    proj_user = (
+        os.environ.get("AQH__PROJECT__USER")
+        or os.environ.get("AQH_USER")
+        or (full.get("project") or {}).get("user")
+        or ""
+    ).strip()
+    if not proj_user:
+        raise RuntimeError("settings.yaml 缺少 project.user，且未设置 AQH__PROJECT__USER / AQH_USER")
+    cur.setdefault("project", {"name": "AlchemistQuantHub-NASWorker", "user": proj_user})
     cur.setdefault("paths", {"data_root": ".data"})
     cur.setdefault("data_sources", {})["ricequant"] = rq      # 只动自己这一段
     header = (

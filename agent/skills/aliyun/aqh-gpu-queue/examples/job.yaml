@@ -1,0 +1,12 @@
+# 将 <user> 换为本人CPU用户名，先把 demo.py 放到这个 workspace。
+# 此示例只做短时矩阵运算；不会训练业务模型。
+command: python demo.py
+workspace: /lakebase/<user>/workspace/gpu-demo
+entry_files: [demo.py]
+environment: /lakebase/envs/torch29-cu128-py310
+gpus: 1
+walltime: 120
+estimated_minutes: 1
+resumable: false
+allow_restart: false
+shareable: false

@@ -40,6 +40,7 @@ from quant_core.runtime.model_update import (
     ModelYearAlias,
     plan_model_update,
 )
+from quant_core.runtime.paths import current_user
 from quant_core.runtime.run_progress import (
     checkpoint,
     complete_run,
@@ -82,6 +83,8 @@ __all__ = [
     "ModelUpdatePlan",
     "ModelUpdatePlanner",
     "plan_model_update",
+    # user identity
+    "current_user",
     # run progress
     "start_run",
     "checkpoint",

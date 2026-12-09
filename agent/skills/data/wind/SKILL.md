@@ -387,7 +387,7 @@ python3 wind_export.py --years 2020-2024 --only AShareEODPrices
 
 ```bash
 # wind_export.py 文件本身 → macOS 剪贴板 (粘出文件而非文本)
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/wind/scripts/wind_export.py")'
+osascript -e "tell app \"Finder\" to set the clipboard to (POSIX file \"$(pwd)/agent/skills/data/wind/scripts/wind_export.py\")"
 ```
 
 **汇报模板** (agent 决定需要远端 export 时按此输出):

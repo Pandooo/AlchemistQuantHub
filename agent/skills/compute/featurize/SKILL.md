@@ -270,7 +270,7 @@ build-pack 路径 (6 通道 + 六套标签, 全新写的), 连续两次因 pack 
 (覆盖 featurize + autodl 两份 `pack.py`, 两者写入的是**同一个** `cloud_deploy/`)。
 
 > **历史教训 (2026-09-03)**: pack 曾把整个 `cloud_deploy/` 当构建产物 `rmtree` 重建,
-> 一次 `pack.py pack us_abcm_research` 删掉了 `factor/panyue/us_abcm_research/cloud_deploy/`
+> 一次 `pack.py pack <factor_name>` 删掉了 `factor/<user>/<factor_name>/cloud_deploy/`
 > 下 25 个已入 git 的手写文件, 其中 `us_execution.py` 被该项目 SPEC §7.3 `run_identity`
 > 的 SHA 组成显式引用 —— 删掉即 run identity 无从复算。当时靠 `git checkout --` 恢复;
 > 未入 git 的部署资产则会彻底丢失。
@@ -451,7 +451,7 @@ Featurize 的系统 Python 与 AQH 既有持久 venv 的 torch 都**编译时不
    老卡实例还在用它。
 5. run 脚本应把这条做成**硬门**: 启动训练前先跑一次 `x @ x`, 不通过就 `exit 1`,
    而不是让它在第一个 batch 才暴露。参考实现:
-   `factor/panyue/us_rnn_research/cloud_deploy/run_r1_featurize.sh` 的「前置检查」段。
+   `factor/<user>/<factor_name>/cloud_deploy/run_r{N}_featurize.sh` 的「前置检查」段。
 
 ### 6.1 部署 + 初始化
 
@@ -550,7 +550,7 @@ find "$ROUND/logs" -maxdepth 1 -type f -print
 
 **★ `pack_sha256` 跨架构不可复现**: 训练器的 `_validate_checkpoint` 是 fail-closed 门, identity 元组含 `pack_sha256`, 要求 serving 用的 pack 与训练时**逐位相同**。而 KNN 相关矩阵、scaler、标签这类大规模归约的求和顺序随 BLAS 实现而变, 所以 **x86_64 Linux 训练 → macOS ARM 本地重建的 pack 必然不同 sha**。2026-09-04 实测: pack 依赖的 9 个 matrix 全未变、形状与 universe 审计全同、三个文件的 `code_sha256` 也全同, **只有浮点内容有差**。同机 CPU vs CUDA 的 `knn-parity` 逐位一致性**不能外推到跨架构**。
 
-因此两条路: ① 释放前把原 pack 一起回传 (推荐); ② 若已释放且必须本地消费, 只能在**独立驱动脚本**里放行 `pack_sha256` 这一项 (identity 其余各项仍严格比对、训练器本体不改), 并把该偏差随下游结论一起声明 —— 参考 `factor/panyue/us_abcm_research/exploration/infer_local_cpu.py` 的 docstring 写法。
+因此两条路: ① 释放前把原 pack 一起回传 (推荐); ② 若已释放且必须本地消费, 只能在**独立驱动脚本**里放行 `pack_sha256` 这一项 (identity 其余各项仍严格比对、训练器本体不改), 并把该偏差随下游结论一起声明 —— 参考 `factor/<user>/<factor_name>/exploration/infer_local_cpu.py` 的 docstring 写法。
 
 ## §7 一键 Handoff
 
@@ -614,7 +614,7 @@ featurize:
 
 ## §10 深度学习训练工程标准 (P14)
 
-> 对应 [[agents.md#P14\|P14 硬约束]]。部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
+> 对应 [[agents.md#P14\|P14 硬约束]]。完整深度学习工程规范与本地两道硬门禁（`check_trainer.py` + `gpu_budget.py`）见 [[agent/skills/compute/dl-train/SKILL.md|/auto-compute:dl-train]]；部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
 
 ### ep 级中继保护
 
@@ -622,7 +622,7 @@ featurize:
 - 原子写入: `tmp → os.replace`, 新 ep 覆盖旧文件
 - 重启时: resume 存在 → 加载并从 `epoch+1` 续训 (优先于 warm-start); resume 不存在 → 走 warm-start
 - 正式 checkpoint 保存后 `resume.unlink(missing_ok=True)`
-- 参考实现: `factor/panyue/abcm_research/exploration/train_r2.py` (`_resume_path` / `_save_resume` / `train_one`)
+- 参考实现: `factor/<user>/<factor_name>/exploration/train_r{N}.py`（通用骨架见 `agent/skills/compute/dl-train/references/pseudocode_trainer_loop.md`）
 
 ### GPU 全调度
 
@@ -662,7 +662,7 @@ featurize:
 | Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
 | Python 模块 | `quant_core.runtime.gpu_parallel` | gpu_parallel_plan.py 的核心计算后端 (§3.2) |
 | 系统工具 | `/usr/bin/nvidia-cuda-mps-{control,server}` | 同卡多进程并行的前提; 启用与吞吐判据见 §3.5 |
-| 参考实现 | `factor/panyue/us_abcm_research/exploration/infer_local_cpu.py` | 已释放实例后本地消费 serving 的驱动: 只放行 `pack_sha256` 一项、docstring 完整声明偏差 (§6.6) |
+| 参考实现 | `factor/<user>/<factor_name>/exploration/infer_local_cpu.py` | 已释放实例后本地消费 serving 的驱动: 只放行 `pack_sha256` 一项、docstring 完整声明偏差 (§6.6) |
 | Python 工具 | `concurrent.futures.ProcessPoolExecutor` | 门槛 A FAIL 时的本地多进程备选 (§2) |
 | 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / remotes / ssh (gitignored, §9) |
 | 派生产物 | `<target>/cloud_deploy/manifest.json` | 打包清单 + 依赖分析 + 入口命令 (§5.3) |

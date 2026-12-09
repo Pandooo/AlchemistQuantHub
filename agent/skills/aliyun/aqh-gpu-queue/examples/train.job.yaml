@@ -1,0 +1,13 @@
+# 这是骨架，不附业务 train.py，不可原样运行。
+# 替换本人用户名/实验目录；按真实任务填写卡数、walltime秒和预计分钟。
+# train.py 须按 AQH_GPU_JOB_KIND=smoke 实现不改变正式规范的短时自检分支。
+command: python train.py
+workspace: /lakebase/<user>/workspace/my-experiment
+entry_files: [train.py]
+environment: /lakebase/envs/torch29-cu128-py310
+gpus: 1
+walltime: 3600
+estimated_minutes: 60
+resumable: false
+allow_restart: false
+shareable: false

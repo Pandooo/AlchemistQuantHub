@@ -1,0 +1,21 @@
+{
+  "bastion": {
+    "host": "cnlindvhpy-public.bastionhost.aliyuncs.com",
+    "ip": "47.116.142.27",
+    "port": 60022,
+    "user": "",
+    "asset": "quant01",
+    "asset_account": ""
+  },
+  "gpu": {
+    "pod": "nffund-pod-0",
+    "container": "openclip",
+    "namespace": "nffund"
+  },
+  "database": {
+    "host": "pc-uf648l6ngzk0e1a8c.rwlb.rds.aliyuncs.com",
+    "port": 1521,
+    "user": "",
+    "default_db": "gogoal"
+  }
+}

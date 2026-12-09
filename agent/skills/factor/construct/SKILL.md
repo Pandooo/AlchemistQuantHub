@@ -143,7 +143,7 @@ SPEC 引用 `quant_core.factor.ops` 共享算子时 (P8: 算子是公式文档, 
 
 **严禁**: factor.py 内自跑 main() 循环 / 自实现 cumprod NAV / 自实现并行 — 这些**全部由 quant_core 接管**.
 
-**云 GPU 路由**: 预估总耗时 > 2 小时 (高频 / 全市场 / ML), AskUser 路由 `/auto-compute:featurize`. 路由前提硬门槛: 因子代码必须含 `import torch / cupy / tensorflow / jax / mlx` (grep 自检) — 不满足则回去重写 calc, 不上 GPU.
+**云 GPU 路由**: 预估总耗时 > 2 小时 (高频 / 全市场 / ML), AskUser 路由阿里云自有集群 `/auto-aliyun:aqh-gpu-queue` (`aqh-gpu` 整卡队列, 代码与产物落 `/lakebase/<user>/workspace/`) 或第三方平台 `/auto-compute:featurize` / `/auto-compute:autodl`. 路由前提硬门槛: 因子代码必须含 `import torch / cupy / tensorflow / jax / mlx` (grep 自检), 且须先通过 `/auto-compute:dl-train` 本地静态门禁 (`check_trainer.py`) 与显存预算 (`gpu_budget.py`) — 不满足则回去重写 calc, 不上 GPU.
 
 ---
 
@@ -486,9 +486,9 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
 - smoke 须验证 resume 读写: 写 resume → 模拟中断 → 重启续训 → ep 号连续
 - smoke 须验证 GPU 路径: `_batch_gpu` 输出与 `build_day_sample` (numpy) 数值一致 (<1e-5)
 
-**参考实现**: `factor/panyue/abcm_research/exploration/train_r2.py` — 完整的 ep resume + GPU dispatch + CPU fallback + selftest, 可作为骨架模板。
+**参考实现**: 通用全 GPU 训练、原子断点续训与合成自测骨架见 [[agent/skills/compute/dl-train/references/pseudocode_trainer_loop.md|dl-train pseudocode_trainer_loop.md]]。
 
-**上云前检查**: compute skill (featurize/autodl/aliyuncs) §「深度学习训练工程标准」中的部署前检查清单。
+**上云前检查**: 统一执行 `/auto-compute:dl-train` 两道本地硬门禁 (`check_trainer.py` + `gpu_budget.py`) 及部署前检查清单；阿里云集群经 `/auto-aliyun:aqh-gpu-queue`（先 `aqh-gpu smoke` 再 `submit`，禁止 `kubectl exec` / `sudo` / 自行 `nohup`），第三方租卡经 `/auto-compute:{featurize,autodl}`。
 
 ---
 
@@ -527,7 +527,7 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
 - 新轮次通常从上一轮**复制**三文件再改, 而不是继承/import —— 复制的冗余换来的是
   历史轮次的完全冻结, 在这个场景下是值得的。
 - 轮次目录 (`rounds/r{N}/`) 与三文件的 `r{N}` 保持一致, 便于溯源。
-- 参考实现: `factor/panyue/us_rnn_research/exploration/` 的 `feature.py` / `train.py` /
+- 参考实现: `factor/<user>/<factor_name>/exploration/` 的 `feature.py` / `train.py` /
   `factor.py` 已是三职责划分 (仅未带轮次号)。
 
 ## §5 下一步路由

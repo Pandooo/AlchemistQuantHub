@@ -10,6 +10,7 @@
   "spec_path": "strategy/panyue/enhancement/csi800_style_ai_committee/SPEC.md",
   "pipeline_method": {
     "plugin": "auto-strategy-ai-committee",
+    "plugin_note": "该插件已卸载（2026-12-08），本字段仅保留为历史研究来源记录。",
     "method": "committee_factor_allocation",
     "workflow_kind": "custom",
     "entry_command": "/auto-strategy-ai-committee:strategy",

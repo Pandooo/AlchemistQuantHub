@@ -288,7 +288,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ├── INDEX.md                          # 团队总索引
 ├── auto-factor-replicate/            # 当前默认因子复现管线; 未来可并列 auto-factor-*
 │   ├── citations.jsonl               # pipeline 引用日志 (append-only, 程序化写入)
-│   └── {user}/                       # 用户目录 (如 panyue/)
+│   └── {user}/                       # 用户目录 (按 settings.yaml#project.user)
 │       ├── SUMMARY.md                # 用户经验概要 + 条目索引 (含 frontmatter 统计)
 │       ├── entries/                  # 单条经验详情 (per-entry markdown)
 │       │   ├── pit_panel_merge_asof.md
@@ -308,7 +308,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ---
 tag: "PIT面板"
 category: 成功经验
-contributor: panyue
+contributor: <user>
 sources: "porter_five_forces_alpha / v1_20260331"
 keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ---
@@ -328,7 +328,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ---
 pipeline: auto-factor-replicate
 domain: factor
-user: panyue
+user: <user>
 total: 7
 success: 0
 failure: 3
@@ -337,7 +337,7 @@ method: 3
 last_updated: 2026-05-24
 ---
 
-# panyue 因子研究经验池 — 摘要
+# <user> 因子研究经验池 — 摘要
 
 > 导航: [[../../INDEX|← 经验总索引]]
 
@@ -363,8 +363,8 @@ last_updated: 2026-05-24
 
 | User | Domain | Total | Success | Failure | Theory | Last Updated |
 |---|---|---|---|---|---|---|
-| [[factor/panyue/SUMMARY|panyue]] | factor | 7 | 0 | 3 | 1 | 2026-05-24 |
-| [[strategy/panyue/SUMMARY|panyue]] | strategy | 11 | 0 | 7 | 4 | 2026-05-23 |
+| [[factor/<user>/SUMMARY|<user>]] | factor | 7 | 0 | 3 | 1 | 2026-05-24 |
+| [[strategy/<user>/SUMMARY|<user>]] | strategy | 11 | 0 | 7 | 4 | 2026-05-23 |
 ```
 
 ## §8 AskUserQuestion 触发点

@@ -846,7 +846,7 @@ def prepare_repair_price_overlay(
     *,
     dry_run: bool = False,
 ) -> dict:
-    """准备可跨 ``/lakebasedata``/``/lakebase`` 的个人 raw COW overlay。
+    """准备个人 raw COW overlay（默认共享根 /lakebase/public/raw、个人区 /lakebase/<user>/workspace/...）。
 
     写边界只包含个人 raw root：raw/ricequant/cn_cs_quote_1m 三层保持真实
     目录；其余 source/dataset 节点用相对 symlink。所有冲突在首个 mkdir/link
@@ -2952,10 +2952,12 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
 
             if isinstance(df, pd.Series):
                 df = df.reset_index()
-                # Series 一般 index 含 order_book_id, 把 col[-1] 重命名为 value
+                # Series 一般 index 含 order_book_id: 2 列直接重命名; MultiIndex (>=3 列, 如 get_vwap) 须走 normalize_codes_in_df
                 if df.shape[1] == 2:
                     df.columns = ["secu_code", df.columns[-1] if df.columns[-1] != "secu_code" else "value"]
                     df["secu_code"] = df["secu_code"].map(normalize_code)
+                else:
+                    df = normalize_codes_in_df(df)
             else:
                 # DataFrame
                 df = df.reset_index() if df.index.names != [None] else df
@@ -3540,13 +3542,13 @@ def main():
         "--shared-raw-root",
         type=Path,
         required=True,
-        help="只读共享 raw 根，例如 /lakebasedata/data/raw",
+        help="只读共享 raw 根，例如 /lakebase/public/raw",
     )
     p_overlay.add_argument(
         "--personal-raw-root",
         type=Path,
         required=True,
-        help="个人 raw 根，例如 /lakebasedata/panyue/aqh-data/raw",
+        help="个人 raw 根，例如 /lakebase/<user>/workspace/aqh-data/raw",
     )
     p_overlay.add_argument(
         "--dry-run",

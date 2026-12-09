@@ -16,11 +16,39 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_USER_PLACEHOLDERS = {"", "<user>", "<用户名>", "<author>", "<本人cpu用户名>"}
+
+
+def current_user(*, required: bool = False) -> str:
+    """解析当前项目用户标识（零个人名硬编码）。
+
+    优先级: 环境变量 ``AQH__PROJECT__USER`` > ``AQH_USER`` >
+    ``config/settings.yaml#project.user`` > ``config/settings.example.yaml#project.user``。
+    """
+    for env_key in ("AQH__PROJECT__USER", "AQH_USER"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val and val.lower() not in _USER_PLACEHOLDERS:
+            return val
+    for fname in ("settings.yaml", "settings.example.yaml"):
+        p = REPO_ROOT / "config" / fname
+        if not p.exists():
+            continue
+        cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        val = str(((cfg.get("project") or {}).get("user") or "")).strip()
+        if val and val.lower() not in _USER_PLACEHOLDERS:
+            return val
+    if required:
+        raise ValueError(
+            "未解析到项目用户标识: 请设置环境变量 AQH__PROJECT__USER / AQH_USER，"
+            "或在 config/settings.yaml 中配置 project.user"
+        )
+    return ""
 
 
 def _paths_cfg() -> dict:

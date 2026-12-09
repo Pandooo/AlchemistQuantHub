@@ -5,8 +5,8 @@ description: 读写本机跨 Agent 共享个人知识库 (agent/knowledge/) — 
 
 # 共享个人知识库 (agent/knowledge)
 
-本机 Claude Code / Codex / Antigravity 共享同一份个人知识库，位于：
-`/Volumes/panyue_ssd/Projects/AlchemistQuantHub/agent/knowledge/`
+本机 Claude Code / Codex / Antigravity 共享同一份个人知识库，位于项目根下的：
+`agent/knowledge/`（跨项目访问时使用 `<AQH_ROOT>/agent/knowledge/`）
 
 ## 何时检索
 
@@ -18,7 +18,7 @@ description: 读写本机跨 Agent 共享个人知识库 (agent/knowledge/) — 
 ### 检索步骤 (渐进披露)
 
 1. 先读总索引：`agent/knowledge/INDEX.md`
-2. 关键词检索：`grep -rni "<关键词>" /Volumes/panyue_ssd/Projects/AlchemistQuantHub/agent/knowledge/{global,aqh,agents,other_projects}/`
+2. 关键词检索：`grep -rni "<关键词>" agent/knowledge/{global,aqh,agents,other_projects}/`
 3. 只读命中的具体 `.md` 文件，不要一次性加载全部目录。
 
 ## 何时写回
@@ -32,12 +32,10 @@ description: 读写本机跨 Agent 共享个人知识库 (agent/knowledge/) — 
 ### 写回步骤
 
 1. 先 `grep` 确认是否已有同类条目；如已有，在 frontmatter 增加 `updates: <existing-slug>`。
-2. 写入 `/Volumes/panyue_ssd/Projects/AlchemistQuantHub/agent/knowledge/inbox/<agent>/<slug>.md`（`<agent>` 为 `claude` / `codex` / `antigravity`）。
+2. 写入 `agent/knowledge/inbox/<agent>/<slug>.md`（`<agent>` 为 `claude` / `codex` / `antigravity`）。
 3. 必须带完整 YAML frontmatter (`name`, `description`, `type`, `scope`, `status`, `priority`, `updated`, `tags`, `sources`)。
 4. 运行校验与重建索引（整理发布后）：
    ```bash
-   /Volumes/panyue_ssd/Projects/AlchemistQuantHub/.venv/bin/python3 \
-     /Volumes/panyue_ssd/Projects/AlchemistQuantHub/agent/knowledge/scripts/kb_cli.py lint
-   /Volumes/panyue_ssd/Projects/AlchemistQuantHub/.venv/bin/python3 \
-     /Volumes/panyue_ssd/Projects/AlchemistQuantHub/agent/knowledge/scripts/kb_cli.py index
+   .venv/bin/python3 agent/knowledge/scripts/kb_cli.py lint
+   .venv/bin/python3 agent/knowledge/scripts/kb_cli.py index
    ```

@@ -68,7 +68,7 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class DividendEventMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_dividend_event"
-    matrix_class = "raw_state"; source = "ricequant"; author = "panyue"
+    matrix_class = "raw_state"; source = "ricequant"; author = "<user>"
     matrix_source = "ricequant.cn_cs_dividend - 分红事件流"; transform_desc = "..."
     time_range_col = "ex_dividend_date"
     dependencies = (MatrixDependency(ref=".data/raw/ricequant/cn_cs_dividend",

@@ -152,6 +152,7 @@ export PYTHONUNBUFFERED=1                             # 实时刷新日志便于
 
 - **多人共享 GPU 集群（平台中心队列模式）**：
   - 严禁个人脚本绕过平台队列直接“看 `nvidia-smi` 抢卡”或私自开启共享卡 MPS；
+  - 在 AQH 阿里云共享集群上，统一遵循 `auto-aliyun:aqh-gpu-queue`（`aqh-gpu smoke` / `submit` / `shell`），严禁普通研究账号直连 `kubectl exec`、切 `root` 或自行 `nohup`；代码、日志与 checkpoint 须落本人 `/lakebase/<user>/workspace/`（见 `auto-aliyun:aqh-environment`）；
   - 上正式长跑队列前，先提交 **≤5 分钟短时冒烟任务**，实测真实峰值显存与单轮耗时，按实测值填写申请卡数、显存与预计时长；
   - 若训练器内部需并发派发多个 `(年份, 种子)` 子任务，**只能在平台通过 `CUDA_VISIBLE_DEVICES` 分配给你的卡集合内部**执行（多卡分片任务如实申报总卡数，由平台整卡独占分配）。
 - **个人独占 GPU 节点（本地/独立云卡模式）**：

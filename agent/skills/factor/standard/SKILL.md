@@ -181,8 +181,8 @@ standard 因子保留当前版本化结构: `.data/factor/code/<factor_code>/v{N
 
 ```
 query.get_entity("hf_tech_factor") → {
-    research_path: "factor/panyue/hf_tech_factor/",
-    spec_md: "factor/panyue/hf_tech_factor/SPEC.md",
+    research_path: "factor/<user>/hf_tech_factor/",
+    spec_md: "factor/<user>/hf_tech_factor/SPEC.md",
     standard_factors: ["HF_TECH_MONEY_FLOW_HF_DECAY", ...]
 }
 ```

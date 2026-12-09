@@ -114,7 +114,7 @@ AQH_FACTOR_MAINT_JOBS=4 bin/factor_daily_maintenance.sh   # 因子层并行 4 �
 ```
 
 - 前置: raw 已由各源 skill/人工更新 (脚本不拉 raw, 边界同 `/auto-data` §血缘更新流程 data-pipeline-update)。
-- crontab 示例: `30 21 * * 1-5 /Users/panyue/Projects/AlchemistQuantHub/bin/factor_daily_maintenance.sh`
+- crontab 示例: `30 21 * * 1-5 <AQH_ROOT>/bin/factor_daily_maintenance.sh`
 - 产物: `logs/runs/factor_daily_maintenance_<ts>.log` + `factor_watermark_<ts>.json`；
   watermark JSON 中 lagging/blocked/gap 项由晨间会话分诊，不在脚本内自动绕过。
 

@@ -10,10 +10,7 @@
 
 ## 当前插件
 
-- `auto-factor-replicate` — 因子复现流程
-- `auto-factor-physics` — 物理因子研究流程
-- `auto-strategy-ai-committee` — AI 委员会制策略研究流程
-- `auto-strategy-replicate` — 策略复现流程
+（当前暂无已安装的 private 插件）
 
 ## 约束
 

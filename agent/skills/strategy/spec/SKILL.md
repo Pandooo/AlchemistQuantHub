@@ -195,7 +195,7 @@ SPEC header 必填字段, 与 `quant_core.strategy.StrategyBase` 子类的 `stra
 > **★ StrategyBase 注册字段 (必填, 与 strategy.py Strategy 类一一对应)**:
 > - **strategy_code**: `SECTOR_ROTATION_V1`        ← UPPER_SNAKE, 全局唯一索引, cache / standard 入库 key
 > - **strategy_name**: `行业轮动策略`              ← 中文名, web 前端展示
-> - **author**: `panyue`                           ← 与 strategy/{user}/ 目录一致
+> - **author**: `<user>`                           ← 与 strategy/<user>/ 目录一致
 > - **version**: `0.1.0`                            ← SemVer, SPEC 每次 fork 同步 bump
 > - **category**: `rotation`/`timing`/`enhancement`/`active`/`arbitrage`/`tool`   ← StrategyBase.tags.category, 影响 standard 入库目录
 > - **horizon**: `D`/`W`/`M`/`Q`                    ← StrategyBase.tags.horizon, 持仓周期 / 调仓粒度
@@ -214,7 +214,7 @@ SPEC header 必填字段, 与 `quant_core.strategy.StrategyBase` 子类的 `stra
 > **命名规则**:
 > - `strategy_name_snake` (目录名 + SPEC 文件名) 用 snake_case 全小写, 如 `sector_rotation` / `dual_ma_timing`
 > - `strategy_code` 用 UPPER_SNAKE_CASE — 派生关系: `strategy_code = strategy_name_snake.upper() + "_V" + major_version`
-> - 例: 目录 `strategy/panyue/rotation/sector_rotation/` ↔ `strategy_code = "SECTOR_ROTATION_V1"`
+> - 例: 目录 `strategy/<user>/rotation/sector_rotation/` ↔ `strategy_code = "SECTOR_ROTATION_V1"`
 
 > **单策略 vs 多策略**:
 > - **单策略**: SPEC header 字段对应**唯一** Strategy 类 (类名 `Strategy`)

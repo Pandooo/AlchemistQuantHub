@@ -655,24 +655,25 @@ datasets:
   --dataset-dir .data/raw/ricequant/cn_cs_quote_1m
 
 # 3) 只上传上面三个小文件（原 inventory + patch + manifest，保持文件名和 SHA
-#    不变）；云端无需 rqdatac。
+#    不变）；云端无需 rqdatac。路径须遵循 auto-aliyun:aqh-environment 规范
+#    （公共只读入口 /lakebase/public/raw，个人可写区 /lakebase/<user>/workspace/）。
 #    若云端使用个人 COW overlay，先做完整计划：
 .venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \
   prepare-repair-overlay \
-  --shared-raw-root /lakebasedata/data/raw \
-  --personal-raw-root /lakebasedata/panyue/aqh-data/raw \
+  --shared-raw-root /lakebase/public/raw \
+  --personal-raw-root /lakebase/<user>/workspace/aqh-data/raw \
   --dry-run
 
 # prepare dry-run 审核后去掉 --dry-run 应用。personal raw/ricequant/cn_cs_quote_1m
 # 三层必须是真目录；若 personal raw 当前是共享根 symlink，命令会 fail-closed，
 # 必须在用户批准后先只移除该个人 symlink，再重跑 prepare（绝不改共享源）。
 
-# 4) ECS/Pod 共享 Lakebase，任选 CPU 更强的 ECS 做离线 apply；先 dry-run。
+# 4) 在本人 CPU 账号（quant01/quant02）做离线 apply（不进 GPU Pod）；先 dry-run。
 .venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \
   apply-repair-patch \
-  --inventory /lakebasedata/panyue/patch/repair_stock_days.csv \
-  --patch /lakebasedata/panyue/patch/cn_cs_quote_1m_repair.parquet \
-  --dataset-dir /lakebasedata/panyue/aqh-data/raw/ricequant/cn_cs_quote_1m \
+  --inventory /lakebase/<user>/workspace/patch/repair_stock_days.csv \
+  --patch /lakebase/<user>/workspace/patch/cn_cs_quote_1m_repair.parquet \
+  --dataset-dir /lakebase/<user>/workspace/aqh-data/raw/ricequant/cn_cs_quote_1m \
   --dry-run
 # 审核 manifest 中的 requested/empty/synthetic_fields/sha256 后去掉 --dry-run。
 ```

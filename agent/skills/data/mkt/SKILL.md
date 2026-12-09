@@ -328,16 +328,16 @@ URL 原文或 inventory schema 版本。命令会输出原始数、scope 筛选�
 任何会触发远端导出的工作流, 在汇报时**必须**给出一键复制脚本到 macOS 剪贴板的命令:
 
 ```bash
-# MKT exporter 文件本身 → macOS 剪贴板 (粘出文件而非文本)
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/mkt/scripts/mkt_export.py")'
+# MKT exporter 文件本身 → macOS 剪贴板 (粘出文件而非文本, 在 AQH 根目录执行)
+osascript -e "tell app \"Finder\" to set the clipboard to (POSIX file \"$(pwd)/agent/skills/data/mkt/scripts/mkt_export.py\")"
 
 # MAC exporter 与无凭据配置模板分别复制
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/mkt/scripts/mac_export.py")'
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/mkt/scripts/mac_export_config.example.json")'
+osascript -e "tell app \"Finder\" to set the clipboard to (POSIX file \"$(pwd)/agent/skills/data/mkt/scripts/mac_export.py\")"
+osascript -e "tell app \"Finder\" to set the clipboard to (POSIX file \"$(pwd)/agent/skills/data/mkt/scripts/mac_export_config.example.json\")"
 
 # MAC 静态 exporter 与清单分别复制
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/panyue_ssd/Projects/AlchemistQuantHub/agent/skills/data/mkt/scripts/mac_static_export.py")'
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/panyue_ssd/Projects/AlchemistQuantHub/.data/cache/panyue_corpus_agent_market_research_training_mac/static_asset_inventory.parquet")'
+osascript -e "tell app \"Finder\" to set the clipboard to (POSIX file \"$(pwd)/agent/skills/data/mkt/scripts/mac_static_export.py\")"
+osascript -e "tell app \"Finder\" to set the clipboard to (POSIX file \"$(pwd)/.data/cache/<user>_corpus_agent_market_research_training_mac/static_asset_inventory.parquet\")"
 ```
 
 **汇报模板**:
@@ -346,7 +346,7 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Volumes/pa
 需要在远端 MKT Oracle 服务器执行导出。请按以下步骤:
 
 1. 复制脚本文件到剪贴板:
-   osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/mkt/scripts/mkt_export.py")'
+   osascript -e "tell app \"Finder\" to set the clipboard to (POSIX file \"$(pwd)/agent/skills/data/mkt/scripts/mkt_export.py\")"
 
 2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 mkt_export.py (~32 KB)
 

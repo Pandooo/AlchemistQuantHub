@@ -212,7 +212,14 @@ def main() -> None:
     TOKEN_CACHE.parent.mkdir(parents=True, exist_ok=True)
     TOKEN_CACHE.write_text(token, encoding="utf-8")
     # 非 root 可读
-    subprocess.run(["chown", f"{os.environ.get('SUDO_USER', 'panyue')}:staff", str(TOKEN_CACHE)])
+    owner = (
+        os.environ.get("SUDO_USER")
+        or os.environ.get("AQH__PROJECT__USER")
+        or os.environ.get("AQH_USER")
+        or os.environ.get("USER")
+    )
+    if owner:
+        subprocess.run(["chown", f"{owner}:staff", str(TOKEN_CACHE)])
     subprocess.run(["chmod", "600", str(TOKEN_CACHE)])
     print(f"✅ 加密 token 已写入: {TOKEN_CACHE}")
     print(f"   长度 {len(token)} chars, 前 20: {token[:20]}...")

@@ -15,7 +15,7 @@
 >
 > **★ SPEC 独有字段**:
 > - **来源类型**: `self_designed`
-> - **pipeline_plugin**: `auto-strategy-ai-committee`
+> - **pipeline_plugin**: `auto-strategy-ai-committee`（注：该插件已于 2026-12-08 卸载，此处仅保留历史研究来源记录）
 > - **pipeline_method**: `committee_factor_allocation`
 > - **研究类型**: `custom`
 

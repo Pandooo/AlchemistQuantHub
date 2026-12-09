@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -105,8 +106,15 @@ def _merged_settings() -> str:
     remote = WORK_LOCAL / "config" / "settings.yaml"
     cur = yaml.safe_load(remote.read_text(encoding="utf-8")) if remote.exists() else {}
     cur = cur or {}
-    cur.setdefault("project", {"name": "AlchemistQuantHub-NASWorker",
-                               "user": (full.get("project") or {}).get("user", "panyue")})
+    proj_user = (
+        os.environ.get("AQH__PROJECT__USER")
+        or os.environ.get("AQH_USER")
+        or (full.get("project") or {}).get("user")
+        or ""
+    ).strip()
+    if not proj_user:
+        raise RuntimeError("settings.yaml 缺少 project.user，且未设置 AQH__PROJECT__USER / AQH_USER")
+    cur.setdefault("project", {"name": "AlchemistQuantHub-NASWorker", "user": proj_user})
     cur.setdefault("paths", {"data_root": ".data"})
     cur.setdefault("data_sources", {})["fmp"] = fmp          # 只动自己这一段
     header = (

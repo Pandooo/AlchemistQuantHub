@@ -343,7 +343,7 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 
 ## §10 深度学习训练工程标准 (P14)
 
-> 对应 [[agents.md#P14\|P14 硬约束]]。部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
+> 对应 [[agents.md#P14\|P14 硬约束]]。完整深度学习工程规范与本地两道硬门禁（`check_trainer.py` + `gpu_budget.py`）见 [[agent/skills/compute/dl-train/SKILL.md|/auto-compute:dl-train]]；部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
 
 ### ep 级中继保护
 
@@ -351,7 +351,7 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 - 原子写入: `tmp → os.replace`, 新 ep 覆盖旧文件
 - 重启时: resume 存在 → 加载并从 `epoch+1` 续训 (优先于 warm-start); resume 不存在 → 走 warm-start
 - 正式 checkpoint 保存后 `resume.unlink(missing_ok=True)`
-- 参考实现: `factor/panyue/abcm_research/exploration/train_r2.py` (`_resume_path` / `_save_resume` / `train_one`)
+- 参考实现: `factor/<user>/<factor_name>/exploration/train_r{N}.py`（通用骨架见 `agent/skills/compute/dl-train/references/pseudocode_trainer_loop.md`）
 
 ### GPU 全调度
 

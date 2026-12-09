@@ -286,7 +286,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ├── INDEX.md                          # 团队总索引
 ├── auto-strategy-replicate/          # 当前默认策略管线; 未来可并列 auto-strategy-*
 │   ├── citations.jsonl               # pipeline 引用日志 (append-only, 程序化写入)
-│   └── {user}/                       # 用户目录 (如 panyue/)
+│   └── {user}/                       # 用户目录 (按 settings.yaml#project.user)
 │       ├── SUMMARY.md                # 用户经验概要 + 条目索引 (含 frontmatter 统计)
 │       ├── entries/                  # 单条经验详情 (per-entry markdown)
 │       │   ├── pit_panel_merge_asof.md
@@ -306,7 +306,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ---
 tag: "PIT面板"
 category: 成功经验
-contributor: panyue
+contributor: <user>
 sources: "porter_five_forces_alpha / v1_20260331"
 keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ---
