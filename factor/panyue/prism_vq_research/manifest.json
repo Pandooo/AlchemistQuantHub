@@ -10,7 +10,23 @@
   "origin": "research_replication",
   "status": "r3_backtested",
   "current_round": "r3",
-  "updated_at": "2026-12-01",
+  "updated_at": "2026-12-03",
+  "stable_models": {
+    "PRISM_VQ_MAIN": {
+      "source": "r2:h05_l20/style6",
+      "score": "full_prediction",
+      "ensemble": "mean_of_five_seed_cross_sectional_ranks",
+      "spec": "4.42"
+    },
+    "PRISM_VQ_MIX": {
+      "sources": ["r5_n_fd2_h20eq", "r7_m30", "r8_w5"],
+      "score": "alpha_head_20d",
+      "ensemble": "equal_cross_sectional_rank_of_three_five_seed_ensembles",
+      "spec": "4.42"
+    }
+  },
+  "deployment_domains": ["沪深300", "中证500", "中证800", "全市场", "创业板", "红利", "科技", "医药", "消费", "新能源", "制造", "资源周期", "新兴产业"],
+  "inference_from_all_market": ["中证1000", "中证2000"],
   "source_report": "PRISM-VQ (Kim & Song, IJCAI 2026, arXiv 2605.13407) + 官方代码 finxlab/PRISM-VQ",
   "pipeline_method": {
     "plugin": "auto-factor-replicate",

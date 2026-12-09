@@ -1,0 +1,37 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "mc_jepa_research",
+  "factor_code": "MC_JEPA_RET20D",
+  "factor_name": "MC-JEPA 市场条件联合嵌入 20 日收益打分",
+  "path": "factor/panyue/mc_jepa_research",
+  "spec_path": "factor/panyue/mc_jepa_research/SPEC.md",
+  "origin": "research_replication",
+  "status": "paused",
+  "paused": true,
+  "pause_reason": "用户 2026-12-07 裁定暂停：原文 20 日收益 RankIC (0.1389) 未超零训练 Kronos 基线 (0.1409-0.1418)，真实潜空间去噪仅 4.5%，4 日 1 分钟局部窗口与月度选股错配且全量滚动重训 ROI 倒挂；保留 r0 验证归档作为日内流动性/执行方向储备",
+  "current_round": "r0_local_verify",
+  "updated_at": "2026-12-07",
+  "source_report": "MC-JEPA (Wang et al., HKU 2026, arXiv:2611.13572) + 官方代码 OpenFinMind/MC-JEPA",
+  "literature_id": "2611.13572",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "deep_model_paper_replicate",
+    "workflow_kind": "research_replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "review_gates": [
+    "用户 2026-12-07 裁定方案 C：按原版 1 分钟全规格建 SPEC，本机完成 r0 合成面板 5 种子定量验证与真实 1m 9.52M 编码器端到端冒烟",
+    "源码核查确认：正式 MC-JEPA 参数为 target_mode=single, market_condition=loo_mean, condition_predictor=factor, condition_dim=1, condition_weight=0.75",
+    "用户 2026-12-07 审阅全量结果后裁定标记暂停（status=paused）：月度预测力未超零成本 Kronos 基线，不再投入云 GPU 全量预训练"
+  ]
+}

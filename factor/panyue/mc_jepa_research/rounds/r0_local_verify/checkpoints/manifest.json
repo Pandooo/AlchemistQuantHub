@@ -1,0 +1,77 @@
+{
+  "mode": "smoke",
+  "code_sha256": {
+    "mc_jepa_model.py": "9c35bdc10482eda4",
+    "train_mc_jepa.py": "1301ce277dbf0419",
+    "probe_and_eval.py": "7fef64627d771252"
+  },
+  "device": "mps",
+  "seed": 0,
+  "encoder_params": 9515776,
+  "total_params": 21597952,
+  "smoke_raw_file": ".data/raw/ricequant/cn_cs_quote_1m/2024.parquet",
+  "slice_shape": [
+    64,
+    1920,
+    5
+  ],
+  "slice_dates": [
+    20240102,
+    20240111
+  ],
+  "smoke_steps": 10,
+  "first_step": {
+    "step": 1,
+    "lr": 0.00015,
+    "grad_norm": 1.972,
+    "loss/uncond": 1.1089348793029785,
+    "loss/cond": 1.1092305183410645,
+    "cond/explained_mean": -0.0002666513028088957,
+    "cond/explained_h1": -0.00026035308837890625,
+    "cond/explained_h60": -0.000573277473449707,
+    "cond/explained_h240": 3.36766242980957e-05,
+    "loss/total": 1.109156608581543,
+    "erank/stock_state": 3.024764239521741,
+    "std/stock_state": 0.5088624954223633
+  },
+  "last_step": {
+    "step": 10,
+    "lr": 1.1e-05,
+    "grad_norm": 0.9484,
+    "loss/uncond": 1.0838886499404907,
+    "loss/cond": 1.0852380990982056,
+    "cond/explained_mean": -0.0013505816459655762,
+    "cond/explained_h1": -0.00439608097076416,
+    "cond/explained_h60": 0.0009337067604064941,
+    "cond/explained_h240": -0.0005893707275390625,
+    "loss/total": 1.0849007368087769,
+    "erank/stock_state": 1.267501607442345,
+    "std/stock_state": 0.5027633905410767
+  },
+  "probe_smoke": {
+    "best_alpha": 10.0,
+    "splits": {
+      "train": {
+        "rank_ic": 0.2629161945880203,
+        "rank_icir": NaN,
+        "days": 1,
+        "rows": 64
+      },
+      "val": {
+        "rank_ic": -0.03310591147753807,
+        "rank_icir": NaN,
+        "days": 1,
+        "rows": 64
+      },
+      "test": {
+        "rank_ic": -0.06854709471905186,
+        "rank_icir": NaN,
+        "days": 1,
+        "rows": 64
+      }
+    },
+    "test_pred_finite_ratio": 1.0
+  },
+  "label_free_beta_finite_ratio": 1.0,
+  "elapsed_sec": 6.03
+}

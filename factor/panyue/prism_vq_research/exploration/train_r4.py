@@ -113,13 +113,116 @@ def fwd_prior_frame(daily: pd.DataFrame, dates: pd.DatetimeIndex, H: int) -> pd.
     return np.expm1(np.log1p(r).rolling(H - 1, min_periods=H - 1).sum().shift(-H))
 
 
+def _bar_cuda_devices(names: list[str], model_device: torch.device) -> tuple[torch.device, ...]:
+    """只使用显式指定的卡, 不自动占用其他 GPU; CPU 重复设备仅供存储 helper 合成测试。"""
+    if not isinstance(names, (list, tuple)) or not names:
+        raise ValueError("bar_devices 必须是非空 CUDA 设备列表, 例如 ['cuda:0', 'cuda:1', 'cuda:2']")
+    try:
+        devices = tuple(torch.device(name) for name in names)
+    except (TypeError, ValueError, RuntimeError) as exc:
+        raise ValueError(f"bar_devices 含无效设备: {names!r}") from exc
+    if model_device.type != "cuda" or any(d.type != "cuda" for d in devices):
+        raise ValueError("bar_devices 与模型设备必须全部为 CUDA; 不支持 CPU/host streaming")
+    if not torch.cuda.is_available():
+        raise ValueError("bar_devices 已配置, 但 CUDA 不可用")
+    current = torch.cuda.current_device()
+    devices = tuple(torch.device("cuda", current if d.index is None else d.index) for d in devices)
+    model_device = torch.device("cuda", current if model_device.index is None else model_device.index)
+    if len(set(devices)) != len(devices):
+        raise ValueError("bar_devices 中的 CUDA 设备必须 distinct (不能重复)")
+    if model_device not in devices:
+        raise ValueError(f"bar_devices 必须包含模型主卡 {model_device}")
+    if any(d.index >= torch.cuda.device_count() for d in devices):
+        raise ValueError(f"bar_devices 超出可见 CUDA 设备范围: {names!r}")
+    return devices
+
+
+class _TimeShardedBars:
+    """SPEC.4.42: float32 分钟特征按不重叠时间行常驻多卡, 不拆模型截面。
+
+    只在初始化从 mmap 分块上卡; 拟合逐列汇到主卡, batch 只搬所需窗口。
+    devices 可重复 CPU 仅便于合成测试, 正式入口先经 _bar_cuda_devices 校验。
+    """
+
+    def __init__(self, host: np.ndarray, fit_mask: torch.Tensor, devices: tuple[torch.device, ...],
+                 model_device: torch.device, window: int):
+        rows, stocks, self.n_feat = host.shape
+        if not devices or rows < len(devices):
+            raise ValueError("bar_devices 数量不能超过分钟包时间行数")
+        self.device = model_device
+        bounds = [(rows * j // len(devices), rows * (j + 1) // len(devices)) for j in range(len(devices))]
+        counts = [int(fit_mask[lo:hi].sum()) for lo, hi in bounds]
+        self.fit_rows = sum(counts)
+        # 保守工作区估计: boolean 取样索引、单列 nanmedian/MAD 工作区, 以及完整截面窗口。
+        # 主卡另留 8 GiB 给模型/激活/优化器; 这是预检, 不代替部署端对并发占用的控制。
+        batch_bytes = stocks * window * self.n_feat * 4
+        main = torch.device("cuda", torch.cuda.current_device()) if model_device == torch.device("cuda") else model_device
+        for dev, (lo, hi), count in zip(devices, bounds, counts):
+            if dev.type != "cuda":
+                continue
+            resident = (hi - lo) * stocks * self.n_feat * 4
+            workspace = max(48 * self.fit_rows if dev == main else 32 * count,
+                            (3 if dev == main else 1) * batch_bytes)
+            reserve = (8 if dev == main else 1) * 1024 ** 3
+            need = resident + (hi - lo) * stocks + workspace + reserve
+            free, _ = torch.cuda.mem_get_info(dev)
+            if need > free:
+                raise RuntimeError(f"bar_devices {dev} 容量不足: 时间片 [{lo}, {hi}) float32 "
+                                   f"{resident / 1024 ** 3:.2f} GiB, 含工作区/余量需 {need / 1024 ** 3:.2f} GiB, "
+                                   f"可用 {free / 1024 ** 3:.2f} GiB; 请增加显式分片卡或释放占用, 不降低精度/样本")
+        self.shards = []
+        masks = []
+        for dev, (lo, hi) in zip(devices, bounds):
+            values = torch.empty((hi - lo, stocks, self.n_feat), dtype=torch.float32, device=dev)
+            for i in range(lo, hi, 256):             # host 临时副本至多 256 行, 不复制整包
+                end = min(i + 256, hi)
+                values[i - lo:end - lo].copy_(torch.from_numpy(np.array(host[i:end], dtype=np.float32)))
+            self.shards.append((lo, hi, values))
+            masks.append(fit_mask[lo:hi].to(dev))
+        med = torch.empty(self.n_feat, dtype=torch.float32, device=model_device)
+        scale = torch.empty_like(med)
+        samples = torch.empty((self.fit_rows, 1), dtype=torch.float32, device=model_device)
+        for f in range(self.n_feat):
+            pos = 0
+            for (_, _, values), mask, count in zip(self.shards, masks, counts):
+                # 按全局时间/股票顺序复制, 数值集合和顺序与原 bars[:, :, f][fit_mask] 相同。
+                samples[pos:pos + count, 0].copy_(values[:, :, f][mask])
+                pos += count
+            m, s = R2._robust_stats(samples)
+            med[f], scale[f] = m[0], s[0]
+        del samples, masks
+        for _, _, values in self.shards:
+            m, s = med.to(values.device), scale.to(values.device)
+            for i in range(0, len(values), 256):
+                values[i:i + 256].sub_(m).div_(s).clamp_(-3, 3).nan_to_num_(nan=0.0)
+        self.med, self.scale = med, scale
+
+    def gather(self, bidx: torch.Tensor, stocks: torch.Tensor) -> torch.Tensor:
+        """索引、取窗口和补首根均在 GPU; 返回原股票顺序的完整 [N, L*B, F]。"""
+        flat = bidx.reshape(-1)
+        out = torch.empty((flat.numel(), self.n_feat), dtype=torch.float32, device=self.device)
+        filled = 0
+        for lo, hi, values in self.shards:
+            pos = ((flat >= lo) & (flat < hi)).nonzero(as_tuple=True)[0]
+            if not pos.numel():
+                continue
+            row = (flat[pos] - lo).to(values.device)
+            col = stocks[torch.div(pos, bidx.shape[1], rounding_mode="floor")].to(values.device)
+            selected = values[row, col].to(self.device)
+            out.index_copy_(0, pos, selected)
+            filled += pos.numel()
+        if filled != flat.numel():
+            raise IndexError("分钟窗口索引超出时间分片范围 (检查 first_idx_bar 与数据覆盖)")
+        return out.view(*bidx.shape, self.n_feat)
+
+
 class GpuPackR4(R2.GpuPackR2):
     """GpuPackR2 + 同期先验; 训练 / 验证剔除小截面日与同期先验缺失日; batch 的标签列 = [前 H 个标签 | 原始主标签 | 同期先验]。"""
 
     def __init__(self, pack_dir: Path, H: int, L: int, year: int, device: torch.device, daily: pd.DataFrame,
                  min_n: int, train_start: str | None = None, fwd_standardize: bool = False, extra_h: tuple[int, ...] = (),
                  target_h: int | None = None, neutral_file: Path | None = None, stage0: tuple | None = None,
-                 head_group: str | None = None, bars_dir: Path | None = None):
+                 head_group: str | None = None, bars_dir: Path | None = None, bar_devices: list[str] | None = None):
         # bars_dir (r7, SPEC.4.29): 日内 K 线特征目录 (build_pack_intraday.py 产物); 给了就用它取代日线特征,
         # 每个样本的输入 = 截至当日收盘的最近 L 个交易日 × 每日 B 根 K 线 (L × B 步)
         # stage0 (r6, SPEC.4.27): 设了 R2.COMPRESS 时给 (阶段零 checkpoint, None), 由父类载入压缩网络并把特征换成压缩后的弱因子
@@ -135,6 +238,7 @@ class GpuPackR4(R2.GpuPackR2):
             self.norm["stage0"].update({"head_group": head_group, "n_head": self.n_head})
             log(f"Y{year} r6 分两路: 特征 = [{head_group} {self.n_head} 列 | 弱因子 {self.n_feat - self.n_head} 列]")
         self.bars_per_day, self.bar_step = 0, 1
+        self._bar_devices, self._bar_shards = bar_devices, None  # 仅显式配置且为日内多根时启用; 日/周线路径不动
         if bars_dir is not None:
             assert stage0 is None, "日内 K 线特征与压缩前端不同时使用"
             self._load_bars(pack_dir, bars_dir, L, year, train_start)
@@ -264,10 +368,11 @@ class GpuPackR4(R2.GpuPackR2):
         D, S = len(self.dates), len(self.symbols)
         assert host.shape[:2] == (D * B, S), (host.shape, D, B, S)
         t0 = time.time()
+        devices = _bar_cuda_devices(self._bar_devices, dev) if B > 1 and self._bar_devices is not None else None
         del self.feat                                # 日线特征不再使用
         if dev.type == "cuda":
             torch.cuda.empty_cache()
-        bars = torch.from_numpy(np.array(host, dtype=np.float32)).to(dev)
+        bars = None if devices else torch.from_numpy(np.array(host, dtype=np.float32)).to(dev)
         # 标准化样本与父类相同: 训练起点 ~ (模型年 − 2) 年末、当日成分 (含训练域限制), 每个交易日的 B 根都算
         member = np.load(pack_dir / "member.npy")
         if R2.TRAIN_DOMAIN:
@@ -278,11 +383,20 @@ class GpuPackR4(R2.GpuPackR2):
         fit_mask[: int(fit_days[0])] = False
         fit_mask[int(fit_days[-1]) + 1:] = False
         mask_t = torch.from_numpy(fit_mask).to(dev).repeat_interleave(B, dim=0)
-        med, scale = R2._robust_stats_masked(bars, mask_t)
-        for i in range(0, bars.shape[0], 256):       # 原地标准化: 截断 ±3, 缺失填 0
-            blk = ((bars[i:i + 256] - med) / scale).clamp_(-3, 3)
-            bars[i:i + 256] = torch.nan_to_num(blk, nan=0.0)
-        self.feat, self.n_feat, self.bars_per_day = bars, bars.shape[2], B
+        if devices:
+            self._bar_shards = _TimeShardedBars(host, mask_t, devices, dev, L * B)
+            med, scale = self._bar_shards.med, self._bar_shards.scale
+            self.n_feat, self.bars_per_day = self._bar_shards.n_feat, B
+            # 存储布局仅为工程标注, norm['bars'] 的原字段和统计口径保持不变。
+            self.norm["bars_storage"] = {"layout": "time_sharded", "dtype": "float32", "model_device": str(dev),
+                                         "shards": [{"device": str(v.device), "rows": [lo, hi]}
+                                                    for lo, hi, v in self._bar_shards.shards]}
+        else:
+            med, scale = R2._robust_stats_masked(bars, mask_t)
+            for i in range(0, bars.shape[0], 256):       # 原地标准化: 截断 ±3, 缺失填 0
+                blk = ((bars[i:i + 256] - med) / scale).clamp_(-3, 3)
+                bars[i:i + 256] = torch.nan_to_num(blk, nan=0.0)
+            self.feat, self.n_feat, self.bars_per_day = bars, bars.shape[2], B
         self.first_idx_bar = torch.from_numpy(np.load(bars_dir / "first_idx_bar.npy").astype(np.int64)).to(dev)
         self.steps_bar = torch.arange(-L * B + 1, 1, device=dev) * step
         self.bar_step = step
@@ -301,7 +415,7 @@ class GpuPackR4(R2.GpuPackR2):
                 bidx = torch.where(raw_idx < first, first + torch.remainder(end - first, self.bar_step), raw_idx)
             else:
                 bidx = torch.maximum(raw_idx, first)
-            x = self.feat[bidx, s[:, None]]
+            x = self._bar_shards.gather(bidx, s) if self._bar_shards is not None else self.feat[bidx, s[:, None]]
             prior = self.prior[d].unsqueeze(0).expand(len(s), -1)
             lab = (self.ranked if split != "test" else self.raw)[d, s]
         else:
@@ -599,6 +713,7 @@ def run_seed(rnd: str, year: int, seed: int, device: str) -> int:
                    MIN_N_GROUP if (group or e2e) else MIN_N, fwd_standardize=group, extra_h=extra_h,
                    stage0=stage0, target_h=cfg.get("target_h") if e2e else None, head_group=cfg.get("keep_group") if e2e else None,
                    bars_dir=(proj() / "rounds" / cfg.get("bars_root", "r7_bars") / cfg["bars"]) if e2e and cfg.get("bars") else None,
+                   bar_devices=cfg.get("bar_devices"),
                    neutral_file=(proj() / cfg.get("neutral_file", "rounds/r5/inputs/industry_pack.npy")) if e2e and cfg.get("label_neutral") == "industry" else None)
     an = bool(e2e and cfg.get("alpha_neutral") == "industry")
     assert not an or gp.neutral is not None, "模型内行业去均值需要同时设 label_neutral"

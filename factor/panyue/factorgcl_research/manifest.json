@@ -1,0 +1,39 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "factorgcl_research",
+  "factor_code": "FACTORGCL_SW2",
+  "factor_name": "FactorGCL 级联残差超图因子 (申万二级行业先验)",
+  "path": "factor/panyue/factorgcl_research",
+  "spec_path": "factor/panyue/factorgcl_research/SPEC.md",
+  "origin": "research_replication",
+  "status": "backtested",
+  "current_round": "r4_mp_w5_a158",
+  "updated_at": "2026-12-08",
+  "source_report": "FactorGCL (Duan, Wang & Li, AAAI 2025, arXiv 2502.05218) + Official Supplemental Materials",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "deep_model_paper_replicate",
+    "workflow_kind": "research_replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "decisions": [
+    "2026-12-07 用户裁定 A1: 两步走，先按原文全 A 5:1:2 滚动 (2020-01-02 ~ 2023-06-30) 过 Table 1 锚点，再逐年滚动延伸至 2026-12-02 与 PRISM_VQ_MIX 同口径对比",
+    "2026-12-07 用户裁定 A2: 新建聚源申万二级行业 PIT 拼接 matrix (gild_cn_eq_stock_industry_sw2_secondindustrycode)，2026-09-02 后沿用最新归属",
+    "2026-12-07 用户裁定 A3: 严格按原文 6 维原始日线量价特征 + 平台固定 0-4 五种子集成",
+    "2026-12-07 用户裁定 A4: 回测只跑平台 P13 统一口径 (月末/双周/周度、次日收盘、单边千 1.5)，仅用未年化 Pearson IC/ICIR 对账原文 Table 1",
+    "2026-12-07 用户裁定 Audit-A1: 阶段二 (r2) 逐年滚动采用每年冷启动 (对齐 PRISM_VQ_MAIN/MIX 冻结口径、消除跨年 BN 漂移并支持多卡并行)，唯一数据起点锁定 2010-01-04",
+    "2026-12-07 用户裁定 Audit-A2: 阶段一 (r1) 未来残差 e'_alpha 严格遵循原文式 (10) (线性二重残差，不含 w_alpha/b_alpha + LeakyReLU)，对称映射变体仅保留作未来验证集消融备选",
+    "2026-12-07 用户裁定 Audit-A3: 已通过 NAS 官方米筐管线彻底修复 2026 年全部空洞与滞后 (修复 rq_fetcher.py 多级索引 bug，重拉并 SHA-256 校验 vwap / eod_indicator / cn_cs_instrument，同步重建/更新 5 个本地 matrix 至 2026-12-02 零缺口)",
+    "2026-12-07 用户裁定 MF-A1/A2: 在 r2 日线全 A 每年冷启动基础上，保持 FactorGCL 原文 6 维原始量价与原架构，同步扩展滑动周线 (w5, 20 根历史/4 根未来) 与 30 分钟线 (m30, 60 根历史/40 根未来) 两个 6 维频率维度，三频各自 5 种子集成后再按截面秩等权合成 FACTORGCL_MIX"
+  ]
+}
