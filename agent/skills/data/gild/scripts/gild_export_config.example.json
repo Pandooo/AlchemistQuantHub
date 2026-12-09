@@ -1,8 +1,0 @@
-{
-  "user": "replace_with_gild_oracle_user",
-  "password": "replace_with_gild_oracle_password",
-  "host": "replace_with_gild_oracle_host",
-  "port": 1521,
-  "service_name": "replace_with_gild_oracle_service_name",
-  "conn_str": null
-}

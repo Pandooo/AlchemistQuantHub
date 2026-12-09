@@ -1,0 +1,338 @@
+[
+  {
+    "id": "report-authors-report", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_report_author", "fields": ["report_id"]}, "right": {"table": "rpt_forecast_stk", "fields": ["report_id"]},
+    "cardinality": "实库未知；一个报告可有多个作者，预测表可有多个预测期",
+    "conditions": ["先确定报告×预测期×研究员的输出粒度；若只需要报告列表，先将预测表按报告去重", "任职机构与撰写时点另行核对，不能用作者姓名替代映射"],
+    "caveats": ["两表原文唯一索引都不证明 report_id 单独唯一"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告与研究员对应表", "row": 9, "quote": "对应卖方预测数据表（rpt_forecast_stk）中的report_id"}]
+  },
+  {
+    "id": "report-authors-author", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_report_author", "fields": ["author_id"]}, "right": {"table": "rpt_author_information", "fields": ["author_id"]},
+    "cardinality": "实库未知；研究员信息表按 author_id,organ_id,y1,m1 声明复合唯一索引，可能是任职历史",
+    "conditions": ["核对原文引用 rpt_researcher_info 与当前 rpt_author_information 是否确为同一业务表", "按研报撰写时间筛选任职记录；必要时核对机构与 y1,m1,y2,m2；不得默认任职区间端点规则"],
+    "caveats": ["文档明确关联意图但引用表名与正文不一致，故不自动确认"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告与研究员对应表", "row": 5, "quote": "也可以通过author_id与研究员信息表（rpt_researcher_info）中的author_id进行关联。"}, {"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "研究员信息表", "row": 1, "quote": "rpt_author_information"}, {"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "研究员信息表", "row": 4, "quote": "author_id,organ_id,y1,m1"}]
+  },
+  {
+    "id": "author-organ-anomalous-id", "status": "candidate", "database_verified": false, "path_eligible": false,
+    "left": {"table": "rpt_author_information", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["id"]},
+    "cardinality": "未知；不允许将机构业务ID和流水号视为等价",
+    "conditions": ["原文确实写向目标 id；执行前分别抽样核对目标 id 与 organ_id，等待供应商或实库证据", "非报告撰写机构可能不存在于机构信息表，不能强制内连接"],
+    "caveats": ["阻断自动SQL：不自动改写成 organ_id=organ_id，也不自动执行 organ_id=id"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "研究员信息表", "row": 11, "quote": "对应机构信息表（rpt_organ_information）中的id"}]
+  },
+  {
+    "id": "forecast-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_forecast_stk", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表", "报告类型及 A/H 股覆盖范围另查表说明"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "卖方预测数据表", "row": 14, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "earnings-adjust-report", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_earnings_adjust", "fields": ["report_id"]}, "right": {"table": "rpt_forecast_stk", "fields": ["report_id"]},
+    "cardinality": "未知；不能因同报告而忽略多预测年度/报表期",
+    "conditions": ["原文范围：仅针对个股报告和可信度大于4的非个股报告", "若查询同年度预测，另核对两端 report_year；report_quarter 的季报/年报口径单独确认"],
+    "caveats": ["文档对应键只有 report_id；年度对齐是业务条件而非已声明外键"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告盈利预测调整表", "row": 9, "quote": "对应卖方预测数据表（rpt_forecast_stk）中的report_id，仅针对个股报告和可信度大于4的非个股报告"}]
+  },
+  {
+    "id": "earnings-adjust-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_earnings_adjust", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["字段注释中表名缺少 r（rpt_organ_infomation），表说明拼写为 rpt_organ_information；保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告盈利预测调整表", "row": 14, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "rating-adjust-report", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_rating_adjust", "fields": ["report_id"]}, "right": {"table": "rpt_forecast_stk", "fields": ["report_id"]},
+    "cardinality": "未知；一评级记录连接多年度预测可能放大",
+    "conditions": ["原文范围：仅针对个股报告和可信度大于4的非个股报告", "输出报告级评级时不要重复计数多期预测"],
+    "caveats": ["报告级与预测期级的粒度不同"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告评级调整表", "row": 10, "quote": "对应卖方预测数据表（rpt_forecast_stk）中的report_id，仅针对个股报告和可信度大于4的非个股报告"}]
+  },
+  {
+    "id": "rating-adjust-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_rating_adjust", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["字段注释中表名缺少 r（rpt_organ_infomation），表说明拼写为 rpt_organ_information；保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告评级调整表", "row": 15, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "rating-adjust-gogoal-rating", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_rating_adjust", "fields": ["current_gg_rating"]}, "right": {"table": "rpt_gogoal_rating", "fields": ["gg_rating_code"]},
+    "cardinality": "按原文评级表声明 gg_rating_code 唯一，可能多对一，实库未验证",
+    "conditions": ["用于将当前 Go-Goal 标准评级代码解码为评级名称；previous_gg_rating 同口径核对"],
+    "caveats": ["维度码表仅作解码，不用于跨业务表桥接"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告评级调整表", "row": 20, "quote": "对应评级对照表（rpt_gogoal_rating）中的gg_rating_code"}]
+  },
+  {
+    "id": "rating-compare-gogoal-rating-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_rating_compare", "fields": ["gg_rating_code"]}, "right": {"table": "rpt_gogoal_rating", "fields": ["gg_rating_code"]},
+    "cardinality": "按原文评级表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对原文目标字段名 gogoal_rating_code 与 rpt_gogoal_rating 实际字段 gg_rating_code"],
+    "caveats": ["原文目标字段名拼写为 gogoal_rating_code，保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "卖方评级对照表", "row": 13, "quote": "对应Go-Goal评级表（rpt_gogoal_rating）中的gogoal_rating_code"}]
+  },
+  {
+    "id": "rating-compare-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_rating_compare", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表；不要仅用 organ_name 关联"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "卖方评级对照表", "row": 9, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "target-adjust-report", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_target_price_adjust", "fields": ["report_id"]}, "right": {"table": "rpt_forecast_stk", "fields": ["report_id"]},
+    "cardinality": "未知；一目标价记录连接多年度预测可能放大",
+    "conditions": ["原文范围：仅针对个股报告和可信度大于4的非个股报告", "核对目标价币种与报告口径"],
+    "caveats": ["报告级与预测期级的粒度不同"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告目标价调整表", "row": 10, "quote": "对应卖方预测数据表（rpt_forecast_stk）中的report_id，仅针对个股报告和可信度大于4的非个股报告"}]
+  },
+  {
+    "id": "target-adjust-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_target_price_adjust", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["字段注释中表名缺少 r（rpt_organ_infomation），表说明拼写为 rpt_organ_information；保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告目标价调整表", "row": 15, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "report-author-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_report_author", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告与研究员对应表", "row": 10, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "report-capital-report", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_report_capital", "fields": ["report_id"]}, "right": {"table": "rpt_forecast_stk", "fields": ["report_id"]},
+    "cardinality": "未知；股本表原文唯一索引含 report_id,report_year",
+    "conditions": ["按所需预测年度核对 report_year；多报表期预测可能共用年度股本", "核对参考股本与报告本身股本是否为所需口径"],
+    "caveats": ["只按 report_id 关联可能放大，不推断复合外键"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告股本表", "row": 11, "quote": "对应卖方预测数据表（rpt_forecast_stk）中的report_id字段"}]
+  },
+  {
+    "id": "report-capital-organ", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_report_capital", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "文档机构表声明 organ_id 唯一；实库未验证",
+    "conditions": ["先验证机构键唯一性与未匹配率"],
+    "caveats": ["不连接机构流水号 id"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告股本表", "row": 15, "quote": "对应机构信息表（rpt_organ_information）中的organ_id"}]
+  },
+  {
+    "id": "report-reliability-report", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_report_reliability", "fields": ["report_id"]}, "right": {"table": "rpt_forecast_stk", "fields": ["report_id"]},
+    "cardinality": "未知；预测表同一报告可有多预测年度/报表期",
+    "conditions": ["仅针对非个股报告可信度；关联前核对是否需要按 report_id 去重"],
+    "caveats": ["报告级与预测期级粒度不同"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "非个股报告数据可信度", "row": 9, "quote": "关联卖方预测数据表（rpt_forecast_stk）的报告ID(report_id)"}]
+  },
+  {
+    "id": "report-type-forecast", "status": "documented", "database_verified": false,
+    "left": {"table": "rpt_report_type", "fields": ["report_type"]}, "right": {"table": "rpt_forecast_stk", "fields": ["report_type"]},
+    "cardinality": "分类码表对预测表可能一对多，实库未验证",
+    "conditions": ["用于解码报告类型枚举"],
+    "caveats": ["分类码表仅作解码，不用于跨业务表桥接"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告分类表", "row": 10, "quote": "关联卖方预测数据表（rpt_forecast_stk）报告类型（report_type）"}]
+  },
+  {
+    "id": "report-event-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_report_event", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对原文表名 rpt_organ_id 是否指向 rpt_organ_information"],
+    "caveats": ["原文表名笔误为 rpt_organ_id，保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "报告事件提示表", "row": 13, "quote": "对应机构信息表（rpt_organ_id）中的organ_id"}]
+  },
+  {
+    "id": "forecast-is-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_forcast_is_stk", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 拼写及非标准服务权限"],
+    "caveats": ["引用表名缺少 r，且卖方预测利润表为非标准服务"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "卖方预测利润表", "row": 14, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "forecast-bs-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_forcast_bs_stk", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 拼写及非标准服务权限"],
+    "caveats": ["引用表名缺少 r，且卖方预测资产负债表为非标准服务"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "卖方预测资产负债表", "row": 14, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "forecast-cs-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_forcast_cs_stk", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 拼写及非标准服务权限"],
+    "caveats": ["引用表名缺少 r，且卖方预测现金流量表为非标准服务"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "卖方预测现金流量表", "row": 14, "quote": "对应机构信息表（rpt_organ_infomation）中的organ_id"}]
+  },
+  {
+    "id": "core-author-information", "status": "documented", "database_verified": false,
+    "left": {"table": "der_core_author", "fields": ["author_id"]}, "right": {"table": "rpt_author_information", "fields": ["author_id"]},
+    "cardinality": "未知；研究员信息可能含多段任职历史",
+    "conditions": ["按评价时点与任职时间核对记录，不盲目取当前机构", "核心表 report_year 是评选年度，不是卖方预测年度"],
+    "caveats": ["按 author_id 连接可能出现重复，文档关联不证明一对一"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "核心研究员表", "row": 12, "quote": "对应研究员信息表(rpt_author_information)中的研究员ID(author_id)字段"}]
+  },
+  {
+    "id": "core-author-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_core_author", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "核心研究员表", "row": 14, "quote": "对应机构信息表（rpt_organ_infomation）中的机构代码（organ_id）"}]
+  },
+  {
+    "id": "accuracy-author-information", "status": "documented", "database_verified": false,
+    "left": {"table": "der_author_acc_eval", "fields": ["author_id"]}, "right": {"table": "rpt_author_information", "fields": ["author_id"]},
+    "cardinality": "未知；研究员任职历史与多组合评价可造成多对多",
+    "conditions": ["author_id=0 表示全体研究员，必须作为聚合哨兵值排除或单独处理", "评价 stock_code 可为股票/行业/全A，不能无条件关联股票基础信息", "核对评价年度和研究员任职历史"],
+    "caveats": ["特殊值不是普通外键；先读取评价表说明"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "研究员准确度评价表", "row": 13, "quote": "对应研究员信息表(rpt_author_information)中的研究员ID(author_id)字段"}]
+  },
+  {
+    "id": "accuracy-author-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_author_acc_eval", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表；排除哨兵汇总行"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "研究员准确度评价表", "row": 15, "quote": "对应机构信息表（rpt_organ_infomation）中的机构代码（organ_id）"}]
+  },
+  {
+    "id": "honor-author-information", "status": "documented", "database_verified": false,
+    "left": {"table": "der_author_honor", "fields": ["author_id"]}, "right": {"table": "rpt_author_information", "fields": ["author_id"]},
+    "cardinality": "未知；研究员信息可能含多段任职历史",
+    "conditions": ["结合荣誉生效时间 BEGIN_DATE 与研究员任职区间核对"],
+    "caveats": ["按 author_id 连接可能出现重复，文档关联不证明一对一"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "研究员荣誉明细表", "row": 10, "quote": "对应研究员信息表(rpt_author_information)中的研究员ID(author_id)字段"}]
+  },
+  {
+    "id": "honor-author-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_author_honor", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "研究员荣誉明细表", "row": 12, "quote": "对应机构信息表（rpt_organ_infomation）中的机构代码（organ_id）"}]
+  },
+  {
+    "id": "rating-eval-author-information", "status": "documented", "database_verified": false,
+    "left": {"table": "der_author_rating_eval", "fields": ["author_id"]}, "right": {"table": "rpt_author_information", "fields": ["author_id"]},
+    "cardinality": "未知；研究员信息可能含多段任职历史",
+    "conditions": ["核对 author_id 哨兵汇总值与评价年度、任职区间"],
+    "caveats": ["按 author_id 连接可能出现重复，文档关联不证明一对一"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "研究员评级回报评价表", "row": 11, "quote": "对应研究员信息表(rpt_author_information)中的研究员ID(author_id)字段"}]
+  },
+  {
+    "id": "rating-eval-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_author_rating_eval", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "研究员评级回报评价表", "row": 13, "quote": "对应机构信息表（rpt_organ_infomation）中的机构代码（organ_id）"}]
+  },
+  {
+    "id": "crystalball-author-information", "status": "documented", "database_verified": false,
+    "left": {"table": "der_crystalball_author", "fields": ["author_id"]}, "right": {"table": "rpt_author_information", "fields": ["author_id"]},
+    "cardinality": "未知；研究员信息可能含多段任职历史",
+    "conditions": ["结合评选年度 report_year 与研究员任职区间核对"],
+    "caveats": ["按 author_id 连接可能出现重复，文档关联不证明一对一"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "水晶球奖研究员表", "row": 9, "quote": "对应研究员信息表(rpt_author_information)中的研究员ID(author_id)字段"}]
+  },
+  {
+    "id": "crystalball-author-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_crystalball_author", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "水晶球奖研究员表", "row": 11, "quote": "对应机构信息表（rpt_organ_infomation）中的机构代码（organ_id）"}]
+  },
+  {
+    "id": "new-fortune-author-information", "status": "documented", "database_verified": false,
+    "left": {"table": "der_new_fortune_author", "fields": ["author_id"]}, "right": {"table": "rpt_author_information", "fields": ["author_id"]},
+    "cardinality": "未知；研究员信息可能含多段任职历史",
+    "conditions": ["结合评选年度 report_year 与研究员任职区间核对"],
+    "caveats": ["按 author_id 连接可能出现重复，文档关联不证明一对一"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "新财富研究员表", "row": 10, "quote": "对应研究员信息表(rpt_author_information)中的研究员ID(author_id)字段"}]
+  },
+  {
+    "id": "new-fortune-author-organ-typo", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_new_fortune_author", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "按原文机构表唯一索引可能多对一，实库未验证",
+    "conditions": ["核对 rpt_organ_infomation 是否指向当前机构信息表"],
+    "caveats": ["引用表名缺少 r，保留原文，不静默纠正"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "新财富研究员表", "row": 12, "quote": "对应机构信息表（rpt_organ_infomation）中的机构代码（organ_id）"}]
+  },
+  {
+    "id": "core-organ-forecast-organ", "status": "documented", "database_verified": false,
+    "left": {"table": "der_organ_forecast", "fields": ["organ_id"]}, "right": {"table": "rpt_organ_information", "fields": ["organ_id"]},
+    "cardinality": "文档机构表声明 organ_id 唯一；实库未验证",
+    "conditions": ["group_code 必须结合 group_type 解读，不直接等同股票/行业/指数代码", "保留 con_date,con_year 的日期与预测年度粒度"],
+    "caveats": ["组合实体不可与机构实体混用"],
+    "evidence": [{"file": "6、衍生库-分研究员评价、超预期及其他_字典表.xlsx", "sheet": "核心机构预期表", "row": 13, "quote": "对应机构信息表（rpt_organ_information）中的organ_id"}]
+  },
+  {
+    "id": "forecast-stock-information", "status": "candidate", "database_verified": false,
+    "left": {"table": "rpt_forecast_stk", "fields": ["stock_code"]}, "right": {"table": "bas_stk_information", "fields": ["stock_code"]},
+    "cardinality": "未知；股票基础表原文唯一索引为 stock_code,company_code，不能证明 stock_code 单独唯一",
+    "conditions": ["原文只明确两字段均为股票代码，未声明对应关系", "基础表说明限定A股；卖方表字段说明含港股，须先确认市场覆盖", "先验证股票键唯一性及证券/公司映射"],
+    "caveats": ["不能用股票名连接，不能把公司代码视为股票代码"],
+    "evidence": [{"file": "2、基础库-盈利预测_字典表.xlsx", "sheet": "卖方预测数据表", "row": 9, "quote": "股票代码"}, {"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "股票基础信息表", "row": 4, "quote": "stock_code,company_code"}]
+  },
+  {
+    "id": "consensus-stock-information", "status": "candidate", "database_verified": false,
+    "left": {"table": "con_forecast_stk", "fields": ["stock_code"]}, "right": {"table": "bas_stk_information", "fields": ["stock_code"]},
+    "cardinality": "未知；基础表复合唯一索引不能证明股票代码单独唯一",
+    "conditions": ["字段含义支持候选，未声明外键", "验证代码格式、市场覆盖、唯一性和未匹配率；保留 con_date,con_year"],
+    "caveats": ["不使用同名 id 连接，不自动假定多对一"],
+    "evidence": [{"file": "3、基础库-一致预期_字典表.xlsx", "sheet": "个股一致预期数据表", "row": 11, "quote": "股票代码"}, {"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "股票基础信息表", "row": 4, "quote": "stock_code,company_code"}]
+  },
+  {
+    "id": "consensus-rank-grain", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_forecast_rank", "fields": ["stock_code", "con_date", "con_year"]}, "right": {"table": "con_forecast_stk", "fields": ["stock_code", "con_date", "con_year"]},
+    "cardinality": "文档两表声明相同组合唯一索引；实库一对一未验证",
+    "conditions": ["仅用于同日期、同预测年度、同股票的指标拼接；先核对空值、唯一性与覆盖差异"],
+    "caveats": ["算法引用不是逐行外键；共享粒度不等于已声明关联"],
+    "evidence": [{"file": "4、衍生表-统计类指标_字典表.xlsx", "sheet": "个股一致预期数据同业位序", "row": 4, "quote": "stock_code,con_date,con_year"}, {"file": "3、基础库-一致预期_字典表.xlsx", "sheet": "个股一致预期数据表", "row": 5, "quote": "stock_code，con_date，con_year"}]
+  },
+  {
+    "id": "consensus-confidence-grain", "status": "candidate", "database_verified": false,
+    "left": {"table": "der_conf_stk", "fields": ["stock_code", "con_date", "con_year"]}, "right": {"table": "con_forecast_stk", "fields": ["stock_code", "con_date", "con_year"]},
+    "cardinality": "文档声明相同组合唯一索引；实库未验证",
+    "conditions": ["同股票、同日期、同预测年度拼接；核对预测日期与一致预期日期口径及修订可获得时间"],
+    "caveats": ["共享粒度不是明确表间指向"],
+    "evidence": [{"file": "5、衍生库-情绪及关注度_字典表.xlsx", "sheet": "个股市场信心", "row": 5, "quote": "stock_code,con_date,con_year"}, {"file": "3、基础库-一致预期_字典表.xlsx", "sheet": "个股一致预期数据表", "row": 5, "quote": "stock_code，con_date，con_year"}]
+  },
+  {
+    "id": "industry-members-category", "status": "candidate", "database_verified": false,
+    "left": {"table": "qt_indus_constituents", "fields": ["standard_code", "industry_code"]}, "right": {"table": "qt_indus_categorie", "fields": ["standard_code", "industry_code"]},
+    "cardinality": "按分类标准表组合唯一索引可能多对一；实库未验证",
+    "conditions": ["核对原文 qt_categories_indus 与 qt_indus_categorie 的命名冲突", "必须包含 standard_code，核对行业层级；历史成员按 into_date,out_date 选择，端点定义待确认"],
+    "caveats": ["不能仅用 industry_code；不静默替换文档表名"],
+    "evidence": [{"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "行业成分股表", "row": 5, "quote": "行业分类标准表(qt_categories_indus)关联"}, {"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "行业分类标准表", "row": 5, "quote": "standard_code，industry_code"}]
+  },
+  {
+    "id": "index-members-stock", "status": "candidate", "database_verified": false,
+    "left": {"table": "qt_idx_constituents", "fields": ["stock_code"]}, "right": {"table": "bas_stk_information", "fields": ["stock_code"]},
+    "cardinality": "未知；指数成分表原文唯一索引仅 index_code，有粒度疑点",
+    "conditions": ["正文表名 qt _idx_constituents 含内部空格；索引名只供检索，实库表名待确认", "先按 index_code 和成员加入/剔除时间选择历史成分；端点规则待确认", "验证股票基础信息的代码唯一性和覆盖"],
+    "caveats": ["不把当前成分回填历史，不自动认定多对一"],
+    "evidence": [{"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "指数成分股表", "row": 1, "quote": "qt _idx_constituents"}, {"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "指数成分股表", "row": 11, "quote": "入选股票代码"}]
+  },
+  {
+    "id": "company-capital-company", "status": "candidate", "database_verified": false,
+    "left": {"table": "bas_comp_capstructure", "fields": ["company_code"]}, "right": {"table": "bas_stk_information", "fields": ["company_code"]},
+    "cardinality": "未知；一公司可能对应多个证券，股本结构有时间维度",
+    "conditions": ["仅字段含义相同，未声明表间外键", "选择所需证券及公司股本历史时点，避免多证券复制公司指标"],
+    "caveats": ["公司代码与股票代码不能直接等值"],
+    "evidence": [{"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "公司股本结构表", "row": 9, "quote": "公司代码"}, {"file": "1、基础库-基础数据_字典表.xlsx", "sheet": "股票基础信息表", "row": 10, "quote": "公司代码"}]
+  }
+]
