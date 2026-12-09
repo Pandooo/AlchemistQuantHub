@@ -395,7 +395,11 @@ def _check_data(ctx: InitContext) -> bool:
     if not names:
         return False
     matrix_dir = ctx.root / ".data" / "matrix"
-    return all((matrix_dir / f"{n}.parquet").exists() for n in names)
+    return all(
+        ((matrix_dir / n).is_dir() and any((matrix_dir / n).glob("*.parquet")))
+        or (matrix_dir / f"{n}.parquet").is_file()
+        for n in names
+    )
 
 
 # ---------------------------------------------------------------- 9. verify (非门控)

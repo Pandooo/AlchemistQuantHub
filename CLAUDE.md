@@ -26,9 +26,9 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ 数据 (data/)   ──→  factor/  + strategy/  ──→  Web (旁路由)      │
+│ 数据 (data/)   ──→  factor/  + strategy/                         │
 │       │                  │           │                            │
-│       │             研究定版结论 ──→ frame/ (固定跟踪, 各自独立)  │
+│       │             可视化产物/看板 ──→ artifacts/ (路由微服务)   │
 │       └──────── quant_core 横向收束 ──┘                          │
 │                  + agent (plugin / skill / gateway)               │
 └──────────────────────────────────────────────────────────────────┘
@@ -40,10 +40,9 @@
 | ② | 因子 | `factor/<author>/<name>/` (一级即 research) → standard 入池 `.data/factor/code/<factor_code>/v{N}/`; 个人算子 `ops/<author>/` (P8) | 因子 SPEC + 探索 (factor.py 双形态: class `BaseFactor` / function `@factor_def` 装饰器, 等价单执行路径) + IC 测试 / 标准化打包 |
 | ③ | 策略 **(beta)** | `strategy/<author>/<cat>/<name>/` (一级即 research) → standard 入池 `.data/strategy/code/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/plugins/{common,public,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 三层 / skill 源码 / SKILL.md / 脚本模板 |
-| ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
+| ⑤ | Artifacts | `artifacts/` (`artifacts/<category>/<name>/<version>/` + 根路由微服务 `server.mjs`) | 按门类与版本管理可视化产物与固定跟踪看板，由根目录路由微服务统一查询与 redirect (P15; 规范 `artifacts/README.md`) |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,runtime,spec,version,state_index,evolution}/` | 横向收束工具改进 (P1 计算落点) + StateIndex 统一状态管理 (P12) + 研究试验记录 (evolution, 见执行约束) |
-| ⑦ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
-| ⑧ | Frame **(设计稿)** | `frame/<module>/<author>/[<cat>/]<name>/` (与研究目录镜像对齐) | 把研究的定版结论封成独立跟踪页: 抽 standalone pipeline、写页面、封板验收、定时更新 (P15; 规范 `frame/README.md`, 实施前与用户确认待定细节); 例外: 全局研究过程看板 `frame/research_evolution/` (跨项目试验树) |
+| ⑦ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线排障日志 — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
 
 > **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
 > - **strategy / auto-strategy-replicate**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
@@ -53,7 +52,7 @@
 
 | 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
 |----|------|------|---------|-------|
-| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
+| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/artifacts) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
 | matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制, 由类属性生成) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.matrix.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **构建 = class-base**: `matrix/<source>/<dataset>.py` 写 `BaseMatrix` 类 (事实源, 见 `matrix/README.md` harness) → `-m quant_core.matrix build <name>` (class-first 分派) 落 matrix + .md; **`MatrixUpdater`** (增量/全量更新); `matrix_contract` 表由 class 自动投影 (回放能力载体, plan/registry-export 时刷新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
 | factor/strategy 两域 | `paths.factor.code` → `.data/factor/code/<factor_code>/v{N}/` (**factor 自 2026-09-18 起扁平**, 无 barra 分类层); `paths.strategy.code` → `.data/strategy/code/<cat>/<name>/v{N}/` (strategy 仍分类); result 域同构 (`.data/factor/result/<factor_code>/` · `.data/strategy/result/<cat>/<name>/`, raw score / nav 等原始结果, meta 锚定 code 版本) + `result/research/<author>/<name>/` (探索期临时) | code 包版本化, result 子目录式 | code 由 standardize 写入; result 自由读 / 由 factor_standard pipeline 或 CacheWriter 写 | **`quant_core.runtime.paths`** 唯一路径解析入口 + **`FactorRunner`**/**`RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写路径管理 |
 | cache (杂项) | `paths.cache` → `.data/cache/<user>_<module>_<name>/` (factor/strategy 之外的临时) | 子目录式, 多指标 | 自由读写 | CacheWriter; 不承载 factor/strategy 域产物 |
@@ -114,8 +113,9 @@
 | "我要搭一套新的因子/策略研究流程 / 新 auto-factor-* plugin" | `auto-scaffold:plugin-build` → `plugin-contract-audit` → `workflow-audit` → 接入 StateIndex 实体注册 |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
-| "上云跑 GPU" | `auto-compute` (featurize) |
-| "把研究结论做成跟踪页 / 做成 frame" | 按 `frame/README.md` (P15): 先写封板计划 (哪些结论、对应哪些 round 与 SPEC 条目) 请用户审 → 抽 standalone pipeline + 页面 → 封板验收对账后再提交。**frame 目前是设计稿, 实施前先与用户确认 `frame/README.md` §11 的待定细节** |
+| "阿里云堡垒机 / Lakebase 环境 / `aqh-gpu` 整卡队列 / PolarDB 只读查询 / 云上标准因子快照" | `auto-aliyun`（`/auto-aliyun`）；阿里云 GPU 训练先过 `auto-compute:dl-train` 本地门禁，再经 `aqh-gpu-queue` 提交（代码/产物落 `/lakebase/<user>/workspace/`，严禁 `kubectl exec` / `sudo` / 自行 `nohup`） |
+| "上第三方云跑 GPU / 深度学习训练规范" | `auto-compute`（`/auto-compute`：`featurize` / `autodl` / `dl-train`） |
+| "把研究结论做成跟踪页 / 看板 / artifact" | 按 `artifacts/README.md` (P15): 按门类与版本落位 `artifacts/<category>/<name>/<version>/`，提供 `artifact.json` 元数据，统一经 `artifacts/server.mjs` 路由微服务查询与 redirect |
 
 > **跨 plugin 不直接调用** — 由用户指令路由层决定; plugin 只编排, 不写业务逻辑 (业务逻辑在 skill 内)。
 
@@ -123,7 +123,7 @@
 
 plugin 按物理目录三层: `agent/plugins/common/` 公共平台能力 (随 dist 分发), `agent/plugins/public/` 团队公开维护的标准研究范式 (经 aqh-plugins 注册表分发, 研究员 init 自动安装), `agent/plugins/private/` 个人自留范式 (作者自治, 不入注册表)。`marketplace.json#tier` 必须与所在目录一致:
 
-- **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、Web、云计算
+- **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、云计算、阿里云运维
 - **public plugin**: 团队公开维护的标准研究范式 (`auto-factor-replicate` / `auto-strategy-replicate`); 编辑源在本仓库, 注册表 (aqh-plugins) 为分发面
 - **private plugin**: 个人自留研究范式 (如 `auto-factor-physics`); 研究过程可开放, 但最终必须落 standard 产物; 升格 public 由管理员收编
 - **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; 每个 research 项目必须在 `manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 并由 StateIndex 聚合; plugin 只能单向依赖 `quant_core`
@@ -136,7 +136,7 @@ private plugin 的职责:
 
 - **调度**: 组合 spec / construct / backtest / align / standard / experience 等 skill
 - **门控**: 在 SPEC 偏差、数据妥协、standard 入库等 checkpoint 停下来等人审
-- **监控**: 记录 run / round / artifact / audit 状态, 供 Web 或终端查看
+- **监控**: 记录 run / round / artifact / audit 状态, 供终端与 `artifacts/` 看板查看
 - **沉淀**: 把成功、失败、理论修正写回经验池或插件文档
 
 private plugin 的禁止项:
@@ -160,9 +160,9 @@ research 项目必须显式声明流水线方法:
 - **人隔离**: `<author>` 是 research 第一层边界; 不同研究员的 SPEC、rounds、align 报告和经验记录互不覆盖
 - **方法隔离**: 同一研究主题可以有多个 `pipeline_method.plugin/method`, 例如 `auto-factor-replicate` 与未来 `auto-factor-*` 并存
 - **成熟度隔离**: research 是探索事实源, 可以失败和分叉; standard 是审计后的稳定产物, 必须 standalone、版本不可变
-- **复用边界**: 跨研究员、跨策略、跨 Web 的复用只引用 standard 包、matrix 或 cache, 不引用他人的 research 内部细节
+- **复用边界**: 跨研究员、跨策略、跨 artifacts 的复用只引用 standard 包、matrix 或 cache, 不引用他人的 research 内部细节
 - **治理入口**: `auto-scaffold:audit` 查目录 / manifest / StateIndex 一致性; `plugin-contract-audit` 查 private plugin 契约; `workflow-audit` 查研究流程语义
-- **Web 映射**: factor / strategy 的研究页按 plugin / author / method / artifact 组织监控; 深度代码执行仍走终端 plugin command + skill
+- **可视化出口**: 研究过程看板、定版跟踪页与评估报告统一按门类与版本归档至 `artifacts/`，经路由微服务统一检索与访问; 深度代码执行走终端 plugin command + skill
 
 ### 三步飞轮自检
 
@@ -183,7 +183,7 @@ research 项目必须显式声明流水线方法:
 **P2 — 两个事实源**: 代码文件 (factor.py / strategy.py) = "怎么算" (代码事实源; standard 包物理落点在数据池 code 域 `.data/<mod>/code/`, 仍是代码事实源); **统一状态库** (settings `state_db.url`: 主仓库/池侧 PostgreSQL `aqh_state`, 工作区 fallback sqlite) = "有什么、状态如何、产物在哪" (状态事实源 — 因子/策略/raw/matrix 四类快照 + raw_registry/matrix_contracts 注册声明统一收口, 由 `quant_core.state_index.scanner` 扫描 + `registry-import` 导入; 实体快照可从文件系统重建, 注册声明靠 pg_dump/registry-export 灾备)。`.data/raw/ matrix/ cache/ experience/` 是数据事实源。读取实体状态统一走 `quant_core.state_index.query`。
 
 **P3 — 数据使用三规范**:
-- raw 不可直接消费 (任何场景包括因子/策略/web)
+- raw 不可直接消费 (任何场景包括因子/策略/artifacts)
 - 消费必经 matrix 层 (统一格式 + 时间切分防未来信息)
 - 结果消费走两域 result (standard) 与杂项 cache (临时), 结构统一可自由读; 写入走 runner/pipeline/CacheWriter
 
@@ -191,7 +191,7 @@ research 项目必须显式声明流水线方法:
 
 **P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索 (git 层 `factor|strategy/<author>/`, 一级目录即 research), 不达标也无所谓, 可承载不同研究员和 private plugin 的方法差异; standard 是不可变成熟产物库 (数据池 code|result 两域), 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 import 任何 research 目录代码 / 任何对 `factor/<author>/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行 (这也使其可作为数据资产分发)。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
 
-**P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。单个研究定版结论的跟踪展示不进 Web, 走 frame (P15)。
+**P6 — 轻量可视化出口, 不维护重型 Web 平台**: 平台不维护重型前后端一体化 Web 服务; 所有可视化结果 (看板 / 跟踪页 / 评估报告) 统一沉淀为 `artifacts/` 下的门类化、版本化静态或独立微服务产物 (P15), 由根目录路由微服务统一提供索引查询与 redirect; 深度研发与交互始终留在 IDE 与终端。
 
 **P7 — 三步飞轮**: 任何流程 forward / align / backward 三步闭环, 包括 quant_core 自身的迭代。
 
@@ -208,7 +208,6 @@ research 项目必须显式声明流水线方法:
 - **写入**: 不直接改 SQLite, 状态变更走 `scanner.scan_*()` (从文件系统扫描) 或 `actions.*()` (程序化操作)
 - **漂移检测**: `drift.detect_all()` 比对 SQLite 与文件系统, 发现代码/产物变更自动记录 drift_event
 - **CLI**: `python -m quant_core.state_index {list,search,drift,rebuild,summary,registry-import,registry-export}`
-- **Web**: `/api/state/summary` + `/api/state/entities` + `/api/state/types` + `/api/state/drift`
 - **钩子**: on_write.py (Write/Edit) + on_bash_entity_check.py (Bash) 自动提醒实体文件变更
 
 绝对禁止:
@@ -241,13 +240,11 @@ research 项目必须显式声明流水线方法:
 
 > 详细模式规范 (代码结构/检查清单/参考实现) 见各 compute skill 的「深度学习训练工程标准」章节; construct skill 的「深度学习模型构建指引」章节。参考实现: `factor/panyue/abcm_research/exploration/train_r2.py`。
 
-**P15 — Frame: 研究的固定跟踪产物 (用户 2026-11-25 提出; 设计稿, 未实施)**: 研究的定版确定性结论封成 `frame/` 下的跟踪页面组, 路径与研究目录镜像对齐 (`frame/factor/<author>/<name>/`、`frame/strategy/<author>/<cat>/<name>/`)。规范见 `frame/README.md`, 要点:
-- **每个 frame 一个独立微服务**: 自带 `package.json` (start / update / check / schedule / push)、`*.html` 跟踪页、`dist/` (运行脚本与前端库本地副本)、`assets/` (静态文件 + update 生成的数据); 不起整体服务, 不依赖 Web。
-- **封板指向明确**: `frame.json` 记 frame_version、研究路径、SPEC 版本、各跟踪页对应的 round 与 SPEC 条目、提交号; README 第一行用 wiki link 指向研究目录。研究出新的定版结论 → 重新封板、升主版本。
-- **处理过程抽成独立代码封板** (用户选定): `pipeline/` 与 standard 包一样 standalone, 只依赖 quant_core 与第三方包, 禁止 import 研究目录与 `ops/<user>/`; 输入只能是 matrix / cache / standard 产物, frame 不维护基础数据; 中间产物写 `.data/cache/<user>_frame_<name>/`; 截止日是唯一运行参数, 逐月只追加新月份。
-- **封板验收**: 在研究的截止日上重算, 与研究报告的数字对账, 对不上不封板。
-- **只展示确定性结果**: 不放探索过程、被否定的方案与参数剖面; 每页先一句话现状, 主体是时序图。
-- **推送当前只做本地**, 外部目标只留接口, 细节待用户定。
+**P15 — Artifacts: 轻量微服务化的可视化产物中心 (原 Frame 升级)**: 所有可视化输出 (全局看板、研究定版跟踪页、评估报告) 统一收口到 `artifacts/`，按门类与版本 (`artifacts/<category>/<name>/<version>/`) 组织，并由根目录路由微服务 (`artifacts/server.mjs`, 默认 `:8800`) 统一提供查询与 redirect。规范见 `artifacts/README.md`, 要点:
+- **统一路由微服务**: `artifacts/server.mjs` (纯 Node 内置模块, 零 npm 依赖) 扫描全仓 `artifact.json`，提供 `/` 可视化检索页、`/api/artifacts` 查询接口、`/go/<category>/<name>[/<version>]` 智能 redirect，以及静态产物直接托管 (`/a/...`) 与独立子微服务透明跳转。
+- **门类 + 版本管理**: 门类含 `board` (全局看板)、`factor` (因子报告/看板)、`strategy` (策略报告/看板)、`report` (专题/综合评估报告); 每个 artifact 可保留多个版本 (`v1.0.0` / `r5` / `r6` 等), 路由默认指向最新版本。
+- **微服务型 artifact 独立自治**: 含动态数据更新的看板/跟踪页 (如 `board/research_evolution/v1.0.0/`) 自带 `package.json` (start / update / check / schedule)、`pipeline/` (standalone, 只读数据层与状态库)、`dist/` 与 `assets/`; 计算全部确定性 (P1), 静态页不依赖 CDN。
+- **不放临时过程草稿**: 预览稿 (`_preview_*`) 与代码模板 (`*_template.html`) 不入 `artifacts/`。
 
 ---
 
@@ -304,7 +301,7 @@ research 项目必须显式声明流水线方法:
 - 用户拍板的节点写 `--decided-by user`; 改目标用 `goal` 单独留痕; 定版用 `mainline`
 - 规划下一步前先看 `tree` / `check`; 防偏离提示是**软提示** (用户裁定不阻断), 但有提示时要在给用户的方案里说明
 - manifest 的 review_gates 不再追加结论 (写进节点); 节点不复制 SPEC 正文, 只写摘要 + SPEC 条目号
-- 跨项目汇总在状态库 (research_ledger / research_node, `rebuild --type research_evolution` 刷新), 看板 `frame/research_evolution/`
+- 跨项目汇总在状态库 (research_ledger / research_node, `rebuild --type research_evolution` 刷新), 看板 `artifacts/board/research_evolution/v1.0.0/`
 
 ### SPEC 强制对齐 (因子/策略代码专项, 最高优先级)
 
@@ -397,7 +394,7 @@ score、回测轮次、缓存 —— 动手前必须先把账算清楚并写给�
 
 - **所有测试脚本只允许放在项目根目录 `tests/` 下** (用户口径的根目录 test 目录; 当前仓库目录名为 `tests/`)
 - **★ 测试不入 git (用户 2026-09-10 裁定)**: `.gitignore` 的 `tests/` 无中间斜杠, **匹配任意层级**的 tests 目录 (根目录与 `quant_core/factor/tests/` 等模块子目录一并覆盖); 测试脚本只是**本地临时验证产物** — 随用随写、用完即弃, 不做版本维护、不随仓库分发、不进 handoff 包; 不要为了"保留测试"去 `git add -f`
-- **禁止在模块子目录新增测试脚本或测试目录**: 不在 `quant_core/**/tests/`、`factor/**/tests/`、`strategy/**/tests/`、`web/**/tests/` 等子目录落 `test_*.py` / `*_test.py` / 测试辅助脚本
+- **禁止在模块子目录新增测试脚本或测试目录**: 不在 `quant_core/**/tests/`、`factor/**/tests/`、`strategy/**/tests/` 等子目录落 `test_*.py` / `*_test.py` / 测试辅助脚本
 - 历史遗留的子目录测试 (`quant_core/factor/tests/test_trading_calendar.py`) 已于 2026-09-10 一并移出 git, 本地文件保留; 如需实质改动, 先迁到根目录 `tests/` 再改
 - 运行测试统一从根目录执行, 例如 `.venv/bin/pytest tests/`
 
@@ -414,15 +411,6 @@ score、回测轮次、缓存 —— 动手前必须先把账算清楚并写给�
 - **HTTP 请求头**: 含中文 JSON 时, `Content-Type: application/json; charset=utf-8`
 - **Bash heredoc 中的中文**: 避免在 Bash heredoc 直接拼接中文字符串, 改用 Python 脚本发送 API 请求
 - **图表 / 内容创建**: 通过 API 创建含中文标题的图表时, 用 Python `urllib.request` 而非 `curl`, 确保编码正确
-
-### OSS 数据同步
-
-`.data/` 与 OSS 的数据同步一律走 `bin/oss_sync.sh`, 不直接手写 `rclone sync/copy/check/bisync` 命令。
-
-- **入口脚本**: `bin/oss_sync.sh {push|pull|bisync|status|dry-push|dry-pull}`
-- **项目级默认过滤**: `config/oss_sync.rclone-filter` — 所有默认 include / exclude 规则集中维护
-- **额外参数**: 限速 / dry-run / stats 等 rclone 运行参数通过脚本透传, 例如 `bin/oss_sync.sh push --bwlimit 5M`
-- **禁止绕过**: 不在 `.data/` 内维护 rclone ignore/filter 配置, 不在临时命令里复制一份排除清单
 
 ### 数据文档 Obsidian (Always Available)
 
@@ -457,7 +445,7 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 - **venv**: `.venv/` at project root — 始终使用 `.venv/bin/python3` 跑脚本
 - **依赖管理**: `uv sync` (核心) / `uv sync --all-extras` (全量) / `uv add <pkg>` (新增)
 - **配置加载优先级**: 环境变量 `AQH__SECTION__KEY` > `config/settings.yaml` > `config/settings.example.yaml`
-- **统一启动**: `bin/start.sh init | web | claude | codex`
+- **统一启动**: `bin/start.sh init | sync | artifacts | claude | codex`
 - **No test suite enforced globally**; 单测统一在根目录 `tests/` (合成数据), 跑 `.venv/bin/pytest tests/`; 不在子目录新增测试脚本
 
 ---
@@ -465,7 +453,7 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 ## 文档跳转
 
 - 顶层架构 / 用户视角: `README.md`
-- 模块规范 (操作 / 禁忌 / 上下游): `<module>/README.md` (data / factor / strategy / agent / web / quant_core / frame)
+- 模块规范 (操作 / 禁忌 / 上下游): `<module>/README.md` (data / factor / strategy / agent / artifacts / quant_core)
 - 数据源机读元数据: 统一状态库 `raw_registry` 表 (registry yaml 已退役; 新增数据集 `registry-import raw <声明yaml>`)
 - raw 数据字典 (人读): `.data/raw/<source>/README.md` (随数据池维护, 不入 git)
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)

@@ -38,12 +38,6 @@
     "data.cache"
   ],
   "research_catalog": null,
-  "web_monitor": {
-    "domain": "data",
-    "menu": "数据运维",
-    "route_id": "data.plugin.auto-data",
-    "status": "registered"
-  },
   "depends_on_quant_core": [
     "quant_core.data.matrix",
     "quant_core.data.adapter",

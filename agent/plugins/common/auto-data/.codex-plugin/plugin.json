@@ -47,11 +47,5 @@
     "data.cache"
   ],
   "required_skills": [],
-  "research_catalog": null,
-  "web_monitor": {
-    "domain": "data",
-    "menu": "数据运维",
-    "route_id": "data.plugin.auto-data",
-    "status": "registered"
-  }
+  "research_catalog": null
 }

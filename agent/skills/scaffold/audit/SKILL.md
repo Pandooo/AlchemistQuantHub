@@ -78,7 +78,7 @@ skip-allowed: false
 
 ```python
 PATTERNS = [
-    r'^from\s+(?!quant_core|agent|web|tests)[\w.]+\s+import',  # 候选, 需 whitelist
+    r'^from\s+(?!quant_core|agent|tests)[\w.]+\s+import',  # 候选, 需 whitelist
     r'sys\.path\.(insert|append)\(.*\.\..*\)',
     r'/Users/[^/]+/Projects/(?!AlchemistQuantHub)',
 ]
@@ -115,7 +115,7 @@ PATTERNS = [
 ```json
 {
   "type": "object",
-  "required": ["name", "version", "tier", "research_domain", "workflow_kind", "description", "commands_dir", "input_contracts", "output_contracts", "required_skills", "web_monitor"],
+  "required": ["name", "version", "tier", "research_domain", "workflow_kind", "description", "commands_dir", "input_contracts", "output_contracts", "required_skills"],
   "properties": {
     "name": {"type": "string", "pattern": "^auto-[a-z-]+$"},
     "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
@@ -127,7 +127,6 @@ PATTERNS = [
     "input_contracts": {"type": "array"},
     "output_contracts": {"type": "array"},
     "required_skills": {"type": "array"},
-    "web_monitor": {"type": "object"},
     "skills": {"type": "array"}
   }
 }

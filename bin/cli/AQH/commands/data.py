@@ -83,17 +83,25 @@ def cmd_data(args: argparse.Namespace) -> int:
         names = ((cfg.get("data_pool") or {}).get("pull") or {}).get("core_matrix") or []
 
     for name in names:
+        src_dir = pool / "matrix" / name
         src_pq = pool / "matrix" / f"{name}.parquet"
-        if not src_pq.exists():
+        dst = ROOT / ".data" / "matrix"
+        dst.mkdir(parents=True, exist_ok=True)
+        if src_dir.is_dir() and any(src_dir.glob("*.parquet")):
+            rc = _rsync(src_dir, dst / name)
+            if rc != 0:
+                _bad(f"matrix 目录同步失败: {name}")
+                failures += 1
+                continue
+        elif src_pq.is_file():
+            shutil.copy2(src_pq, dst / src_pq.name)
+        else:
             _bad(f"matrix 池中不存在: {name}")
             failures += 1
             continue
-        dst = ROOT / ".data" / "matrix"
-        dst.mkdir(parents=True, exist_ok=True)
-        for suffix in (".parquet", ".md"):
-            src = pool / "matrix" / f"{name}{suffix}"
-            if src.exists():
-                shutil.copy2(src, dst / src.name)
+        src_md = pool / "matrix" / f"{name}.md"
+        if src_md.exists():
+            shutil.copy2(src_md, dst / src_md.name)
         _ok(name)
 
     if args.standard:

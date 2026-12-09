@@ -19,8 +19,6 @@ dependencies = [
   "jsonschema>=4.23",
   # optimizer
   "cvxpy>=1.5",
-  # data
-  "rclone-python>=0.1.5",
   # data pipeline (AAQ 迁移引入)
   "requests>=2.32",
   "loguru>=0.7",
@@ -28,11 +26,6 @@ dependencies = [
   "click>=8.1",
   "beautifulsoup4>=4.12",
   "lxml>=5.2",
-  # web
-  "fastapi>=0.115",
-  "uvicorn[standard]>=0.32",
-  "pydantic>=2.9",
-  "sse-starlette>=2.1",
   # backtest (主选 — 米筐开源, M1 启用)
   "rqalpha>=5.4",
   # rqalpha 5.6.5 的 versioneer 在构建期 import pkg_resources, 提前装入 venv

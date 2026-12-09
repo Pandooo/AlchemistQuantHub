@@ -4,7 +4,7 @@
 两个消费方共用同一实现, 保证口径不漂移:
 
 - 跑批: data/pipeline/sources/factor_standard/analysis_grid.py (multiprocessing, 全因子 x canonical 网格)
-- Web 按需: web/backend/routers/factor.py backtest-report (用户选中未缓存参数集时单 cell 实时构建)
+- 按需单 cell 构建: 消费端选中未缓存参数集时实时构建
 
 设计要点:
 - 共享面板 (close/tradeable/st/suspended/listed_date/industry/size/benchmark/universe 成分)

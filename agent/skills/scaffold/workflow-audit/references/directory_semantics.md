@@ -13,11 +13,10 @@
 | `strategy/<user>/<cat>/<name>/` | 策略研究 | agent (spec/construct/backtest) | agent + 人 | Yes | 同 factor (一级即 research) |
 | `.data/strategy/code/<cat>/<name>/v{N}/` | 策略成熟产物库 | standardize 脚本 | StrategyRegistry | Yes | 同 .data/factor/code |
 | `.data/raw/<source>/` | 原始数据 (重, OSS 共享) | data plugin fetcher | MatrixBuilder | Yes | **不可直接消费**; 必须经 matrix 层转换 |
-| `.data/matrix/<name>.parquet + .md` | 消费入口 (重, OSS 共享) | MatrixBuilder | 所有消费方 (factor/strategy/web) | Yes | 唯一消费入口; .md 4 节强制 |
+| `.data/matrix/<name>.parquet + .md` | 消费入口 (重, OSS 共享) | MatrixBuilder | 所有消费方 (factor/strategy/artifacts) | Yes | 唯一消费入口; .md 4 节强制 |
 | `.data/cache/<indicator>.parquet` | 计算缓存 (重, OSS 共享) | Runner (save_cache=True) / CacheWriter | 自由读 | Yes (runner 自动) | 不手写路径; 不在 factor/strategy 外创建 |
 | `.data/experience/<pipeline>/<user>/` | 经验库 | experience skill | ExperienceRetriever | Yes | pipeline 隔离 (auto-factor-*/auto-strategy*/auto-scaffold/shared) |
-| `web/backend/` | Web API 路由 | web skill / 人 | 浏览器 | Yes | 旁路由, 不替代 IDE/终端 |
-| `web/frontend/` | Web 前端组件 | web skill / 人 | 浏览器 | Yes | 同上 |
+| `artifacts/` | 轻量可视化产物中心与路由微服务 | agent / 人 | 浏览器 (经路由微服务) | Yes | 按门类/版本归档, 见 artifacts/README.md |
 | `quant_core/` | 标准化工具箱 | **仅人工审核后** | 所有 runner / skill / pipeline | **No** | P1: agent 不自动写; 需求记录后人审 |
 | `agent/skills/<domain>/<name>/` | skill 源码 | build skill / 人 | agent runtime | Yes | 每 skill 必有 SKILL.md |
 | `agent/plugins/<common\|private>/<auto-*>/` | plugin 编排层 | build skill / 人 | agent runtime | Yes | marketplace.json + commands/ + skills/ (symlink) |

@@ -28,7 +28,7 @@ gitignore (`.gitignore` 的 `factor/*` / `strategy/*`)，代价是 **研究无�
 
 非目标 (out of scope，第一期不做):
 
-- ❌ 不替代 OSS 团队共享池 (`bin/oss_sync.sh`) — handoff 是**点对点定向交付**，OSS 是全团队
+- ❌ 不替代团队共享数据池 (`aqh data pull`) — handoff 是**点对点定向交付**，共享数据池是全团队
   最终一致通道，二者互补
 - ❌ 不交付 standard 包 (standard 本身在数据池 code 域，有自己的分发模型)
 - ❌ 不做增量 diff 包 / 包加密脱敏 / 跨版本迁移
@@ -203,7 +203,7 @@ CLI:
 | 门 | 内容 |
 |---|---|
 | **L0 包完整性** | 解包 (tarfile `filter='data'` 防路径穿越) + 全文件 sha256 比对 |
-| **L1 环境兼容** | `core_version` 比对本地 (不一致仅 **warn**，靠 L3/L4 兜底)；contract 模式依赖逐条预检: 契约 `registry-import matrix contracts/matrix_contracts.yaml --stage draft` 导入 + 对应 `raw_dataset` 在 `.data/raw/` 的水位覆盖检查，raw 缺失 → 提示先 `bin/oss_sync.sh pull` 再续跑 |
+| **L1 环境兼容** | `core_version` 比对本地 (不一致仅 **warn**，靠 L3/L4 兜底)；contract 模式依赖逐条预检: 契约 `registry-import matrix contracts/matrix_contracts.yaml --stage draft` 导入 + 对应 `raw_dataset` 在 `.data/raw/` 的水位覆盖检查，raw 缺失 → 提示先 `aqh data pull --raw <dataset>` 再续跑 |
 | **L2 落位** | ① research → `<research_relpath>/` — **严格保持发送方原作者命名空间** `<factor\|strategy>/<原author>/<name>` (strategy 为 `strategy/<原author>/<cat>/<name>`)，不迁移到接收者 author 目录下 (多人多方案治理"人隔离"原则: SPEC / rounds / 经验归属原作者)；同名已存在 → **停** (skill 层 AskUserQuestion；`--force` 时旧目录移 `.bak_<ts>`)；② bundle matrix → `.data/matrix/` (parquet+.md 成对落位；同名已存在且 sha256 一致 → skip，不一致 → 报告两侧行数/日期区间差异并停，按 `--prefer` 决断)；③ contract matrix → `build <name> --from-registry` 逐个重建；④ `python -m quant_core.state_index rebuild --type factor_research|strategy_research` + matrix CATALOG 同步 |
 | **L3 dry-load** | 复现 construct skill 的数据 dry-load: 每个 Dependency 经 `MatrixAdapter` 实际加载，窗口/字段可用 |
 | **L4 smoke** | factor: 5-bar smoke (复用 construct 校验脚本)；strategy: `prepare()` smoke |

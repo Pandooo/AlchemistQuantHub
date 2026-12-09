@@ -72,7 +72,7 @@ def classify_deliveries(
         layer = dep.get("layer", "matrix")
         if layer == "raw":
             warnings.append(
-                f"raw 依赖不入包 (走 OSS 共享): {dep['name']} — 请确保接收方已 bin/oss_sync.sh pull"
+                f"raw 依赖不入包 (走共享数据池): {dep['name']} — 请确保接收方已 aqh data pull --raw {dep['name']}"
             )
             continue
         dep["downgraded_reason"] = None

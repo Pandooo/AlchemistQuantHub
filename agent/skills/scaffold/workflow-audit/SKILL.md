@@ -257,7 +257,7 @@ mkdir -p logs/plugin_audit_report
 核心规则:
 1. **factor/strategy/data** = 量化脚本、临时研究结果、数据运维脚本
 2. **.data** = 重数据, 通过 OSS 共享给团队
-3. **web** = 平台可视化旁路由
+3. **artifacts** = 轻量可视化产物中心与路由微服务
 4. **quant_core** = 标准化工具箱, 需严格人工审核, **不可接入自动化更新结果**
 5. **其他目录** 有清晰边界, 审计时按需查 README.md 确认
 

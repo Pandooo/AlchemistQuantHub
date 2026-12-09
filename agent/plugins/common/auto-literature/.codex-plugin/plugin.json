@@ -43,11 +43,5 @@
     "literature.pool"
   ],
   "required_skills": [],
-  "research_catalog": null,
-  "web_monitor": {
-    "domain": "literature",
-    "menu": "文献池",
-    "route_id": "literature.plugin.auto-literature",
-    "status": "registered"
-  }
+  "research_catalog": null
 }

@@ -5,6 +5,21 @@
   },
   "plugins": [
     {
+      "name": "auto-aliyun",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/common/auto-aliyun"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops"
+    },
+    {
       "name": "auto-compute",
       "source": {
         "source": "local",
@@ -17,13 +32,7 @@
       "category": "Productivity",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "compute",
-        "menu": "云计算",
-        "route_id": "compute.plugin.auto-compute",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-data",
@@ -38,13 +47,7 @@
       "category": "Productivity",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "data",
-        "menu": "数据运维",
-        "route_id": "data.plugin.auto-data",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-literature",
@@ -59,13 +62,7 @@
       "category": "Productivity",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "literature",
-        "menu": "文献池",
-        "route_id": "literature.plugin.auto-literature",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-quant-core",
@@ -80,13 +77,7 @@
       "category": "Productivity",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "ops",
-        "menu": "quant_core",
-        "route_id": "ops.plugin.auto-quant-core",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-scaffold",
@@ -101,76 +92,7 @@
       "category": "Productivity",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_governance",
-      "web_monitor": {
-        "domain": "ops",
-        "menu": "治理工具",
-        "route_id": "ops.plugin.auto-scaffold",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-web",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/common/auto-web"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "common",
-      "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "platform",
-        "menu": "Web 产品",
-        "route_id": "platform.plugin.auto-web",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-factor-physics",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/private/auto-factor-physics"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "private",
-      "research_domain": "factor",
-      "workflow_kind": "physics_research",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor-physics",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-strategy-ai-committee",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/private/auto-strategy-ai-committee"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "private",
-      "research_domain": "strategy",
-      "workflow_kind": "custom",
-      "web_monitor": {
-        "domain": "strategy",
-        "menu": "研究插件",
-        "route_id": "strategy.plugin.auto-strategy-ai-committee",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_governance"
     },
     {
       "name": "auto-factor-replicate",
@@ -185,13 +107,7 @@
       "category": "Productivity",
       "tier": "public",
       "research_domain": "factor",
-      "workflow_kind": "replication",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor-replicate",
-        "status": "registered"
-      }
+      "workflow_kind": "replication"
     },
     {
       "name": "auto-strategy-replicate",
@@ -206,13 +122,7 @@
       "category": "Productivity",
       "tier": "public",
       "research_domain": "strategy",
-      "workflow_kind": "replication",
-      "web_monitor": {
-        "domain": "strategy",
-        "menu": "研究插件",
-        "route_id": "strategy.plugin.auto-strategy-replicate",
-        "status": "registered"
-      }
+      "workflow_kind": "replication"
     }
   ]
 }

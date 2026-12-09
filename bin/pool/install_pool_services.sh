@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install_pool_services.sh — 池机 systemd 三件套安装 (lakebase-mount / aqh-scheduler / aqh-web)
+# install_pool_services.sh — 池机 systemd 服务安装 (lakebase-mount / aqh-scheduler)
 #
 # 用法 (池机 root):
 #   bin/pool/install_pool_services.sh            # 安装/更新单元 + enable (不动现有挂载)
@@ -7,11 +7,10 @@
 #
 # 前置:
 #   /root/.lakebase.env  含 LAKEBASE_TOKEN=<挂载令牌> (0600)
-#   /root/.aqh_web.env   可选, 含 AQH_WEB_HOST / AQH_WEB_PORT / AQH_SCHEDULE_TOKEN
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-UNITS=(lakebase-mount.service aqh-scheduler.service aqh-web.service)
+UNITS=(lakebase-mount.service aqh-scheduler.service)
 ADOPT_MOUNT=0
 if [ "${1:-}" = "--adopt-mount" ]; then
   ADOPT_MOUNT=1
@@ -46,7 +45,7 @@ for unit in "${UNITS[@]}"; do
   echo "✓ 安装 $unit"
 done
 systemctl daemon-reload
-systemctl enable aqh-scheduler.service aqh-web.service lakebase-mount.service >/dev/null 2>&1
+systemctl enable aqh-scheduler.service lakebase-mount.service >/dev/null 2>&1
 echo "✓ enable 完成"
 
 if [ "$ADOPT_MOUNT" -eq 1 ]; then
@@ -56,7 +55,7 @@ if [ "$ADOPT_MOUNT" -eq 1 ]; then
   timeout 5 ls /lakebase >/dev/null && echo "✓ 挂载接管成功" || { echo "✗ 挂载探针失败" >&2; exit 1; }
 fi
 
-systemctl restart aqh-scheduler.service aqh-web.service
+systemctl restart aqh-scheduler.service
 sleep 2
-systemctl is-active lakebase-mount aqh-scheduler aqh-web | paste <(printf '%s\n' lakebase-mount aqh-scheduler aqh-web) -
-echo "✓ 池侧服务就绪 (监控页: http://<AQH_WEB_HOST>:8000/schedule)"
+systemctl is-active lakebase-mount aqh-scheduler | paste <(printf '%s\n' lakebase-mount aqh-scheduler) -
+echo "✓ 池侧服务就绪"

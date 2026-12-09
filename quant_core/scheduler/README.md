@@ -19,7 +19,7 @@ python -m quant_core.scheduler plan                 # 干跑: 打印当前批次
 python -m quant_core.scheduler run [--line X]       # 前台立即执行一批
 python -m quant_core.scheduler daemon               # 常驻循环 (systemd: bin/pool/aqh-scheduler.service)
 python -m quant_core.scheduler status [--run-id N]  # 运行记录 (统一状态库)
-python -m quant_core.scheduler trigger [--line X]   # 手动触发投递 (web POST /api/schedule/trigger 同源)
+python -m quant_core.scheduler trigger [--line X]   # 手动触发投递
 ```
 
 ## 配置
@@ -30,9 +30,8 @@ python -m quant_core.scheduler trigger [--line X]   # 手动触发投递 (web PO
 
 ## 状态与产物
 
-- **状态库三表** (P12): `schedule_run` / `schedule_task` / `schedule_trigger` — web `/api/schedule/*` 直读
+- **状态库三表** (P12): `schedule_run` / `schedule_task` / `schedule_trigger`
 - **完整日志**: `logs/runs/scheduler/run_<id>/w<wave>_<kind>_<name>.log` (非持久化, 表内只存尾部摘要)
-- **监控页**: web `/schedule` (自包含 HTML; 手动触发需 `web.schedule_token` 第二重验证)
 
 ## 纪律 / 边界
 
@@ -41,10 +40,9 @@ python -m quant_core.scheduler trigger [--line X]   # 手动触发投递 (web PO
 - 失败语义: 单 matrix 任务重试 1 次后隔离 (不阻断批), 隔离名单入 run stats + 页面标红
 - 单实例: `logs/runs/scheduler/daemon.lock` (fcntl); systemd `Restart=always` 托管
 - 与 `bin/factor_daily_maintenance.sh` 的关系: 该脚本是工作站单发 cron 链, 本模块是其池侧常驻演进
-  (多线时间窗 + patience + web 触发); 两者共享同一批底层 CLI, 不重复实现
+  (多线时间窗 + patience + 手动触发); 两者共享同一批底层 CLI, 不重复实现
 
 ## 上下游
 
 - 上游: `quant_core.matrix` (stale 检测 / build), 统一状态库 `matrix_contract` (raw→matrix 血缘)
 - 下游执行体: `data/pipeline/sources/factor_standard/cli.py` (经子进程, 保持 quant_core 不反向 import)
-- Web: `web/backend/routers/schedule.py`

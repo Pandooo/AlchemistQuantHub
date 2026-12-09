@@ -26,7 +26,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `leakage_audit.py` | **前视/时序审计** (score + forward_returns 产物检查) | `audit_factor_artifacts` / `audit_factor_timing` |
 | `factor_class_registry.py` | **因子类发现/加载注册表** (扫盘 factor.py → BaseFactor class) | `FactorClassRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
 | `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
-| `ast_decorator.py` | 双形态 AST 归一 helper (StateIndex scanner / ast_extractor / meta_sync / validators / verify_standard / web router 统一走它识别 function 形态, 纯 stdlib) | `find_factor_def_call` / `factor_def_keywords` / `find_factor_code` / `iter_factor_def_functions` / `is_factor_class` |
+| `ast_decorator.py` | 双形态 AST 归一 helper (StateIndex scanner / ast_extractor / meta_sync / validators / verify_standard 统一走它识别 function 形态, 纯 stdlib) | `find_factor_def_call` / `factor_def_keywords` / `find_factor_code` / `iter_factor_def_functions` / `is_factor_class` |
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子 / 装饰器模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `FUNCTION_FACTOR_TEMPLATE` / `render_default_template` / `render_multi_factor_template` / `render_function_factor_template` |
 | `dependency_graph.py` | 泛化依赖图 + 循环检测原语 | `FactorDependencyGraph` / `CacheRef` / `FactorDAGError` |
 | `dep_scan.py` | research 目录数据依赖发现 (compute 云打包 + handoff 研究交付共用)。**载荷** = 因子类 dependencies + AST 实际读取; **SPEC 只作咨询** (跨历史文档, 含退役与中间层, 不进载荷), 产出 spec_only / code_only 两向合约漂移 | `scan_research_deps_detailed` / `scan_research_deps` / `expand_brace_names` / `resolve_data_deps` / `dedupe_data_deps` |
@@ -50,7 +50,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 ### 膨胀保护
 
-`quant_core.factor` 只沉淀跨因子研究范式复用、且来自 `auto-*-*` plugin 工作流反复依赖的公共工具。新增能力前先检查能否合并进现有 runner / evaluator / class registry / standardization API；若只是某个 Web 页面、router、展示视图或轻编辑流程需要, 默认落在 `web/` 本地实现, 不上收进本包。只在至少一个非 Web 工作流也依赖、且能保持 P1/P3/P5/P7 契约稳定时, 才允许提升为本目录公共模块。
+`quant_core.factor` 只沉淀跨因子研究范式复用、且来自 `auto-*-*` plugin 工作流反复依赖的公共工具。新增能力前先检查能否合并进现有 runner / evaluator / class registry / standardization API；若只是某个展示页或一次性视图需要, 默认落在 `artifacts/` 本地实现, 不上收进本包。只在跨工作流复用、且能保持 P1/P3/P5/P7 契约稳定时, 才允许提升为本目录公共模块。
 
 ---
 

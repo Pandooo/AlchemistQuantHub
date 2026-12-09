@@ -1,0 +1,18 @@
+{
+  "id": "research_evolution",
+  "category": "board",
+  "name": "research_evolution",
+  "version": "v1.0.0",
+  "title": "研究试验看板",
+  "kind": "service",
+  "entry": "index.html",
+  "description": "跨全部 factor / strategy 研究的试验树: 每次试验的出发点、改动、判定、结论, 初心与目标变化, 防偏离提示",
+  "tags": ["board", "evolution", "global", "service"],
+  "data": {
+    "inputs": ["state_index: research_ledger (事实源 = 各研究目录 EVOLUTION.jsonl)"],
+    "outputs": ["assets/data/board.json", "assets/data/_built.json"]
+  },
+  "service": {"port": 8801, "host": "127.0.0.1"},
+  "schedule": {"interval_minutes": 10},
+  "push": {"targets": []}
+}

@@ -8,26 +8,6 @@ from pathlib import Path
 # These legacy strings are forbidden probes, not accepted parameters. Keep them
 # here so the audit gate catches regressions in public factor execution surfaces.
 FORBIDDEN_LEGACY_PATTERNS = {
-    "web/backend/executor/sandbox.py": [
-        r"\bhorizons\b",
-        r"available_horizons",
-        r"--horizon\b",
-        r"Phase A",
-    ],
-    "web/backend/routers/factor.py": [
-        r"available_horizons",
-        r"--horizon\b",
-        r"\bhorizon\s*:\s*int",
-        r"Phase A",
-    ],
-    "web/frontend/src/pages/Factor/_components/FactorQuickCheck.tsx": [
-        r"available_horizons",
-        r"HORIZON_OPTIONS",
-        r"draftHorizon",
-        r"report\.horizon",
-        r"p\.set\('horizon'",
-        r"Phase A",
-    ],
     "data/pipeline/sources/factor_standard/cli.py": [
         r"--horizon\b",
         r"legacy_names",
@@ -41,24 +21,9 @@ FORBIDDEN_LEGACY_PATTERNS = {
     "agent/skills/factor/construct/SKILL.md": [r"Phase A"],
     "agent/skills/factor/construct/templates/construct_summary.md": [r"Phase A"],
     "agent/skills/factor/construct/scripts/run_checkpoints.py": [r"Phase A"],
-    "web/backend/routers/literature.py": [r"Phase A"],
 }
 
 REQUIRED_SNIPPETS = {
-    "web/backend/executor/sandbox.py": [
-        "rebalance_period",
-        "reads factor_standard artifacts; no Web-side calculation",
-    ],
-    "web/backend/routers/factor.py": [
-        "rebalance_period",
-        "available_rebalance_periods",
-        "factor_standard 标准产物",
-    ],
-    "web/frontend/src/pages/Factor/_components/FactorQuickCheck.tsx": [
-        "rebalance_period",
-        "available_rebalance_periods",
-        "REBALANCE_PERIOD_OPTIONS",
-    ],
     "data/pipeline/sources/factor_standard/cli.py": [
         "--backtest-period",
         "--backtest-groups",

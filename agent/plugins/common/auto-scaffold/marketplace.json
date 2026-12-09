@@ -26,12 +26,6 @@
     "platform.index"
   ],
   "research_catalog": null,
-  "web_monitor": {
-    "domain": "ops",
-    "menu": "治理工具",
-    "route_id": "ops.plugin.auto-scaffold",
-    "status": "registered"
-  },
   "depends_on_quant_core": [
     "quant_core.data.adapter",
     "quant_core.data.align",

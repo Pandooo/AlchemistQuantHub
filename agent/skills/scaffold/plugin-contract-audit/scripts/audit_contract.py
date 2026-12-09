@@ -102,7 +102,6 @@ def audit_plugin(plugin_name: str) -> dict:
         "output_contracts",
         "required_skills",
         "research_catalog",
-        "web_monitor",
     ):
         if field not in meta:
             failures.append(f"marketplace.json 缺字段 {field}")
@@ -112,14 +111,6 @@ def audit_plugin(plugin_name: str) -> dict:
     missing_required = required_skills - skills
     if missing_required:
         failures.append(f"required_skills 未包含在 skills 中: {sorted(missing_required)}")
-
-    web_monitor = meta.get("web_monitor")
-    if not isinstance(web_monitor, dict):
-        failures.append("web_monitor 必须为对象")
-    else:
-        for field in ("domain", "menu", "route_id", "status"):
-            if not web_monitor.get(field):
-                failures.append(f"web_monitor 缺字段 {field}")
 
     if tier == "common":
         if meta.get("research_domain") is not None:

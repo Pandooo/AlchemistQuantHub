@@ -48,11 +48,5 @@
     "experience.core"
   ],
   "required_skills": [],
-  "research_catalog": null,
-  "web_monitor": {
-    "domain": "ops",
-    "menu": "quant_core",
-    "route_id": "ops.plugin.auto-quant-core",
-    "status": "registered"
-  }
+  "research_catalog": null
 }

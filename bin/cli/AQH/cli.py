@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 
+from AQH.commands.artifacts import cmd_artifacts
 from AQH.commands.data import cmd_data
 from AQH.commands.doctor import cmd_doctor
 from AQH.commands.misc import cmd_submit, cmd_upgrade
@@ -61,6 +62,12 @@ def main() -> int:
     p = sub.add_parser("upgrade", help="升级托管区")
     p.add_argument("-y", "--yes", action="store_true")
     p.set_defaults(func=cmd_upgrade)
+
+    p = sub.add_parser("artifacts", help="Artifacts 路由微服务 (start / check / list)")
+    p.add_argument("action", choices=["start", "check", "list"], nargs="?", default="list")
+    p.add_argument("--host", help="监听地址 (默认 127.0.0.1)")
+    p.add_argument("--port", type=int, help="监听端口 (默认 8800)")
+    p.set_defaults(func=cmd_artifacts)
 
     args = ap.parse_args()
     if args.cmd not in ("init",):  # init 阶段可能还没 venv

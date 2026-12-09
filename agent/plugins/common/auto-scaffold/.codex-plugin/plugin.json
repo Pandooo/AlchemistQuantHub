@@ -48,11 +48,5 @@
     "platform.index"
   ],
   "required_skills": [],
-  "research_catalog": null,
-  "web_monitor": {
-    "domain": "ops",
-    "menu": "治理工具",
-    "route_id": "ops.plugin.auto-scaffold",
-    "status": "registered"
-  }
+  "research_catalog": null
 }

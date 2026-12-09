@@ -111,7 +111,7 @@ def _l1_compat(manifest: dict, root: Path, report: Report) -> None:
             continue
         lines.append(f"contract 依赖: {dep['name']} (contract_id={dep['contract_id']})")
     if not raw_root.exists() and any(d["delivery"] == "contract" for d in manifest["matrix_deps"]):
-        report.warn(".data/raw 不存在 — contract 重建前先同步 raw 镜像 (管理员: bin/oss_sync.sh pull; 研究员工作区: aqh data pull --raw <dataset>)")
+        report.warn(".data/raw 不存在 — contract 重建前先同步 raw 镜像 (aqh data pull --raw <dataset>)")
     report.gate("L1 环境兼容", "PASS", lines)
 
 
@@ -286,7 +286,7 @@ def _l2_import_contracts_and_build(
         except Exception as exc:
             raise GateFailure(6, (
                 f"contract 重建失败: {dep['name']}: {exc}\n"
-                "  多为 raw 缺失 — 先 bin/oss_sync.sh pull 再重跑 unpack"
+                "  多为 raw 缺失 — 先 aqh data pull --raw <dataset> 再重跑 unpack"
             )) from exc
         if not dest.exists():
             # executor 对白名单外 custom 契约返回 skipped_unsupported_external 而非报错 — 不许静默过门

@@ -4,7 +4,7 @@
 project:
   name: AlchemistQuantHub
   version: 2.0.0a0
-  user: panyue                 # 当前用户标识 (用于 explore/<user>/ 隔离)
+  user: ""                     # 必填: 本人用户名 (用于 research/<user>/ 与云端 /lakebase/<user>/workspace/ 隔离; 可由 AQH__PROJECT__USER 或 AQH_USER 覆盖)
 
 paths:
   data_root: .data             # 事实源根 (raw/matrix/experience/web_cache + factor|strategy 两域)
@@ -49,20 +49,6 @@ data:
   # 可选: 'ricequant' (000001.XSHE) / 'wind' (000001.SZ) / 'secucode' (000001)
   # 默认 ricequant 与 rqalpha order_book_id + 策略主场景对齐
   code_style: ricequant
-
-# OSS 同步 (rclone)
-oss:
-  enabled: false               # M1 启用前保持 false
-  remote_name: aqh             # rclone remote 名
-  bucket: aqh-data             # 桶名
-  paths:
-    raw: raw/
-    matrix: matrix/
-    cache: cache/
-    experience: experience/
-  sync:
-    debounce_seconds: 600
-    check_mode: strict         # rclone --check 严格模式
 
 # 数据源 (M1+ 按需启用)
 data_sources:
@@ -132,7 +118,7 @@ data_sources:
       enabled: true
       port: 873
       module: "market"             # rsync daemon 模块 → NAS 的 /volume2/market
-      username: "panyue10"
+      username: ""                 # ← 填本人 NAS 用户名
       password: ""                 # ← 你自己填
     links:                           # 池内分层 → .data 落点 (symlink)
       derived:                       # level2 衍生因子 parquet — 正式 raw 源, 可转 matrix
@@ -212,20 +198,15 @@ quant_core:
       # 落地源: quant_core.data.rqalpha_bridge.cost.SINGLE_SIDE_COST (rqalpha 引擎统一注入).
       single_side_cost: 0.0015
 
-# Web 平台 (M3+)
-web:
-  backend:
+# Artifacts 路由微服务
+artifacts:
+  router:
     host: 127.0.0.1
-    port: 8000
-    cors_origins: ["http://localhost:3000"]
-  frontend:
-    theme: light               # light / dark / compact
-  monaco:
-    enabled: true              # 仅作页面内组件
+    port: 8800
 
 # Agent 配置
 agent:
-  default_engine: codex          # claude / codex; Web agent 指令按钮默认引擎
+  default_engine: codex          # claude / codex
   gateway:
     task_queue_backend: file   # file (M0-M2) / redis (M3+)
     max_concurrent_tasks: 4

@@ -25,8 +25,6 @@ tmp/
 .DS_Store
 
 # Web 前端
-web/frontend/node_modules/
-web/frontend/dist/
 
 # 配置 (本地, gitignored; example 入库)
 config/settings.yaml
@@ -163,11 +161,24 @@ agent/skills/data/gild/scripts/gild_export_config.json
 *.orig
 *.rej
 
-# frame 运行产物 (frame/README.md §9): update 生成的页面数据与运行区不入 git
-frame/**/assets/data/
-frame/**/.runtime/
-# frame 的 dist/ 是运行脚本与前端库本地副本 (frame/README.md), 入 git; 须在全局 dist/ 规则之后放行
-!frame/**/dist/
+# artifacts 运行产物与归集报告 (artifacts/README.md):
+# 仅框架与看板源码 (server.mjs / package.json / README.md / board/) 入 git;
+# 动态页面数据、运行区及归集的静态研究报告/大 JSON 仅本地保留, 不入 git
+artifacts/**/assets/data/
+artifacts/**/.runtime/
+artifacts/factor/
+artifacts/strategy/
+artifacts/report/
+# artifacts 的 dist/ 是运行脚本与前端库本地副本, 入 git; 须在全局 dist/ 规则之后放行
+!artifacts/**/dist/
+
+# 聚源 (gild) / 朝阳永续 (gogoal) 离线数据字典大体积资产 (sqlite 索引与原始字典文件仅本机保留，不入 git)
+agent/skills/data/gild/assets/
+agent/skills/data/gogoal/assets/
+# 放行 gild / gogoal 的小体积术语路由与关联配置 JSON (须在上方 references/*.json 规则之后)
+!agent/skills/data/gild/references/search_terms.json
+!agent/skills/data/gogoal/references/search_terms.json
+!agent/skills/data/gogoal/references/relations.json
 
 # 本机全局个人共享知识库 (仅本机多 agent 共享, 不入团队 git; 仅框架文档与脚本入库)
 agent/knowledge/*

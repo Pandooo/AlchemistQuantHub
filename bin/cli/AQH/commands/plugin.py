@@ -67,7 +67,25 @@ def _install_plugin_from_registry(cache: Path, name: str) -> bool:
 
 
 def _regen_claude_marketplace() -> int:
-    """扫 public/ (注册表分发副本) + private/ (个人自留) 重建工作区 Claude 发现面。"""
+    """重建工作区 Agent 发现面。
+
+    优先调用 bin/sync_agent_context.py（主仓库三端统一同步 Claude/Codex/Antigravity，
+    保留 common/public/private 全部层级）；分发工作区无该脚本时 fallback 到 public+private 扫描。
+    """
+    sync_script = ROOT / "bin" / "sync_agent_context.py"
+    if sync_script.exists():
+        py = ROOT / ".venv" / "bin" / "python3"
+        exe = str(py) if py.exists() else "python3"
+        r = subprocess.run([exe, str(sync_script)], cwd=str(ROOT), capture_output=True, text=True)
+        if r.returncode == 0:
+            mp = ROOT / ".claude-plugin" / "marketplace.json"
+            if mp.exists():
+                try:
+                    return len(json.loads(mp.read_text(encoding="utf-8")).get("plugins") or [])
+                except json.JSONDecodeError:
+                    pass
+            return 0
+
     plugins = []
     for tier in ("public", "private"):
         root = ROOT / "agent" / "plugins" / tier

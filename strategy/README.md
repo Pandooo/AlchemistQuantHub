@@ -26,7 +26,7 @@ strategy/                                git 层 — 整个目录即 research (a
 │   ├── v{N}/                            版本目录 (不可变)
 │   │   ├── strategy.py                  Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
 │   │   ├── SPEC.md
-│   │   ├── tags.yaml                    strategy 自有标签 schema (web/backend/strategy_tags_schema.yaml)
+│   │   ├── tags.yaml                    strategy 自有标签 schema
 │   │   └── metrics.json
 │   └── latest -> v{N}
 └── result/
@@ -139,7 +139,7 @@ class SectorRotationStrategy(StrategyBase):
 1. **research / standard 严格分离**
 2. **<author>/<cat>/<name>/ 内部结构强制** (与 factor 对齐): SPEC + ALIGN_REPORT + rounds + exploration
 3. **standard 必须用 RQAlphaPlus 风格** (init + handle_bar, 继承 StrategyBase)
-4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构** (schema 见 web/backend/strategy_tags_schema.yaml)
+4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构**
 5. **回测必须经 quant_core.strategy.BacktestRunner**, 不直接调底层引擎
 6. **standard 入库 → 自动写 `{paths.strategy.result}/{category}/{name}/`**
 7. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合

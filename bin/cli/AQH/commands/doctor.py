@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -73,11 +74,20 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         _bad(f"状态库不可达: {r.stderr.strip()[:100]}")
         failures += 1
 
-    n_matrix = len(list((ROOT / ".data" / "matrix").glob("*.parquet"))) if (ROOT / ".data" / "matrix").exists() else 0
-    if n_matrix:
-        _ok(f"本地 matrix 镜像: {n_matrix} 个 parquet")
+    matrix_root = ROOT / ".data" / "matrix"
+    if matrix_root.exists():
+        dir_matrices = {
+            p.name for p in matrix_root.iterdir()
+            if p.is_dir() and not p.name.startswith((".", "_")) and any(p.glob("*.parquet"))
+        }
+        file_matrices = {p.stem for p in matrix_root.glob("*.parquet")}
+        n_matrix = len(dir_matrices | file_matrices)
     else:
-        print(f"  → 本地 matrix 镜像为空 — 跑 aqh data pull --core (首次初始化属正常)")
+        n_matrix = 0
+    if n_matrix:
+        _ok(f"本地 matrix 镜像: {n_matrix} 个 (目录式 {len(dir_matrices)} / 单文件 {len(file_matrices)})")
+    else:
+        print("  → 本地 matrix 镜像为空 — 跑 aqh data pull --core (首次初始化属正常)")
 
     # --- I2 追加 4 项 (原 7 项与退出码语义不变; 仅 ① 计失败) ---
     # ① .data 本体必须是实体目录 (挂载只允许 .data/<sub> 一级 symlink) — 违规 FAIL
@@ -116,6 +126,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             print("  ⚠ .aqh/init_state.json 损坏 — `python -m AQH init --fresh` 重建")
     else:
         print("  → 无 init 状态 (python -m AQH init 生成)")
+
+    # ⑤ artifacts 路由微服务检查 (info)
+    router_js = ROOT / "artifacts" / "server.mjs"
+    node_bin = shutil.which("node")
+    if router_js.exists() and node_bin:
+        r = _run([node_bin, str(router_js), "--check"], capture_output=True, text=True)
+        if r.returncode == 0:
+            first_line = (r.stdout.strip().splitlines() or ["OK"])[0].lstrip("✓ ").strip()
+            _ok(f"artifacts 路由微服务就绪 ({first_line})")
+        else:
+            print(f"  ⚠ artifacts 扫描异常: {r.stderr.strip()[:120]}")
+    elif router_js.exists():
+        print("  ⚠ 未检测到 node，无法启动 artifacts 路由微服务")
 
     print(f"\n{'✅ 全部通过' if failures == 0 else f'❌ {failures} 项未过'}")
     return 0 if failures == 0 else 1

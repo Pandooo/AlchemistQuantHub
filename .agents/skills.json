@@ -1,6 +1,9 @@
 {
   "entries": [
     {
+      "path": ".agents/plugin-commands"
+    },
+    {
       "path": "agent/skills/data",
       "include_only": [
         "gild_db",
@@ -28,13 +31,6 @@
       "path": "agent/skills/scaffold",
       "include_only": [
         "knowledge"
-      ]
-    },
-    {
-      "path": "agent/skills/web",
-      "include_only": [
-        "chart-build",
-        "framework-build"
       ]
     }
   ]

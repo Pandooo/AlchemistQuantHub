@@ -19,7 +19,6 @@ PLUGIN_REQUIRED = {
     "input_contracts",
     "output_contracts",
     "required_skills",
-    "web_monitor",
 }
 TOP_PLUGIN_REQUIRED = {"name", "source", "description", "version"}
 CODEX_PLUGIN_REQUIRED = {"name", "source", "policy", "category"}
@@ -177,14 +176,6 @@ def run(repo_root: Path) -> dict:
                 violations.append(f"{plugin_dir.name}/marketplace.json output_contracts 必须为数组")
             if not isinstance(sub.get("required_skills"), list):
                 violations.append(f"{plugin_dir.name}/marketplace.json required_skills 必须为数组")
-            if not isinstance(sub.get("web_monitor"), dict):
-                violations.append(f"{plugin_dir.name}/marketplace.json web_monitor 必须为对象")
-            else:
-                for web_field in ("domain", "menu", "route_id", "status"):
-                    if not sub["web_monitor"].get(web_field):
-                        violations.append(
-                            f"{plugin_dir.name}/marketplace.json web_monitor 缺字段 {web_field}"
-                        )
             skills = set(sub.get("skills") or [])
             required_skills = set(sub.get("required_skills") or [])
             missing_required_skills = required_skills - skills

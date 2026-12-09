@@ -25,12 +25,6 @@
     "experience.core"
   ],
   "research_catalog": null,
-  "web_monitor": {
-    "domain": "ops",
-    "menu": "quant_core",
-    "route_id": "ops.plugin.auto-quant-core",
-    "status": "registered"
-  },
   "depends_on_quant_core": [
     "quant_core.factor",
     "quant_core.data",

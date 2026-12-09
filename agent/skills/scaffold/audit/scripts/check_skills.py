@@ -6,7 +6,7 @@ from pathlib import Path
 REQUIRED_FIELDS = {"name", "description", "argument-hint", "allowed-tools"}
 RECOMMENDED_FIELDS = {"phase", "depends-on", "produces"}
 
-VALID_DOMAINS = {"core", "data", "factor", "strategy", "model", "compute", "web", "scaffold", "literature", "handoff"}
+VALID_DOMAINS = {"core", "data", "factor", "strategy", "model", "compute", "scaffold", "literature", "handoff"}
 
 
 def _parse_frontmatter(text: str) -> dict | None:

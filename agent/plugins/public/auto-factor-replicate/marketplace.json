@@ -1,54 +1,48 @@
 {
- "name": "auto-factor-replicate",
- "version": "2.6.0",
- "tier": "public",
- "research_domain": "factor",
- "workflow_kind": "replication",
- "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
- "commands_dir": "commands",
- "skills": [
-  "spec",
-  "construct",
-  "backtest",
-  "align",
-  "standard",
-  "experience"
- ],
- "required_skills": [
-  "standard"
- ],
- "subagents": [
-  "auto-data-ops",
-  "quant-spec-auditor"
- ],
- "input_contracts": [
-  "data.matrix",
-  "data.cache",
-  "factor.standard"
- ],
- "output_contracts": [
-  "factor.standard",
-  "data.pipeline.factor_standard",
-  "data.cache.factor"
- ],
- "research_catalog": "state_index:factor_research",
- "web_monitor": {
-  "domain": "factor",
-  "menu": "研究插件",
-  "route_id": "factor.plugin.auto-factor-replicate",
-  "status": "registered"
- },
- "depends_on_quant_core": [
-  "quant_core.factor",
-  "quant_core.factor.dependency_graph",
-  "quant_core.data.adapter",
-  "quant_core.data.universe",
-  "quant_core.scorer",
-  "quant_core.experience",
-  "quant_core.runtime"
- ],
- "origins": {
-  "research_replication": "走 spec→construct→backtest→align→standard 5 步 (来自研报, 含原文对齐审计)",
-  "matrix_derived": "走 standard 简化分支 (基于 matrix 公式直接衍生, 跳过 spec/construct/backtest/align). origin 仅作为 tags.yaml 元数据标记, 不再走独立 skill"
- }
+  "name": "auto-factor-replicate",
+  "version": "2.6.0",
+  "tier": "public",
+  "research_domain": "factor",
+  "workflow_kind": "replication",
+  "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
+  "commands_dir": "commands",
+  "skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "align",
+    "standard",
+    "experience"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "subagents": [
+    "auto-data-ops",
+    "quant-spec-auditor"
+  ],
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "factor.standard",
+    "data.pipeline.factor_standard",
+    "data.cache.factor"
+  ],
+  "research_catalog": "state_index:factor_research",
+  "depends_on_quant_core": [
+    "quant_core.factor",
+    "quant_core.factor.dependency_graph",
+    "quant_core.data.adapter",
+    "quant_core.data.universe",
+    "quant_core.scorer",
+    "quant_core.experience",
+    "quant_core.runtime"
+  ],
+  "origins": {
+    "research_replication": "走 spec→construct→backtest→align→standard 5 步 (来自研报, 含原文对齐审计)",
+    "matrix_derived": "走 standard 简化分支 (基于 matrix 公式直接衍生, 跳过 spec/construct/backtest/align). origin 仅作为 tags.yaml 元数据标记, 不再走独立 skill"
+  }
 }

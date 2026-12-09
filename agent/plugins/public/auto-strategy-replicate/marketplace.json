@@ -1,65 +1,59 @@
 {
- "name": "auto-strategy-replicate",
- "version": "2.2.0",
- "tier": "public",
- "research_domain": "strategy",
- "workflow_kind": "replication",
- "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
- "commands_dir": "commands",
- "skills": [
-  "spec",
-  "construct",
-  "backtest",
-  "align",
-  "standard",
-  "experience"
- ],
- "required_skills": [
-  "standard"
- ],
- "subagents": [
-  "auto-data-ops",
-  "quant-spec-auditor"
- ],
- "depends_on_quant_core": [
-  "quant_core.strategy",
-  "quant_core.strategy.strategy_base",
-  "quant_core.strategy.runner",
-  "quant_core.strategy.registry",
-  "quant_core.strategy.templates",
-  "quant_core.strategy.rqalpha_runner",
-  "quant_core.strategy.nav_frame",
-  "quant_core.data.adapter",
-  "quant_core.factor.ops",
-  "quant_core.experience"
- ],
- "input_contracts": [
-  "data.matrix",
-  "data.cache",
-  "factor.standard"
- ],
- "output_contracts": [
-  "strategy.standard",
-  "data.cache.strategy"
- ],
- "research_catalog": "state_index:strategy_research",
- "web_monitor": {
-  "domain": "strategy",
-  "menu": "研究插件",
-  "route_id": "strategy.plugin.auto-strategy-replicate",
-  "status": "registered"
- },
- "planned_integrations": [
-  "quant_core.optimizer",
-  "quant_core.runtime"
- ],
- "two_origins": {
-  "research_replication": "走 spec→construct→backtest→align→standard 5 步 (来自研报, 含原文对齐审计)",
-  "self_research": "走 spec→construct→backtest→standard 4 步 (自研, 无研报对齐需求). origin 仅作为 tags.yaml 元数据标记"
- },
- "differs_from_auto_factor": {
-  "output": "strategy 输出 NavFrame (完整 NAV / 夏普 / 归因), factor 输出截面分数 + IC/分组",
-  "code_template": "strategy.py 走 StrategyBase + prepare() hook (init/handle_bar 等), factor 走 Factor.calc 逐 bar + 临时 strategy_for_factor.py adapter",
-  "cache_inputs": "strategy 可消费多个 standard 因子 result score 作为信号输入"
- }
+  "name": "auto-strategy-replicate",
+  "version": "2.2.0",
+  "tier": "public",
+  "research_domain": "strategy",
+  "workflow_kind": "replication",
+  "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+  "commands_dir": "commands",
+  "skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "align",
+    "standard",
+    "experience"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "subagents": [
+    "auto-data-ops",
+    "quant-spec-auditor"
+  ],
+  "depends_on_quant_core": [
+    "quant_core.strategy",
+    "quant_core.strategy.strategy_base",
+    "quant_core.strategy.runner",
+    "quant_core.strategy.registry",
+    "quant_core.strategy.templates",
+    "quant_core.strategy.rqalpha_runner",
+    "quant_core.strategy.nav_frame",
+    "quant_core.data.adapter",
+    "quant_core.factor.ops",
+    "quant_core.experience"
+  ],
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "strategy.standard",
+    "data.cache.strategy"
+  ],
+  "research_catalog": "state_index:strategy_research",
+  "planned_integrations": [
+    "quant_core.optimizer",
+    "quant_core.runtime"
+  ],
+  "two_origins": {
+    "research_replication": "走 spec→construct→backtest→align→standard 5 步 (来自研报, 含原文对齐审计)",
+    "self_research": "走 spec→construct→backtest→standard 4 步 (自研, 无研报对齐需求). origin 仅作为 tags.yaml 元数据标记"
+  },
+  "differs_from_auto_factor": {
+    "output": "strategy 输出 NavFrame (完整 NAV / 夏普 / 归因), factor 输出截面分数 + IC/分组",
+    "code_template": "strategy.py 走 StrategyBase + prepare() hook (init/handle_bar 等), factor 走 Factor.calc 逐 bar + 临时 strategy_for_factor.py adapter",
+    "cache_inputs": "strategy 可消费多个 standard 因子 result score 作为信号输入"
+  }
 }

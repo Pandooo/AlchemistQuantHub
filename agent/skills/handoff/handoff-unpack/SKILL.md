@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash]
 phase: forward
 depends-on:
   - "handoff-pack 产出的交付包"
-  - "contract 重建需接收侧 raw 在场 (bin/oss_sync.sh pull)"
+  - "contract 重建需接收侧 raw 在场 (aqh data pull --raw <dataset>)"
 ---
 
 # handoff-unpack — 研究交付解包验收
@@ -48,7 +48,7 @@ depends-on:
 | 门 | 内容 | FAIL 退出码 |
 |---|---|---|
 | L0 包完整性 | tar 安全解包 (`filter='data'`) + 全文件 sha256 | 2 |
-| L1 环境兼容 | core_version 漂移 warn; contract 依赖 raw 水位预检 (warn, 提示 `bin/oss_sync.sh pull`) | — |
+| L1 环境兼容 | core_version 漂移 warn; contract 依赖 raw 水位预检 (warn, 提示 `aqh data pull --raw <dataset>`) | — |
 | L2 落位 | research / bundle matrix / contract import+重建 / result 域 / ops 模块 / StateIndex+CATALOG | 4 / 5 / 6 |
 | L3 dry-load | 每个 matrix 依赖经 `MatrixAdapter.get_matrix` 实际加载 | 7 |
 | L4 smoke | factor: construct `run_checkpoints.py` CP0-2; strategy: strategy.py 可加载 | 7 |
@@ -57,7 +57,7 @@ depends-on:
 
 - **退出码 4** (research 冲突): `AskUserQuestion` — 保留本地 / `--force` 覆盖 (旧目录自动备份)
 - **退出码 5** (matrix 冲突): 输出含两侧日期区间差异, `AskUserQuestion` 后 `--prefer local|bundle` 重跑
-- **退出码 6** (重建失败): 多为接收侧 raw 缺失 — 引导 `bin/oss_sync.sh pull` 后重跑
+- **退出码 6** (重建失败): 多为接收侧 raw 缺失 — 引导 `aqh data pull --raw <dataset>` 后重跑
 - contract 导入安全: 本地库已有同 id 契约时 **skip import** (避免把 published 覆盖降级为 draft)
 - 重建区间短于发送侧实测 `date_range` 时 warn (R2: raw 水位不足不静默)
 

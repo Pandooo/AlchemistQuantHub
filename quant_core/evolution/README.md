@@ -3,7 +3,7 @@
 > 用户 2026-12-02 提出: 研究从一个想法或一次复现出发, 依据结果与经验不断调整, 链条长且像树枝一样多线延伸,
 > 中途容易搞混、走远、偏离初心。本模块给**每个因子 / 策略研究**记一棵试验树: 每次试验 (r[N] 与 r[N][X]) 的
 > 出发点、动机、改动、口径、结果、判定与结论, 以及初心和目标的变化。状态库汇总成跨项目总表,
-> 研究过程看板 frame (`frame/research_evolution/`) 展示。
+> 研究过程看板 (`artifacts/board/research_evolution/v1.0.0/`) 展示。
 
 ## 1. 事实源与分工
 
@@ -12,7 +12,7 @@
 | 试验记录 (事实源) | `<研究目录>/EVOLUTION.jsonl` | 只追加的事件日志, 随 git, 与研究同命名空间 |
 | 写入 / 读取 / 校验 | `python -m quant_core.evolution …` | **唯一写入入口** (文件锁 + 写前校验, 一批要么全写要么全不写) |
 | 跨项目汇总 | 状态库 `research_ledger` / `research_node` 表 | `scanner.scan_research_evolution()` 从文件扫描, 可随时重建 |
-| 展示 | `frame/research_evolution/` | 读状态库生成看板数据 |
+| 展示 | `artifacts/board/research_evolution/v1.0.0/` | 读状态库生成看板数据 |
 
 - 研究目录 = `factor/<author>/<name>/` 或 `strategy/<author>/<cat>/<name>/` (含 manifest.json)。
 - **不手改 EVOLUTION.jsonl** (既有行永不修改; 改错了用 update 覆盖字段)。
@@ -115,5 +115,5 @@ $Q import x --events-file /tmp/backfill.jsonl   # 批量回填
 ## 7. 上下游
 
 - 上游: 因子 / 策略复现插件的 spec / backtest / align 流程 (登记与补结果)。
-- 下游: 状态库 `query.list_research_ledgers()` / `query.list_research_nodes()`; 研究过程看板 `frame/research_evolution/`。
+- 下游: 状态库 `query.list_research_ledgers()` / `query.list_research_nodes()`; 研究过程看板 `artifacts/board/research_evolution/v1.0.0/`。
 - 测试: 根目录 `tests/test_evolution_ledger.py` (合成数据, 不入 git)。

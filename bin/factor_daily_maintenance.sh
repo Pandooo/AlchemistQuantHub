@@ -2,7 +2,7 @@
 # AQH 标准因子每日维护链 (deterministic cron 入口, 无需 LLM)
 #
 # 前置: raw 已由各源 skill/人工按自身节奏更新 (本脚本不拉 raw, 边界同
-#       agent/plugins/common/auto-data/commands/data.md §血缘更新流程)。
+#       agent/plugins/common/auto-data/commands/auto-data.md §血缘更新流程)。
 #       例外: [0] remote seed 刷新属于外部交付消化 (五家券商 score 池),
 #       涉及远端库增量拉取 — 每因子 300s 超时兜底, 单点不拖死整链。
 # 链路: [0] remote seed 增量刷新 (REMOTE_* 外部交付消化)
@@ -10,7 +10,7 @@
 #       → [3] 全池水位/缺口校验 → [4] StateIndex 摘要
 # 产物: logs/runs/factor_daily_maintenance_<ts>.log + watermark JSON
 # 调度: crontab 示例 (周一~周五 21:00, 与 StateIndex 因子 schedule 声明一致):
-#       30 21 * * 1-5 /Users/panyue/Projects/AlchemistQuantHub/bin/factor_daily_maintenance.sh
+#       30 21 * * 1-5 <AQH_ROOT>/bin/factor_daily_maintenance.sh
 # 失败语义: 任一阶段失败继续后续阶段 (尽量推进水位), 最终 exit code 反映是否有失败;
 #       blocked/lagging 因子在 watermark JSON 中列明, 由晨间人工/agent 会话分诊。
 set -uo pipefail

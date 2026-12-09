@@ -6,11 +6,11 @@
 
 ## 当前插件
 
+- `auto-aliyun`
 - `auto-data`
 - `auto-compute`
 - `auto-quant-core`
 - `auto-literature`
-- `auto-web`
 - `auto-scaffold`
 
 ## 约束

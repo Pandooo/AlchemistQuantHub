@@ -1,0 +1,11 @@
+{
+  "name": "aqh-artifacts-router",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AQH Artifacts 根目录路由微服务 — 按门类与版本查询、托管并 redirect 到目标可视化产物",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node server.mjs --check"
+  }
+}

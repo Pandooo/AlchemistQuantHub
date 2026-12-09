@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "AlchemistQuantHub — agent + 人共治的量化研究平台 2.0",
-    "version": "1.0.0a5",
+    "version": "2.0.0a0",
     "pluginRoot": "./agent/plugins",
     "pluginRoots": [
       "./agent/plugins/common",
@@ -15,19 +15,22 @@
   },
   "plugins": [
     {
-      "name": "auto-compute",
-      "source": "./agent/plugins/common/auto-compute",
-      "description": "云计算流程总控插件 — 4 skills (featurize/autodl/aliyuncs/dl-train); 把因子/策略代码 + 数据打包同步到 Featurize/AutoDL 云 GPU 平台远程执行回收结果 (featurize/autodl), 以及连接阿里云堡垒机后的团队资产机做交互式远端运维 (aliyuncs, MFA + 持久 PTY 会话); dl-train 沉淀量化深度学习训练方法 (特征/标签包、数据常驻 GPU、训练循环、逐轮中继与检查点、多卡排程), 并提供训练器上云前静态门禁与显存预算. 触发: construct §2.3 Level 3 / debug 总耗时 > 2.5h 路由 GPU 流水线; 云子运维 / 堡垒机连机路由 aliyuncs",
-      "version": "1.2.0",
+      "name": "auto-aliyun",
+      "source": "./agent/plugins/common/auto-aliyun",
+      "description": "阿里云量化研究基础设施与云上运维总控插件 — 封装 8 个云上 skill（aliyuncs / aliyunGPU / aliyunDB / aqh-aliyun-access / aqh-environment / aqh-gpu-queue / aqh-db-readonly / aqh-factor-update）；覆盖堡垒机自动 TOTP 与跨平台 ECS 访问、Lakebase 目录与公共数据快照消费、aqh-gpu 协作式整卡队列、PolarDB 只读查询与云上标准因子隔离更新。",
+      "version": "1.0.0",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "compute",
-        "menu": "云计算",
-        "route_id": "compute.plugin.auto-compute",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
+    },
+    {
+      "name": "auto-compute",
+      "source": "./agent/plugins/common/auto-compute",
+      "description": "云计算流程总控插件 — 3 skills (featurize/autodl/dl-train); 把因子/策略代码 + 数据打包同步到 Featurize/AutoDL 云 GPU 平台远程执行回收结果 (featurize/autodl); dl-train 沉淀量化深度学习训练方法 (特征/标签包、数据常驻 GPU、训练循环、逐轮中继与检查点、多卡排程), 并提供训练器上云前静态门禁与显存预算. 阿里云堡垒机/GPU 队列/PolarDB/云上因子运维已独立迁至 auto-aliyun 插件. 触发: construct §2.3 Level 3 / debug 总耗时 > 2.5h 路由 GPU 流水线",
+      "version": "1.3.0",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-data",
@@ -36,13 +39,7 @@
       "version": "1.10.0",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "data",
-        "menu": "数据运维",
-        "route_id": "data.plugin.auto-data",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-literature",
@@ -51,13 +48,7 @@
       "version": "1.0.0",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "literature",
-        "menu": "文献池",
-        "route_id": "literature.plugin.auto-literature",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-quant-core",
@@ -66,13 +57,7 @@
       "version": "1.0.0",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "ops",
-        "menu": "quant_core",
-        "route_id": "ops.plugin.auto-quant-core",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-scaffold",
@@ -81,58 +66,7 @@
       "version": "1.2.0",
       "tier": "common",
       "research_domain": null,
-      "workflow_kind": "platform_governance",
-      "web_monitor": {
-        "domain": "ops",
-        "menu": "治理工具",
-        "route_id": "ops.plugin.auto-scaffold",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-web",
-      "source": "./agent/plugins/common/auto-web",
-      "description": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
-      "version": "1.0.0",
-      "tier": "common",
-      "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "platform",
-        "menu": "Web 产品",
-        "route_id": "platform.plugin.auto-web",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-factor-physics",
-      "source": "./agent/plugins/private/auto-factor-physics",
-      "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角构建因子, 并对齐 SPEC.7 + 两段式标准 backtest, 最终只落标准 factor 产物.",
-      "version": "1.1.0",
-      "tier": "private",
-      "research_domain": "factor",
-      "workflow_kind": "physics_research",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor-physics",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-strategy-ai-committee",
-      "source": "./agent/plugins/private/auto-strategy-ai-committee",
-      "description": "AI 委员会制策略研究私域插件 — manager agent + 成长/价值/大盘/小盘风格研究员, 以 decision ledger 固化调仓日因子配置意见, replay 后入 strategy.standard.",
-      "version": "0.1.0",
-      "tier": "private",
-      "research_domain": "strategy",
-      "workflow_kind": "custom",
-      "web_monitor": {
-        "domain": "strategy",
-        "menu": "研究插件",
-        "route_id": "strategy.plugin.auto-strategy-ai-committee",
-        "status": "registered"
-      }
+      "workflow_kind": "platform_governance"
     },
     {
       "name": "auto-factor-replicate",
@@ -141,13 +75,7 @@
       "version": "2.6.0",
       "tier": "public",
       "research_domain": "factor",
-      "workflow_kind": "replication",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor-replicate",
-        "status": "registered"
-      }
+      "workflow_kind": "replication"
     },
     {
       "name": "auto-strategy-replicate",
@@ -156,13 +84,7 @@
       "version": "2.2.0",
       "tier": "public",
       "research_domain": "strategy",
-      "workflow_kind": "replication",
-      "web_monitor": {
-        "domain": "strategy",
-        "menu": "研究插件",
-        "route_id": "strategy.plugin.auto-strategy-replicate",
-        "status": "registered"
-      }
+      "workflow_kind": "replication"
     }
   ]
 }

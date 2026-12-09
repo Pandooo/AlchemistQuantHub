@@ -12,24 +12,21 @@ agent/
 ├── knowledge/                       本机跨 Agent 个人共享知识库 (Claude/Codex/Antigravity 共用; 数据目录 gitignore, 仅 README 与 scripts/kb_cli.py 入库)
 ├── plugins/                         插件编排 (common 公共能力 + public 团队标准范式 + private 私域研究范式)
 │   ├── common/
+│   │   ├── auto-aliyun/             阿里云基础设施与云上运维
 │   │   ├── auto-data/               数据 forward/align/backward
 │   │   ├── auto-compute/            云 GPU 计算
 │   │   ├── auto-quant-core/         quant_core 自迭代
 │   │   ├── auto-literature/         文献筛选 / 粗读
-│   │   ├── auto-web/                Web 图表 / 框架管理
 │   │   └── auto-scaffold/           全局脚手架 + 治理
 │   ├── public/
 │   │   ├── auto-factor-replicate/   因子复现 public plugin
 │   │   └── auto-strategy-replicate/ 策略复现 public plugin
-│   └── private/
-│       ├── auto-factor-physics/     物理因子研究 private plugin
-│       └── auto-strategy-ai-committee/ AI 委员会策略 private plugin
+│   └── private/                     个人自留研究范式 (按需新建)
 ├── skills/                          skill 源码 (按业务分组)
 │   ├── data/
 │   ├── factor/
 │   ├── strategy/
 │   ├── compute/
-│   ├── web/
 │   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve / knowledge
 │   ├── core/                        quant_core improve / align / archive
 │   ├── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
@@ -53,7 +50,7 @@ agent/
 | quant_core | auto-quant-core: improve | align | archive |
 | 全局脚手架 | plugin-build | audit / plugin-contract-audit / workflow-audit | evolve |
 
-总 skill 数 ≈ 30+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 2 + scaffold 5 + handoff 2)
+总 skill 数 ≈ 30+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + compute 2 + scaffold 5 + handoff 2)
 
 ## skill 路径约定
 
@@ -64,7 +61,7 @@ agent/skills/<domain>/<skill-name>/
 └── templates/              (可选) 文档模板
 ```
 
-`<domain>` ∈ data / factor / strategy / model / compute / web / scaffold / core / literature / handoff
+`<domain>` ∈ data / factor / strategy / model / compute / scaffold / core / literature / handoff
 
 ## plugin 路径约定
 
@@ -78,12 +75,12 @@ agent/plugins/<common|private>/auto-<stem>/
 └── marketplace.json        Claude/Codex 自动发现
 ```
 
-目录层级和 `marketplace.json#tier` 必须一致: common plugin 放 `agent/plugins/common/`, private plugin 放 `agent/plugins/private/`。`marketplace.json` 仍是机读事实源, 必须声明 `tier`, `research_domain`, `workflow_kind`, `input_contracts`, `output_contracts`, `required_skills`, `web_monitor`。private plugin 必须有 `standard` skill, 输入只允许 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model。
+目录层级和 `marketplace.json#tier` 必须一致: common plugin 放 `agent/plugins/common/`, private plugin 放 `agent/plugins/private/`。`marketplace.json` 仍是机读事实源, 必须声明 `tier`, `research_domain`, `workflow_kind`, `input_contracts`, `output_contracts`, `required_skills`。private plugin 必须有 `standard` skill, 输入只允许 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model。
 
 顶层发现面:
 - Claude: `.claude-plugin/marketplace.json` + `.claude/skills/` + `.claude/agents/`
 - Codex: `.agents/plugins/marketplace.json` + `agent/plugins/{common,public,private}/*/.codex-plugin/plugin.json`
-- Antigravity: `.agents/plugins.json` + `.agents/skills.json` + `agent/plugins/{common,public,private}/*/plugin.json`
+- Antigravity: `.agents/plugins.json` + `.agents/skills.json` + `.agents/plugin-commands/<plugin>/SKILL.md` (轻量入口 wrapper, 由 `bin/sync_agent_context.py` 从 `commands/<plugin>.md` 自动生成) + `agent/plugins/{common,public,private}/*/plugin.json`
 
 ## 共享个人知识库 (`agent/knowledge/`)
 
@@ -137,7 +134,7 @@ agent/plugins/<common|private>/auto-<stem>/
 
 ## 上下游
 
-- 上游: 用户指令 / cron / web 触发
+- 上游: 用户指令 / cron 触发
 - 下游: 各业务模块 (data / factor / strategy) + quant_core runner
 
 ## 路线图
