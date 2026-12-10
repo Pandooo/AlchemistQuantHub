@@ -16,7 +16,7 @@ produces:
 # /auto-data:matrix — matrix 层构建规则总入口
 
 > **权责边界（双向 wiki-link）**：
-> - **本 skill（`auto-data`）**负责：matrix 的**命名规范（`<src>_<region>_<asset>_<cat>_<dt>_<ind>`）、class-base `BaseMatrix` 注册、双 index PIT 契约、4 节 `.md` 元数据规范与 `quant_core.matrix` 工具调度**。
+> - **本 skill（`auto-data`）**负责：matrix 的**精简命名规约（3 条硬底线 + `_manifest.json` 承载完整维度）、范围定位与组合消费最佳实践、class-base `BaseMatrix` 注册、双 index PIT 契约、4 节 `.md` 元数据规范与 `quant_core.matrix` 工具调度**。
 > - **云上落盘位置与执行（`/lakebase/panyue/private/matrix/`、PolarDB / `public/data` 直连构建、PolarFS 写盘铁律）** → 见 [[agent/skills/aliyun/aliyun-data-build/SKILL.md|aliyun-data-build]]。
 > - 配套标准化规则：[[agent/skills/data/pool/SKILL.md|pool]] · [[agent/skills/data/feature/SKILL.md|feature]] · [[agent/skills/data/align/SKILL.md|align]] · [[agent/skills/data/dq/SKILL.md|dq]]。
 
@@ -93,11 +93,11 @@ class DividendEventMatrix(BaseMatrix):
 
 > **class-first 分派**: `-m quant_core.matrix build <name>` 与 `MatrixBuildExecutor.build` 先查
 > `MatrixClassRegistry` 命中走 class, 未命中回退 registry 契约 (共存迁移; 存量 matrix 触碰即迁)。
-> 下面 §1-§7 是 registry 契约路径 (存量) 的定义与 CLI, 新 matrix 优先走本节 class-base。
+> 下面 §1-§8 是命名/范围规约与 registry 契约路径 (存量) 的定义与 CLI, 新 matrix 优先走本节 class-base。
 
 ## 1. Matrix 定义
 
-`.data/matrix/` 是 raw 与 factor/strategy/web 之间的稳定基础数据协议层, 允许四类:
+`.data/matrix/`（云上为 `/lakebase/panyue/private/matrix/`）是原始数据与 factor/strategy 之间的稳定基础数据协议层，允许四类：
 
 | class | 语义 | 允许处理 | 准入条件 |
 |---|---|---|---|
@@ -106,7 +106,50 @@ class DividendEventMatrix(BaseMatrix):
 | `source_normalized` | 源内规范化或供应商/源内可审计派生 | 必须写 `derivation` | `derivation` 非空 |
 | `factor` | 因子预计算基础指标 (如 ROE_Q/ROA_TTM/ROIC_Q) | 由 factor owner 维护, 非 raw 直转; 上游是其他 matrix | `owner_code` + `derivation`/`transform_desc` 非空 |
 
-## 2. 硬约束
+## 2. 命名规约、适用范围与组合消费最佳实践
+
+### 2.1 精简命名原则（3 条硬底线 + `_manifest.json` 承载完整维度）
+
+`matrix` 表数量最多，命名保留适度命名空间以防撞名，但**不再强制把所有维度拼进超长文件名**（建议 ≤ 64 字符）；完整维度（多源 `sources[]`、`region`、`asset_class`、`variant`、`constraints[]`）由目录内同位 `_manifest.json` 结构化承载：
+
+- **3 条硬底线（代码自动校验）**：
+  1. 严禁包含研究项目名或轮次号（如 `factorgcl` / `r5` / `r6`）；
+  2. 涉及指数范围一律采用 **Wind `{code}`** 结构（如 `000300` / `000905` / `000852` / `881001.WI`），严禁 `hs300` / `zz500` 等非标别名；
+  3. 字符集安全（无空格/路径分隔符）。
+- **推荐精简命名示例**（按需去掉冗余 `eq_`/`fi_` 前缀，变种直接贴指标尾）：
+  - `gild_cn_stock_close`、`gild_cn_stock_roe_ttm`、`gild_cn_stock_is_st`、`gild_cn_index_000300`、`barra_cn_style_size`、`mindata_cn_stock_30m_close`
+- **完整七段参考模板（可选，跨市场区分或兼容存量时使用）**：`{供应商}_{地区}_{一二级资产分类}_{数据指标名}[_{变种}][_{约束}][_{其他注释}]`（地区枚举 `cn`/`hk`/`us`/`eu`/`gb`/`ea`，分类枚举 `eq_stock`/`eq_index`/`fund`/`fi_cb`/`fi_bond`/`edb`）。存量 matrix 保持原名兼容。
+
+### 2.2 适用范围定位（相较 Feature 更宽松）
+
+- Matrix 的整体命名与结构与 `feature` 保持一致，但在覆盖范围要求上**更加放松**：
+  - **时间窗口允许缩短**：`matrix` 的短窗口可直接服务于具体研究场景，**不强制要求覆盖引用源全历史做最大化适用，只要满足当前项目需求即可**（当然若取数成本低，优先覆盖更长区间或后续按行 append 扩展）。
+  - 资产维度仍保持原子语义完整，不把特定项目的组合过滤逻辑硬编码进 matrix。
+
+### 2.3 组合过滤最佳实践与标准过滤原子基元
+
+当策略或模型回测需要组合多个域与状态过滤条件时，**严禁生成一张专门预过滤好的专用 matrix**；应保持各底层数据表的原子性，在消费代码中经 `quant_core.matrix.load_universe_mask()` 动态取交集：
+
+- **典型示例**：模型回测需要在沪深 300 域内同时满足「剔除 ST、剔除停牌、上市天数 > 500 天」：
+  1. 在 `pools/` 读取基础指数股票池：`gild_cn_eq_index_universe_000300`；
+  2. 在 `matrix/` 分别读取原子状态/基础信息矩阵（例如 ST 标记、停牌标记、上市天数等各自独立的原子 matrix，命名遵循 §2.1）；
+  3. **在因子/回测代码中将指数池掩码与各原子矩阵条件动态取交集**生成最终可交易域，而不是预生成一张如 `..._000300_exst_exsusp_ipo500` 的专用行情/过滤 matrix。
+- **推荐优先维护的标准过滤原子基元与布尔方向约定**（见 `quant_core.matrix.STANDARD_FILTER_ATOMS`）：
+  - 异常/不可交易状态一律采用 **`is_* = True` 表示命中风险/需剔除**（如 `is_st`、`is_suspended`、`is_limit_up`、`is_limit_down`），配合 `exclude_true` 过滤，严禁混用 `not_st` 造成反选失误；
+  - 数值型门槛基元（如 `ipo_days` 上市天数、20 日成交额、流通市值）保持原始数值与明确量纲，配合 `gt` / `ge` 在消费代码层灵活设阈值。
+
+### 2.4 跨层统一契约：Wind 代码、数值语义与 `_manifest.json` 同位事实源
+
+- **Wind 证券代码全局统一**：物理存储与 `MatrixAdapter` 全局默认出口统一为 **Wind 风格**（`000001.SZ` / `600519.SH` / `430047.BJ`，含北交所 `920xxx.BJ`，配置见 `config/settings.yaml#data.code_style: wind`），保障 `matrix` × `pools` × `features` 交集零格式转换；`rqalpha_bridge` 在引擎边界内部按需翻译为 `ricequant` obid。
+- **数值语义红线**：
+  - **禁存前复权（`adj_mode="forward"`）**：价格类 matrix 统一存「名义价 + 独立复权因子」或稳定后复权，避免因后续分红导致历史值漂移；
+  - **禁预填 0 掩盖缺失（`missing_policy="zero_fill"`）**：缺失统一保持 `NaN`；分钟/高频 matrix 须声明 `tz` 与 `bar_anchor`。
+- **同位 `_manifest.json` 唯一机器事实源与版本纪律**：
+  - `MatrixBuilder` 在生成 4 节 `<name>.md` 的同时，自动在 `<matrix_dir>/_manifest.json` 原子写入统一格式机器事实源（含 `identity`/`contract`/`state`/`lineage`，不将状态主事实源放 PolarDB）；
+  - 纯时间追加（历史值不变）允许按日分区 append-only 并推进水位；任何公式/口径修正须升版本号写新路径（防 PolarFS `stale dentry`），旧版标 `status="deprecated"` 留冷静期再清理；
+  - 轻量 `CATALOG.json` / `CATALOG.md` 均由扫盘 `_manifest.json` 派生投影（`rebuild_asset_catalog()`），零双写负担。
+
+## 3. 硬约束
 
 - 任何消费 base matrix 的代码必须使用 `MatrixAdapter`。
 - 任何构建 base matrix 的代码必须使用 `MatrixBuilder`。
@@ -118,7 +161,7 @@ class DividendEventMatrix(BaseMatrix):
 - **★ 物理形态是目录, 不是单文件** (2026-07-07 目录式单日存储改造起, 全池 741/741 皆为目录形态): `.data/matrix/<name>/` 内是按年/日分块的 parquet, 同级另有 `<name>.md` 边车。**任何按 `<name>.parquet` 判存在性、拷贝或 rsync include 的代码都会静默失效** —— 判存在须同时接受 `(layer_dir / name).is_dir()`, 传输须显式 include `<name>/` 与 `<name>/**`。
   2026-09-03 实测同一家族三处 bug, 症状都是"看起来成功、实际什么都没做": ① `quant_core/factor/dep_scan.py` 的 AST 字符串常量分支要求 `<name>.parquet` 存在, 对每个 matrix 都判 False → **整条分支是死代码**, 只以模块级字符串常量出现的 matrix 完全进不了依赖集; ② 同文件 `resolve_data_deps` 同因无法解析目录形态, 使 `pack.py analyze` 报 "Matrix 数据依赖: 0 MB"; ③ featurize `sync.py data-align` 的存在性判定与 rsync include 均只给扁平名, 结果**只把 .md 边车传到远端却打印"对齐完成"**。
 
-## 3. 内部路由
+## 4. 内部路由
 
 | 输入名 | 读入口 | 写入口 | 物理路径 | 更新入口 |
 |---|---|---|---|---|
@@ -127,7 +170,7 @@ class DividendEventMatrix(BaseMatrix):
 
 `MatrixBuilder.route(name)` 和 CLI `routes` 是路由事实源。
 
-## 4. CLI 状态机
+## 5. CLI 状态机
 
 | 状态 | 先用命令 | 允许动作 |
 |---|---|---|
@@ -202,7 +245,7 @@ builder.build_factor_frame(
 
 `build_factor_frame()` 自动设置 `matrix_class="factor"`, 校验 `owner_code` 非空, 将 `upstream_matrices` 填入 `.md` §2 的上游 wiki-links。
 
-## 5. Agent 执行顺序
+## 6. Agent 执行顺序
 
 1. 先读 raw README / registry, 明确字段角色和 matrix form。
 2. 用 `routes` 判断目标 matrix 类型。
@@ -217,7 +260,7 @@ builder.build_factor_frame(
 10. 删除先 dry-run, base matrix 未 deprecated 不删。
 11. 结束后跑 `audit` / `catalog-rebuild` / 相关单测。
 
-## 6. 注册层与研究员自建 matrix (2026-06-10)
+## 7. 注册层与研究员自建 matrix (2026-06-10)
 
 **注册层 = matrix 的回放能力载体**: 唯一事实源是**统一状态库** `matrix_contract` 表, 草稿统一走 `stage` 标记 (draft=本地草稿/published=正式, 文件草稿机制已退役); 平台契约头内置 `quant_core/matrix/registry_schema.yaml`:
 
@@ -238,11 +281,12 @@ matrix_contract 表 (统一状态库)
 
 **回放与增量维护**: 上游数据更新后，经 `build --from-registry`（本地）或 `/auto-aliyun:aliyun-data-build`（云上）回放构建；已发布因子的水位与增量更新由用户显式路由 `/auto-aliyun:aliyun-submit`。
 
-## 7. 禁止项
+## 8. 禁止项
 
+- 禁止为特定项目的组合过滤条件（如某指数域 + 剔 ST/停牌/IPO 天数）预生成专用裁剪 matrix（应从 `pools` 取基础域 + 从 `matrix` 取原子状态矩阵在消费代码中求交集，见 §2.3）。
 - 禁止绕过注册层手写 matrix 构建脚本 (contract 缺失 → 先补 `.data/matrix_registry/` 分片, 否则池侧无法回放)
 
-- 禁止以 `<name>.parquet` 是否存在作为 matrix 存在性判据 (见 §2 目录形态; 已致三处静默失效)。
+- 禁止以 `<name>.parquet` 是否存在作为 matrix 存在性判据 (见 §3 目录形态; 已致三处静默失效)。
 - 禁止脚本直接 `pd.read_parquet(".data/matrix/...")` 作为消费路径。
 - 禁止脚本直接 `df.to_parquet(".data/matrix/...")` 写基础 matrix。
 - 禁止把 factor score cache 接到 MatrixAdapter/MatrixBuilder。

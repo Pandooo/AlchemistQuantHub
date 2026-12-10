@@ -9,7 +9,7 @@
 ★ 出口代码风格 (code_style)
 - matrix 物理列名永远 Wind (``.SH/.SZ/.BJ``), 由 raw_to_matrix + symbol_normalize 归一化
 - adapter 在数据出口按 ``code_style`` 翻译列名 / Series.index, 让下游消费者拿到的代码格式一致
-- 默认从 ``config/settings.yaml`` 的 ``data.code_style`` 读, 缺省 ``'ricequant'`` (对齐 rqalpha)
+- 默认从 ``config/settings.yaml`` 的 ``data.code_style`` 读, 缺省 ``'wind'`` (标准层 matrix / pools / features 全局统一; ``rqalpha_bridge`` 在桥接边界显式切 ``'ricequant'``)
 - 同一 adapter 实例的所有出口都是一种格式; 跨格式 join 应构造多个 adapter 实例
 """
 

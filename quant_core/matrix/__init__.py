@@ -15,6 +15,25 @@ catalog / governance / PIT query / md_generator 等) 物理统一收束于本包
 """
 
 from quant_core.matrix import store
+from quant_core.matrix.asset_manifest import (
+    MANIFEST_FILENAME,
+    MANIFEST_SCHEMA_VERSION,
+    PARQUET_MANIFEST_KEY,
+    STANDARD_FILTER_ATOMS,
+    AssetContract,
+    AssetLineage,
+    AssetState,
+    DataAssetManifest,
+    append_watermark,
+    load_asset_manifest,
+    load_universe_mask,
+    rebuild_asset_catalog,
+    save_feature,
+    save_pool,
+    scan_asset_manifests,
+    validate_asset_name,
+    write_matrix_manifest,
+)
 from quant_core.matrix.auditor import MatrixAuditFinding, MatrixAuditor, MatrixAuditReport
 from quant_core.matrix.base import (
     BaseMatrix,
@@ -79,6 +98,24 @@ from quant_core.matrix.sync import MatrixSyncResult, post_matrix_operation
 __all__ = [
     # ── 目录式单日存储层 (2026-07 存储改造) ─────────────────────────────────
     "store",
+    # ── 统一标准数据资产 Manifest / 原子落盘 / 动态交集 (matrix/pools/features) ──
+    "MANIFEST_FILENAME",
+    "MANIFEST_SCHEMA_VERSION",
+    "PARQUET_MANIFEST_KEY",
+    "STANDARD_FILTER_ATOMS",
+    "AssetContract",
+    "AssetLineage",
+    "AssetState",
+    "DataAssetManifest",
+    "append_watermark",
+    "load_asset_manifest",
+    "load_universe_mask",
+    "rebuild_asset_catalog",
+    "save_feature",
+    "save_pool",
+    "scan_asset_manifests",
+    "validate_asset_name",
+    "write_matrix_manifest",
     # ── 稳定工具 (原 quant_core.data.matrix 导出) ────────────────────────────
     "MatrixAdapter",
     "PolarDBConfig",

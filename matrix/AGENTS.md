@@ -6,12 +6,12 @@ class-base 标准矩阵定义代码库（`matrix/<source>/<dataset>.py` 中声�
 
 ## 2. 允许写入与命名规范
 - 在 `matrix/<source>/` 定义或扩展 `BaseMatrix` 子类（含 `matrix_schema` 与双 index `MultiIndex(ann_date, biz_date)`）
-- 遵循 `<src>_<region>_<asset>_<cat>_<dt>_<ind>` 命名规范；云上直连构建支持 `PolarDBSource` / `LakebaseFileSource`
-- 同步生成同名 4 节 `.md` 与 `CATALOG.md`
+- 短小清晰命名（3 条硬底线：禁项目/轮次号、指数用 Wind `{code}`、字符安全），完整维度写入目录内 `_manifest.json`；证券代码统一 Wind 风格（`.SH/.SZ/.BJ`）与双 index `MultiIndex(ann_date, biz_date)`
+- 落盘同步生成目录内 `_manifest.json`（唯一机器事实源）与 4 节 `.md`；时间窗口允许按项目需求缩短
 
 ## 3. 禁止事项
 - [硬] 命名严禁带项目名或轮次号（如 `factorgcl`/`r5`）
-- [硬] 禁止绕过 `MatrixBuilder` / `quant_core.matrix` 直接 `df.to_parquet` 写 matrix 目录
+- [硬] 禁止为组合过滤条件预生成专用裁剪 matrix（应从 `pools` + 原子 `matrix` 经 `load_universe_mask` 代码层动态取交集）；禁存前复权与预填 0 掩盖缺失
 - [硬] 改动或 `--force` 重建既有 matrix 前必须先算四笔账并优先行/列增量追加
 
 ## 4. 必用 Skill

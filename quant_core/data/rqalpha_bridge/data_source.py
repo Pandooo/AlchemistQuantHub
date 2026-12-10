@@ -4,16 +4,13 @@
 - 统一走 quant_core.matrix.MatrixAdapter (与 factor.runner 一致)
 - 字段映射通过 mod_config 注入, 不写死 Python 常量
 
-★ 符号格式假设
-- matrix 物理列名 = 项目标准 Wind 格式 ``.SH/.SZ/.BJ``
-- **MatrixAdapter 出口已按 ``data.code_style='ricequant'`` 默认翻译到 obid**
-  (.XSHG/.XSHE/.BJSE), 故本类内部直接 ``df[obid]`` / ``obid in df.columns`` 即可,
-  不再做"内部翻译"双层兜底.
-- dividend / split 等事件流 (列=业务字段名而非 secucode) MatrixAdapter 的
-  ``translate_columns`` 对非 symbol 列名是幂等的 (translate 看出来不是 6 位数字+后缀
-  会原样返回), 故事件流走相同的 ``_load_matrix_by_name`` 入口安全.
-- 若使用方显式构造 ``MatrixAdapter(code_style='wind')``, 本类需要的"出口=obid" 假设
-  会被打破 — 这是配置错配, 不在本类兼容范围内.
+★ 符号格式边界
+- matrix / pools / features 物理与全局默认风格统一为 Wind 格式 ``.SH/.SZ/.BJ``
+- **rqalpha 引擎内部使用 obid (``.XSHG/.XSHE/.BJSE``)**，因此本类在未传入
+  ``matrix_adapter`` 时显式构造 ``MatrixAdapter(code_style='ricequant')``；若调用方
+  传入了 ``code_style != 'ricequant'``（如全局默认 ``'wind'``）的 adapter，本类在
+  ``_adapter_get_matrix`` 边界自动完成零拷贝列名翻译，保障全局 Wind 风格与 rqalpha
+  完全解耦兼容。
 
 约束按需启用:
 - 通过 BacktestConstraints 配置每种约束 (off/matrix/derived); 用户给数据则该约束生效, 不给则降级
@@ -49,6 +46,7 @@ from quant_core.data.rqalpha_bridge.field_mapping import (
     to_obid,
 )
 from quant_core.matrix import MatrixAdapter
+from quant_core.matrix.code_style import translate, translate_columns
 
 # 基础 bar dtype (OHLCV); limit_up/limit_down 在 price_limit 启用时动态拼到结构数组
 _BAR_BASE_FIELDS = ("open", "high", "low", "close", "volume", "total_turnover")
@@ -138,7 +136,7 @@ class MatrixDataSource(AbstractDataSource):
         bar_cache_dates: int = _DEFAULT_BAR_CACHE_DATES,
         structured_bar_cache_size: int = _DEFAULT_STRUCTURED_BAR_CACHE_SIZE,
     ) -> None:
-        self.adapter = matrix_adapter or MatrixAdapter()
+        self.adapter = matrix_adapter or MatrixAdapter(code_style="ricequant")
         self.stock_fields = {**default_field_mapping("CS"), **(stock_fields or {})}
         self.index_fields = {**default_field_mapping("INDX"), **(index_fields or {})}
         self._listed_cfg = listed_date_mapping or default_listed_date_mapping()
@@ -183,20 +181,30 @@ class MatrixDataSource(AbstractDataSource):
         # normal single-market run while preserving a hard memory ceiling.
         self._structured_bars_cache: OrderedDict[str, np.ndarray] = OrderedDict()
 
+    def _adapter_get_matrix(self, matrix_name: str, **kwargs) -> pd.DataFrame:
+        """经 MatrixAdapter 读取 matrix，并保证出口列名始终为 rqalpha obid。"""
+        adapter_style = getattr(self.adapter, "code_style", "ricequant")
+        if adapter_style != "ricequant" and "columns" in kwargs and kwargs["columns"] is not None:
+            kwargs = {
+                **kwargs,
+                "columns": [
+                    translate(str(c), adapter_style) for c in kwargs["columns"]
+                ],
+            }
+        frame = self.adapter.get_matrix(matrix_name, **kwargs)
+        if adapter_style != "ricequant" and not frame.empty:
+            frame = translate_columns(frame, "ricequant")
+        return frame
+
     # ---- 字段加载 ------------------------------------------------
     def _load_matrix_by_name(self, matrix_name: str) -> pd.DataFrame | None:
-        """从 MatrixAdapter 加载 matrix.
-
-        secucode 宽表 (close/listed_date/limit_up/...) 出口列名已是 obid
-        (MatrixAdapter 默认 code_style='ricequant'); 事件流 (dividend/split)
-        列名是业务字段名, translate_columns 对非 symbol 列名是幂等的, 不动.
-        """
+        """从 MatrixAdapter 加载 matrix，保证出口列名为 rqalpha obid。"""
         if matrix_name in self._extra_matrix_cache:
             return self._extra_matrix_cache[matrix_name]
         if matrix_name in self._missing_matrices:
             return None
         try:
-            df = self.adapter.get_matrix(matrix_name, warn_stale=False)
+            df = self._adapter_get_matrix(matrix_name, warn_stale=False)
         except FileNotFoundError:
             if getattr(self.adapter, "strict_preload", False):
                 # A strict worker must never turn an incomplete preload bundle
@@ -257,7 +265,7 @@ class MatrixDataSource(AbstractDataSource):
         else:
             date_text = date_key.strftime("%Y-%m-%d")
             try:
-                frame = self.adapter.get_matrix(
+                frame = self._adapter_get_matrix(
                     matrix_name,
                     T=date_key,
                     start=date_text,
@@ -322,7 +330,7 @@ class MatrixDataSource(AbstractDataSource):
             return cached
         date_text = date_key.strftime("%Y-%m-%d")
         try:
-            frame = self.adapter.get_matrix(
+            frame = self._adapter_get_matrix(
                 matrix_name,
                 T=date_key,
                 start=date_text,
@@ -795,7 +803,7 @@ class MatrixDataSource(AbstractDataSource):
             result = pd.DataFrame()
         else:
             try:
-                result = self.adapter.get_matrix(
+                result = self._adapter_get_matrix(
                     matrix_name,
                     T=date_key,
                     end=date_key.strftime("%Y-%m-%d"),
@@ -1135,7 +1143,7 @@ class MatrixDataSource(AbstractDataSource):
             return [flag] * len(idx)
 
         try:
-            frame = self.adapter.get_matrix(
+            frame = self._adapter_get_matrix(
                 matrix_name,
                 T=idx.max(),
                 start=idx.min().strftime("%Y-%m-%d"),

@@ -45,7 +45,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 3. **`requirements.lock`**（精确依赖版本，不含凭据/私有 URL）。
 4. **`code/`**：
    - 因子/策略：满足 P5 **standalone 铁律**（禁止 import research 内部路径、个人算子经 `quant_core.factor.ops_inline` 自动内联、严禁私人绝对路径或硬编码凭据）。
-   - 共享标准数据（`matrix` / `features` / `pools`）：**已建好的数据成品（`data/`）+ 可复现的构建脚本（`code/`，含数据源/表/过滤/schema 声明）必须一并打包**，使公共流水线既能直接消费历史成品，也能按脚本接管后续日更。
+   - 共享标准数据（`matrix` / `features` / `pools`）：**已建好的数据成品（`data/`，连同同位 `_manifest.json` 与 `README.md`）+ 可复现的构建脚本（`code/`，含数据源/表/过滤/schema 声明）必须一并打包**；`MANIFEST.json` 的 `dependencies` / `data_range` 可直接从 `_manifest.json` 提取，确保规约、状态与血缘在交付链路上零失真。
 5. **`evidence/`**：验收样本与关键指标摘要（不含敏感凭据）。
 
 ### 2.3 一键打包预检与官方离线校验（必跑）

@@ -53,11 +53,11 @@ local_signposts:
     purpose: class-base 标准矩阵定义代码库（`matrix/<source>/<dataset>.py` 中声明 `BaseMatrix` 子类，类即事实源）。
     allowed:
       - "在 `matrix/<source>/` 定义或扩展 `BaseMatrix` 子类（含 `matrix_schema` 与双 index `MultiIndex(ann_date, biz_date)`）"
-      - "遵循 `<src>_<region>_<asset>_<cat>_<dt>_<ind>` 命名规范；云上直连构建支持 `PolarDBSource` / `LakebaseFileSource`"
-      - "同步生成同名 4 节 `.md` 与 `CATALOG.md`"
+      - "短小清晰命名（3 条硬底线：禁项目/轮次号、指数用 Wind `{code}`、字符安全），完整维度写入目录内 `_manifest.json`；证券代码统一 Wind 风格（`.SH/.SZ/.BJ`）与双 index `MultiIndex(ann_date, biz_date)`"
+      - "落盘同步生成目录内 `_manifest.json`（唯一机器事实源）与 4 节 `.md`；时间窗口允许按项目需求缩短"
     forbidden:
       - "[硬] 命名严禁带项目名或轮次号（如 `factorgcl`/`r5`）"
-      - "[硬] 禁止绕过 `MatrixBuilder` / `quant_core.matrix` 直接 `df.to_parquet` 写 matrix 目录"
+      - "[硬] 禁止为组合过滤条件预生成专用裁剪 matrix（应从 `pools` + 原子 `matrix` 经 `load_universe_mask` 代码层动态取交集）；禁存前复权与预填 0 掩盖缺失"
       - "[硬] 改动或 `--force` 重建既有 matrix 前必须先算四笔账并优先行/列增量追加"
     skills:
       - "构建规则：`auto-data:matrix`（互链 `auto-data:pool` / `auto-data:feature`）"
@@ -225,48 +225,48 @@ cloud_signposts:
 
   - path: /lakebase/panyue/private/matrix/AGENTS.md
     title: 云上个人 Matrix 路标 (`private/matrix/`)
-    purpose: 个人标准矩阵存储目录（目录式年块+水位年逐日 parquet + 同名 4 节 `.md` + `CATALOG.md`）。
+    purpose: 个人标准矩阵存储目录（目录式年块+水位年逐日 parquet + 目录内 `_manifest.json` 唯一机器事实源 + 4 节 `.md`）。时间窗口允许按项目需求缩短。
     allowed:
-      - "遵循 `<src>_<region>_<asset>_<cat>_<dt>_<ind>` 命名与双 index `MultiIndex(ann_date, biz_date)`"
-      - "同名 matrix 单写者；更新写新版本路径或 append-only 新日期分区"
+      - "短小清晰命名（如 `gild_cn_stock_close`、`gild_cn_index_000300`），完整维度记入 `_manifest.json`；证券代码统一 Wind 风格（`.SH/.SZ/.BJ`）与双 index `MultiIndex(ann_date, biz_date)`"
+      - "纯时间追加可 append-only + `append_watermark()`；任何口径修改须升版本建新路径"
     forbidden:
-      - "[硬] 禁止裸写无 `.md` 元数据的 parquet；禁止多进程并发写同名目录"
-      - "[硬] 命名禁止带项目名/轮次号"
+      - "[硬] 禁止裸写无 `_manifest.json`/`.md` 的 parquet；禁存前复权、禁预填 0 掩盖缺失"
+      - "[硬] 命名禁止带项目名/轮次号；禁止预烘组合过滤专用 matrix（须代码层经 `load_universe_mask` 求交集）"
     skills:
       - "规则：`auto-data:matrix`；云上构建落地：`auto-aliyun:aliyun-data-build`"
     verify:
       - "ls /lakebase/panyue/private/matrix | head -30"
-    next_stop: "通过 `MatrixAdapter.for_lakebase()` 与 `/lakebase/public/matrix` 联合只读消费。"
+    next_stop: "通过 `MatrixAdapter.for_lakebase()`（默认 Wind 风格）与 `/lakebase/public/matrix` 联合只读消费。"
 
   - path: /lakebase/panyue/private/pools/AGENTS.md
     title: 云上个人股票池路标 (`private/pools/`)
-    purpose: 个人股票池/研究域存储目录（全 A 统一使用 `ALL` 标签，如 `ALL.parquet`）。
+    purpose: 个人股票池/研究域存储目录（资产维度约束范围，**时间维度必须最大化覆盖**；证券代码统一 Wind 风格 `.SH/.SZ/.BJ`）。
     allowed:
-      - "按标准指数/域口径命名（`ALL`、`000300.SH`、`000905.SH`、`000852.SH` 等）并附同名 `.md`"
-      - "严格 PIT 成分回放与可追溯过滤规则"
+      - "短小命名（如 `ALL`、`gild_000300`、`000300_clean`，指数一律用 Wind `{code}`），完整维度与过滤条件记入 `_manifest.json`"
+      - "经 `quant_core.matrix.save_pool()` 两阶段原子落盘（含 `_manifest.json` + 自动渲染 `README.md` + Parquet Footer 元数据）"
     forbidden:
-      - "[硬] 禁止用最新成分反推历史；命名禁止带项目名/轮次号"
+      - "[硬] 禁止用最新成分反推历史；禁止非标指数别名（如 `hs300`/`zz500`）与项目名/轮次号；禁止原地覆盖旧目录"
     skills:
       - "规则：`auto-data:pool`；云上构建落地：`auto-aliyun:aliyun-data-build`"
     verify:
       - "ls -lh /lakebase/panyue/private/pools"
-    next_stop: "在训练、评估、回测消费 `features/` 时按需叠加对应 pool 掩码。"
+    next_stop: "经 `load_universe_mask()` 与原子 `matrix`（ST/停牌/IPO 天数）在代码层动态取交集后叠加消费 `features/`。"
 
   - path: /lakebase/panyue/private/features/AGENTS.md
     title: 云上个人特征集路标 (`private/features/`)
-    purpose: 个人特征面板与深度学习离线张量包目录。**所有特征统一按全 A 构建，不区分 pool**。
+    purpose: 个人特征面板与深度学习离线张量包目录。**遵循最大化适用性原则：默认全 A（或全市场）+ 引用源全历史**；证券代码统一 Wind 风格。
     allowed:
-      - "按 `<src>_<market>_<freq>_<feat>_v<ver>` 命名，包含 `meta.json` / `README.md` 与连续顺序落盘数组"
-      - "更新时必须建新版本目录（如 `_v20261210`）"
+      - "短小命名（如 `gild_alpha158_1d_v1`、`mix_trifreq_v1`），多源与完整维度写入 `_manifest.json`；经 `quant_core.matrix.save_feature()` 两阶段原子落盘"
+      - "仅截面强依赖或存储量级特例允许收窄（命名加短标并在 `constraints`/`narrowed_reason` 详写）；修订必须升版本建新路径"
     forbidden:
-      - "[硬] 禁止按单个股票池拆分或以项目名/轮次号命名特征包"
+      - "[硬] 禁止命名带项目名/轮次号或非标指数别名；禁存前复权、禁预填 0 掩盖缺失"
       - "[硬] 禁止原地覆盖 GPU Pod 正在读取或缓存过的旧特征目录；禁止 PolarFS 跨步 `memmap`"
       - "[硬] 禁止在离线特征包中用全样本拟合 scaler/码本造成未来泄露"
     skills:
       - "规则：`auto-data:feature`；云上构建落地：`auto-aliyun:aliyun-data-build`；训练门禁：`auto-compute:dl-train`"
     verify:
       - "ls -la /lakebase/panyue/private/features"
-    next_stop: "训练时叠加 `private/pools/<pool>.parquet`；如需共享交付，经 `aliyun-submit` 打包成品与构建脚本。"
+    next_stop: "训练时经 `load_universe_mask()` 叠加基础池与原子过滤；如需共享交付，经 `aliyun-submit` 连同 `_manifest.json` 与构建脚本打包。"
 
   - path: /lakebase/panyue/submit/AGENTS.md
     title: 云上人工交付区路标 (`/lakebase/panyue/submit/`)

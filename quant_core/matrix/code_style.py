@@ -10,9 +10,10 @@ matrix 物理层永远存 Wind 格式 (.SH/.SZ/.BJ, 由 raw_to_matrix + symbol_n
 - ``'ricequant'`` : ``600519.XSHG`` / ``000001.XSHE`` / ``430047.BJSE`` (rqalpha order_book_id)
 - ``'secucode'``  : ``600519`` / ``000001`` / ``430047`` (纯数字)
 
-默认值从 ``config/settings.yaml`` 的 ``data.code_style`` 读, 缺省 ``'ricequant'``.
+默认值从 ``config/settings.yaml`` 的 ``data.code_style`` 读, 缺省 ``'wind'``.
 单 adapter 实例的 ``code_style`` 在构造时纲定, 之后不变 — 同一个 adapter 实例
 的所有出口都是一种格式, 避免下游 join 时出现格式 gap.
+(``rqalpha_bridge`` 在桥接边界显式消费 ``code_style='ricequant'``.)
 
 期货品种 / 港股 / 场外基金 / 期权代码不动 (没有 wind/rq 风格分歧).
 """
@@ -41,12 +42,12 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _digit_to_wind(s: str) -> str:
-    """6 位纯数字 → wind 后缀 (按板块前缀推断)."""
+    """6 位纯数字 → wind 后缀 (按板块前缀推断, 920xxx 北交所优先于 9 开头上交所)."""
     s = s.zfill(6)
-    if s[0] in ("6", "9"):
-        return f"{s}.SH"
     if s.startswith(("43", "83", "87", "88", "92")):
         return f"{s}.BJ"
+    if s[0] in ("6", "9"):
+        return f"{s}.SH"
     return f"{s}.SZ"
 
 
@@ -158,7 +159,7 @@ def translate_index(obj: pd.Series | pd.DataFrame, target: CodeStyle) -> pd.Seri
 def default_code_style() -> CodeStyle:
     """默认 code_style — 读 ``config/settings.yaml`` 的 ``data.code_style``.
 
-    缺省 / 未配置 / 不识别 → ``'ricequant'`` (rqalpha 内部 + 策略主场景统一).
+    缺省 / 未配置 / 不识别 → ``'wind'`` (标准层 matrix / pools / features 全局统一).
     """
     settings_path = _REPO_ROOT / "config" / "settings.yaml"
     if settings_path.exists():
@@ -169,7 +170,7 @@ def default_code_style() -> CodeStyle:
                 return v  # type: ignore[return-value]
         except Exception:
             pass
-    return "ricequant"
+    return "wind"
 
 
 def resolve_code_style(code_style: CodeStyle | None) -> CodeStyle:

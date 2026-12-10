@@ -1,6 +1,6 @@
 ---
 name: pool
-description: "股票池 / 研究域（Pools）标准化构建规则定义（命名规范、ALL 全 A 口径、PIT 成分回放、过滤规则与元数据契约）。本 skill 负责「怎么构建池」的业务与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:pool、股票池构建、建 pool、全 A 池、成分股池。插件：auto-data"
+description: "股票池 / 研究域（Pools）标准化构建规则定义（短小命名 3 条硬底线与 Wind {code}、_manifest.json 承载完整维度、时间最大化、Wind 代码风格、原子落盘、PIT 成分回放与动态交集最佳实践）。本 skill 负责「怎么构建池」的业务与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:pool、股票池构建、建 pool、全 A 池、成分股池。插件：auto-data"
 ---
 
 # auto-data:pool

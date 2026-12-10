@@ -45,10 +45,10 @@ team:
 
 # 数据消费默认行为 (MatrixAdapter 出口翻译 + 全局默认)
 data:
-  # matrix 出口代码风格 — 物理列名永远 .SH/.SZ (Wind), 由 MatrixAdapter 在出口翻译
-  # 可选: 'ricequant' (000001.XSHE) / 'wind' (000001.SZ) / 'secucode' (000001)
-  # 默认 ricequant 与 rqalpha order_book_id + 策略主场景对齐
-  code_style: ricequant
+  # 标准层 (matrix / pools / features) 与 MatrixAdapter 默认出口统一采用 Wind 风格:
+  # 'wind' (000001.SZ / 600519.SH / 430047.BJ) — 默认
+  # 可选: 'ricequant' (000001.XSHE, rqalpha 桥接内部按需显式切换) / 'secucode' (000001)
+  code_style: wind
 
 # 数据源 (M1+ 按需启用)
 data_sources:

@@ -18,14 +18,15 @@ import pandas as pd
 _RQ_TO_WIND = {
     ".XSHG": ".SH",
     ".XSHE": ".SZ",
+    ".BJSE": ".BJ",
 }
 
 # 前缀式 → 拆分 (SH600519 → 600519, SH)
 _PREFIX_PATTERN = re.compile(r"^(SH|SZ|BJ)(\d{6})$", re.IGNORECASE)
 # 后缀无点式 → 拆分 (600519SH → 600519, SH)
 _SUFFIX_NO_DOT_PATTERN = re.compile(r"^(\d{6})(SH|SZ|BJ)$", re.IGNORECASE)
-# 已有点分格式 → 验证 (600519.SH)
-_DOTTED_PATTERN = re.compile(r"^(\d{6})\.(SH|SZ|BJ|XSHG|XSHE)$", re.IGNORECASE)
+# 已有点分格式 → 验证 (600519.SH / 000001.XSHE / 430047.BJSE)
+_DOTTED_PATTERN = re.compile(r"^(\d{6})\.(SH|SZ|BJ|XSHG|XSHE|BJSE)$", re.IGNORECASE)
 # 纯数字 6 位
 _PURE_DIGIT = re.compile(r"^\d{6}$")
 

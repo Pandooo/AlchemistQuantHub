@@ -1,6 +1,6 @@
 ---
 name: feature
-description: "特征数据集与深度学习离线张量包（Features）标准化构建规则定义（全 A 统一构建不区分 pool、命名铁律、PIT 与前处理规范、张量/面板格式与元数据契约）。本 skill 负责「怎么构建特征」的算法与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:feature、特征集构建、建 feature、离线特征包、张量包。插件：auto-data"
+description: "特征数据集与深度学习离线张量包（Features）标准化构建规则定义（短小命名 3 条硬底线 + _manifest.json 承载完整维度、全市场全历史最大化适用性、Wind 代码与数值契约、两阶段原子落盘、动态交集消费最佳实践）。本 skill 负责「怎么构建特征」的算法与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:feature、特征集构建、建 feature、离线特征包、张量包。插件：auto-data"
 ---
 
 # auto-data:feature
