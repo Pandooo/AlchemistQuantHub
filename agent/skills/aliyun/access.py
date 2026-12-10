@@ -11,7 +11,6 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent
 TARGETS = {
     "ecs": "aliyun-access/scripts/bastion.py",
-    "gpu": "aliyun-gpu-queue/scripts/gpu.py",
     "db": "aliyun-db-readonly/scripts/pgq.py",
     "put": "aliyun-access/scripts/bput.py",
     "session": "aliyun-access/scripts/bastion_session.py",
@@ -50,10 +49,13 @@ def doctor():
 def main():
     argv = sys.argv[1:]
     if not argv or argv[0] in ("-h", "--help"):
-        print("用法：py access.py {ecs|gpu|db|put|session} <子命令及参数>")
+        print("用法：py access.py {ecs|db|put|session} <子命令及参数>")
         print("本地结构检查：py access.py doctor（不连接远端）")
-        print("登录、GPU 与数据库使用各自的本人授权账号。详细步骤见 README.md。")
+        print("GPU 作业请登录 quant02 后直接使用 `aqh-gpu` 整卡队列 CLI（见 aliyun-gpu-queue/SKILL.md）。")
         return 0
+    if argv[0] == "gpu":
+        print("GPU 作业已统一由 quant02 上的 `aqh-gpu` 整卡队列调度（禁止 kubectl exec）。请先用 ecs 登录后运行 `aqh-gpu status`。")
+        return 2
     if argv[0] == "doctor":
         return doctor()
     name, args = argv[0], argv[1:]
