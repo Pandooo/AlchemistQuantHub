@@ -1,0 +1,21 @@
+command: >-
+  python run_cloud_r5_pricing.py
+  --arms d1_l60_a158
+  --granularity split
+  --base-pack /lakebase/panyue/workspace/aqh/factor/panyue/factorgcl_research/cache/pack_gild/base
+  --a158-dir /lakebase/panyue/workspace/aqh/factor/panyue/factorgcl_research/cache/pack_gild/d1_a158
+  --rounds-root /lakebase/panyue/workspace/aqh/factor/panyue/factorgcl_research/rounds
+workspace: /lakebase/panyue/workspace/aqh/factor/panyue/factorgcl_research/exploration
+entry_files:
+  - run_cloud_r5_pricing.py
+  - train_r5_pricing.py
+  - factor_r5_pricing.py
+  - factor_r1.py
+  - train_r2_mf.py
+environment: /lakebase/envs/torch29-cu128-py310
+gpus: 8
+walltime: 21600
+estimated_minutes: 210
+resumable: false
+allow_restart: false
+shareable: false

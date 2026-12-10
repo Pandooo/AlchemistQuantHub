@@ -1,0 +1,21 @@
+command: >-
+  python exploration/run_cloud_prism_mix_gild.py
+  --arm-feats d1=/lakebase/panyue/private/features/gild_cn_eq_stock_1d_alpha158_v20261209,w5=/lakebase/panyue/private/features/gild_cn_eq_stock_5d_alpha158_v20261209
+  --labels-dir /lakebase/panyue/private/features/gild_cn_eq_stock_1d_fwd_ret_close_1to20d_v20261209
+  --pool-path /lakebase/panyue/private/pools/ALL.parquet
+  --round-dir /lakebase/panyue/workspace/aqh/factor/prism_vq_research/rounds/r10_gild_ipo365
+  --years 2016,2017,2018,2019,2020,2021,2022,2023,2024,2025,2026
+  --seeds 0,1,2,3,4
+workspace: /lakebase/panyue/workspace/aqh/factor/prism_vq_research
+entry_files:
+  - exploration/run_cloud_prism_mix_gild.py
+  - exploration/train_prism_mix_gild.py
+  - exploration/prism_vq_factor.py
+  - exploration/prism_vq_model.py
+environment: /lakebase/envs/torch29-cu128-py310
+gpus: 8
+walltime: 28800
+estimated_minutes: 120
+resumable: false
+allow_restart: false
+shareable: false

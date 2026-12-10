@@ -1,0 +1,33 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "factor_diff_dit_research",
+  "factor_code": "FACTOR_DIFF_DIT_MEAN",
+  "factor_name": "因子条件扩散 Transformer 打分 (条件均值)",
+  "path": "factor/factor_diff_dit_research",
+  "spec_path": "factor/factor_diff_dit_research/SPEC.md",
+  "origin": "research_replication",
+  "status": "spec_drafted",
+  "current_round": "r0",
+  "updated_at": "2026-12-09",
+  "source_report": "Factor-Based Conditional Diffusion Model for Contextual Portfolio Optimization (Gao et al., 2026)",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "deep_model_paper_replicate",
+    "workflow_kind": "research_replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "review_gates": [
+    "2026-12-09 用户裁定三大口径: (1) 纯因子路线(条件均值+风险调整打分)在沪深300动态池对标 PRISM-VQ; (2) Alpha158 替代缺失清单的通联 208 因子; (3) 逐年滚动热启动(0-4五种子), 5日/20日远期收益标签, 平台单边千1.5口径",
+    "原文无官方代码且未披露 DiT 核心超参(d_model/L/heads/lr/batch), 需在验证年完成3轮验证集调参确认"
+  ]
+}
