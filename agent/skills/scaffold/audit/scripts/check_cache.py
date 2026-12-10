@@ -2,7 +2,7 @@
 
 两域拆分后 (2026-06-10):
 - {paths.<module>.result}/<cat>/<name>/          → 反查 standard code 域
-- {paths.<module>.result}/research/<user>/<name>/ → 反查 factor|strategy/<author>/ research 目录
+- {paths.<module>.result}/research/<user>/<name>/ → 反查 factor/<name>/ 或 strategy/<cat>/<name>/ research 目录
 - .data/cache/<user>_<module>_<name>/             → 杂项 legacy, 反查 research/standard
 """
 from __future__ import annotations

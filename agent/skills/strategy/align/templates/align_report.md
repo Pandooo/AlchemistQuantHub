@@ -258,8 +258,7 @@
 
 | 路由 | 触发条件 | 说明 |
 |---|---|---|
-| `/auto-strategy-replicate:standard` | §3.1 锚点 within ≥ 80% + 偏差 < 5% + 无重大 SPEC 修订 | 策略达标进入标准化 |
-| `/auto-strategy-replicate:experience` | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/` 教训库 |
-| `/auto-strategy-replicate:construct` | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
+| `/auto-strategy:experience` | §3-§6 锚点达标收尾或命中可复用经验/陷阱 | 落 `.data/experience/` 与 `agent/knowledge/inbox/`（研究主线终点；如需提交发布由用户显式调用 `/auto-aliyun:aliyun-submit`） |
+| `/auto-strategy:construct` | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
 
 多路可并行. **禁止**为凑指标在 align 后跑无 SPEC 授权的参数微调.

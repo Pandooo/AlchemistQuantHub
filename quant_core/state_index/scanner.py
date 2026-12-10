@@ -105,7 +105,7 @@ def scan_entity(entity_code: str) -> None:
 
 
 def _build_research_path_map() -> dict[str, str]:
-    """Scan factor/<author>/*/factor.py → {FACTOR_CODE: 'factor/<author>/<project>'}.
+    """Scan factor/<project>/**/factor.py → {FACTOR_CODE: 'factor/<project>'}.
 
     class 形态读类体 factor_code 字面量; function 形态读 @factor_def keyword。
     """
@@ -115,36 +115,35 @@ def _build_research_path_map() -> dict[str, str]:
     mapping: dict[str, str] = {}
     if not research_root.exists():
         return mapping
-    for author_dir in research_root.iterdir():
-        if not author_dir.is_dir():
+    for proj_dir in sorted(research_root.iterdir()):
+        if not proj_dir.is_dir() or proj_dir.name.startswith((".", "_")):
             continue
-        for proj_dir in author_dir.iterdir():
-            if not proj_dir.is_dir():
+        rel = rel_to_project(proj_dir)
+        for fp in proj_dir.rglob("factor.py"):
+            if "rounds" in fp.parts or "cloud_deploy" in fp.parts:
                 continue
-            rel = rel_to_project(proj_dir)
-            for fp in proj_dir.rglob("factor.py"):
-                try:
-                    src = fp.read_text(encoding="utf-8")
-                    tree = ast.parse(src)
-                except Exception:
+            try:
+                src = fp.read_text(encoding="utf-8")
+                tree = ast.parse(src)
+            except Exception:
+                continue
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    for stmt in node.body:
+                        if (isinstance(stmt, ast.Assign)
+                                and len(stmt.targets) == 1
+                                and isinstance(stmt.targets[0], ast.Name)
+                                and stmt.targets[0].id == "factor_code"):
+                            val = _eval_literal(stmt.value)
+                            if isinstance(val, str) and val:
+                                mapping[val] = rel
                     continue
-                for node in tree.body:
-                    if isinstance(node, ast.ClassDef):
-                        for stmt in node.body:
-                            if (isinstance(stmt, ast.Assign)
-                                    and len(stmt.targets) == 1
-                                    and isinstance(stmt.targets[0], ast.Name)
-                                    and stmt.targets[0].id == "factor_code"):
-                                val = _eval_literal(stmt.value)
-                                if isinstance(val, str) and val:
-                                    mapping[val] = rel
-                        continue
-                    # function 形态: @factor_def(factor_code="...", ...)
-                    call = ast_decorator.find_factor_def_call(node)
-                    if call is not None:
-                        val = ast_decorator.find_factor_code(call)
-                        if val:
-                            mapping[val] = rel
+                # function 形态: @factor_def(factor_code="...", ...)
+                call = ast_decorator.find_factor_def_call(node)
+                if call is not None:
+                    val = ast_decorator.find_factor_code(call)
+                    if val:
+                        mapping[val] = rel
     return mapping
 
 
@@ -605,24 +604,30 @@ def _scan_single_cache(session: Session, factor_dir: Path, now: str) -> None:
 
 
 def scan_factor_research() -> int:
-    """扫描 factor/<author>/<name>/manifest.json."""
+    """扫描 factor/<name>/manifest.json (已去掉 <author> 层)."""
+    from quant_core.runtime.paths import current_user
+
     root = _PROJECT_ROOT / "factor"
     if not root.exists():
         return 0
 
+    default_author = current_user() or "panyue"
     session = get_session()
     count = 0
+    seen_codes: set[str] = set()
     now = _NOW()
     try:
         for manifest in root.rglob("manifest.json"):
             parts = manifest.relative_to(root).parts
-            if len(parts) < 3:
+            # 标准路径: <name>/manifest.json (len == 2); 忽略 rounds/cloud_deploy 子目录内的 manifest.json
+            if len(parts) != 2:
                 continue
             try:
                 data = json.loads(manifest.read_text(encoding="utf-8"))
                 code = data.get("factor_code", "")
                 if not code:
                     continue
+                seen_codes.add(code)
                 rel_dir = rel_to_project(manifest.parent)
                 entity = session.query(Entity).filter_by(
                     entity_type="factor_research", entity_code=code,
@@ -636,7 +641,7 @@ def scan_factor_research() -> int:
                     )
                     session.add(entity)
                 entity.display_name = data.get("factor_name", "")
-                entity.author = data.get("author", parts[0])
+                entity.author = data.get("author") or data.get("user") or default_author
                 entity.source_path = rel_dir
                 entity.origin = "research"
                 pm = data.get("pipeline_method")
@@ -647,6 +652,11 @@ def scan_factor_research() -> int:
                 count += 1
             except Exception:
                 logger.exception("scan factor research %s failed", manifest)
+
+        # 清理文件系统已不存在的孤儿 factor_research 实体
+        for stale in session.query(Entity).filter_by(entity_type="factor_research").all():
+            if stale.entity_code not in seen_codes:
+                session.delete(stale)
 
         session.commit()
     except Exception:
@@ -785,24 +795,30 @@ def scan_strategy_standard() -> int:
 
 
 def scan_strategy_research() -> int:
-    """扫描 strategy/<author>/<cat>/<name>/manifest.json."""
+    """扫描 strategy/<cat>/<name>/manifest.json (已去掉 <author> 层, 保留 <cat>)."""
+    from quant_core.runtime.paths import current_user
+
     root = _PROJECT_ROOT / "strategy"
     if not root.exists():
         return 0
 
+    default_author = current_user() or "panyue"
     session = get_session()
     count = 0
+    seen_codes: set[str] = set()
     now = _NOW()
     try:
         for manifest in root.rglob("manifest.json"):
             parts = manifest.relative_to(root).parts
-            if len(parts) < 4:
+            # 标准路径: <cat>/<name>/manifest.json (len == 3)
+            if len(parts) != 3:
                 continue
             try:
                 data = json.loads(manifest.read_text(encoding="utf-8"))
                 code = data.get("strategy_code", "")
                 if not code:
                     continue
+                seen_codes.add(code)
                 rel_dir = rel_to_project(manifest.parent)
                 entity = session.query(Entity).filter_by(
                     entity_type="strategy_research", entity_code=code,
@@ -816,8 +832,8 @@ def scan_strategy_research() -> int:
                     )
                     session.add(entity)
                 entity.display_name = data.get("strategy_name", "")
-                entity.author = data.get("author", parts[0])
-                entity.category = data.get("category", parts[1] if len(parts) > 1 else "")
+                entity.author = data.get("author") or data.get("user") or default_author
+                entity.category = data.get("category") or parts[0]
                 entity.source_path = rel_dir
                 entity.origin = "research"
                 pm = data.get("pipeline_method")
@@ -827,6 +843,11 @@ def scan_strategy_research() -> int:
                 count += 1
             except Exception:
                 logger.exception("scan strategy research %s failed", manifest)
+
+        # 清理文件系统已不存在的孤儿 strategy_research 实体
+        for stale in session.query(Entity).filter_by(entity_type="strategy_research").all():
+            if stale.entity_code not in seen_codes:
+                session.delete(stale)
 
         session.commit()
     except Exception:
@@ -963,11 +984,11 @@ def _read_matrix_md_meta(md_path: Path) -> dict[str, Any]:
 
 
 def _matrix_class_paths(project_root: Path) -> dict[str, str]:
-    """best-effort: matrix_name → matrix/<source>/*.py 代码路径 (class 事实源关联)。
+    """best-effort: matrix_name → data/matrix/<source>/*.py 代码路径 (class 事实源关联)。
 
-    matrix/ 目录不存在 / 发现出错时返回空 dict (不阻塞 scan)。
+    data/matrix/ 目录不存在 / 发现出错时返回空 dict (不阻塞 scan)。
     """
-    matrix_root = project_root / "matrix"
+    matrix_root = project_root / "data" / "matrix"
     if not matrix_root.exists():
         return {}
     try:

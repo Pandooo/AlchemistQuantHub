@@ -1,0 +1,46 @@
+{
+  "name": "auto-compute",
+  "version": "2.0.0",
+  "description": "深度学习训练标准与第三方云 GPU 计算插件 — 2 skills（dl-train / featurize）。dl-train 为 AQH 标准的深度学习构建技巧、显存预算与上云前本地门禁；featurize 为第三方云 GPU（含通用 SSH 远程多进程调度与回收，原 autodl 经验已并入并卸载）。阿里云集群算力与队列统一归 auto-aliyun 插件。",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "plugin",
+    "platform",
+    "auto-compute"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Compute",
+    "shortDescription": "深度学习训练标准与第三方云 GPU 计算插件 — 2 skills（dl-train / featurize）。dl-train 为 AQH 标准的深度学习构建技巧、显存预算与上云前本地门禁；featurize 为第三方云 GPU（含通用 ",
+    "longDescription": "深度学习训练标准与第三方云 GPU 计算插件 — 2 skills（dl-train / featurize）。dl-train 为 AQH 标准的深度学习构建技巧、显存预算与上云前本地门禁；featurize 为第三方云 GPU（含通用 SSH 远程多进程调度与回收，原 autodl 经验已并入并卸载）。阿里云集群算力与队列统一归 auto-aliyun 插件。\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "按 dl-train 标准规范构建深度学习训练器并执行上云前本地门禁与显存预算检查",
+      "将研究任务打包并同步到第三方云 GPU（Featurize / 通用 SSH 云实例）执行与回收结果"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "input_contracts": [
+    "research.bundle",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "remote.run_result"
+  ],
+  "required_skills": [],
+  "research_catalog": null
+}

@@ -1,7 +1,7 @@
 # 天软账号实测权限清单 (nffundit01 试用账号)
 
 > 实测日期: 2026-09-17 · 方法: pyTSL 直连 `tsl.tinysoft.com.cn:443` 逐项取数
-> 上游: [[../SKILL|/auto-data:tinysoft]] · 姊妹: [[tsl_tables|TSL 取数契约]] · [[l2_indicators|L2 指标字典]]
+> 上游: [[tinysoft/SKILL.md|/auto-data:tinysoft]] · 姊妹: [[tsl_tables|TSL 取数契约]] · [[l2_indicators|L2 指标字典]]
 
 ## 0. ★ 判据 — 无权限是**静默返回 0 行**, 不报错
 

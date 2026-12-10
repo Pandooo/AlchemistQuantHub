@@ -1,0 +1,32 @@
+{
+  "name": "liangyi_sixiang_cta",
+  "author": "panyue",
+  "category": "timing",
+  "strategy_code": "LIANGYI_SIXIANG_CTA_V1",
+  "status": "abandoned",
+  "abandoned_date": "2026-06-17",
+  "abandoned_reason": "无投资价值: 多/平防御型无超额alpha + 股指期货空头腿摧毁价值 (A股指数无做空alpha); 用户判定废弃。复现+评估流程完整, research 留痕。",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "replicate",
+    "workflow_kind": "reproduction",
+    "entry_command": "/auto-strategy-replicate:strategy liangyi_sixiang_cta",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "experience"
+    ]
+  },
+  "source_type": "self_designed",
+  "research_type": "reproduction",
+  "description": "两仪四象自适应趋势择时 (市场效率→动态周期→量价动能) CTA; 三宽基 ETF 多/平 + 空头股指期货研究叠加; N1/N2 网格。【已废弃 2026-06-17 — 防御型无 alpha + 空头摧毁价值】",
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_name": "两仪四象自适应趋势择时",
+  "path": "strategy/timing/liangyi_sixiang_cta",
+  "spec_path": "strategy/timing/liangyi_sixiang_cta/SPEC.md",
+  "origin": "self_designed",
+  "source_report": "社交媒体公开通达信公式《两仪四象量化策略》(无正式研报/PDF, 仅公式描述)",
+  "doc_id": "—"
+}

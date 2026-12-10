@@ -1,7 +1,0 @@
-{
-  "name": "auto-scaffold",
-  "version": "1.2.0",
-  "author": "panyue",
-  "description": "全局脚手架治理插件 — plugin-build / audit / plugin-contract-audit / workflow-audit / evolve. 支持 common/private plugin 构建、契约审计、工作流语义审计与治理后处置.",
-  "tier": "common"
-}

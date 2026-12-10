@@ -1,22 +1,22 @@
 ---
 name: backtest
-description: 策略回测工具. 走 StrategyRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy-replicate:backtest、回测、跑策略
+description: 策略回测工具. 走 StrategyRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy:backtest、回测、跑策略
 argument-hint: "[strategy_name] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
+# ── 流程编排 (详见 /auto-strategy:strategy) ──
 phase: 3
 depends-on:
   - "construct 已产出 strategy.py + rounds/r{N}/CONSTRUCT_LOG.md (CP1-3 PASS)"
 produces:
-  - "strategy/{user}/{cat}/{name}/rounds/r{N}/strategies/{STRATEGY_CODE}/  ← 单策略产物"
-  - "strategy/{user}/{cat}/{name}/rounds/r{N}/BACKTEST_REPORT.md  ← round 顶层汇总"
-next: /auto-strategy-replicate:align 或 /auto-strategy-replicate:standard
+  - "strategy/{cat}/{name}/rounds/r{N}/strategies/{STRATEGY_CODE}/  ← 单策略产物"
+  - "strategy/{cat}/{name}/rounds/r{N}/BACKTEST_REPORT.md  ← round 顶层汇总"
+next: /auto-strategy:align 或 /auto-strategy:experience
 skip-allowed: false
 ---
 
-# /auto-strategy-replicate:backtest — 回测执行 (Phase 3)
+# /auto-strategy:backtest — 回测执行 (Phase 3)
 
-> **流程位置**: Phase 3 — 上一步: `/auto-strategy-replicate:construct` | 下一步: 条件路由 (§5)
+> **流程位置**: Phase 3 — 上一步: `/auto-strategy:construct` | 下一步: 条件路由 (§5)
 > **交互模式**: 全自动单 Phase 流水线, 仅在 ASK 触发点中断.
 >
 > - **strategy.backtest**: **策略本身就是输出** — StrategyRunner 跑 strategy.py 所有 Strategy 类 (SPEC 解析 → prepare() → RQAlphaPlusRunner) 直接产 NAV / portfolio / trades / summary, 无中间评估层
@@ -53,8 +53,8 @@ skip-allowed: false
 
 ### §1.1 前置条件
 
-- `strategy/{user}/{cat}/{name}/SPEC.md` 存在 + 通过 `validate_spec.py` / `post_spec_check.py`
-- `exploration/strategy.py` 存在 + 通过 `/auto-strategy-replicate:construct` (CP1-3 全 PASS)
+- `strategy/{cat}/{name}/SPEC.md` 存在 + 通过 `validate_spec.py` / `post_spec_check.py`
+- `exploration/strategy.py` 存在 + 通过 `/auto-strategy:construct` (CP1-3 全 PASS)
 - `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS
 
 ### §1.2 轮次复用 (沿用 construct 创建的 r{N})
@@ -267,7 +267,7 @@ if report["has_suspect"]:
 | 单日 \|nav 收益率\| | > 0.20 | 个股单日涨跌停 ±10%, 整组合 >20% 几乎必是 bug |
 | 年化换手率 | > 50 | 月频策略典型 0.5-2, 周频 2-10 |
 
-**gate**: 任一 BACKTEST_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-strategy-replicate:standard` 入库前必须排查上游或确认业务合理性.
+**gate**: 任一 BACKTEST_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-strategy:experience` 入库前必须排查上游或确认业务合理性.
 
 ### §2.7 策略交付门控 (量级异常检测)
 
@@ -304,11 +304,11 @@ rounds/r{N}/BACKTEST_REPORT.md
 ├── §3 原文锚点对比 (来源类型 = research_replication 时)
 │   - SPEC.9 中间锚点 中间锚点 vs 实际 NAV / 分年度指标
 │   - SPEC.9 预期区间 vs 实际指标
-│   - 偏差汇总 → /auto-strategy-replicate:align(full) 时使用
+│   - 偏差汇总 → /auto-strategy:align(full) 时使用
 └── §4 下一步
     - SUSPECT 触发 → 修代码 / 排查 quant_core / 显式覆盖
-    - 有差距 → /auto-strategy-replicate:align(full)
-    - 可接受 → /auto-strategy-replicate:standard
+    - 有差距 → /auto-strategy:align(full)
+    - 可接受 → /auto-strategy:experience
 ```
 
 ---
@@ -334,9 +334,9 @@ backtest 完成后:
 | 条件 | 路由 | 说明 |
 |---|---|---|
 | 业务嗅探 SUSPECT | 询问用户 → 修代码 / 排查 quant_core / 显式覆盖 | 阻 standard 直至 SUSPECT 解决 |
-| 结果异常 (指标超 SPEC 预期 2×+ / 单调反向) | [[agent/skills/strategy/align/SKILL.md\|align]] `--mode full` | 走 align 4 层归因 (DATA / IMPLICIT / CODE) |
-| 有研报 + 显著差距 | 询问用户 → [[agent/skills/strategy/align/SKILL.md\|align]] `--mode full` | 差距分析后可迭代 construct |
-| 结果可接受 或 无研报 | 询问用户 → [[agent/skills/strategy/standard/SKILL.md\|standard]] | 入库 `.data/strategy/code/<cat>/<name>/v{N}/` |
+| 结果异常 (指标超 SPEC 预期 2×+ / 单调反向) | [[align/SKILL.md\|align]] `--mode full` | 走 align 4 层归因 (DATA / IMPLICIT / CODE) |
+| 有研报 + 显著差距 | 询问用户 → [[align/SKILL.md\|align]] `--mode full` | 差距分析后可迭代 construct |
+| 结果可接受 或 无研报 | 询问用户 → [[experience/SKILL.md\|experience]] | 入库 `.data/strategy/code/<cat>/<name>/v{N}/` |
 
 > **完整流程**: spec → construct → backtest → align(条件) → standard.
 > **backtest 边界**: 跑 `RQAlphaPlusRunner` 落标准产物 + 业务嗅探. 不做数值对账 (归 align), 无独立 debug 阶段.
@@ -347,17 +347,17 @@ backtest 完成后:
 
 | 类型 | 资源 | 用途 (对应章节) |
 |---|---|---|
-| 脚本 (本 skill) | [[agent/skills/strategy/backtest/scripts/run_backtest.py\|run_backtest.py]] | ★ 主入口 — 加载 strategy.py 全部 Strategy 类 → StrategyRunner → 落 strategies/ (§2.1) |
-| 脚本 (本 skill) | [[agent/skills/strategy/backtest/scripts/sanity_check.py\|sanity_check.py]] | 业务嗅探 (5 函数 + 7 阈值, §2.5) |
-| 脚本 (本 skill) | [[agent/skills/strategy/backtest/scripts/generate_report.py\|generate_report.py]] | 顶层 BACKTEST_REPORT.md 生成 (§3) |
+| 脚本 (本 skill) | [[backtest/scripts/run_backtest.py\|run_backtest.py]] | ★ 主入口 — 加载 strategy.py 全部 Strategy 类 → StrategyRunner → 落 strategies/ (§2.1) |
+| 脚本 (本 skill) | [[backtest/scripts/sanity_check.py\|sanity_check.py]] | 业务嗅探 (5 函数 + 7 阈值, §2.5) |
+| 脚本 (本 skill) | [[backtest/scripts/generate_report.py\|generate_report.py]] | 顶层 BACKTEST_REPORT.md 生成 (§3) |
 | reference (本 skill) | `references/output_structure.md` | 输出目录结构 |
 | reference (本 skill) | `references/data_format.md` | 数据文件格式规范 |
 | reference (本 skill) | `references/report_template.md` | BACKTEST_REPORT 模板 |
-| skill (上游) | [[agent/skills/strategy/spec/SKILL.md\|spec]] | SPEC.md 契约源 (§1.3 区间) |
-| skill (上游) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | strategy.py + rounds/r{N}/ 创建 (§1.1) |
-| skill (下游) | [[agent/skills/strategy/align/SKILL.md\|align]] | 数值对账归 align(full) (§5) |
-| skill (下游) | [[agent/skills/strategy/standard/SKILL.md\|standard]] | 入库 (§5) |
-| skill (跨插件) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | 多策略 / 参数网格云 GPU 加速 (§2.4) |
+| skill (上游) | [[spec/SKILL.md\|spec]] | SPEC.md 契约源 (§1.3 区间) |
+| skill (上游) | [[construct/SKILL.md\|construct]] | strategy.py + rounds/r{N}/ 创建 (§1.1) |
+| skill (下游) | [[align/SKILL.md\|align]] | 数值对账归 align(full) (§5) |
+| skill (下游) | [[experience/SKILL.md\|experience]] | 入库 (§5) |
+| skill (跨插件) | [[featurize/SKILL.md\|featurize]] | 多策略 / 参数网格云 GPU 加速 (§2.4) |
 | Python API | `quant_core.strategy.StrategyRunner` | 主调度: 解析 SPEC → prepare() → RQAlphaPlusRunner → StrategyResult (§0 / §2.1) |
 | Python API | `quant_core.strategy.StrategyResult` | 回测产物包装 (代理 .nav / .portfolio / .trades / .positions / .summary) (§2.3) |
 | Python API | `quant_core.strategy.BacktestConstraints` (re-export from `data.rqalpha_bridge`) | 回测约束子配置 (§0 / SPEC §6 透传) |

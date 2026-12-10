@@ -246,11 +246,12 @@ def project_summary(state: LedgerState, an: dict[str, Any], manifest: dict[str, 
         counts_s[nd.get("status") or "planned"] = counts_s.get(nd.get("status") or "planned", 0) + 1
         if nd.get("verdict"):
             counts_v[nd["verdict"]] = counts_v.get(nd["verdict"], 0) + 1
+    from quant_core.runtime.paths import current_user
     parts = Path(state.project).parts
     return {
         "project": state.project,
         "domain": parts[0] if parts else "",
-        "author": manifest.get("author") or (parts[1] if len(parts) > 1 else ""),
+        "author": manifest.get("author") or manifest.get("user") or current_user() or "panyue",
         "name": parts[-1] if parts else "",
         "display_name": manifest.get("factor_name") or manifest.get("strategy_name") or manifest.get("name") or "",
         "entity_code": manifest.get("factor_code") or manifest.get("strategy_code") or "",

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.matrix import MatrixAdapter, rebuild_catalog
+from quant_core.matrix import MatrixAdapter, rebuild_catalog
 from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
 from quant_core.data.universe import normalize_index_order_book_id
 

@@ -1,0 +1,22 @@
+command: >-
+  python run_cloud_r6_pricing.py
+  --arms d1_l60_a158,w5_l60_a158,d1_l60_6ch,w5_l60_6ch
+  --base-pack /lakebase/panyue/private/features/gild_cn_eq_stock_1d_w5_ohlcv6_v20261210/base
+  --w5-pack /lakebase/panyue/private/features/gild_cn_eq_stock_1d_w5_ohlcv6_v20261210/w5_6ch
+  --d1-a158-dir /lakebase/panyue/private/features/gild_cn_eq_stock_1d_alpha158_v20261209
+  --w5-a158-dir /lakebase/panyue/private/features/gild_cn_eq_stock_5d_alpha158_v20261209
+  --rounds-root /lakebase/panyue/workspace/aqh/factor/factorgcl_research/rounds
+workspace: /lakebase/panyue/workspace/aqh/factor/factorgcl_research/exploration
+entry_files:
+  - run_cloud_r6_pricing.py
+  - train_r6_pricing_ipo365.py
+  - factor_r5_pricing.py
+  - factor_r1.py
+  - train_r2_mf.py
+environment: /lakebase/envs/torch29-cu128-py310
+gpus: 8
+walltime: 21600
+estimated_minutes: 180
+resumable: false
+allow_restart: false
+shareable: false

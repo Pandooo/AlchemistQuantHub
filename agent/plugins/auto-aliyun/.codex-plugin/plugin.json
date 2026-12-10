@@ -1,0 +1,42 @@
+{
+  "name": "auto-aliyun",
+  "version": "2.0.0",
+  "description": "阿里云量化研究基础设施与云上执行总控插件 — 包含 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue / aliyun-data-ops / aliyun-data-build / aliyun-cloud-run / aliyun-submit），覆盖 quant02 堡垒机连机、Lakebase 路径契约、全域数据盘点与直连构建、PolarDB 只读查询、上云执行与 aqh-gpu 整卡队列，以及用户主动调度的 submit 提交与增量更新。",
+  "author": {
+    "name": "<user>"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "plugin",
+    "platform",
+    "auto-aliyun"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Aliyun",
+    "shortDescription": "阿里云量化研究基础设施与云上执行总控插件 — 包含 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue ",
+    "longDescription": "阿里云量化研究基础设施与云上执行总控插件 — 包含 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue / aliyun-data-ops / aliyun-data-build / aliyun-cloud-run / aliyun-submit），覆盖 quant02 堡垒机连机、Lakebase 路径契约、全域数据盘点与直连构建、PolarDB 只读查询、上云执行与 aqh-gpu 整卡队列，以及用户主动调度的 submit 提交与增量更新。\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "<user>",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "通过 aliyun-access 连接 quant02 并核对 Lakebase 公共与个人目录",
+      "使用 aliyun-data-ops 盘点云上可用标准数据，缺口走 aliyun-data-build 构建",
+      "使用 aliyun-cloud-run / aliyun-gpu-queue 上云冒烟与训练，或通过 aliyun-submit 提交产物"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "input_contracts": [],
+  "output_contracts": [],
+  "required_skills": [],
+  "research_catalog": null
+}

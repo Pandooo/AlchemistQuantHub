@@ -54,12 +54,12 @@ def _plugin_preaudit(plugin_dir: Path) -> list[str]:
 
 
 def _install_plugin_from_registry(cache: Path, name: str) -> bool:
-    """注册表 → agent/plugins/public/<name> (含校验)。"""
+    """注册表 → agent/plugins/<name> (含校验)。"""
     src = cache / name
     if not src.is_dir():
         _bad(f"注册表中无插件: {name}")
         return False
-    dst = ROOT / "agent" / "plugins" / "public" / name
+    dst = ROOT / "agent" / "plugins" / name
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", ".DS_Store"))
@@ -69,8 +69,8 @@ def _install_plugin_from_registry(cache: Path, name: str) -> bool:
 def _regen_claude_marketplace() -> int:
     """重建工作区 Agent 发现面。
 
-    优先调用 bin/sync_agent_context.py（主仓库三端统一同步 Claude/Codex/Antigravity，
-    保留 common/public/private 全部层级）；分发工作区无该脚本时 fallback 到 public+private 扫描。
+    优先调用 bin/sync_agent_context.py（三端统一同步 Claude/Codex/Antigravity）；
+    无该脚本时 fallback 到扁平 agent/plugins/<name>/ 扫描。
     """
     sync_script = ROOT / "bin" / "sync_agent_context.py"
     if sync_script.exists():
@@ -87,21 +87,18 @@ def _regen_claude_marketplace() -> int:
             return 0
 
     plugins = []
-    for tier in ("public", "private"):
-        root = ROOT / "agent" / "plugins" / tier
-        if not root.exists():
-            continue
+    root = ROOT / "agent" / "plugins"
+    if root.exists():
         for pdir in sorted(p for p in root.iterdir() if p.is_dir()):
             pj_path = pdir / "plugin.json"
             if not pj_path.exists():
-                continue  # private 草稿补齐 plugin.json 后即被发现
+                continue
             pj = json.loads(pj_path.read_text(encoding="utf-8"))
             plugins.append({
                 "name": pj["name"],
-                "source": f"./agent/plugins/{tier}/{pdir.name}",
+                "source": f"./agent/plugins/{pdir.name}",
                 "description": pj.get("description", ""),
                 "version": pj.get("version", ""),
-                "tier": tier,
                 "research_domain": pj.get("research_domain"),
                 "workflow_kind": pj.get("workflow_kind"),
             })
@@ -111,9 +108,9 @@ def _regen_claude_marketplace() -> int:
         "name": "aqh-workspace",
         "owner": {"name": "aqh"},
         "metadata": {
-            "description": "AQH 研究员工作区 — 已安装 public plugins (aqh plugin install 维护, 勿手编)",
-            "pluginRoot": "./agent/plugins/public",
-            "pluginRoots": ["./agent/plugins/public", "./agent/plugins/private"],
+            "description": "AQH 个人工作区 plugins (sync_agent_context 维护, 勿手编)",
+            "pluginRoot": "./agent/plugins",
+            "pluginRoots": ["./agent/plugins"],
         },
         "plugins": plugins,
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -158,7 +155,7 @@ def cmd_plugin(args: argparse.Namespace) -> int:
         if not _install_plugin_from_registry(cache, args.target):
             return 1
         n = _regen_claude_marketplace()
-        _ok(f"已安装 → agent/plugins/public/{args.target} (Claude 发现面 {n} 个插件)")
+        _ok(f"已安装 → agent/plugins/{args.target} (发现面 {n} 个插件)")
         return 0
 
     if args.action == "publish":

@@ -70,6 +70,7 @@ class MatrixDataMod(AbstractMod):
                 )
             adapter = MatrixAdapter(
                 matrix_root or ".data/matrix",
+                code_style="ricequant",
                 preload_bundle=bundle,
                 strict_preload=bundle is not None,
             )

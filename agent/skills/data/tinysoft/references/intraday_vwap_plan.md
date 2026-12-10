@@ -1,7 +1,7 @@
 # 日内高频 VWAP 采集盘点 (天软, 2026-09-17 实测)
 
 > 状态: **盘点完成, 未启动采集** — 股票范围与起始年份待用户定, 落地位置已定 **绿联 NAS (raw 事实源)**
-> 上游: [[../SKILL|/auto-data:tinysoft]] · [[account_entitlements|账号实测权限清单]]
+> 上游: [[tinysoft/SKILL.md|/auto-data:tinysoft]] · [[account_entitlements|账号实测权限清单]]
 
 ## 1. ★ 结论先行: 1 秒线是空壳, 3 秒是物理上限
 
@@ -75,7 +75,7 @@ c.exec("return select ['date'],['vol'],['amount'] from tradetable "
 
 ## 5. 落地与空间
 
-**已定: 绿联 NAS 作为 raw 事实源** (与 [[../ugreen/SKILL|现有 raw 架构]] 一致)。
+**已定: 绿联 NAS 作为 raw 事实源** (与 [[ugreen/SKILL.md|现有 raw 架构]] 一致)。
 
 本地 `/Volumes/panyue_ssd` 仅剩 **242 GB (已用 88%)**, `.data` 已占 1.4 T —— 全市场方案
 不宜落本地全量, 本地只留研究需要的池或时段副本。

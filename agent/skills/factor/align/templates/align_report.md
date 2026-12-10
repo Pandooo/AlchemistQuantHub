@@ -332,9 +332,8 @@
 
 | 路由 | 触发条件 | 说明 |
 |---|---|---|
-| `/auto-factor-replicate:standard` | §3.1 锚点 within ≥ 80% + 偏差 < 5% + 无重大 SPEC 修订 | 因子达标进入标准化 |
-| `/auto-factor-replicate:experience` | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/` 教训库 |
-| `/auto-factor-replicate:backtest` | §4.3 发现产物参数与 SPEC.7 不一致, 或 SPEC.7 修正后需重跑 | 不改 factor.py, 仅重算 score/backtest |
-| `/auto-factor-replicate:construct` | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
+| `/auto-factor:experience` | §3-§6 锚点达标收尾或命中可复用经验/陷阱 | 落 `.data/experience/` 与 `agent/knowledge/inbox/`（研究主线终点；如需提交发布由用户显式调用 `/auto-aliyun:aliyun-submit`） |
+| `/auto-factor:backtest` | §4.3 发现产物参数与 SPEC.7 不一致, 或 SPEC.7 修正后需重跑 | 不改 factor.py, 仅重算 score/backtest |
+| `/auto-factor:construct` | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
 
 多路可并行. **禁止**为凑指标在 align 后跑无 SPEC 授权的参数微调.

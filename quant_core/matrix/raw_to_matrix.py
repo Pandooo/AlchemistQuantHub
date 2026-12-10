@@ -297,7 +297,10 @@ def _auto_register_contract(
     """
     import re as _re
 
-    from quant_core.state_index.registry_sync import find_contract_for_matrix, upsert_matrix_contract
+    try:
+        from quant_core.state_index.registry_sync import find_contract_for_matrix, upsert_matrix_contract
+    except ImportError:
+        return  # quant_core.state_index 未安装/已解耦时静默跳过草稿登记
 
     raw_path = str(md_meta.get("raw_path", ""))
     for name in matrix_names:

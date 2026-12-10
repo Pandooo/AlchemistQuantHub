@@ -1,14 +1,24 @@
-"""CLI for the stable matrix interface."""
+#!/usr/bin/env python3
+"""AQH 项目级 Matrix 治理 CLI。
+
+用于 AQH 仓库内管理 class-base 注册表、历史 raw 重放、三方对齐审计与 CATALOG 刷新：
+    python -m quant_core.matrix <cmd>
+
+通用源无关矩阵化 CLI 请直接使用独立可分发技能包：
+    python agent/skills/data/matrix/scripts/cli.py <cmd>
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from quant_core.matrix.asset_manifest import rebuild_asset_catalog, validate_asset_name
 from quant_core.matrix.auditor import MatrixAuditor
 from quant_core.matrix.builder import MatrixBuilder
 from quant_core.matrix.catalog_builder import rebuild
@@ -29,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m quant_core.matrix", description="AQH matrix CLI")
+    parser = argparse.ArgumentParser(prog="python -m quant_core.matrix", description="AQH project matrix governance CLI")
     parser.add_argument("--matrix-root", default=".data/matrix")
     parser.add_argument("--json", action="store_true", help="emit JSON")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -108,8 +118,19 @@ def _build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--repo-root", default=".")
     audit.set_defaults(func=_cmd_audit)
 
-    catalog = sub.add_parser("catalog-rebuild", help="rebuild matrix catalog")
+    catalog = sub.add_parser("catalog-rebuild", help="rebuild legacy matrix CATALOG.md")
     catalog.set_defaults(func=_cmd_catalog_rebuild)
+
+    catalog_scan = sub.add_parser("catalog-scan", help="scan _manifest.json under root to emit CATALOG.json & CATALOG.md")
+    catalog_scan.add_argument("--root", default=".data", help="asset root directory to scan")
+    catalog_scan.add_argument("--output-json", default=None)
+    catalog_scan.add_argument("--output-md", default=None)
+    catalog_scan.set_defaults(func=_cmd_catalog_scan)
+
+    val_name = sub.add_parser("validate-name", help="validate asset name against 3 naming guardrails")
+    val_name.add_argument("name")
+    val_name.add_argument("--layer", choices=["matrix", "pool", "feature"], default="matrix")
+    val_name.set_defaults(func=_cmd_validate_name)
 
     classes = sub.add_parser("classes", help="list registered class-base matrices (matrix/<source>/*.py)")
     classes.add_argument("--source", default=None, help="filter by data source")
@@ -262,6 +283,19 @@ def _cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_catalog_rebuild(args: argparse.Namespace) -> dict[str, str]:
     path = rebuild(args.matrix_root)
     return {"catalog_path": str(path)}
+
+
+def _cmd_catalog_scan(args: argparse.Namespace) -> dict[str, Any]:
+    root = Path(args.root)
+    out_json = Path(args.output_json) if args.output_json else (root / "CATALOG.json")
+    out_md = Path(args.output_md) if args.output_md else (root / "CATALOG.md")
+    records = rebuild_asset_catalog(root, output_json=out_json, output_md=out_md)
+    return {"root": str(root), "count": len(records), "catalog_json": str(out_json), "catalog_md": str(out_md)}
+
+
+def _cmd_validate_name(args: argparse.Namespace) -> dict[str, Any]:
+    issues = validate_asset_name(args.name, layer=args.layer, strict=False)
+    return {"name": args.name, "layer": args.layer, "valid": len(issues) == 0, "issues": issues}
 
 
 def _split_csv(value: str | None) -> list[str] | None:

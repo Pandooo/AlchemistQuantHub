@@ -55,8 +55,8 @@ skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 
 | 派生索引 | 事实源 | 重建逻辑 |
 |---------|--------|---------|
-| StateIndex `factor_research` | `factor/<user>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `scanner.scan_factor_research()` |
-| StateIndex `strategy_research` | `strategy/<user>/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `scanner.scan_strategy_research()` |
+| StateIndex `factor_research` | `factor/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `scanner.scan_factor_research()` |
+| StateIndex `strategy_research` | `strategy/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `scanner.scan_strategy_research()` |
 | StateIndex `factor_standard` | `.data/factor/code/<factor_code>/v{N}/factor.py` 类属性 | `scanner.scan_factor_standard()` |
 | StateIndex `strategy_standard` | `.data/strategy/code/<cat>/<name>/v{N}/strategy.py` + `tags.yaml` | `scanner.scan_strategy_standard()` |
 | `.data/matrix/CATALOG.md` | `.data/matrix/<name>.parquet + .md` | 调 `quant_core.data.matrix.rebuild_catalog()` |
@@ -175,4 +175,4 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 ## §8 上下游
 
 - **上游**: `/auto-scaffold:audit` (主要) / 用户主动巡检 / cron 周期触发 (M3+)
-- **下游**: 终态. 沉淀的经验进入 `.data/experience/auto-scaffold/{user}/entries/`, 后续被 `/auto-factor-replicate:experience` 等同类经验沉淀 skill 跨 pipeline 引用 (P9 共读)
+- **下游**: 终态. 沉淀的经验进入 `.data/experience/auto-scaffold/{user}/entries/`, 后续被 `/auto-factor:experience` 等同类经验沉淀 skill 跨 pipeline 引用 (P9 共读)

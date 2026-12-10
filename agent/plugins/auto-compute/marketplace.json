@@ -1,0 +1,24 @@
+{
+  "name": "auto-compute",
+  "version": "2.0.0",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "description": "深度学习训练标准与第三方云 GPU 计算插件 — 2 skills（dl-train / featurize）。dl-train 为 AQH 标准的深度学习构建技巧、显存预算与上云前本地门禁；featurize 为第三方云 GPU（含通用 SSH 远程多进程调度与回收，原 autodl 经验已并入并卸载）。阿里云集群算力与队列统一归 auto-aliyun 插件。",
+  "commands_dir": "commands",
+  "skills": [
+    "dl-train",
+    "featurize"
+  ],
+  "required_skills": [],
+  "input_contracts": [
+    "research.bundle",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "remote.run_result"
+  ],
+  "research_catalog": null,
+  "subagents": [],
+  "depends_on_quant_core": [],
+  "phase_0_hard_gate": "GPU 必要性硬门槛 — 代码须含 import torch/cupy/tensorflow/jax/mlx, 且瓶颈是 GPU 可加速的 (排除纯 numpy/pandas Python 循环). FAIL → ABORT 改本地或云上 CPU 多进程并行"
+}

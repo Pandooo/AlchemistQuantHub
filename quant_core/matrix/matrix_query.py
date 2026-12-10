@@ -9,7 +9,7 @@
 ★ 出口代码风格 (code_style)
 - matrix 物理列名永远 Wind (``.SH/.SZ/.BJ``), 由 raw_to_matrix + symbol_normalize 归一化
 - adapter 在数据出口按 ``code_style`` 翻译列名 / Series.index, 让下游消费者拿到的代码格式一致
-- 默认从 ``config/settings.yaml`` 的 ``data.code_style`` 读, 缺省 ``'ricequant'`` (对齐 rqalpha)
+- 默认从 ``config/settings.yaml`` 的 ``data.code_style`` 读, 缺省 ``'wind'`` (标准层 matrix / pools / features 全局统一; ``rqalpha_bridge`` 在桥接边界显式切 ``'ricequant'``)
 - 同一 adapter 实例的所有出口都是一种格式; 跨格式 join 应构造多个 adapter 实例
 """
 
@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import warnings
 from collections import OrderedDict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -290,14 +290,31 @@ class MatrixAdapter:
 
     def __init__(
         self,
-        matrix_root: str | Path = ".data/matrix",
+        matrix_root: str | Path | Sequence[str | Path] = ".data/matrix",
         *,
+        extra_roots: Sequence[str | Path] | None = None,
         code_style: CodeStyle | None = None,
         auto_update: bool = False,
         preload_bundle: MatrixPreloadBundle | None = None,
         strict_preload: bool = False,
     ) -> None:
-        self.matrix_root = Path(matrix_root)
+        roots: list[Path] = []
+        if isinstance(matrix_root, (str, Path)):
+            roots.append(Path(matrix_root))
+        else:
+            roots.extend(Path(r) for r in matrix_root)
+        if extra_roots:
+            roots.extend(Path(r) for r in extra_roots)
+        if not roots:
+            roots.append(Path(".data/matrix"))
+        dedup_roots: list[Path] = []
+        seen_roots: set[Path] = set()
+        for r in roots:
+            if r not in seen_roots:
+                dedup_roots.append(r)
+                seen_roots.add(r)
+        self.matrix_roots: tuple[Path, ...] = tuple(dedup_roots)
+        self.matrix_root = self.matrix_roots[0]
         self.updater = MatrixUpdater(self.matrix_root)
         self.code_style: CodeStyle = resolve_code_style(code_style)
         self.auto_update = bool(auto_update)
@@ -314,6 +331,38 @@ class MatrixAdapter:
         # source Index itself, preventing CPython id reuse from colliding with
         # a different axis; the bound limits retention of transient subsets.
         self._translated_columns_cache: OrderedDict[int, tuple[pd.Index, pd.Index]] = OrderedDict()
+
+    @classmethod
+    def for_lakebase(
+        cls,
+        *,
+        include_public: bool = True,
+        include_private: bool = True,
+        public_release: str | None = None,
+        user: str | None = None,
+        code_style: CodeStyle | None = None,
+    ) -> "MatrixAdapter":
+        """构造云上 Lakebase 多根只读 MatrixAdapter (默认 public@release 优先 → private).
+
+        严格锁定 public/current 指向的具体 releases/<ver>/matrix 防止运行中混读软链切换。
+        """
+        from quant_core.matrix.paths import lakebase_layout
+
+        layout = lakebase_layout(user=user)
+        roots: list[Path] = []
+        if include_public:
+            if public_release:
+                pub_root = Path(layout["public"]["releases"]) / public_release / "matrix"
+            else:
+                cur = Path(layout["public"]["current"])
+                resolved_cur = cur.resolve() if cur.exists() else cur
+                pub_root = resolved_cur / "matrix"
+            roots.append(pub_root)
+        if include_private:
+            roots.append(Path(layout["private"]["matrix"]))
+        if not roots:
+            raise ValueError("include_public 与 include_private 不能同时为 False")
+        return cls(matrix_root=roots, code_style=code_style, auto_update=False)
 
     @property
     def is_preloaded(self) -> bool:
@@ -445,29 +494,59 @@ class MatrixAdapter:
         return Path.cwd()
 
     def _matrix_path(self, name: str) -> Path:
-        """matrix 名 → 目录式存储路径 (root/<name>/, 日文件在其下)。"""
+        """matrix 名 → 按 matrix_roots 优先级定位首个存在目录或单文件的存储路径。"""
+        for root in self.matrix_roots:
+            cand = store.matrix_dir(root, name)
+            if _matrix_storage_exists(cand):
+                return cand
         return store.matrix_dir(self.matrix_root, name)
+
+    def resolve_matrix_source(self, name: str) -> dict[str, Any] | None:
+        """显式溯源：报告 matrix 在多根列表中的实际命中位置、存储形态与被遮盖根。"""
+        hits: list[tuple[Path, Path, str]] = []
+        for root in self.matrix_roots:
+            cand = store.matrix_dir(root, name)
+            if store.exists(cand):
+                hits.append((root, cand, "dir"))
+            elif _legacy_single_file(cand).exists():
+                hits.append((root, _legacy_single_file(cand), "single_file"))
+        if not hits:
+            return None
+        win_root, win_path, layout = hits[0]
+        md = store.md_path(win_root, name)
+        return {
+            "name": name,
+            "root": str(win_root),
+            "path": str(win_path),
+            "layout": layout,
+            "md_path": str(md),
+            "has_md": md.is_file(),
+            "shadowed_roots": [str(r) for r, _, _ in hits[1:]],
+        }
 
     def matrix_path(self, name: str, *, warn_stale: bool = False) -> Path:
         """Return the routed matrix directory after normal readiness checks."""
         return self._ensure_matrix_ready(name, warn_stale=warn_stale)
 
     def exists(self, name: str) -> bool:
-        """Return whether a base/temp matrix exists on its routed path."""
+        """Return whether a base/temp matrix exists on any configured root."""
         if self._has_preloaded(name):
             return True
         if self.strict_preload:
             return False
-        return _matrix_storage_exists(self._matrix_path(name))
+        return any(_matrix_storage_exists(store.matrix_dir(root, name)) for root in self.matrix_roots)
 
     def list_matching(self, pattern: str) -> list[str]:
-        """List matrix names matching a stem glob pattern."""
+        """List matrix names matching a stem glob pattern across all configured roots."""
         import fnmatch
 
         names = set(self._preload_bundle.names) if self._preload_bundle is not None else set()
         if not self.strict_preload:
-            names.update(store.list_matrices(self.matrix_root))
-            names.update(p.stem for p in self.matrix_root.glob(f"{pattern}.parquet"))
+            for root in self.matrix_roots:
+                if not root.exists():
+                    continue
+                names.update(store.list_matrices(root))
+                names.update(p.stem for p in root.glob(f"{pattern}.parquet"))
         return sorted(n for n in names if fnmatch.fnmatch(n, pattern))
 
     def load_frame(
@@ -1255,7 +1334,7 @@ class MatrixAdapter:
             If *True*, return ``MultiIndex(ann_date, biz_date)`` where both
             levels equal the score date. If *False*, return ``DatetimeIndex``.
         """
-        from quant_core.runtime.paths import factor_result_root
+        from quant_core.matrix.paths import factor_result_root
 
         name = factor_key.strip().strip("/").rsplit("/", 1)[-1]
         if not name:

@@ -142,6 +142,7 @@ strategy/**/literature/
 # ops 一级目录即个人算子 (author 直隔离); 个人算子不入主仓库 git (见 ops/README.md)
 ops/*
 !ops/README.md
+!ops/AGENTS.md
 !ops/__init__.py
 
 # CC Hooks 运行时状态文件 (不入 git, .gitkeep 保留目录)
@@ -185,3 +186,17 @@ agent/knowledge/*
 !agent/knowledge/README.md
 !agent/knowledge/scripts/
 agent/knowledge/scripts/__pycache__/
+
+# 外部独立仓库维护的原子化 Skills（统一以 nfslhtzb/* 仓库为单一事实源，不再随本项目入库）
+# 声明与拉取/状态脚本见 config/external_skills.yaml 与 bin/sync_external_skills.py
+agent/skills/aliyun/aliyun-access/
+agent/skills/aliyun/aliyun-cloud-run/
+agent/skills/aliyun/aliyun-data-build/
+agent/skills/aliyun/aliyun-data-ops/
+agent/skills/aliyun/aliyun-db-readonly/
+agent/skills/aliyun/aliyun-environment/
+agent/skills/aliyun/aliyun-gpu-queue/
+agent/skills/aliyun/aliyun-submit/
+agent/skills/data/matrix/
+agent/skills/data/feature/
+agent/skills/data/pool/

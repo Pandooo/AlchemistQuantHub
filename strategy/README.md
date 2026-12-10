@@ -1,163 +1,79 @@
-# ③ 策略模块 (strategy/)
+# 策略研究模块 (`strategy/`)
 
-## 用途
+> 个人自用、云上 Lakebase 优先架构（已去掉 `<user>` / `<author>` 层，保留 `<cat>` 分类层：`strategy/<cat>/<name>/`）。
+> 本目录对应路标见 [strategy/AGENTS.md](AGENTS.md)；研究流程总控入口 `/auto-strategy`（终点为 `experience` 经验沉淀，不含标准化或自动提交；需交付公共流水线维护时，由用户显式调度 `/auto-aliyun:aliyun-submit`）。
 
-策略两层架构:
-- **research** (git 层): `strategy/<author>/<cat>/<name>/` — 一级目录即 research, 探索性策略 (主动量化/资产轮动/指数增强/择时); 个人研究过程不入主仓库 git
-- **standard** (数据池层): `.data/strategy/code/` (策略包) + `.data/strategy/result/` (nav/returns/positions) 两域 — RQAlphaPlus 风格 init+handle_bar Class 封装
+---
 
-## 目录
+## 一、目录结构与本地/云上分工
 
-```
-strategy/                                git 层 — 整个目录即 research (author 直隔离)
-├── README.md                            本文档 (含操作规范 — 给人 + agent 共读)
-└── <author>/<cat>/<name>/               (cat: timing/rotation/enhancement/active...; 文档型入 git)
-    ├── manifest.json
-    ├── SPEC.md
-    ├── ALIGN_REPORT.md
-    ├── rounds/r{N}/{BACKTEST,ALIGN}_REPORT.md + results/ + snapshots/
-    └── exploration/
-        ├── strategy.py
-        ├── notebook.ipynb
-        └── notes.md
-
-.data/strategy/                          数据池层 — standard 唯一落点 (settings paths.strategy.*)
-├── code/<category>/<name>/
-│   ├── v{N}/                            版本目录 (不可变)
-│   │   ├── strategy.py                  Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
-│   │   ├── SPEC.md
-│   │   ├── tags.yaml                    strategy 自有标签 schema
-│   │   └── metrics.json
-│   └── latest -> v{N}
-└── result/
-    ├── <category>/<name>/               nav/returns/positions.parquet + meta.md (锚定 code v{N})
-    └── research/<author>/<name>/        探索期临时结果 (research 为保留字)
+```text
+strategy/                               # 本地代码与 SPEC 事实源（去 <user>，保留 <cat>）
+├── AGENTS.md                           # 拐角路标（由 signposts.yaml 生成）
+├── README.md                           # 本文档（给人 + agent 共读）
+└── <cat>/                              # active / enhancement / rotation / timing / tool
+    └── <name>/                         # 每个策略研究独占一目录
+        ├── manifest.json               # 机读元信息（pipeline_method / gates 等，入 git）
+        ├── SPEC.md                     # 规约（逻辑 / 数据层级合约 / 锚点 / 参数，入 git）
+        ├── EVOLUTION.jsonl             # 试验台账（只经 python -m quant_core.evolution 写入，入 git）
+        ├── ALIGN_REPORT.md             # 全局 SPEC 对齐审计（可选）
+        ├── exploration/
+        │   └── strategy.py             # StrategyBase 子类（init / prepare / handle_bar）
+        └── rounds/
+            └── r{N}/                   # 本地仅回拉轻量报告、净值与指标摘要；全量结果事实源在云上
 ```
 
-## git 收录范围 (2026-09-03 起)
+- **云上映射**：`/lakebase/panyue/workspace/aqh/strategy/<cat>/<name>/`（全量 `rounds/r{N}/` 结果事实源落云上；日志/临时文件/临时测试落 `/lakebase/panyue/workspace/aqh/{logs,tmp,tests}/`）。
+- **交付区（主线外）**：定版需提交公共流水线维护时，由用户显式调用 `/auto-aliyun:aliyun-submit` 打包至 `/lakebase/panyue/submit/strategies/<name>/v<N>/`。
 
-research 目录**文档型文件入 git**, 运行产物排除 (`.gitignore` 内 `factor/**` /
-`strategy/**` 段):
+---
+
+## 二、Git 收录范围
+
+研究目录仅**文档型与代码型文件入 git**，重型运行产物由 `.gitignore` 排除：
 
 | 入库 | 排除 |
-|------|------|
-| `.py` `.md` `.sh` `.yaml` `.yml` + `manifest.json` | `parquet` `pt` `npz` `npy` `png` `csv` `jsonl` `log` `html`, 以及除 `manifest.json` 外的 `json` (`score_summary` / `warnings` / `params` / `leakage_audit` 等逐轮产物) |
+|---|---|
+| `.py` `.md` `.sh` `.yaml` `.yml` `manifest.json` `EVOLUTION.jsonl` | `.parquet` `.pt` `.npz` `.npy` `.png` `.csv` `.log` `.html` 及除 `manifest.json` 外的 `.json` |
 
-`manifest.json` 入库是因为它是 CLAUDE.md 要求的 `pipeline_method` 声明, 由 StateIndex
-聚合。模型权重与逐轮结果继续走 handoff-pack 点对点交付, 不入 git。
+---
 
-新增文件类型前先确认它落在哪一侧 —— `.gitignore` 是先 `**` 全排除再按扩展名逐项
-放行, 未列入的扩展名默认**不入库**。
+## 三、研究主线与三步飞轮（P7）
 
-## 两层分离的原因
+| 阶段 | 对应环节 | 负责 Skill |
+|---|---|---|
+| forward | 读报告/思路 + 经验/知识库检索 → `SPEC.md` → 云上数据盘点/构建 → `strategy.py` 构建 → 上云冒烟与正式回测 | `/auto-strategy`（`spec` / `construct` / `backtest`）+ `auto-aliyun`（`aliyun-data-ops` / `aliyun-data-build` / `aliyun-cloud-run`） |
+| align | SPEC 对齐审计 + 4 层结果差距归因 + 关口预检 | `auto-strategy:align` + `agent/harness/research_preflight.py` |
+| backward（终点） | 成功/失败/理论经验沉淀 + `EVOLUTION.jsonl` 与 StateIndex 刷新 | `auto-strategy:experience` + `knowledge` |
 
-策略研究非标性强, research 层允许探索性构建; standard 层统一为 RQAlphaPlus 接口便于跟踪。
+---
 
-## Private Plugin 边界
+## 四、回测引擎与 P13 口径铁律
 
-策略研究过程同样允许由 private plugin 承载。平台层只约束:
-
-- 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 因子或策略产物
-- 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 StateIndex 扫描发现
-- 最终入库必须走 `standard` skill, 落 `.data/strategy/code/` (包) 与 `.data/strategy/result/` (结果)
-- plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
-
-## research 内部结构 (强制, 同 factor)
-
-```
-manifest.json  SPEC.md  ALIGN_REPORT.md
-rounds/r{N}/{BACKTEST_REPORT, ALIGN_REPORT}.md + results/ + snapshots/
-exploration/{strategy.py, notebook.ipynb, notes.md}
-```
-
-research 层的状态管理:
-
-```
-strategy/<author>/<cat>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
-  ↓ quant_core.state_index.scanner.scan_research()
-.data/state_index.sqlite (StateIndex 统一聚合 pipeline_method + 阶段状态)
-```
-
-## standard 包结构 (.data/strategy/code/<cat>/<name>/v{N}/)
-
-```
-strategy.py        Class 继承 StrategyBase (init + handle_bar)
-SPEC.md            与 research 一致
-tags.yaml          category/horizon/asset/turnover (strategy 自有标签 schema)
-metrics.json       sharpe/maxdd/turnover/return
-```
-
-## 三步飞轮
-
-| 步骤 | research | standard |
-|------|---------|---------|
-| forward | strategy / construct / backtest | strategy-standardize |
-| align | align (7 层审计) | strategy-standard-audit |
-| backward | experience | strategy-pool-update |
-
-## 回测引擎
-
-唯一引擎: `RQAlphaPlusRunner` (米筐 rqalpha 5.x 开源, Apache 2.0).
-- 数据走 `.data/matrix/*.parquet`, 通过 `quant_core.data.rqalpha_bridge.MatrixDataSource` 适配
-- strategy 模块与数据源强隔离; 策略代码 0 数据感知
+- **统一回测引擎**：`quant_core.strategy.RQAlphaPlusRunner`（基于 rqalpha 5.x），策略代码继承 `quant_core.strategy.StrategyBase`（实现 `init` / `prepare` / `handle_bar`），数据经 `MatrixDataSource` 注入，策略与底层数据存储解耦。
+- **P13 回测口径铁律（禁止绕过）**：
+  - **调仓时点**：固定 **T0 出信号 → T+1 收盘（close）调仓**（禁止信号日当日成交，杜绝未来信息）。
+  - **交易费率**：固定单边综合费率 **千 1.5（0.0015）**（买卖对称、含印花税、纯比例无最低佣金，由 `RQAlphaPlusRunner(use_flat_rate_cost=True)` 统一注入）。
 
 ```python
 from quant_core.strategy import RQAlphaPlusRunner
 
-runner = RQAlphaPlusRunner()
-result = runner.run(MyStrategy(), start_date="2020-01-01", end_date="2024-12-31",
-                    initial_cash=1_000_000, benchmark="000300.XSHG")
+runner = RQAlphaPlusRunner(use_flat_rate_cost=True)
+result = runner.run(
+    MyStrategy(),
+    start_date="2020-01-01",
+    end_date="2026-12-03",
+    initial_cash=1_000_000,
+    benchmark="000300.XSHG",
+)
 print(result.summary, result.nav.sharpe)
 ```
 
-## standard 示例
+---
 
-```python
-from quant_core.strategy.strategy_base import StrategyBase
+## 五、状态管理与红线纪律
 
-class SectorRotationStrategy(StrategyBase):
-    strategy_code = "SECTOR_ROT_V1"
-    tags = {"category": "rotation", "horizon": "month", "asset": "sector"}
-
-    def init(self, context): ...
-    def handle_bar(self, context, bar_dict): ...
-```
-
-## Cache 输出
-
-`.data/strategy/code/<cat>/<name>/v{N}/` 入库时自动落:
-```
-{paths.strategy.result}/{category}/{name}/
-├── nav.parquet
-├── attribution.parquet
-├── positions.parquet
-└── meta.md (CacheWriter 联动 结果对象 自动写)
-```
-
-## 操作规范 (给 agent / 自己)
-
-1. **research / standard 严格分离**
-2. **<author>/<cat>/<name>/ 内部结构强制** (与 factor 对齐): SPEC + ALIGN_REPORT + rounds + exploration
-3. **standard 必须用 RQAlphaPlus 风格** (init + handle_bar, 继承 StrategyBase)
-4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构**
-5. **回测必须经 quant_core.strategy.BacktestRunner**, 不直接调底层引擎
-6. **standard 入库 → 自动写 `{paths.strategy.result}/{category}/{name}/`**
-7. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合
-
-## 禁忌
-
-- 禁止 standard 直接读 raw (必须经 matrix)
-- 禁止 research 跨用户 (`<user>/` 隔离)
-- 禁止 standard 包内文件残缺
-- 禁止跳过 align 直接 standardize
-
-## 上下游
-
-- 上游: `.data/factor/code|result/` (standard 因子消费), `.data/matrix/` (数据), `quant_core/strategy/`
-- 下游: `web/` 策略页面, 未来 product 模块 (v5.1+)
-
-## 路线图
-
-- M0: 仅骨架 ✅
-- M1: quant_core 策略底盘 + 双引擎一致 ✅
-- M2: 5 个 AAQ 策略物理复制改造 (P11) 演练 (carry_cta / 红利低波 / sector_rotation 等)
+1. **状态聚合**：`strategy/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` 由 `agent/plugins/auto-strategy/scripts/rebuild_catalog.py` 与 `python -m quant_core.state_index rebuild --type strategy_research` 同步至 StateIndex。
+2. **禁止直读原始数据（P3）**：策略只能消费 `matrix` / `pool` / `feature` 或已有因子产物，严禁直读 `.data/raw`、PolarDB 或 `/lakebase/public/data/`。
+3. **SPEC 对齐与数据妥协禁令**：动代码前先读 `SPEC.md`；数据缺失/越界严禁擅自缩区间或改超参，先 `AskUserQuestion`。
+4. **测试目录纪律**：禁止在 `strategy/` 子目录新建 `tests/`，临时测试统一放根目录 `tests/`（云上放 `/lakebase/panyue/workspace/aqh/tests/`）。

@@ -119,8 +119,8 @@ def strategy_analysis_root() -> Path:
     return _resolve((_paths_cfg().get("strategy") or {}).get("analysis"), ".data/strategy/analysis")
 
 
-def research_result_dir(module: str, author: str, name: str) -> Path:
-    """research 探索期临时结果: .data/<module>/result/research/<author>/<name>/
+def research_result_dir(module: str, author: str = "", name: str = "") -> Path:
+    """research 探索期临时结果: .data/<module>/result/research/<name>/ (兼容旧 <author>/<name>).
 
     module 仅接受 factor / strategy; 其余杂项临时缓存走 misc_cache_root()。
     """
@@ -130,9 +130,36 @@ def research_result_dir(module: str, author: str, name: str) -> Path:
         root = strategy_result_root()
     else:
         raise ValueError(f"module 必须是 factor/strategy, 收到: {module!r}")
-    if not author or not name:
-        raise ValueError("author / name 都不能为空")
-    return root / "research" / author / name
+    if not name and author:
+        # 新签名兼容: research_result_dir("factor", "my_factor")
+        name, author = author, ""
+    if not name:
+        raise ValueError("name 不能为空")
+    return (root / "research" / author / name) if author else (root / "research" / name)
+
+
+def _expand_user_templates(obj, user: str):
+    if isinstance(obj, str):
+        return obj.replace("{user}", user) if user else obj
+    if isinstance(obj, list):
+        return [_expand_user_templates(x, user) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _expand_user_templates(v, user) for k, v in obj.items()}
+    return obj
+
+
+def lakebase_layout(user: str | None = None) -> dict:
+    """读取云上 Lakebase 路径契约单一事实源 config/lakebase_layout.yaml 并展开 {user}."""
+    p = REPO_ROOT / "config" / "lakebase_layout.yaml"
+    if not p.exists():
+        return {}
+    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    resolved_user = (
+        (user or "").strip()
+        or current_user()
+        or str(((raw.get("default_ecs") or {}).get("user") or "")).strip()
+    )
+    return _expand_user_templates(raw, resolved_user)
 
 
 def misc_cache_root() -> Path:

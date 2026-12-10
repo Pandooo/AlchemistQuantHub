@@ -19,19 +19,20 @@ skip-allowed: false
 
 ## §1 审计范围
 
-| 维度 | common | private |
+所有插件统一位于扁平目录 `agent/plugins/<name>/`（共 8 个：`auto-aliyun` / `auto-compute` / `auto-data` / `auto-factor` / `auto-literature` / `auto-quant-core` / `auto-scaffold` / `auto-strategy`）。
+
+| 维度 | 平台类插件 | 研究类插件（`auto-factor` / `auto-strategy`） |
 |---|---|---|
-| `tier` | 必须为 `common` | 必须为 `private` |
-| `research_domain` | `null` | `factor` / `strategy` / `model` |
-| 输入 | 可声明平台输入 | 只允许 `data.matrix` / `data.cache` / standard 产物 |
-| 输出 | 平台产物 | 必须含 `factor.standard` / `strategy.standard` / `model.standard` |
-| skill | 按功能声明 | 必须含 `standard` |
-| 依赖 | 可依赖 `quant_core` | 只允许 plugin → `quant_core` 单向依赖 |
+| `marketplace.json` | 存在且 schema 完整（`name`/`skills`/`commands`） | 同左，且声明 `research_domain` 与 `input_contracts` / `output_contracts` |
+| 输入 | 声明平台输入契约 | 仅消费标准 `matrix` / `pools` / `features` / 已发布产物，不直消费 raw |
+| 输出 | 平台产物 | 研究主线止于 `experience`（不含 `standard`）；提交走 `auto-aliyun:aliyun-submit` |
+| 依赖 | 单向依赖 `quant_core`（AST 级检查） | 只允许 plugin → `quant_core` 单向依赖 |
 
 ## §2 调用
 
 ```bash
-.venv/bin/python3 agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py --plugin auto-factor-replicate --strict
+.venv/bin/python3 agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py --plugin auto-factor --strict
+.venv/bin/python3 agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py --all --strict
 ```
 
 ## §3 判定
@@ -46,6 +47,6 @@ skip-allowed: false
 
 | 类型 | 资源 | 用途 |
 |---|---|---|
-| 脚本 | [[agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py|audit_contract.py]] | 执行契约校验 |
-| skill | [[agent/skills/scaffold/workflow-audit/SKILL.md|workflow-audit]] | 契约通过后的语义审计 |
-| 文档 | [[agent/skills/scaffold/workflow-audit/references/directory_semantics.md|directory_semantics.md]] | I/O 目录语义基线 |
+| 脚本 | [[plugin-contract-audit/scripts/audit_contract.py|audit_contract.py]] | 执行契约校验 |
+| skill | [[workflow-audit/SKILL.md|workflow-audit]] | 契约通过后的语义审计 |
+| 文档 | [[workflow-audit/references/directory_semantics.md|directory_semantics.md]] | I/O 目录语义基线 |

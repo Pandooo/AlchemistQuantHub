@@ -30,10 +30,10 @@ skip-allowed: true
 
 | 类型 | 搜索路径 | 入口脚本 | Runner |
 |------|---------|---------|--------|
-| factor | `factor/{user}/{name}/` | `exploration/factor.py` | `run_factor.py` + `run_backtest.py` |
-| strategy | `strategy/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
+| factor | `factor/{name}/` | `exploration/factor.py` | `run_factor.py` + `run_backtest.py` |
+| strategy | `strategy/{cat}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
-[[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测目标类型，无需手动指定。
+[[featurize/scripts/pack.py|pack.py]] 自动检测目标类型，无需手动指定。
 
 ## §2 前置硬门槛 A — GPU 必要性 (不可跳过)
 
@@ -45,7 +45,7 @@ skip-allowed: true
 快速自检:
 
 ```bash
-TARGET_DIR="factor/{user}/{name}/exploration"   # 或 strategy/...
+TARGET_DIR="factor/{name}/exploration"   # 或 strategy/<cat>/<name>/exploration
 grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|jax|mlx)" "$TARGET_DIR" | head -3
 ```
 
@@ -72,7 +72,7 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 
 ### 3.2 标准工具
 
-核心计算落在 `quant_core.runtime.gpu_parallel`, skill 侧 wrapper 为 [[agent/skills/compute/featurize/scripts/gpu_parallel_plan.py|gpu_parallel_plan.py]]:
+核心计算落在 `quant_core.runtime.gpu_parallel`, skill 侧 wrapper 为 [[featurize/scripts/gpu_parallel_plan.py|gpu_parallel_plan.py]]:
 
 ```bash
 # 模式 A: 已知单进程峰值显存 (推荐)
@@ -107,17 +107,16 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 - 若用户要求"只跑后面 3 个因子 / 做完当前暂停", run 脚本必须支持任务队列和 pause-after-current, 不靠人工猜进度。
 - 模型类因子回迁前必须运行 `.venv/bin/python3 -m quant_core.runtime.checkpoint_registry <checkpoint_root> --expected-seeds <N>`, 生成权重清单；缺 seed/year 时不能假装训练完成。
 
-### 3.4 standard 模型因子训练计划入口
+### 3.4 通用 SSH 第三方云 GPU 远程接管与多 Worker 调度技巧（原 AutoDL 经验合并）
 
-standard 模型因子不再由 `factor_standard update` 隐式冷启动训练。上云前必须先生成模型更新计划:
+> 原 `autodl` skill 已卸载，其通用 SSH 云实例运维与多进程调度经验统一收口于本节；**深度学习模型本身的构建、打包、显存预算、断点续训与训练循环规范统一以 [[dl-train/SKILL.md|/auto-compute:dl-train]] 为唯一标准**。
 
-```bash
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli plan-model {FACTOR_CODE} --write
-```
-
-判定:
-- `status=ready_to_infer`: 不需要 Featurize, 直接跑 `factor_standard update {FACTOR_CODE}`。
-- `status=requires_training`: 读取 `model_plan_path`, 打包对应 standard factor 的 `train.py`、matrix、cache artifacts, 在远端执行 `train.py --plan <plan.json>`。
+1. **高 IO 盘与持久存储分离**：第三方云实例（如 Featurize `/home/featurize/work`、通用租卡本地 NVMe 数据盘）上，网盘/对象存储/共享存储仅作中转与备份；训练前先把高 IO 数据 staging 到本地数据盘，小文件多时优先 `tar` 流或 `rsync --whole-file --partial --inplace`（parquet 不做无效压缩）。已有另一台远端持有完整 matrix 时，优先远端间 SSH 拉取而非本地重传。
+2. **环境继承与守护进程**：优先复用实例自带系统 Python/PyTorch（`--system-site-packages` 建增量 venv 只补小依赖），禁止默认重装 PyTorch/CUDA；长跑任务必须走 `tmux` / `screen`（兜底 `nohup`）守护，防 SSH 断连中止。
+3. **动态内存感知派发与 OOM 恢复**：内存受限多任务批跑时，每次派发新 worker 前按 `floor((可用内存 - 预留内存) / (单任务内存 × 安全系数))` 控并发（外部已跑子任务按真实 RSS 计、刚启动子任务按估算占位防过冲）；若子进程被 SIGKILL/OOM 且未产出成品，自动重排队并递增预留内存，不误杀其他存活子进程；支持 `--skip-existing` 断点续跑。
+4. **多实例分片与单向收集**：多机并行跑同一批因子/任务时，用互斥任务列表分片，**只同步轻量状态表、禁止多地结果互推**，结果仅做「远端 → 本地单向 collect」。调整并发只 `SIGSTOP`/平滑替换调度父进程，待当前批次产出落盘后再按新并发续跑。
+5. **关机先探查不盲目重训**：实例重启/断连后优先 `status` / `collect` 核对远端持久目录产物与 `done` / `exit_code`，退出非 0 时先回收已有核心产物再查日志，不直接判定白跑。
+6. **`cloud_deploy/` 所有权白名单（硬约束）**：`pack.py` 仅允许清空其生成的白名单条目（`manifest.json` / `code.tar.gz` / `code/` / `setup.sh` / `run.sh` / `data/`），严禁整目录 `rmtree(deploy_dir)` 误删研究员手写配置或脚本。
 - `status=blocked`: 不上云, 先修 MANIFEST/model_update_policy/checkpoint_registry。
 
 训练回收后必须把 checkpoint、year manifest、`checkpoint_registry.json`、logs/status 回收到 `.data/factor/code/<factor_code>/v{N}/artifacts/`, 再跑 `factor_standard update {FACTOR_CODE}` 生产 score。
@@ -218,7 +217,7 @@ build-pack 路径 (6 通道 + 六套标签, 全新写的), 连续两次因 pack 
 .venv/bin/python3 agent/skills/compute/featurize/scripts/dataset_upload.py upload
 ```
 
-入口脚本: [[agent/skills/compute/featurize/scripts/dataset_upload.py|dataset_upload.py]]。
+入口脚本: [[featurize/scripts/dataset_upload.py|dataset_upload.py]]。
 
 ### 5.2 预检 (手动触发预解压后)
 
@@ -266,22 +265,17 @@ build-pack 路径 (6 通道 + 六套标签, 全新写的), 连续两次因 pack 
 
 **工具侧铁律**: 禁止 `shutil.rmtree(deploy_dir)` / `rm -rf cloud_deploy` 之类的整目录清理。
 清空只允许走 `pack.py#reset_generated()` 的 `GENERATED_ENTRIES` 白名单; 新增生成物必须
-同步登记进该常量。回归门: `tests/test_cloud_deploy_pack_preserves_assets.py`
-(覆盖 featurize + autodl 两份 `pack.py`, 两者写入的是**同一个** `cloud_deploy/`)。
+同步登记进该常量。回归门: `tests/test_cloud_deploy_pack_preserves_assets.py`（验证 `pack.py` 只清理 `GENERATED_ENTRIES` 白名单）。
 
 > **历史教训 (2026-09-03)**: pack 曾把整个 `cloud_deploy/` 当构建产物 `rmtree` 重建,
-> 一次 `pack.py pack <factor_name>` 删掉了 `factor/<user>/<factor_name>/cloud_deploy/`
+> 一次 `pack.py pack <factor_name>` 删掉了研究项目 `cloud_deploy/`
 > 下 25 个已入 git 的手写文件, 其中 `us_execution.py` 被该项目 SPEC §7.3 `run_identity`
 > 的 SHA 组成显式引用 —— 删掉即 run identity 无从复算。当时靠 `git checkout --` 恢复;
 > 未入 git 的部署资产则会彻底丢失。
 
-> **交付口径 (2026-09-04 修正)**: `handoff-pack` 曾整目录排除 `cloud_deploy/`, 手写资产
-> 不随交付包分发 (同一个"整目录当构建产物"的误判)。现已改为**条目级**排除 ——
-> `bundle_format.CLOUD_DEPLOY_GENERATED` 复用本表的 6 项工具产物清单, 其余手写资产
-> 随包分发。两处清单靠 `tests/test_handoff_pack_cloud_deploy_assets.py` 防漂移:
-> 本表新增生成物时, 除登记 `GENERATED_ENTRIES` 外无需额外动作, 但改名/增删须两端同步过门。
+> **归档说明**: 原多用户点对点交付工具 `handoff` 已归档至 `archive/multi_user/handoff/`；当前个人模式下，打包时仍必须严格保留手写部署资产。
 
-[[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测:
+[[featurize/scripts/pack.py|pack.py]] 自动检测:
 
 - 目标类型 (factor/strategy) 和用户
 - GPU 依赖 (torch/lightgbm/etc.)
@@ -451,7 +445,7 @@ Featurize 的系统 Python 与 AQH 既有持久 venv 的 torch 都**编译时不
    老卡实例还在用它。
 5. run 脚本应把这条做成**硬门**: 启动训练前先跑一次 `x @ x`, 不通过就 `exit 1`,
    而不是让它在第一个 batch 才暴露。参考实现:
-   `factor/<user>/<factor_name>/cloud_deploy/run_r{N}_featurize.sh` 的「前置检查」段。
+   `factor/<factor_name>/cloud_deploy/run_r{N}_featurize.sh` 的「前置检查」段。
 
 ### 6.1 部署 + 初始化
 
@@ -480,7 +474,7 @@ PY_BIN=/home/featurize/work/aqh/envs/aqh-system-site/bin/python \
   bash /home/featurize/work/aqh/run.sh
 ```
 
-入口脚本: [[agent/skills/compute/featurize/scripts/sync.py|sync.py]]。
+入口脚本: [[featurize/scripts/sync.py|sync.py]]。
 
 ### 6.2 数据对齐 (可选)
 
@@ -561,7 +555,7 @@ find "$ROUND/logs" -maxdepth 1 -type f -print
 
 自动: 打包(含 _cache) → deploy → setup(mount 数据集) → upload-cache → data-align → run → collect。
 
-中途断点续传/缓存刷新见 [[agent/skills/compute/featurize/scripts/cache_refresh.py|cache_refresh.py]]。
+中途断点续传/缓存刷新见 [[featurize/scripts/cache_refresh.py|cache_refresh.py]]。
 
 ## §8 远端目录结构
 
@@ -614,7 +608,7 @@ featurize:
 
 ## §10 深度学习训练工程标准 (P14)
 
-> 对应 [[agents.md#P14\|P14 硬约束]]。完整深度学习工程规范与本地两道硬门禁（`check_trainer.py` + `gpu_budget.py`）见 [[agent/skills/compute/dl-train/SKILL.md|/auto-compute:dl-train]]；部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
+> 对应 [[agents.md#P14\|P14 硬约束]]。完整深度学习工程规范与本地两道硬门禁（`check_trainer.py` + `gpu_budget.py`）见 [[dl-train/SKILL.md|/auto-compute:dl-train]]；部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
 
 ### ep 级中继保护
 
@@ -622,7 +616,7 @@ featurize:
 - 原子写入: `tmp → os.replace`, 新 ep 覆盖旧文件
 - 重启时: resume 存在 → 加载并从 `epoch+1` 续训 (优先于 warm-start); resume 不存在 → 走 warm-start
 - 正式 checkpoint 保存后 `resume.unlink(missing_ok=True)`
-- 参考实现: `factor/<user>/<factor_name>/exploration/train_r{N}.py`（通用骨架见 `agent/skills/compute/dl-train/references/pseudocode_trainer_loop.md`）
+- 参考实现: `factor/<factor_name>/exploration/train_r{N}.py`（通用骨架见 `agent/skills/compute/dl-train/references/pseudocode_trainer_loop.md`）
 
 ### GPU 全调度
 
@@ -654,15 +648,15 @@ featurize:
 
 | 类型 | 资源 | 用途 |
 |------|------|------|
-| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/dataset_upload.py\|dataset_upload.py]] | 数据集上传 + 预解压预检 (§5.1 / §5.2) |
-| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 并行资源规划 (§3.2 / §5.3 / §6.3) |
-| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/pack.py\|pack.py]] | 代码打包 + 目标类型/依赖自动检测 (§1 / §5.3) |
-| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/sync.py\|sync.py]] | deploy / setup / data-align / run / collect / handoff (§6 / §7) |
-| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/cache_refresh.py\|cache_refresh.py]] | 远端缓存刷新 / 断点续传辅助 (§7) |
+| 脚本 (本 skill) | [[featurize/scripts/dataset_upload.py\|dataset_upload.py]] | 数据集上传 + 预解压预检 (§5.1 / §5.2) |
+| 脚本 (本 skill) | [[featurize/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 并行资源规划 (§3.2 / §5.3 / §6.3) |
+| 脚本 (本 skill) | [[featurize/scripts/pack.py\|pack.py]] | 代码打包 + 目标类型/依赖自动检测 (§1 / §5.3) |
+| 脚本 (本 skill) | [[featurize/scripts/sync.py\|sync.py]] | deploy / setup / data-align / run / collect / handoff (§6 / §7) |
+| 脚本 (本 skill) | [[featurize/scripts/cache_refresh.py\|cache_refresh.py]] | 远端缓存刷新 / 断点续传辅助 (§7) |
 | Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
 | Python 模块 | `quant_core.runtime.gpu_parallel` | gpu_parallel_plan.py 的核心计算后端 (§3.2) |
 | 系统工具 | `/usr/bin/nvidia-cuda-mps-{control,server}` | 同卡多进程并行的前提; 启用与吞吐判据见 §3.5 |
-| 参考实现 | `factor/<user>/<factor_name>/exploration/infer_local_cpu.py` | 已释放实例后本地消费 serving 的驱动: 只放行 `pack_sha256` 一项、docstring 完整声明偏差 (§6.6) |
+| 参考实现 | `factor/<name>/exploration/infer_local_cpu.py` | 已释放实例后本地消费 serving 的驱动: 只放行 `pack_sha256` 一项、docstring 完整声明偏差 (§6.6) |
 | Python 工具 | `concurrent.futures.ProcessPoolExecutor` | 门槛 A FAIL 时的本地多进程备选 (§2) |
 | 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / remotes / ssh (gitignored, §9) |
 | 派生产物 | `<target>/cloud_deploy/manifest.json` | 打包清单 + 依赖分析 + 入口命令 (§5.3) |

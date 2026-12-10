@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""注册 agent/plugins + agent/subagents 到 Claude 与 Codex 的本地发现面。
+"""注册 agent/plugins + agent/subagents 到 Claude、Codex 与 Antigravity 的本地发现面。
 
-参考 AAQ bin/sync_agent_context.py 做法, AQH 简化版:
-- agent/plugins/{common,public,private}/*/marketplace.json → .claude-plugin/marketplace.json (Claude 注册)
-- agent/plugins/{common,private}/*/.codex-plugin/plugin.json → Codex plugin manifest
-- agent/plugins/{common,public,private}/* → .agents/plugins/marketplace.json (Codex repo-local marketplace)
-- agent/skills/* 暴露给 Claude → .claude/skills/<skill> symlink (集中可发现)
-- agent/subagents/*.md → .claude/agents/<sub>.md symlink (Claude 自动按这个目录加载 subagent)
+扁平插件架构 (2026-12-10):
+- agent/plugins/*/marketplace.json → .claude-plugin/marketplace.json (Claude 注册)
+- agent/plugins/*/.codex-plugin/plugin.json → Codex plugin manifest
+- agent/plugins/* → .agents/plugins/marketplace.json (Codex repo-local marketplace)
+- agent/plugins/* → .agents/plugins.json + .agents/plugin-commands/<plugin>/SKILL.md (Antigravity)
+- agent/skills/* 暴露给 Claude → .claude/skills/<skill> symlink (仅未归属任何 plugin 的独立 skill)
+- agent/subagents/*.md → .claude/agents/<sub>.md symlink
 
 Idempotent: 重复运行不破坏已正确的链接, 自动清理过期的。
 """
@@ -58,42 +59,41 @@ PLUGIN_SKILL_DOMAINS = {
     "auto-aliyun": "aliyun",
     "auto-compute": "compute",
     "auto-data": "data",
-    "auto-factor-replicate": "factor",
+    "auto-factor": "factor",
     "auto-literature": "literature",
     "auto-quant-core": "core",
     "auto-scaffold": "scaffold",
-    "auto-strategy-replicate": "strategy",
+    "auto-strategy": "strategy",
 }
 
 PLUGIN_DISPLAY_NAMES = {
     "auto-aliyun": "AQH Auto Aliyun",
     "auto-compute": "AQH Auto Compute",
     "auto-data": "AQH Auto Data",
-    "auto-factor-replicate": "AQH Auto Factor Replicate",
+    "auto-factor": "AQH Auto Factor",
     "auto-literature": "AQH Auto Literature",
     "auto-quant-core": "AQH Auto Quant Core",
     "auto-scaffold": "AQH Auto Scaffold",
-    "auto-strategy-replicate": "AQH Auto Strategy",
+    "auto-strategy": "AQH Auto Strategy",
 }
 
 PLUGIN_DEFAULT_PROMPTS = {
     "auto-aliyun": [
-        "通过阿里云堡垒机连接 quant01/quant02 并检查当前环境与 Lakebase 目录",
-        "使用 aqh-gpu 队列提交一次 GPU 冒烟或训练任务并查看队列状态",
-        "只读查询阿里云 PolarDB 业务库或核对云上标准因子快照水位",
+        "通过 aliyun-access 连接 quant02 并核对 Lakebase 公共与个人目录",
+        "使用 aliyun-data-ops 盘点云上可用标准数据，缺口走 aliyun-data-build 构建",
+        "使用 aliyun-cloud-run / aliyun-gpu-queue 上云冒烟与训练，或通过 aliyun-submit 提交产物",
     ],
     "auto-compute": [
-        "判断这次因子回测是否需要上云跑",
-        "打包当前研究任务到 Featurize",
-        "用 AutoDL SSH 接管远端训练并回收结果",
+        "按 dl-train 标准规范构建深度学习训练器并执行上云前本地门禁与显存预算检查",
+        "将研究任务打包并同步到第三方云 GPU（Featurize / 通用 SSH 云实例）执行与回收结果",
     ],
     "auto-data": [
-        "盘点一个数据需求的 cache/matrix/raw 命中情况",
-        "把已确认 raw 数据转换成 matrix",
-        "raw 更新后按血缘生成 matrix 到 factor 到 strategy 的增量更新计划",
+        "使用 gild/gogoal 等数据源 skill 查询字段与数据字典",
+        "按 matrix / pool / feature 规范设计标准数据构建规则",
+        "对标准数据执行 align 与 dq 质量检查",
     ],
-    "auto-factor-replicate": [
-        "启动一个因子研究的 spec 到回测流程",
+    "auto-factor": [
+        "启动一个因子研究的 spec 到对齐与经验沉淀流程",
         "检查某个 research 因子的下一步",
     ],
     "auto-literature": [
@@ -106,11 +106,11 @@ PLUGIN_DEFAULT_PROMPTS = {
     ],
     "auto-scaffold": [
         "运行全局治理审计",
-        "新建一个 common/private plugin 脚手架",
-        "审计一个 private plugin 的契约",
+        "新建一个 plugin 脚手架",
+        "审计一个 plugin 的契约",
     ],
-    "auto-strategy-replicate": [
-        "启动一个策略研究的 spec 到回测流程",
+    "auto-strategy": [
+        "启动一个策略研究的 spec 到对齐与经验沉淀流程",
         "检查某个 strategy research 的下一步",
     ],
 }
@@ -120,9 +120,9 @@ CODEX_CODE_CAPABILITIES = {
     "auto-data": ["Interactive", "Read", "Write"],
     "auto-literature": ["Interactive", "Read", "Write"],
     "auto-compute": ["Interactive", "Read", "Write"],
-    "auto-factor-replicate": ["Interactive", "Read", "Write"],
+    "auto-factor": ["Interactive", "Read", "Write"],
     "auto-quant-core": ["Interactive", "Read", "Write"],
-    "auto-strategy-replicate": ["Interactive", "Read", "Write"],
+    "auto-strategy": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
 }
 
@@ -186,16 +186,12 @@ def _write_text_if_changed(path: Path, text: str) -> str:
 def _iter_plugin_dirs() -> list[Path]:
     if not PLUGINS_SRC.exists():
         return []
-    plugin_dirs: list[Path] = []
-    for tier_dir in (PLUGINS_SRC / "common", PLUGINS_SRC / "public", PLUGINS_SRC / "private"):
-        if not tier_dir.is_dir():
-            continue
-        plugin_dirs.extend(
-            plugin_dir
-            for plugin_dir in sorted(tier_dir.iterdir())
-            if plugin_dir.is_dir() and (plugin_dir / "marketplace.json").is_file()
-        )
-    return sorted(plugin_dirs, key=lambda p: (p.parent.name, p.name))
+    plugin_dirs = [
+        plugin_dir
+        for plugin_dir in sorted(PLUGINS_SRC.iterdir())
+        if plugin_dir.is_dir() and (plugin_dir / "marketplace.json").is_file()
+    ]
+    return sorted(plugin_dirs, key=lambda p: p.name)
 
 
 def _plugin_rel_path(plugin_dir: Path) -> str:
@@ -446,7 +442,7 @@ def sync_subagents() -> dict[str, list[str]]:
 
 
 def sync_plugin_marketplace() -> dict:
-    """生成 .claude-plugin/marketplace.json, 列 common/private plugin。"""
+    """生成 .claude-plugin/marketplace.json, 列全部扁平 plugin。"""
     CLAUDE_PLUGIN_DIR.mkdir(parents=True, exist_ok=True)
     plugins: list[dict] = []
     for plugin_dir in _iter_plugin_dirs():
@@ -465,10 +461,10 @@ def sync_plugin_marketplace() -> dict:
         "name": PROJECT_NAME,
         "owner": {"name": OWNER_NAME},
         "metadata": {
-            "description": "AlchemistQuantHub — agent + 人共治的量化研究平台 2.0",
+            "description": "AlchemistQuantHub — 个人云上优先量化研究平台",
             "version": PROJECT_VERSION,
             "pluginRoot": "./agent/plugins",
-            "pluginRoots": ["./agent/plugins/common", "./agent/plugins/public", "./agent/plugins/private"],
+            "pluginRoots": ["./agent/plugins"],
         },
         "plugins": plugins,
     }
@@ -480,12 +476,13 @@ def _codex_plugin_manifest(plugin_dir: Path, meta: dict) -> dict:
     name = meta.get("name", plugin_dir.name)
     display_name = PLUGIN_DISPLAY_NAMES.get(plugin_dir.name, name.replace("-", " ").title())
     description = meta.get("description", f"{plugin_dir.name} plugin")
+    author = str(meta.get("author") or OWNER_NAME)
     prompts = PLUGIN_DEFAULT_PROMPTS.get(plugin_dir.name, [description[:120]])
     payload: dict = {
         "name": name,
         "version": meta.get("version", "0.1.0"),
         "description": description,
-        "author": {"name": OWNER_NAME},
+        "author": {"name": author},
         "license": "UNLICENSED",
         "keywords": [
             "aqh",
@@ -503,7 +500,7 @@ def _codex_plugin_manifest(plugin_dir: Path, meta: dict) -> dict:
                 "Codex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 "
                 "marketplace.json 与 commands/ 入口。"
             ),
-            "developerName": OWNER_NAME,
+            "developerName": author,
             "category": "Productivity",
             "capabilities": CODEX_CODE_CAPABILITIES.get(plugin_dir.name, ["Interactive"]),
             "defaultPrompt": prompts[:3],
@@ -572,26 +569,20 @@ def sync_codex_marketplace() -> dict:
 
 
 def sync_antigravity_plugin_manifests() -> dict[str, list[str]]:
-    """确保每个 plugin 根目录存在 plugin.json，供 Antigravity 原生插件发现。
-
-    已有 plugin.json 的目录保留原文件不覆盖（由插件自身维护）；缺失的按 marketplace.json 生成。
-    """
-    actions: dict[str, list[str]] = {"created": [], "unchanged": []}
+    """根据 marketplace.json 同步每个 plugin 根目录的 plugin.json，供 Antigravity 原生插件发现。"""
+    actions: dict[str, list[str]] = {"created": [], "updated": [], "unchanged": []}
     for plugin_dir in _iter_plugin_dirs():
         manifest_path = plugin_dir / "plugin.json"
-        if manifest_path.is_file():
-            actions["unchanged"].append(plugin_dir.name)
-            continue
         meta = _read_plugin_meta(plugin_dir)
+        author = str(meta.get("author") or OWNER_NAME)
         payload = {
             "name": meta.get("name", plugin_dir.name),
             "version": meta.get("version", "0.1.0"),
-            "author": OWNER_NAME,
+            "author": author,
             "description": meta.get("description", f"{plugin_dir.name} plugin"),
-            "tier": meta.get("tier", plugin_dir.parent.name),
         }
-        _write_json_if_changed(manifest_path, payload)
-        actions["created"].append(plugin_dir.name)
+        result = _write_json_if_changed(manifest_path, payload)
+        actions[result].append(plugin_dir.name)
     return actions
 
 
@@ -670,9 +661,7 @@ def sync_antigravity_configs() -> dict[str, int]:
     ANTIGRAVITY_DIR.mkdir(parents=True, exist_ok=True)
     plugins_payload = {
         "entries": [
-            {"path": "agent/plugins/common"},
-            {"path": "agent/plugins/public"},
-            {"path": "agent/plugins/private"},
+            {"path": "agent/plugins"},
         ]
     }
     _write_json_if_changed(ANTIGRAVITY_PLUGINS_JSON, plugins_payload)
@@ -726,7 +715,7 @@ def main() -> int:
     print(f"AQH agent context sync (root: {ROOT})")
     print()
 
-    print("[1/10] 同步 agent/plugins/{common,public,private}/*/skills 软链")
+    print("[1/10] 同步 agent/plugins/*/skills 软链")
     plugin_skill_actions = sync_plugin_skill_links()
     total = sum(len(v) for v in plugin_skill_actions.values())
     print(f"  共 {total} plugin skill link (created/updated/unchanged/removed/missing: "
@@ -737,7 +726,7 @@ def main() -> int:
         print(f"    ! 缺失: {', '.join(plugin_skill_actions['missing'])}")
 
     print()
-    print("[2/10] 同步 Codex skill wrappers → agent/plugins/{common,public,private}/*/codex-skills/")
+    print("[2/10] 同步 Codex skill wrappers → agent/plugins/*/codex-skills/")
     wrapper_actions = sync_codex_skill_wrappers()
     total = sum(len(v) for v in wrapper_actions.values())
     print(f"  共 {total} wrapper (created/updated/unchanged/removed/missing: "
@@ -755,7 +744,7 @@ def main() -> int:
         print(f"    - {p['name']:24s} {p['source']:44s} v{p['version']}")
 
     print()
-    print("[4/10] 同步 Codex plugin manifest → agent/plugins/{common,public,private}/*/.codex-plugin/plugin.json")
+    print("[4/10] 同步 Codex plugin manifest → agent/plugins/*/.codex-plugin/plugin.json")
     manifest_actions = sync_codex_plugin_manifests()
     total = sum(len(v) for v in manifest_actions.values())
     print(f"  共 {total} manifest (created/updated/unchanged: "
@@ -790,10 +779,12 @@ def main() -> int:
           f"{len(sub_actions['unchanged'])}/{len(sub_actions['removed'])})")
 
     print()
-    print("[8/10] 同步 Antigravity plugin.json → agent/plugins/{common,public,private}/*/plugin.json")
+    print("[8/10] 同步 Antigravity plugin.json → agent/plugins/*/plugin.json")
     agy_manifest_actions = sync_antigravity_plugin_manifests()
-    print(f"  共 {len(agy_manifest_actions['created']) + len(agy_manifest_actions['unchanged'])} plugin.json "
-          f"(created/unchanged: {len(agy_manifest_actions['created'])}/{len(agy_manifest_actions['unchanged'])})")
+    total = sum(len(v) for v in agy_manifest_actions.values())
+    print(f"  共 {total} plugin.json "
+          f"(created/updated/unchanged: {len(agy_manifest_actions['created'])}/"
+          f"{len(agy_manifest_actions['updated'])}/{len(agy_manifest_actions['unchanged'])})")
 
     print()
     print("[9/10] 同步 Antigravity 插件入口 wrappers → .agents/plugin-commands/<plugin>/SKILL.md")
@@ -807,7 +798,7 @@ def main() -> int:
         print(f"    ! 缺少 commands/<plugin>.md: {', '.join(agy_cmd_actions['missing'])}")
 
     print()
-    print("[10/10] 同步 Antigravity 发现配置 → .agents/{plugins,skills}.json")
+    print("[10/11] 同步 Antigravity 发现配置 → .agents/{plugins,skills}.json")
     agy_cfg = sync_antigravity_configs()
     print(
         f"  注册 {agy_cfg['plugin_roots']} 个 plugin 根目录, "
@@ -816,7 +807,23 @@ def main() -> int:
     )
 
     print()
-    print("✅ agent context 注册完成. Claude (.claude/.claude-plugin)、Codex (.agents/plugins) 与 Antigravity (.agents/{plugins,skills}.json + .agents/plugin-commands/) 已就位")
+    print("[11/11] 同步本地拐角路标 → {factor,strategy,data,data/{matrix,pool,feature},quant_core,ops,agent}/AGENTS.md")
+    signposts_script = ROOT / "agent" / "harness" / "sync_signposts.py"
+    if signposts_script.is_file():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_sync_signposts", signposts_script)
+        if spec and spec.loader:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            sp = mod.sync_local(check_only=False)
+            total_sp = len(sp["created"]) + len(sp["updated"]) + len(sp["unchanged"])
+            print(
+                f"  共 {total_sp} 份本地路标 "
+                f"(created/updated/unchanged: {len(sp['created'])}/{len(sp['updated'])}/{len(sp['unchanged'])})"
+            )
+
+    print()
+    print("✅ agent context 注册完成. Claude (.claude/.claude-plugin)、Codex (.agents/plugins)、Antigravity (.agents/{plugins,skills}.json + .agents/plugin-commands/) 与本地路标已就位")
     return 0
 
 

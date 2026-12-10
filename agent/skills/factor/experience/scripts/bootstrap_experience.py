@@ -25,7 +25,7 @@ DEFAULT_PIPELINE = "auto-factor-replicate"
 NOTE_TEMPLATE = """# EXPERIENCE NOTE — {factor_name} / {version}
 
 > 本文件记录该因子版本在复现完成后的经验沉淀。
-> 由 `/auto-factor-replicate:experience` 维护，摘要同步到 `SUMMARY.md` 和 `entries/`。
+> 由 `/auto-factor:experience` 维护，摘要同步到 `SUMMARY.md` 和 `entries/`。
 
 ## 成功经验
 

@@ -69,7 +69,7 @@
 - 读: `quant_core/` 各子模块 `__init__.py`
 - 读: 目标 plugin 每个 skill 的 SKILL.md (§0 / §2 通常声明 quant_core 依赖)
 - 查: `grep -rn "quant_core\." agent/skills/<domain>/*/scripts/`
-- 比: 基线 plugin (auto-factor-replicate) 的 quant_core 联动矩阵
+- 比: 基线 plugin (`auto-factor`) 的 quant_core 联动矩阵
 
 ### 典型发现 (参考)
 - 训练/打分类 skill: `quant_core.scorer.{LinearScorer/TreeScorer/...}` 全未调用; `quant_core.search.runner.SearchRunner` 已存在但未联动; `quant_core.experience.*` 三阶段全未接
@@ -104,7 +104,7 @@
 
 ### 检查项
 - [ ] 统计目标 plugin 每个 skill 的: scripts 数量 / templates 数量 / references 数量 / SKILL.md 行数
-- [ ] 统计基线 plugin (auto-factor-replicate) 对应功能 skill 的同类数据
+- [ ] 统计基线 plugin (`auto-factor`) 对应功能 skill 的同类数据
 - [ ] 计算覆盖率 = 目标 / 基线 (同类 skill 对比)
 - [ ] 对覆盖率 < 30% 的 skill 标注 FAIL; 30%-70% 标注 WARN
 - [ ] 列出具体缺失清单: 哪些 skill 应有但没有的 scripts / templates / references
@@ -276,7 +276,7 @@
 
 ### 典型发现 (参考)
 - 早期 private plugin construct: 零 CheckPoint, 即使模板 render 函数存在但 CP0/1/2 全缺
-- auto-factor-replicate construct: CP0 (validate_factor AST) + CP1 (make_loader dry-load) + CP2 (execute_factor 5-bar smoke) + run_checkpoints.py
+- `auto-factor` construct: CP0 (validate_factor AST) + CP1 (make_loader dry-load) + CP2 (execute_factor 5-bar smoke) + run_checkpoints.py
 
 ---
 
@@ -297,9 +297,9 @@
 | FAIL | StateIndex 和 cache 均无覆盖, 仅有事实源文件 |
 
 ### 信息源
-- 读: standard skill SKILL.md + scripts/
-- 查: `python -m quant_core.state_index drift` + `grep -rn "scanner\|pipeline" agent/skills/<domain>/standard/`
-- 比: auto-factor-replicate standard: StateIndex scanner + FactorStandardPipeline + result 域
+- 读: 提交/交付与索引同步链路（研究类插件止于 `experience`，提交由 `auto-aliyun:aliyun-submit` 承担）
+- 查: `python -m quant_core.state_index drift`
+- 比: `auto-factor` 事实源 → StateIndex → `rounds/rN/` 产物链
 
 ### 典型发现 (参考)
 - 早期 private plugin: 仅事实源, StateIndex + cache 均空; 缺 StandardPipeline
@@ -353,7 +353,7 @@
 
 ### 检查项
 - [ ] 统计目标 plugin 总量: skills / scripts / templates / references / SKILL.md 总行数
-- [ ] 统计基线 plugin (auto-factor-replicate) 同类总量
+- [ ] 统计基线 plugin (`auto-factor`) 同类总量
 - [ ] 计算覆盖率百分比: 总量 / 基线总量
 - [ ] 逐 skill 对比 (按功能映射): 如 model.spec vs factor.spec, model.evaluate vs factor.backtest
 - [ ] 标注成熟度等级: Alpha (<20%) / Beta (20%-60%) / RC (60%-90%) / GA (>90%)
@@ -367,7 +367,7 @@
 
 ### 信息源
 - 同 D3 的文件统计
-- 比: auto-factor-replicate 基线数据 (7 skills, 34 scripts, 10 templates, 6 references)
+- 比: `auto-factor` 基线数据 (5 skills: spec / construct / backtest / align / experience)
 
 ---
 
@@ -377,7 +377,7 @@
 - [ ] 检查 plugin 是否使用 subagent (查 marketplace.json `subagents` 字段 + SKILL.md 中 Agent 工具调用)
 - [ ] 如有 subagent, 读 `agent/subagents/<name>.md` 了解其定义
 - [ ] 检查 subagent 的工具边界: read-only (仅 Read/Glob/Grep/Bash) vs full (含 Write/Edit)
-- [ ] 检查 subagent 是否只做声称的事 (如 auto-data-ops 只做 read-only 盘点, 不做 build/fetch)
+- [ ] 检查 subagent 是否只做声称的事 (如 `quant-spec-auditor` 只做 read-only 审计, 不越权改代码；云上数据盘点由主 agent 经 `aliyun-data-ops` 执行)
 - [ ] 检查主 agent 是否正确消费 subagent 输出 (subagent 给建议, 主 agent 决策+执行)
 
 ### 判据

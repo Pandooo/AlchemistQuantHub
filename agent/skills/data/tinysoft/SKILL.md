@@ -34,7 +34,7 @@ description: 天软数据运维 (2026-09-18 起暂停，NAS 仅保留外壳与�
 ### 撤单研究当前只能自建
 
 天软封装好的撤单分子分母 (`GetOrderBookData_Cache(..., 'D', ..., 返回类型=1)` 一次给撤单率)
-**本账号不可用**。撤单链路仍走 [[../ugreen/SKILL|绿联 NAS 的 7z 逐笔归档]] 自行配对
+**本账号不可用**。撤单链路仍走 [[ugreen/SKILL.md|绿联 NAS 的 7z 逐笔归档]] 自行配对
 (单日 6 GB / 解压配对 486–859 秒, 且分母拿不到)。天软加购 L2 后此账重算才有意义。
 
 ## 两条通道 (凭据体系分开, 别混)
@@ -169,4 +169,4 @@ tables = df[df['datatype'] == 5]                     # datatype=5 的行即"表"
 ## 上下游
 
 - **下游**: `.data/raw/tinysoft/` → `/auto-data:matrix` 建 `matrix/tinysoft/*.py`
-- **相关**: [[../ugreen/SKILL|/auto-data:ugreen]] (绿联 NAS; 撤单逐笔链路当前仍靠它)
+- **相关**: [[ugreen/SKILL.md|/auto-data:ugreen]] (绿联 NAS; 撤单逐笔链路当前仍靠它)

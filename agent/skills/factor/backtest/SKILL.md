@@ -1,21 +1,21 @@
 ---
 name: backtest
-description: 因子回测工具。先用 FactorRunner 计算 score，再用 run_score_backtest 生成标准回测产物。触发词：/auto-factor-replicate:backtest、回测、跑因子
+description: 因子回测工具。先用 FactorRunner 计算 score，再用 run_score_backtest 生成标准回测产物。触发词：/auto-factor:backtest、回测、跑因子
 argument-hint: "[factor_name] [--round rN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 3
 depends-on:
   - "construct 已产出 factor.py + rounds/r{N}/ 目录"
 produces:
-  - "factor/{user}/{name}/rounds/r{N}/factors/{FACTOR_CODE}/"
-  - "factor/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md"
-next: /auto-factor-replicate:align 或 /auto-factor-replicate:standard
+  - "factor/{name}/rounds/r{N}/factors/{FACTOR_CODE}/"
+  - "factor/{name}/rounds/r{N}/BACKTEST_REPORT.md"
+next: /auto-factor:align 或 /auto-factor:experience
 skip-allowed: false
 ---
 
-# /auto-factor-replicate:backtest — 因子值计算 + 标准回测 (Phase 3)
+# /auto-factor:backtest — 因子值计算 + 标准回测 (Phase 3)
 
-> **流程位置**: Phase 3 — 上一步: `/auto-factor-replicate:construct` | 下一步: 条件路由 (§7)
+> **流程位置**: Phase 3 — 上一步: `/auto-factor:construct` | 下一步: 条件路由 (§7)
 > **交互模式**: 自动流水线, 仅在 ASK 触发点中断。
 
 本 skill 的计算主线拆成两段:
@@ -31,10 +31,10 @@ skip-allowed: false
 
 ### §1.1 前置条件
 
-- `factor/{user}/{name}/SPEC.md` 存在, 且包含 `## 7 Backtest参数表`
+- `factor/{name}/SPEC.md` 存在, 且包含 `## 7 Backtest参数表`
 - `exploration/factor.py` 已通过 construct CP0-2 (validate / dry-load / smoke)
 - `rounds/r{N}/` 已由 construct 创建, 或通过 `scripts/init_round.py` 基于现有 research 产物新建
-- SPEC.7 必须按 [[agent/skills/factor/spec/templates/backtest_params.md|backtest_params.md]] 模板声明 score 参数和标准 Backtest 参数
+- SPEC.7 必须按 [[spec/templates/backtest_params.md|backtest_params.md]] 模板声明 score 参数和标准 Backtest 参数
 
 ### §1.2 轮次管理
 
@@ -42,7 +42,7 @@ skip-allowed: false
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/init_round.py \
-    --spec-md factor/{user}/{name}/SPEC.md \
+    --spec-md factor/{name}/SPEC.md \
     --from-round latest \
     --purpose backtest_variant \
     --print-path
@@ -76,7 +76,7 @@ skip-allowed: false
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_params_from_spec.py \
-    factor/{user}/{name}/SPEC.md \
+    factor/{name}/SPEC.md \
     --require-valid
 ```
 
@@ -111,24 +111,24 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ## §3 因子值计算 (FactorRunner)
 
-入口脚本: [[agent/skills/factor/backtest/scripts/run_factor.py|run_factor.py]]
+入口脚本: [[backtest/scripts/run_factor.py|run_factor.py]]
 
 标准调用:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py \
-    --factor-py factor/{user}/{name}/exploration/factor.py \
-    --round-dir factor/{user}/{name}/rounds/r{N} \
-    --spec-md factor/{user}/{name}/SPEC.md
+    --factor-py factor/{name}/exploration/factor.py \
+    --round-dir factor/{name}/rounds/r{N} \
+    --spec-md factor/{name}/SPEC.md
 ```
 
 临时覆盖示例:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py \
-    --factor-py factor/{user}/{name}/exploration/factor.py \
-    --round-dir factor/{user}/{name}/rounds/r{N} \
-    --spec-md factor/{user}/{name}/SPEC.md \
+    --factor-py factor/{name}/exploration/factor.py \
+    --round-dir factor/{name}/rounds/r{N} \
+    --spec-md factor/{name}/SPEC.md \
     --start 2016-01-01 --end 2024-12-31 \
     --universe hs300 \
     --filter MAIN_FACTOR \
@@ -140,9 +140,9 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py \
-    --factor-py factor/{user}/{name}/exploration/factor.py \
-    --round-dir factor/{user}/{name}/rounds/r{N} \
-    --spec-md factor/{user}/{name}/SPEC.md \
+    --factor-py factor/{name}/exploration/factor.py \
+    --round-dir factor/{name}/rounds/r{N} \
+    --spec-md factor/{name}/SPEC.md \
     --artifact train:2020 \
     --artifact infer:2021 \
     --filter RNN_MAIN \
@@ -167,24 +167,24 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ## §4 因子值回测 (run_score_backtest)
 
-入口脚本: [[agent/skills/factor/backtest/scripts/run_backtest.py|run_backtest.py]]
+入口脚本: [[backtest/scripts/run_backtest.py|run_backtest.py]]
 
 标准调用:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_backtest.py \
-    --round-dir factor/{user}/{name}/rounds/r{N} \
-    --factor-py factor/{user}/{name}/exploration/factor.py \
-    --spec-md factor/{user}/{name}/SPEC.md
+    --round-dir factor/{name}/rounds/r{N} \
+    --factor-py factor/{name}/exploration/factor.py \
+    --spec-md factor/{name}/SPEC.md
 ```
 
 临时覆盖示例:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_backtest.py \
-    --round-dir factor/{user}/{name}/rounds/r{N} \
-    --factor-py factor/{user}/{name}/exploration/factor.py \
-    --spec-md factor/{user}/{name}/SPEC.md \
+    --round-dir factor/{name}/rounds/r{N} \
+    --factor-py factor/{name}/exploration/factor.py \
+    --spec-md factor/{name}/SPEC.md \
     --rebalance-mode week_end --rebalance-period 5 --entry-lag 1 --n-groups 20 \
     --backtest-universe hs300 \
     --benchmark 偏股混合基金指数 \
@@ -207,7 +207,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ## §5 交付回测清单
 
-完整清单见 [[agent/skills/factor/backtest/templates/artifacts_spec.md|artifacts_spec.md]]。
+完整清单见 [[backtest/templates/artifacts_spec.md|artifacts_spec.md]]。
 
 每个 `factors/<FACTOR_CODE>/` 必须有:
 
@@ -221,7 +221,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \
-    factor/{user}/{name}/rounds/r{N} \
+    factor/{name}/rounds/r{N} \
     --rebalance-period <SPEC.7值>
 ```
 
@@ -252,8 +252,8 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 | 条件 | 路由 | 说明 |
 |---|---|---|
-| 有研报 + 结果差距需要解释 | [[agent/skills/factor/align/SKILL.md|align]] `--mode full` | 对照 SPEC.8 锚点 |
-| 可接受 或 无研报 | [[agent/skills/factor/standard/SKILL.md|standard]] | 入库 |
+| 有研报 + 结果差距需要解释 | [[align/SKILL.md|align]] `--mode full` | 对照 SPEC.8 锚点 |
+| 可接受 或 无研报 | [[experience/SKILL.md|experience]] | 入库 |
 
 ---
 
@@ -261,14 +261,14 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 | 类型 | 资源 | 用途 |
 |---|---|---|
-| 脚本 | [[agent/skills/factor/backtest/scripts/init_round.py|init_round.py]] | 基于已有 research 产物新建 backtest round |
-| 脚本 | [[agent/skills/factor/backtest/scripts/run_params_from_spec.py|run_params_from_spec.py]] | SPEC.7 + CLI override → score/backtest/runtime 参数集 |
-| 脚本 | [[agent/skills/factor/backtest/scripts/run_factor.py|run_factor.py]] | FactorRunner score 计算 |
-| 脚本 | [[agent/skills/factor/backtest/scripts/run_backtest.py|run_backtest.py]] | 标准 score backtest 与交付产物 |
-| 脚本 | [[agent/skills/factor/backtest/scripts/validate_artifacts.py|validate_artifacts.py]] | 产物强制回检 |
-| 脚本 | [[agent/skills/factor/backtest/scripts/leakage_audit.py|leakage_audit.py]] | score 时序/entry_lag 审计 CLI |
-| 模板 | [[agent/skills/factor/spec/templates/backtest_params.md|backtest_params.md]] | SPEC.7 参数表模板 |
-| 模板 | [[agent/skills/factor/backtest/templates/artifacts_spec.md|artifacts_spec.md]] | 交付产物清单 |
+| 脚本 | [[backtest/scripts/init_round.py|init_round.py]] | 基于已有 research 产物新建 backtest round |
+| 脚本 | [[backtest/scripts/run_params_from_spec.py|run_params_from_spec.py]] | SPEC.7 + CLI override → score/backtest/runtime 参数集 |
+| 脚本 | [[backtest/scripts/run_factor.py|run_factor.py]] | FactorRunner score 计算 |
+| 脚本 | [[backtest/scripts/run_backtest.py|run_backtest.py]] | 标准 score backtest 与交付产物 |
+| 脚本 | [[backtest/scripts/validate_artifacts.py|validate_artifacts.py]] | 产物强制回检 |
+| 脚本 | [[backtest/scripts/leakage_audit.py|leakage_audit.py]] | score 时序/entry_lag 审计 CLI |
+| 模板 | [[spec/templates/backtest_params.md|backtest_params.md]] | SPEC.7 参数表模板 |
+| 模板 | [[backtest/templates/artifacts_spec.md|artifacts_spec.md]] | 交付产物清单 |
 | Python API | `quant_core.factor.FactorRunner` | score 计算 |
 | Python API | `quant_core.factor.backtest.FactorScoreBacktestParams` | 标准回测参数对象 |
 | Python API | `quant_core.factor.backtest.run_score_backtest` | 标准回测 DataFrame 产物 |

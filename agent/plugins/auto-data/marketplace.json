@@ -1,0 +1,57 @@
+{
+  "name": "auto-data",
+  "version": "2.0.0",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "description": "数据知识与标准化规则编排插件 — 两大核心职责：① 数据源查询与字典（gild/gogoal/ricequant/fmp/crsp/ifind/wind/mysteel/mkt + 5 Gangtise SaaS）；② 标准数据构建与质检规则（matrix/pool/feature + align/dq）。云上全域盘点、落地路径与构建执行由 auto-aliyun 的 aliyun-data-ops / aliyun-data-build 负责，两类 skill 间双向 wiki-link 互链。",
+  "commands_dir": "commands",
+  "skills": [
+    "gild",
+    "ricequant",
+    "fmp",
+    "crsp",
+    "ifind",
+    "wind",
+    "mysteel",
+    "gogoal",
+    "mkt",
+    "matrix",
+    "pool",
+    "feature",
+    "align",
+    "dq",
+    "gangtise-data",
+    "gangtise-file",
+    "gangtise-kb",
+    "gangtise-agent",
+    "gangtise-private"
+  ],
+  "required_skills": [],
+  "input_contracts": [
+    "data.raw",
+    "data.matrix",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "data.raw",
+    "data.matrix",
+    "data.pool",
+    "data.feature",
+    "data.cache"
+  ],
+  "research_catalog": null,
+  "depends_on_modules": [
+    "agent.skills.data.matrix.scripts",
+    "agent.skills.data.pool.scripts",
+    "agent.skills.data.feature.scripts"
+  ],
+  "depends_on_quant_core": [
+    "quant_core.matrix",
+    "quant_core.data.raw_layer",
+    "quant_core.data.dq",
+    "quant_core.data.align",
+    "quant_core.data.views",
+    "quant_core.data.field_registry",
+    "quant_core.state_index"
+  ]
+}

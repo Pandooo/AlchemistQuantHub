@@ -1,7 +1,7 @@
 # 米筐数据委托绿联 NAS 维护 — 部署实录
 
 > 目标: 把「每日增量拉取」从本机搬到 NAS, 解决**本机关机/带走就漏更新**的痛点。
-> 相关: [[../SKILL|/auto-data:ricequant]] · [[../../ugreen/SKILL|/auto-data:ugreen]]
+> 相关: [[ricequant/SKILL.md|/auto-data:ricequant]] · [[ugreen/SKILL.md|/auto-data:ugreen]]
 > 状态: **2026-12-03 新增 8 集托管，白天试跑与回拉验收通过，收尾修复已部署**；首次正式夜间日更仍待验收（见 §12）。`Linger=yes` 已实查，无需再开启。
 > 授权提醒: NAS 日志提示当前米筐授权约于 **2026-12-27** 到期，需提前续期；不在日志或本文展示 license。
 
@@ -223,7 +223,7 @@ S=agent/skills/data/ugreen/scripts/ugreen_nas.py
 若发现分叉先备份和核对，不直接改用 `--overwrite-newer` 或 `--delete`。
 
 默认走 **rsync daemon (873)**, 比 SMB 挂载点快 4 倍 (差异扫描 6s vs 25s) —— 详见
-[[../../ugreen/SKILL|ugreen skill]] 的「通道选择」。2026-09-11 首次 pull 实测:
+[[ugreen/SKILL.md|ugreen skill]] 的「通道选择」。2026-09-11 首次 pull 实测:
 32 文件增量、传 314 MB、**21 秒**, 校验 0 差异。
 
 先确认当晚 service 已结束且目标数据集成功，再回拉；扩容后**不再假定 23:10 已完成**。

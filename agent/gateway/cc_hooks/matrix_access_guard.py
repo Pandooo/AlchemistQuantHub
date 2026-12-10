@@ -58,7 +58,7 @@ def guard_read(file_path: str, root: Path) -> GuardDecision:
             "请改用标准入口:\n"
             f"  .venv/bin/python3 -m quant_core.data.matrix get {stem} --json\n"
             "或在代码中使用:\n"
-            "  from quant_core.data.matrix import MatrixAdapter\n"
+            "  from quant_core.matrix import MatrixAdapter\n"
             f"  MatrixAdapter().get_matrix({stem!r})\n"
             "读取元数据请读同名 .md；消费数据不得绕过 MatrixAdapter。"
         ),
@@ -93,7 +93,11 @@ def guard_write(file_path: str, root: Path) -> GuardDecision:
 def guard_bash(command: str) -> GuardDecision:
     if ".data/matrix" not in command:
         return GuardDecision(False)
-    if "python -m quant_core.data.matrix" in command or "python -m quant_core.matrix" in command:
+    if (
+        "python -m quant_core.matrix" in command
+        or "python -m quant_core.data.matrix" in command
+        or "agent/skills/data/matrix/scripts/cli.py" in command
+    ):
         return GuardDecision(False)
     if _looks_like_safe_metadata_command(command):
         return GuardDecision(False)

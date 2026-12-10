@@ -1,0 +1,6 @@
+{
+  "name": "auto-strategy",
+  "version": "3.0.0",
+  "author": "panyue",
+  "description": "策略研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报/思路规约、云上数据盘点/构建衔接、strategy.py 构建、云上冒烟与回测评估、锚点对齐与经验沉淀（研究终点）。不涉及标准化或提交（提交由用户按需显式调度 auto-aliyun:aliyun-submit）。"
+}

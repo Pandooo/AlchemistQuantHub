@@ -655,7 +655,7 @@ datasets:
   --dataset-dir .data/raw/ricequant/cn_cs_quote_1m
 
 # 3) 只上传上面三个小文件（原 inventory + patch + manifest，保持文件名和 SHA
-#    不变）；云端无需 rqdatac。路径须遵循 auto-aliyun:aqh-environment 规范
+#    不变）；云端无需 rqdatac。路径须遵循 auto-aliyun:aliyun-environment 规范
 #    （公共只读入口 /lakebase/public/raw，个人可写区 /lakebase/<user>/workspace/）。
 #    若云端使用个人 COW overlay，先做完整计划：
 .venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py \

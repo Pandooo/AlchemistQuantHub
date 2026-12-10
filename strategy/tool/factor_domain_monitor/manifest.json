@@ -1,0 +1,161 @@
+{
+  "name": "factor_domain_monitor",
+  "author": "panyue",
+  "category": "tool",
+  "status": "backtest_complete",
+  "latest_round": "r5",
+  "backtest_result": {
+    "historical_round": "r5",
+    "factor_pool_id": "all_factor_current_v1",
+    "factor_pool_size": 309,
+    "registry_snapshot_id": "dd6b4c313684d23c",
+    "effective_end_policy": "dynamic_market_factor_watermark",
+    "global_date_start": "2019-12-31",
+    "global_date_end": "2026-08-17",
+    "candidate_pass": 6180,
+    "candidate_fail": 0,
+    "candidate_suspect": 0,
+    "selected_cells": 3090,
+    "web_published_at": "2026-08-26",
+    "holding_market_result": {
+      "source_round": "r5",
+      "metric_set_id": "multi_horizon_v4",
+      "metric_count": 6,
+      "horizons": [
+        5,
+        10,
+        20,
+        60,
+        120
+      ],
+      "cell_count": 3090,
+      "row_count": 141569550,
+      "date_start": "2019-12-31",
+      "date_end": "2026-08-17",
+      "artifact": "rounds/r5/results/holding_market_metric_cube.parquet",
+      "manifest": "rounds/r5/results/holding_market_metrics_manifest.json"
+    },
+    "momentum_timing_result": {
+      "source_round": "r5",
+      "research_domains": [
+        "csi300",
+        "csi500",
+        "csi1000"
+      ],
+      "rebalance_frequencies": [
+        "weekly",
+        "monthly"
+      ],
+      "study_count": 456,
+      "signal_rows": 22184364,
+      "bucket_count": 10,
+      "signal_bins": [
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0
+      ],
+      "signal_labels": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "participating_factor_count": 306,
+      "participating_non_other_factor_count": 278,
+      "participating_current_ai_factor_count": 28,
+      "non_participating_factors": {
+        "CASH_OF_NP_TTM": "deferred_signal_unresolved",
+        "HOLDER_NUMBER_INCREASE_QS": "deferred_signal_unresolved",
+        "ROE_RANK_STB_3Y": "no_domain_scores"
+      },
+      "bucket_nav_rows": 789540,
+      "comparable_period_rows": 53102,
+      "indicator_ic_rows": 602730,
+      "result_start": "2021-01-18",
+      "result_end": "2026-08-17",
+      "classification_counts": {
+        "stable_momentum": 0,
+        "stable_reversal": 0,
+        "unstable": 419,
+        "insufficient_history": 37
+      },
+      "artifact_dir": "rounds/r5/results/momentum_timing",
+      "web_tab": "momentum-timing"
+    }
+  },
+  "created_at": "2026-08-24",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "multi_domain_registry_research",
+    "workflow_kind": "self_research",
+    "entry_command": "/auto-strategy-replicate:strategy factor_domain_monitor",
+    "skills": [
+      "auto-strategy-replicate:spec",
+      "auto-strategy-replicate:construct",
+      "auto-strategy-replicate:backtest",
+      "auto-strategy-replicate:align",
+      "auto-strategy-replicate:experience",
+      "auto-strategy-replicate:standard"
+    ]
+  },
+  "source": {
+    "type": "standard_factor_result",
+    "factor_pool_id": "all_factor_current_v1",
+    "factor_pool_size": 309,
+    "non_other_factor_count": 281,
+    "current_ai_factor_count": 28,
+    "non_other_code_sha256": "a3fb154ed0ab237b2f7994318c06e93110fb32290e24029965f54aee7141bb6e",
+    "current_ai_code_sha256": "c5adb62971b7c4685b6a25e33ad872feed89ba999c2af55ef738f60f50bbc733",
+    "combined_code_sha256": "f0bcfdec565568fc1db17265e5929bfd3726fa42c7fab481bcf208dbdde2b14b",
+    "resolver": "StateIndex factor_standard lifecycle=registered + score.parquet exists + category != other, union explicit current_internal_ai_v3 stock-axis snapshot",
+    "excluded_scope": [
+      "other category REMOTE_* factors",
+      "other category retired AI factors",
+      "other category non-current results",
+      "INTERNAL_AI_SCORES_CITIC1_HY_PUBLIC"
+    ],
+    "candidate_account_count": 6180,
+    "selected_long_series_count": 3090,
+    "rebalance_frequencies": [
+      "weekly",
+      "monthly"
+    ],
+    "domain_set": [
+      "csi300",
+      "csi500",
+      "csi1000",
+      "csi800",
+      "csi1800"
+    ],
+    "backtest_range": {
+      "start": "2019-12-31",
+      "effective_end": "dynamic",
+      "effective_end_policy": "dynamic_market_factor_watermark",
+      "market_watermark_observed": "2026-08-17"
+    },
+    "pending_backtest": false,
+    "standardization_note": "只消费 standard factor raw score 与 matrix；不消费 raw、research 因子或排除范围内的 other 结果。"
+  },
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "FACTOR_DOMAIN_MONITOR_V1",
+  "strategy_name": "因子多域多头监控框架",
+  "path": "strategy/tool/factor_domain_monitor",
+  "spec_path": "strategy/tool/factor_domain_monitor/SPEC.md",
+  "origin": "tool_framework",
+  "source_report": "—",
+  "doc_id": "—"
+}

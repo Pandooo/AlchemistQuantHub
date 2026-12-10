@@ -1,27 +1,23 @@
-# Agent plugins
+# agent/plugins — AQH 扁平化插件目录
 
-## 用途
+> 自 2026-12-10 起，AQH 为个人自用、云上优先研究平台，取消原 `common/public/private` 三层，所有插件统一扁平位于 `agent/plugins/<name>/`。
 
-本目录只承载 plugin 编排层。plugin 按物理目录分成两类:
+## 当前插件（共 8 个）
 
-| 目录 | 含义 | 规则 |
+| 插件 | 入口命令 | 核心职责 |
 |---|---|---|
-| `common/` | 公共平台能力 | 数据、文献、脚手架、Web、云计算等平台能力 |
-| `private/` | 私域研究范式 | 因子 / 策略 / model 的具体研究流程插件 |
+| `auto-aliyun` | `/auto-aliyun` | 云上执行、数据盘点与构建、GPU 队列与人工提交（8 个 `aliyun-*` skill） |
+| `auto-data` | `/auto-data` | 双职责：① 数据源字典与查询 ② `matrix`/`pool`/`feature` 标准化规则与质检 |
+| `auto-factor` | `/auto-factor` | 因子研究主线（`spec` → `construct` → `backtest` → `align` → `experience`，不含提交） |
+| `auto-strategy` | `/auto-strategy` | 策略研究主线（`spec` → `construct` → `backtest` → `align` → `experience`，不含提交） |
+| `auto-compute` | `/auto-compute` | 深度学习构建技巧与本地门禁（`dl-train`）、第三方云 GPU（`featurize`） |
+| `auto-literature` | `/auto-literature` | 文献检索、筛选与粗读评估 |
+| `auto-quant-core` | `/auto-quant-core` | `quant_core` 框架自迭代（`improve` / `align` / `archive`） |
+| `auto-scaffold` | `/auto-scaffold` | 全局审计、脚手架与契约校验 |
 
-## 约束
+## 同步与校验
 
-- 每个 plugin 必须有 `marketplace.json`, 且 `tier` 与所在目录一致
-- common plugin 不绑定具体研究域, `research_domain` 必须为 `null`
-- private plugin 必须声明 `research_domain`, 且最终输出收敛到 standard 产物
-- plugin 只编排, 业务流程落在 `agent/skills/<domain>/`
-- plugin 可以依赖 `quant_core`, 禁止 `quant_core` 反向依赖 plugin
-
-## 派生面
-
-运行 `.venv/bin/python3 bin/sync_agent_context.py` 后生成:
-
-- `.claude-plugin/marketplace.json`
-- `.agents/plugins/marketplace.json`
-- 各 plugin 的 `.codex-plugin/plugin.json`
-- 各 plugin 的 `skills/` 软链与 `codex-skills/` wrapper
+```bash
+.venv/bin/python3 bin/sync_agent_context.py
+.venv/bin/python3 agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py --all --strict
+```

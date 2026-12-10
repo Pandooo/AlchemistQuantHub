@@ -261,7 +261,7 @@ def _check_settings(ctx: InitContext) -> bool:
 
 # ---------------------------------------------------------------- 6. workspace
 
-_SKELETON_STATIC = ("agent/skills/mine", "agent/plugins/public", "agent/plugins/private")
+_SKELETON_STATIC = ("agent/skills/mine", "agent/plugins")
 
 
 def _run_workspace(ctx: InitContext) -> None:
@@ -275,14 +275,13 @@ def _run_workspace(ctx: InitContext) -> None:
         local_md.write_text(
             f"# CLAUDE.local.md — {user} 的个人 agent 偏好 (不入 git, 不被 upgrade 覆盖)\n\n"
             f"- 研究员: {user}\n"
-            f"- 研究主战场: `factor/{user}/` 与 `strategy/{user}/`\n"
-            f"- 个人 skill: `agent/skills/mine/`; 个人 plugin: `agent/plugins/private/` (自由区)\n"
-            f"- public plugins (`agent/plugins/public/`) 由 aqh plugin install 维护, 勿手改\n",
+            f"- 研究主战场: `factor/<name>/` 与 `strategy/<cat>/<name>/` (已去 `<user>` 层)\n"
+            f"- 个人 skill: `agent/skills/mine/`; 插件目录: `agent/plugins/` (扁平结构)\n",
             encoding="utf-8",
         )
         ui.ok("CLAUDE.local.md")
 
-    for rel in (f"factor/{user}", f"strategy/{user}", f"ops/{user}", *_SKELETON_STATIC, ".data/matrix"):
+    for rel in ("factor", "strategy", f"ops/{user}", *_SKELETON_STATIC, ".data/matrix"):
         p = root / rel
         if p.is_symlink():
             continue  # 已被 mounts 步挂载 (如 .data/matrix), 不重建
@@ -290,7 +289,7 @@ def _run_workspace(ctx: InitContext) -> None:
     ops_init = root / "ops" / user / "__init__.py"
     if not ops_init.exists():
         ops_init.write_text(f'"""ops.{user} — 个人算子命名空间 (见 ops/README.md)."""\n', encoding="utf-8")
-    ui.ok(f"目录骨架 (factor/{user}/, strategy/{user}/, ops/{user}/, skills/mine/, plugins/{{public,private}}/)")
+    ui.ok(f"目录骨架 (factor/, strategy/, ops/{user}/, skills/mine/, plugins/)")
 
     sync_script = root / "bin" / "sync_agent_context.py"
     if sync_script.exists():
@@ -316,7 +315,7 @@ def _check_workspace(ctx: InitContext) -> bool:
     user = str(ctx.answers.get("user") or "").strip()
     if not user:
         return False
-    dirs = (f"factor/{user}", f"strategy/{user}", f"ops/{user}", *_SKELETON_STATIC)
+    dirs = ("factor", "strategy", f"ops/{user}", *_SKELETON_STATIC)
     return (ctx.root / "CLAUDE.local.md").exists() and all((ctx.root / d).is_dir() for d in dirs)
 
 

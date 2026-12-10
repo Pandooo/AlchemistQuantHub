@@ -26,4 +26,4 @@
 
 ## 下一步
 
-- [ ] `/auto-factor-replicate:backtest {{FACTOR_NAME}}` — score 计算 + 标准回测产物
+- [ ] `/auto-factor:backtest {{FACTOR_NAME}}` — score 计算 + 标准回测产物（云上大计算经 `/auto-aliyun:aliyun-cloud-run`）

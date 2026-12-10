@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from quant_core.matrix import store
+from quant_core.matrix.asset_manifest import write_matrix_manifest
 from quant_core.matrix.base import MatrixFrameStream
 from quant_core.matrix.matrix_updater import MatrixUpdater
 from quant_core.matrix.md_generator import (
@@ -195,6 +196,14 @@ class MatrixBuilder:
             user=user,
             version=version,
         )
+        write_matrix_manifest(
+            matrix_dir,
+            matrix_name=matrix_name,
+            matrix_df=matrix_df,
+            md_meta=meta,
+            version=version,
+            owner=user,
+        )
         if rebuild_catalog_after:
             post_matrix_operation(self.matrix_root)
         return written
@@ -309,6 +318,14 @@ class MatrixBuilder:
             md_meta=meta,
             user=user,
             version=version,
+        )
+        write_matrix_manifest(
+            path,
+            matrix_name=matrix_name,
+            matrix_df=matrix_df,
+            md_meta=meta,
+            version=version,
+            owner=user,
         )
         if rebuild_catalog_after:
             post_matrix_operation(matrix_root)

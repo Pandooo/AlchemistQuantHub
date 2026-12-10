@@ -1,0 +1,75 @@
+# 外部独立维护的原子化 Skills 声明清单
+# 这些 skill 目录已写入主仓 .gitignore，统一以各自远端仓库为单一事实源，不再随主项目入库。
+# 管理入口：.venv/bin/python3 bin/sync_external_skills.py {status|sync|fetch|diff-main|push}
+
+schema_version: 1
+org: nfslhtzb
+default_remote: origin
+default_branch: main
+
+skills:
+  - name: aliyun-access
+    repo: nfslhtzb/aliyun-access-skill
+    url: https://github.com/nfslhtzb/aliyun-access-skill.git
+    path: agent/skills/aliyun/aliyun-access
+    remote_branch: main
+
+  - name: aliyun-cloud-run
+    repo: nfslhtzb/aliyun-cloud-run-skill
+    url: https://github.com/nfslhtzb/aliyun-cloud-run-skill.git
+    path: agent/skills/aliyun/aliyun-cloud-run
+    remote_branch: main
+
+  - name: aliyun-data-build
+    repo: nfslhtzb/aliyun-data-build-skill
+    url: https://github.com/nfslhtzb/aliyun-data-build-skill.git
+    path: agent/skills/aliyun/aliyun-data-build
+    remote_branch: main
+
+  - name: aliyun-data-ops
+    repo: nfslhtzb/aliyun-data-ops-skill
+    url: https://github.com/nfslhtzb/aliyun-data-ops-skill.git
+    path: agent/skills/aliyun/aliyun-data-ops
+    remote_branch: main
+
+  - name: aliyun-db-readonly
+    repo: nfslhtzb/aliyun-db-readonly-skill
+    url: https://github.com/nfslhtzb/aliyun-db-readonly-skill.git
+    path: agent/skills/aliyun/aliyun-db-readonly
+    remote_branch: main
+
+  - name: aliyun-environment
+    repo: nfslhtzb/aliyun-environment-skill
+    url: https://github.com/nfslhtzb/aliyun-environment-skill.git
+    path: agent/skills/aliyun/aliyun-environment
+    remote_branch: main
+
+  - name: aliyun-gpu-queue
+    repo: nfslhtzb/aliyun-gpu-queue-skill
+    url: https://github.com/nfslhtzb/aliyun-gpu-queue-skill.git
+    path: agent/skills/aliyun/aliyun-gpu-queue
+    remote_branch: main
+
+  - name: aliyun-submit
+    repo: nfslhtzb/aliyun-submit-skill
+    url: https://github.com/nfslhtzb/aliyun-submit-skill.git
+    path: agent/skills/aliyun/aliyun-submit
+    remote_branch: main
+
+  - name: matrix
+    repo: nfslhtzb/matrix-skill
+    url: https://github.com/nfslhtzb/matrix-skill.git
+    path: agent/skills/data/matrix
+    remote_branch: main
+
+  - name: feature
+    repo: nfslhtzb/feature-skill
+    url: https://github.com/nfslhtzb/feature-skill.git
+    path: agent/skills/data/feature
+    remote_branch: main
+
+  - name: pool
+    repo: nfslhtzb/pool-skill
+    url: https://github.com/nfslhtzb/pool-skill.git
+    path: agent/skills/data/pool
+    remote_branch: main

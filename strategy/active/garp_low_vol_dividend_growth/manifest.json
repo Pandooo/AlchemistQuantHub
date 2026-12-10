@@ -1,0 +1,28 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "author": "panyue",
+  "category": "active",
+  "name": "garp_low_vol_dividend_growth",
+  "strategy_code": "GARP_LOW_VOL_DIVIDEND_GROWTH_V1",
+  "strategy_name": "低波红利成长 GARP 组合",
+  "path": "strategy/active/garp_low_vol_dividend_growth",
+  "spec_path": "strategy/active/garp_low_vol_dividend_growth/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-strategy-replicate:strategy",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "低波红利成长组合构建 (国信证券)",
+  "doc_id": "manual_20260428_70772c"
+}

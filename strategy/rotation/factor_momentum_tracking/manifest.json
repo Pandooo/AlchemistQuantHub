@@ -1,0 +1,39 @@
+{
+  "name": "factor_momentum_tracking",
+  "author": "panyue",
+  "category": "rotation",
+  "status": "draft",
+  "created_at": "2026-06-12",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "self_research",
+    "workflow_kind": "strategy_construction",
+    "entry_command": "/auto-strategy-replicate:strategy factor_momentum_tracking",
+    "skills": [
+      "auto-strategy-replicate:spec",
+      "auto-strategy-replicate:construct",
+      "auto-strategy-replicate:backtest"
+    ]
+  },
+  "source": {
+    "type": "standard_factor_result",
+    "path": ".data/factor/result",
+    "files": [
+      "r9: other/<43 internal_ai 槽位>/score.parquet (12 替换为 remote, 见 SPEC 5.1a)",
+      "r8: other/<29 AI> + growth/liquidity/momentum/... 全量 552/581 standard score (见 rounds/r8)"
+    ],
+    "standardization_note": "消费 standard result 域 raw score, 符合 P3; 预计算面板为 research 期中间产物。"
+  },
+  "strategy_codes": [
+    "R9_* (r9 受限 AI 因子池 23 配置网格; 基座 R8_COMP_SW_K10_EWM2_BM_W10)",
+    "R8_* (r8 全量 552 池 W1-10 波次; 见 rounds/r8)",
+    "FMT_NN_H3_TOP1_M1_V3 (r3 单组合; r1/r2 矩阵代际见 rounds/r1, r2)"
+  ],
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "R9_BLEND30_SW_K15_BM_W20",
+  "strategy_name": "因子动量赛马跟踪策略",
+  "path": "strategy/rotation/factor_momentum_tracking",
+  "spec_path": "strategy/rotation/factor_momentum_tracking/SPEC.md",
+  "origin": "self_designed"
+}

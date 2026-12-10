@@ -47,11 +47,13 @@ def load_raw_frame(
     """按 build_spec 装载 raw 全量 DataFrame (executor._load_raw 抽出)。"""
     raw_spec = None
     if build_spec.get("raw_dataset"):
-        # 延迟 import: quant_core.data.__init__ 会经 shim 反向依赖 quant_core.matrix,
-        # 顶层 import 会在 `import quant_core.matrix` 入口下形成循环 (部分初始化)。
-        from quant_core.data.raw_layer import RawCatalog
+        # 可选惰性 hook：仅当提供 raw_dataset 且 quant_core.data.raw_layer 可用时查询目录
+        try:
+            from quant_core.data.raw_layer import RawCatalog
 
-        raw_spec = RawCatalog(raw_root=project_root / ".data" / "raw").get(str(build_spec["raw_dataset"]))
+            raw_spec = RawCatalog(raw_root=project_root / ".data" / "raw").get(str(build_spec["raw_dataset"]))
+        except ImportError:
+            raw_spec = None
 
     loader = dict(build_spec.get("loader") or {})
     if build_spec.get("row_filter") and not loader.get("row_filter"):
@@ -107,9 +109,12 @@ def iter_raw_frame_batches(
         raise MatrixBuildError("batch_size 必须为正整数")
     raw_spec = None
     if build_spec.get("raw_dataset"):
-        from quant_core.data.raw_layer import RawCatalog
+        try:
+            from quant_core.data.raw_layer import RawCatalog
 
-        raw_spec = RawCatalog(raw_root=project_root / ".data" / "raw").get(str(build_spec["raw_dataset"]))
+            raw_spec = RawCatalog(raw_root=project_root / ".data" / "raw").get(str(build_spec["raw_dataset"]))
+        except ImportError:
+            raw_spec = None
     loader = dict(build_spec.get("loader") or {})
     if build_spec.get("row_filter") and not loader.get("row_filter"):
         loader["row_filter"] = build_spec["row_filter"]

@@ -39,7 +39,7 @@ from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
 import pandas as pd
-from quant_core.data.adapter.code_style import translate_columns
+from quant_core.matrix.code_style import translate_columns
 
 from quant_core.factor.base import (
     BaseFactor,
@@ -223,7 +223,7 @@ def _load_standard_trading_calendar(
         if loader is not None:
             calendar_df = loader(matrix_name)
         else:
-            from quant_core.data.matrix import MatrixAdapter
+            from quant_core.matrix import MatrixAdapter
 
             calendar_df = MatrixAdapter().get_matrix(matrix_name, warn_stale=False)
         dates = _calendar_dates_from_frame(calendar_df)
@@ -345,7 +345,7 @@ def _default_data_loader() -> Callable[[str], pd.DataFrame]:
     单测可注入自定义 loader 绕过.
     """
     try:
-        from quant_core.data.matrix import MatrixAdapter
+        from quant_core.matrix import MatrixAdapter
         adapter = MatrixAdapter()
 
         def loader(field_name: str) -> pd.DataFrame:
@@ -520,7 +520,7 @@ def _execute_basefactor(
             adapter = getattr(loader, "_aqh_matrix_adapter", None)
             if adapter is None:
                 try:
-                    from quant_core.data.matrix import MatrixAdapter
+                    from quant_core.matrix import MatrixAdapter
 
                     adapter = MatrixAdapter(
                         matrix_root=getattr(loader, "_aqh_matrix_root", ".data/matrix"),
@@ -596,7 +596,7 @@ def _execute_basefactor(
         import re as _re
         adapter = getattr(loader, "_aqh_matrix_adapter", None)
         if adapter is None:
-            from quant_core.data.matrix import MatrixAdapter
+            from quant_core.matrix import MatrixAdapter
 
             adapter = MatrixAdapter(
                 matrix_root=getattr(loader, "_aqh_matrix_root", ".data/matrix"),
@@ -678,8 +678,8 @@ def _execute_basefactor(
     # 1b. 特殊依赖处理 (industry_dummy / sparse_ffill / deprecated pit_anchor)
     if pit_deps or industry_dummy_deps or sparse_ffill_deps:
         target_calendar = standard_calendar
-        from quant_core.data.adapter.matrix_query import _otv_to_industry_dummy
-        from quant_core.data.matrix import MatrixAdapter
+        from quant_core.matrix.matrix_query import _otv_to_industry_dummy
+        from quant_core.matrix import MatrixAdapter
         # ★ deprecated: pit_anchor 兼容路径 (双 index matrix 不再需要此分支)
         if pit_deps:
             import warnings as _w
@@ -691,7 +691,7 @@ def _execute_basefactor(
             # 如果 field 已在 full_data 中 (双 index 已扁平化), 跳过旧 PIT 重采样
             unloaded_pit = [d for d in pit_deps if d.field not in full_data]
             if unloaded_pit:
-                from quant_core.data.adapter.pit_resampler import asof_resample_to_daily
+                from quant_core.matrix.pit_resampler import asof_resample_to_daily
                 pit_adapter = MatrixAdapter()
                 for dep in unloaded_pit:
                     values_df = loader(dep.field).copy()
@@ -780,7 +780,7 @@ def _execute_basefactor(
     #   交易日不再从依赖矩阵交集推断; cn/hk 由 matrix 名自动识别,
     #   as-of / calendar_fill / window slicing 都以 ricequant trading_calendar 为基准。
     daily_calendar = pd.Index(standard_calendar, name="date")
-    from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
+    from quant_core.matrix.event_state import sparse_observation_asof_to_calendar
     data_range_start, data_range_end = _date_bounds_from_frames(
         full_data,
         exclude_fields=intraday_1min_fields | calendar_fill_fields | pit_history_fields,

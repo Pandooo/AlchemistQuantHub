@@ -11,10 +11,12 @@
 ```text
 <pack_dir>/
 ├── meta.json           # dates (长度 D), symbols (长度 S), feature_names (长度 F),
-│                       # label_horizons (长度 H), build_time, source_hashes, complete: true
+│                       # label_horizons (长度 H), universe_matrix, universe_rules
+│                       # (exclude_suspended/exclude_st/min_listing_days_calendar>=365/label_masked_to_member),
+│                       # build_time, source_hashes, complete: true
 ├── feat.npy            # float32, shape = [D, S, F]（原始特征，未做训练期标准化）
-├── labels.npy          # float32, shape = [D, S, H]（原始未来收益，未做截面排序）
-├── member.npy          # bool,    shape = [D, S]（当日可交易/成分股掩码）
+├── labels.npy          # float32, shape = [D, S, H]（原始未来收益；~member 格强制为 NaN）
+├── member.npy          # bool,    shape = [D, S]（标准股票池掩码：非停牌 & 非ST & 上市满365自然日，由独立 universe matrix 注入）
 ├── first_idx.npy       # int32,   shape = [S]（每只标的首次出现有效行情的日期下标）
 └── [可选] bars/        # 日内高频或固定步长 K 线扩展包（例如每日 B 根）
     ├── meta.json       # 须与主包 dates / symbols 逐项完全一致；含 bars_per_day=B, step_days
@@ -73,6 +75,11 @@ class GpuDatasetPack:
     def __init__(self, pack_dir: Path, seq_len: int, split_cfg: dict, device: torch.device):
         meta = load_json(pack_dir / "meta.json")
         assert meta.get("complete") is True, "离线数据包未完整落盘"
+        # 标准股票池硬门禁：停牌 + ST + 上市满 365 自然日 + 标签按成员掩码隔离
+        ur = meta.get("universe_rules", {})
+        assert int(ur.get("min_listing_days_calendar", 0)) >= 365, f"未满足上市满365自然日约束: {ur}"
+        assert ur.get("exclude_st") is True and ur.get("exclude_suspended") is True, f"缺少停牌/ST约束: {ur}"
+        assert ur.get("label_masked_to_member") is True, f"标签未按标准股票池掩码隔离: {ur}"
         self.dates = parse_dates(meta["dates"])
         self.symbols = meta["symbols"]
         self.seq_len = seq_len
@@ -83,6 +90,7 @@ class GpuDatasetPack:
         labels_host = np.load(pack_dir / "labels.npy")
         member = np.load(pack_dir / "member.npy")
         first_idx = np.load(pack_dir / "first_idx.npy")
+        assert not np.isfinite(labels_host[~member]).any(), "非标准股票池格内存在有限标签值"
 
         # 2. 统一样本准入规则（训练与推理必须复用同一规则）
         #    有效历史 + 足够回看窗口 + 当日成员；训练/验证段额外剔除标签缺失样本

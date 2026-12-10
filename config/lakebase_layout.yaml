@@ -1,0 +1,93 @@
+# AQH 阿里云 Lakebase 路径与读写边界单一事实源 (2026-12-10 实测核验)
+# 所有 auto-aliyun skill、aqh_bastion.py 与 quant_core.runtime.paths 统一从此读取。
+
+schema_version: 1
+default_ecs:
+  host_alias: quant02
+  asset_line: 2
+  ip: 172.16.0.209
+  mount: /lakebase            # quant02 为 /mnt/lakebase 的兼容软链
+  uid: 1002
+  user: panyue
+
+public:
+  root: /lakebase/public
+  mode: read_only
+  docs: /lakebase/public/docs
+  agent_guide: /lakebase/public/docs/AGENT_GUIDE.md
+  data_catalog: /lakebase/public/docs/DATA_CATALOG.md
+  data_access: /lakebase/public/docs/DATA_ACCESS.md
+  env_setup: /lakebase/public/docs/ENVIRONMENT_SETUP.md
+  gpu_queue_guide: /lakebase/public/docs/GPU_QUEUE_GUIDE.md
+  submission_spec: /lakebase/public/docs/SUBMISSION_SPEC.md
+  validate_submission: /lakebase/public/docs/validate_submission.py
+  release_manifest: /lakebase/public/DATA_RELEASE.json
+  current: /lakebase/public/current
+  releases: /lakebase/public/releases
+  matrix: /lakebase/public/matrix
+  factors: /lakebase/public/factors
+  ext_factor: /lakebase/public/ext_factor
+  features: /lakebase/public/features
+  strategies: /lakebase/public/strategies
+  raw: /lakebase/public/raw
+  data: /lakebase/public/data          # 含 minData / minDataHalfDay 等原始文件
+
+private:
+  root: /lakebase/{user}/private
+  mode: read_write
+  deprecated:
+    - /lakebase/{user}/private/raw     # 云上已废弃，禁止写入；本地 .data/raw 仍保留
+  matrix: /lakebase/{user}/private/matrix
+  pools: /lakebase/{user}/private/pools
+  features: /lakebase/{user}/private/features
+  write_policy:
+    new_version_path_required: true    # PolarFS 禁原地覆盖 GPU Pod 已缓存 inode 目录
+    single_writer_per_dataset: true
+    forbid_project_or_round_in_name: true
+    features_all_market_only: true     # features 统一全 A 构建，不区分 pool
+
+workspace:
+  root: /lakebase/{user}/workspace/aqh
+  mode: read_write
+  factor: /lakebase/{user}/workspace/aqh/factor
+  strategy: /lakebase/{user}/workspace/aqh/strategy
+  rounds_pattern: /lakebase/{user}/workspace/aqh/{module}/{rel_project}/rounds/r{round}
+  logs: /lakebase/{user}/workspace/aqh/logs
+  tmp: /lakebase/{user}/workspace/aqh/tmp
+  tests: /lakebase/{user}/workspace/aqh/tests
+  rounds_source_of_truth: cloud        # 云上 rounds 为计算结果事实源，本地仅回拉轻量报告
+
+submit:
+  root: /lakebase/{user}/submit
+  mode: read_write
+  manual_trigger_only: true            # 仅由用户显式调度 auto-aliyun:aliyun-submit
+  categories:
+    factors: /lakebase/{user}/submit/factors
+    strategies: /lakebase/{user}/submit/strategies
+    models: /lakebase/{user}/submit/models
+    features: /lakebase/{user}/submit/features
+    matrix: /lakebase/{user}/submit/matrix
+    pools: /lakebase/{user}/submit/pools
+  bundle_policy:
+    standalone_code: true
+    include_data_and_build_script_for_shared_data: true
+
+envs:
+  gpu_base: /lakebase/envs/torch29-cu128-py310   # 仅 GPU Pod 容器内可用，ECS 不可直调
+  personal_envs: /lakebase/{user}/envs
+  cpu_venv_hint: ~/.venvs/aqh-cpu                # 建在 ECS 本地盘防 PolarFS 元数据争用
+
+polardb:
+  host: pc-uf648l6ngzk0e1a8c.rwlb.rds.aliyuncs.com
+  port: 1521
+  sslmode: disable
+  databases:
+    gild: gild_normal_quant
+    gogoal: gogoal_normal_quant
+    mkt: mkt_normal_quant
+
+forbidden_write_prefixes:
+  - /lakebase/public
+  - /lakebase/envs
+  - /lakebase/ops
+  - /lakebase/{user}/private/raw

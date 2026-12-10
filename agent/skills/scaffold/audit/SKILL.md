@@ -137,7 +137,7 @@ PATTERNS = [
 顶层 `.claude-plugin/marketplace.json` 额外校验 `plugins[].source` 路径存在.
 Codex 侧额外校验:
 - 顶层 `.agents/plugins/marketplace.json` 存在
-- `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向 `agent/plugins/common/<name>` 或 `agent/plugins/private/<name>`
+- `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向扁平目录 `agent/plugins/<name>`
 - `plugins[].policy.installation` / `plugins[].policy.authentication` / `category` 字段齐
 - 每个 plugin 有 `.codex-plugin/plugin.json`, 且 `name/version/description/interface` 字段齐
 - Codex manifest 的 `skills` 必须指向真实目录 `./codex-skills/`, 且 wrapper 数量覆盖 plugin `marketplace.json#skills`
@@ -148,7 +148,7 @@ factor / strategy research 均以 per-project `manifest.json` 为流程路由事
 
 校验:
 - StateIndex 中 research 实体路径对应目录存在
-- 反向: 每个 `factor/<user>/<name>/SPEC.md` / `strategy/<user>/<cat>/<name>/SPEC.md` 均在 StateIndex 中
+- 反向: 每个 `factor/<name>/SPEC.md` / `strategy/<cat>/<name>/SPEC.md` 均在 StateIndex 中
 - 每个 research 目录有 `manifest.json`, 且 `pipeline_method.plugin / method / workflow_kind / entry_command` 齐
 - StateIndex 聚合 `manifest_path` 与 `pipeline_method`
 - 没有"幽灵条目" (StateIndex 有但目录没有) 也没有"野生条目" (目录有但 StateIndex 无)

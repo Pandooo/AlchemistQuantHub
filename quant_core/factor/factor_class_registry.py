@@ -36,12 +36,12 @@ from typing import Iterator
 
 
 from quant_core.factor.base import BaseFactor
-from quant_core.runtime.paths import factor_code_root, factor_result_root
+from quant_core.runtime.paths import current_user, factor_code_root, factor_result_root
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STANDARD_ROOT = factor_code_root()  # settings paths.factor.code 派生 (.data/factor/code)
-DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor"  # 一级目录即 research (author 直隔离)
+DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor"  # 一级目录即 research (factor/<name>/)
 
 
 def _factor_cache_root() -> Path:
@@ -50,16 +50,16 @@ def _factor_cache_root() -> Path:
 
 
 def _infer_user_from_manifest(manifest: dict) -> str:
+    author = str(manifest.get("author") or "").strip()
+    if author:
+        return author
     source_path = manifest.get("source_path") or manifest.get("source_research_path") or ""
     parts = str(source_path).split("/")
     if "research" in parts:  # 兼容旧 manifest 的 factor/research/<author>/ 路径
         idx = parts.index("research")
         if idx + 1 < len(parts):
             return parts[idx + 1]
-    # author 直隔离结构: factor/<author>/<name> 或 strategy/<author>/<cat>/<name>
-    if len(parts) >= 2 and parts[0] in ("factor", "strategy"):
-        return parts[1]
-    return "system"
+    return current_user() or "panyue"
 
 
 @dataclass(frozen=True)
@@ -286,7 +286,7 @@ class FactorClassRegistry:
     def assert_no_matrix_collision(self) -> None:
         """★ v2 Q6: 校验 factor_code 与已有 matrix 名不冲突 (loader 内 FactorClassRegistry > MatrixCatalog 优先, 但命名冲突会埋雷)."""
         try:
-            from quant_core.data.matrix import MatrixCatalog
+            from quant_core.matrix import MatrixCatalog
             mat_names = set(MatrixCatalog().list())
         except Exception:  # noqa: BLE001
             return
@@ -439,24 +439,22 @@ class FactorClassRegistry:
         return entries
 
     def _scan_research(self, root: Path) -> list[FactorEntry]:
-        """factor/<user>/<name>/{exploration/,}factor.py — v2 多类拆散.
+        """factor/<name>/{exploration/,}factor.py — v2 多类拆散 (同时兼容历史 <user>/<name>/).
 
         v2: 用 load_factor_classes 加载所有 BaseFactor 子类, 每个返回一个 FactorEntry.
         """
         entries: list[FactorEntry] = []
         seen: set[Path] = set()
+        default_user = current_user() or "panyue"
         for factor_py in sorted(root.rglob("factor.py")):
             if factor_py in seen:
                 continue
             seen.add(factor_py)
             try:
                 rel = factor_py.relative_to(root)
-                parts = rel.parts  # 至少 (<user>, <name>, ...)
-                if len(parts) < 3:
+                parts = rel.parts  # (<name>, 'exploration', 'factor.py') 或 (<name>, 'factor.py')
+                if len(parts) < 2 or "rounds" in parts or "cloud_deploy" in parts:
                     continue
-                user = parts[0]
-                name = parts[1]
-                # v2: 多类拆散 — 每个 Factor 类一个 FactorEntry
                 classes = load_factor_classes(factor_py)
                 for cls in classes:
                     md = cls.metadata()
@@ -467,7 +465,7 @@ class FactorClassRegistry:
                             category=cls.category or "research",
                             version=cls.version or "0.1.0",
                             source="research",
-                            user=user,
+                            user=str(cls.author or default_user),
                             path=str(factor_py),
                             origin=md.origin,
                             factor_cls=cls,

@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
+from quant_core.matrix.event_state import sparse_observation_asof_to_calendar
 from quant_core.factor.execute import _infer_trading_calendar_region, _load_standard_trading_calendar
 from quant_core.scorer import grouping_test, ic_score
 
@@ -1234,7 +1234,7 @@ def _load_matrix_field(
     if data_loader is not None:
         return _normalize_frame(data_loader(field_name), name)
 
-    from quant_core.data.matrix import MatrixAdapter
+    from quant_core.matrix import MatrixAdapter
 
     adapter = MatrixAdapter()
     if name == "industry":
@@ -1354,7 +1354,7 @@ def _load_close_frame(
     elif data_loader is not None:
         close_df = data_loader(params.close_field)
     else:
-        from quant_core.data.matrix import MatrixAdapter
+        from quant_core.matrix import MatrixAdapter
 
         adapter = MatrixAdapter()
         start = _date_for_loader(score.index.min(), before_days=10)
@@ -1384,7 +1384,7 @@ def _load_close_frame(
         if data_loader is not None:
             adj = data_loader(params.adj_factor_field)
         else:
-            from quant_core.data.matrix import MatrixAdapter
+            from quant_core.matrix import MatrixAdapter
 
             adapter = MatrixAdapter()
             adj = adapter.get_matrix(
