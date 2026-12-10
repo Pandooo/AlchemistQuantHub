@@ -39,8 +39,8 @@ skip-allowed: false
 | 改 raw_loader | 新增 RawSpec / 修 ParquetPartitionLoader | ✅ |
 | 改 optimizer | 新增 cvxpy 约束, 修 MV 协方差估计 | ✅ |
 | **改算子公式** (`quant_core/factor/ops/operators/*.md`) | P8 公式文档评审, 不走本 skill ❌ | |
-| 修业务因子代码 (`factor/`) | 走 `/auto-factor-replicate:construct` ❌ | |
-| 修业务策略代码 (`strategy/`) | 走 `/auto-strategy-replicate:construct` ❌ | |
+| 修业务因子代码 (`factor/`) | 走 `/auto-factor:construct` ❌ | |
+| 修业务策略代码 (`strategy/`) | 走 `/auto-strategy:construct` ❌ | |
 | 接入新数据源 | 走 `/auto-data:<source>` ❌ | |
 
 ---
@@ -183,5 +183,5 @@ status: "alpha"
 
 ## §9 上下游
 
-- **上游**: 用户意图 (改 quant_core) / `/auto-factor-replicate:backtest` 业务嗅探 SUSPECT 或 `/auto-strategy-replicate:align` 反馈 quant_core bug / `/auto-data:dq` 暴露 align 算法缺陷
+- **上游**: 用户意图 (改 quant_core) / `/auto-factor:backtest` 业务嗅探 SUSPECT 或 `/auto-strategy:align` 反馈 quant_core bug / `/auto-data:dq` 暴露 align 算法缺陷
 - **下游**: `/auto-quant-core:align` (必经) — 验证不破坏现有 standard 包 + cache

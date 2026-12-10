@@ -1,7 +1,7 @@
 ---
 name: workflow-audit
 description: 插件工作流语义审计工具 — 对指定 auto-* plugin 执行 14 维度深度审计 (quant_core 耦合 / 缺失集成 / 脚本扩展 / 语义冲突 / 技能边界 / I/O 结构 / P7 飞轮 / P9 经验 / 门控协议 / 产物链 / 跨插件边界 / 文档自洽 / 脚本成熟度 / subagent 职责), 生成富 HTML 报告. 触发词：/auto-scaffold:workflow-audit、工作流审计、语义审计、plugin审计
-argument-hint: --plugin <auto-factor-replicate|auto-data|auto-strategy-replicate|...> [--baseline auto-factor-replicate] [--open-dims D1,D2,...|all]
+argument-hint: --plugin <auto-factor|auto-data|auto-strategy|auto-aliyun|...> [--baseline auto-factor] [--open-dims D1,D2,...|all]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: align
@@ -25,15 +25,15 @@ skip-allowed: false
 ## §0 调用入口
 
 ```
-/auto-scaffold:workflow-audit --plugin auto-strategy-replicate
-/auto-scaffold:workflow-audit --plugin auto-strategy-replicate --baseline auto-factor-replicate
+/auto-scaffold:workflow-audit --plugin auto-strategy
+/auto-scaffold:workflow-audit --plugin auto-strategy --baseline auto-factor
 /auto-scaffold:workflow-audit --plugin auto-data --open-dims D1,D2,D6
 ```
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
-| `--plugin` | 目标 plugin 名 (如 `auto-strategy-replicate`) | 必填 |
-| `--baseline` | 对比基线 plugin | `auto-factor-replicate` |
+| `--plugin` | 目标 plugin 名 (如 `auto-strategy`) | 必填 |
+| `--baseline` | 对比基线 plugin | `auto-factor` |
 | `--open-dims` | 报告中默认展开的维度 | `all` (首次全展开) |
 
 ---
@@ -67,14 +67,14 @@ skip-allowed: false
 
 ### §2.1 准备
 
-1. 确认目标 plugin 存在: 读 `agent/plugins/common/<plugin>/marketplace.json` 或 `agent/plugins/private/<plugin>/marketplace.json`
+1. 确认目标 plugin 存在: 读 `agent/plugins/<plugin>/marketplace.json`
 2. 提取 skill 列表: `marketplace.json.skills[]`
 3. 确认每个 skill 对应 `agent/skills/<domain>/<skill>/SKILL.md` 存在
 4. 读基线 plugin 的 `marketplace.json` 获取基线 skill 列表
 
 ```bash
 # 快速定位
-cat agent/plugins/private/<plugin>/marketplace.json
+cat agent/plugins/<plugin>/marketplace.json
 ls agent/skills/<domain>/*/SKILL.md
 ```
 
@@ -108,14 +108,14 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 
 ### §2.3 基线对比
 
-对基线 plugin (默认 auto-factor-replicate) 执行同样的信息收集, 构建对比表:
+对基线 plugin (默认 auto-factor) 执行同样的信息收集, 构建对比表:
 
-| 维度 | 基线 (auto-factor-replicate) | 目标 (auto-strategy-replicate) | 覆盖率 |
+| 维度 | 基线 (auto-factor) | 目标 (auto-strategy) | 覆盖率 |
 |------|----|----|-----|
-| skills 数 | 7 | 6 | ~86% |
-| scripts 总数 | 34 | ? | ?% |
-| templates | 10 | ? | ?% |
-| references | 6 | ? | ?% |
+| skills 数 | 5 | 5 | 100% |
+| scripts 总数 | ? | ? | ?% |
+| templates | ? | ? | ?% |
+| references | ? | ? | ?% |
 
 逐 skill 功能映射:
 | 功能 | 基线 skill | 目标 skill | 备注 |
@@ -124,9 +124,8 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 | 构建 | factor:construct | strategy:construct | 相同职责 |
 | 计算 | factor:backtest | strategy:backtest | 相同职责 |
 | 对齐 | factor:align | strategy:align | 相同职责 |
-| 入库 | factor:standard | strategy:standard | 相同职责 |
+| 经验 | factor:experience | strategy:experience | 相同职责（研究主线终点；交付由用户显式调用 `aliyun-submit`） |
 | 算子 | (无独立 skill) | (无) | factor / strategy 仅只读参考 `quant_core/factor/ops` 已有公式 |
-| 经验 | factor:experience | strategy:experience | 相同职责 |
 
 ### §2.4 逐维度审计
 

@@ -719,8 +719,8 @@ def _write_round_report(round_dir: Path, rows: list[dict[str, Any]], *, params: 
         "",
         "## §2 下一步",
         "",
-        "- 有研报且锚点差距需要解释: /auto-factor-replicate:align --mode full",
-        "- 结果可接受或无研报: /auto-factor-replicate:standard",
+        "- 有研报且锚点差距需要解释: /auto-factor:align --mode full",
+        "- 结果可接受或无研报: /auto-factor:experience（研究主线终点；成熟需发布时由用户显式调用 /auto-aliyun:aliyun-submit）",
         "",
     ]
     (round_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")

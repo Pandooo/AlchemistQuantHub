@@ -23,7 +23,7 @@ agent/skills/core/<skill>/
 
 ## 与 plugin 的关系
 
-由 `agent/plugins/common/auto-quant-core/` 编排, 软链 `auto-quant-core/skills/<name>` → 本目录 `<name>/`.
+由 `agent/plugins/auto-quant-core/` 编排, 软链 `auto-quant-core/skills/<name>` → 本目录 `<name>/`.
 
 ## 三步飞轮闭环
 
@@ -42,7 +42,7 @@ improve (forward) ──→ align (align hard gate) ──→ archive (backward)
 ## 与其他 domain 的边界
 
 - **不重叠 `factor/ops`** — ops 公式 markdown 按 P8 作为公式文档评审, 不走本插件
-- **不重叠 业务 factor / strategy** — 改 `factor/<>/factor.py` 走 `/auto-factor-replicate:construct`, 改 `strategy/<>/strategy.py` 走 `/auto-strategy-replicate:construct`
+- **不重叠 业务 factor / strategy** — 改 `factor/<name>/exploration/` 走 `/auto-factor:construct`, 改 `strategy/<cat>/<name>/exploration/` 走 `/auto-strategy:construct`
 - **不重叠 数据接入** — 接入新数据源走 `/auto-data:<source>`
 
-详见 agent/plugins/common/auto-quant-core/commands/quant_core.md.
+详见 `agent/plugins/auto-quant-core/commands/auto-quant-core.md`.

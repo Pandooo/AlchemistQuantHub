@@ -639,9 +639,9 @@ def write_round_report(results: list[dict], round_dir: Path, spec_path: Path) ->
             "## §3 下一步",
             "",
             (
-                "- ❌ SUSPECT 触发 — 阻止 standard 入库, 路由排查 / 显式覆盖"
+                "- ❌ SUSPECT 触发 — 阻止进入最终经验收尾与提交, 路由排查 / 显式覆盖"
                 if any_suspect
-                else "- ✅ 无 SUSPECT — 可询问用户进入 `/auto-strategy-replicate:align` (有研报) 或 `/auto-strategy-replicate:standard`"
+                else "- ✅ 无 SUSPECT — 可询问用户进入 `/auto-strategy:align` (有研报) 或 `/auto-strategy:experience`（研究主线终点；成熟需发布时显式调用 `/auto-aliyun:aliyun-submit`）"
             ),
         ]
     )
@@ -668,7 +668,7 @@ def update_round_metadata(round_dir: Path, results: list[dict]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="strategy.backtest 主入口")
-    parser.add_argument("strategy_dir", help="strategy/{user}/{cat}/{name}")
+    parser.add_argument("strategy_dir", help="strategy/{cat}/{name}")
     parser.add_argument("--round", dest="round_name", help="复用指定 r{N}, 默认用最新")
     parser.add_argument("--only", help="fnmatch 过滤 strategy_code (如 'FMT_H3_*')")
     parser.add_argument("--jobs", type=int, default=1, help="跨 Strategy 进程并行数 (默认 1 串行)")
@@ -699,7 +699,7 @@ def main() -> int:
     else:
         round_dir = get_current_round_dir(sdir)
         if round_dir is None:
-            print("无 rounds/r*: 先跑 /auto-strategy-replicate:construct 建立 r1", file=sys.stderr)
+            print("无 rounds/r*: 先跑 /auto-strategy:construct 建立 r1", file=sys.stderr)
             return 1
     if not round_dir.exists():
         print(f"round 目录不存在: {round_dir}", file=sys.stderr)

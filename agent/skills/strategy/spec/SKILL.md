@@ -1,20 +1,20 @@
 ---
 name: strategy
-description: 策略规约工具。将策略想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-strategy-replicate:spec、新策略、SPEC对齐、策略规约
+description: 策略规约工具。将策略想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-strategy:spec、新策略、SPEC对齐、策略规约
 argument-hint: [strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
+# ── 流程编排 (详见 /auto-strategy:strategy) ──
 phase: 1
 depends-on: []
 produces: ["strategy/{user}/{name}/SPEC.md"]
-next: /auto-strategy-replicate:align 或 /auto-strategy-replicate:construct  # 条件路由
+next: /auto-strategy:align 或 /auto-strategy:construct  # 条件路由
 skip-allowed: false  # 入口阶段, 不可跳过
 ---
 
-# /auto-strategy-replicate:spec — 策略规约 (Phase 1)
+# /auto-strategy:spec — 策略规约 (Phase 1)
 
 > **流程位置**: Phase 1 — 入口 | 下一步: 条件路由（见 §4.4）
-> **流程总控**: `/auto-strategy-replicate:strategy` 查看全局流程和策略状态
+> **流程总控**: `/auto-strategy:strategy` 查看全局流程和策略状态
 
 ## 概述
 
@@ -41,7 +41,7 @@ SPEC.md 是 `strategy.py` 的 **"合约文件"** — 它的每个字段最终落
 | §6 回测约束声明 ⭐新增 | `BacktestConstraints(price_limit / suspension / st / delist / dividend / split / volume_limit_pct / slippage_bps)` 各子配置 | `quant_core/data/rqalpha_bridge/constraints.py` |
 | §7 rqalpha 集成细节 ⭐新增 | `RQAlphaPlusRunner.run()` 完整参数清单 (frequency / commission_multiplier / extra_mods / log_level / plot / ...) | `quant_core/strategy/rqalpha_runner.py` |
 | strategy.py 加载 | rqalpha 通过 `run_func(init=..., handle_bar=...)` 收 class 方法绑定的闭包 (主类必须命名 `Strategy`, 与 factor 的 `Factor` 同款) | `quant_core/strategy/rqalpha_runner.py:_bind` |
-| 策略发现 (research + standard) | 扫盘 `strategy/<user>/<cat>/<name>/strategy.py` + `.data/strategy/code/<cat>/<name>/v{N}/strategy.py` (StateIndex 统一管理) | (未来) `StrategyRegistry`, 当前手工 |
+| 策略发现 (research + standard) | 扫盘 `strategy/<cat>/<name>/strategy.py` + `.data/strategy/code/<cat>/<name>/v{N}/strategy.py` (StateIndex 统一管理) | (未来) `StrategyRegistry`, 当前手工 |
 
 **铁律**: SPEC 写完 ≠ 写完, 必须满足:
 1. 结构合规 (必填章节齐 + tags 4 必填齐 + 📖/[假设] 标注规范) — 见 §1.5 配套工具
@@ -56,7 +56,7 @@ SPEC.md 是 `strategy.py` 的 **"合约文件"** — 它的每个字段最终落
 
 ### §1.1 目录定位
 
-**目标路径**: `strategy/{user}/{category}/{name}/SPEC.md`
+**目标路径**: `strategy/{category}/{name}/SPEC.md`
 
 `category` 取值 (与 `.data/strategy/code/_tags_schema.yaml` 对齐, 必填):
 
@@ -83,7 +83,7 @@ SPEC.md 是 `strategy.py` 的 **"合约文件"** — 它的每个字段最终落
    - 在 `index.csv` 追加记录 (补全 author/institution/tags 等元数据)
    - 入池完成后将 `doc_id` 透传到 SPEC header 的 `文献ID` 字段
 
-> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的策略目前处于什么研究阶段". research 是否真正发生由 `strategy/<author>/<cat>/<strategy_name>/` 目录的存在性反映, 不在文献池冗余.
+> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的策略目前处于什么研究阶段". research 是否真正发生由 `strategy/<cat>/<strategy_name>/` 目录的存在性反映, 不在文献池冗余.
 
 ### §1.2 策略族检测 (扫盘动态发现)
 
@@ -151,27 +151,27 @@ for p in glob.glob("strategy/*/*/*/SPEC.md") + glob.glob(".data/strategy/code/*/
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 9 类 (必填章节齐 + StrategyBase header 9 字段齐 + tags 4 必填取值合法 + 📖/[假设] 标注 + §4.3 锚点数 + §3 前视清单子段 ≥3 条 + §6 BacktestConstraints 子项齐 + §7 rqalpha 集成块齐 + matrix 引用存在) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py strategy/{user}/{category}/{name}/SPEC.md` |
-| [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制深度回检 10 类 (§0 摘录 + §2↔§3 参数跨章节 + §4 预期指标范围 + §4.3 锚点页码 + §5↔§3 数据合约一致 + §3 前视清单覆盖 + §0 暂停/废弃一致 + §5 Task C 语义验证 + §6 BacktestConstraints mode 深检 + §7 rqalpha API 合法性) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py strategy/{user}/{category}/{name}/SPEC.md` |
+| [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 9 类 (必填章节齐 + StrategyBase header 9 字段齐 + tags 4 必填取值合法 + 📖/[假设] 标注 + §4.3 锚点数 + §3 前视清单子段 ≥3 条 + §6 BacktestConstraints 子项齐 + §7 rqalpha 集成块齐 + matrix 引用存在) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py strategy/{category}/{name}/SPEC.md` |
+| [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制深度回检 10 类 (§0 摘录 + §2↔§3 参数跨章节 + §4 预期指标范围 + §4.3 锚点页码 + §5↔§3 数据合约一致 + §3 前视清单覆盖 + §0 暂停/废弃一致 + §5 Task C 语义验证 + §6 BacktestConstraints mode 深检 + §7 rqalpha API 合法性) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py strategy/{category}/{name}/SPEC.md` |
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 >
 > fixture 见 `scripts/fixtures/spec_pass.md` (合规) / `spec_fail.md` (故意缺章节, 验脚本捕获能力).
 
-### §1.6 数据子助理 (auto-data-ops) 委派 — Task A 盘点 + Task C 语义验证
+### §1.6 云上全域数据盘点 (aliyun-data-ops) — Task A 盘点 + Task C 语义验证
 
 讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式.
 
 **默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.matrix.MatrixCatalog.get_by_field(...)` 现场查.
 
-**委派 auto-data-ops** 两种任务:
+**调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]** 两种任务:
 
 | 任务 | 触发 | 子任务输入 | 返回 |
 |---|---|---|---|
 | **Task A 数据可用性盘点** | `SPEC.5` 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大 | 需求清单 (资产 / 字段 / 频率 / 区间 / 口径) | 每项 HIT / PARTIAL / MISS + 补齐源建议 |
 | **Task C 字段语义 sample 验证** ⭐ | `SPEC.5` 含切片字段 / 切换数据源 | (matrix_name + `SPEC.4` 描述 + 1-2 个 sample) | 对每个 sample: matrix 值 / raw 同条件全行 / 切片推断 / 语义判定 ✅⚠️❌ |
 
-**调用模板** — 用 Agent 工具 + `subagent_type="auto-data-ops"`, 描述任务类型 (A 或 C) + 输入. **不要在 AskUser 选项里列固定源名 / 路径示例**, 由 subagent 动态给出.
+**调用模板** — 用 Agent 工具 + `skill `auto-aliyun:aliyun-data-ops` (已替代原 aliyun-data-ops 子代理)`, 描述任务类型 (A 或 C) + 输入. **不要在 AskUser 选项里列固定源名 / 路径示例**, 由 subagent 动态给出.
 
 **主 agent 消化**:
 - Task A: HIT → 写入 `SPEC.5`; PARTIAL → AskUser 确认补齐; MISS → AskUser 选源 → `/auto-data:{源}` 落数据 → 复验
@@ -195,7 +195,7 @@ SPEC header 必填字段, 与 `quant_core.strategy.StrategyBase` 子类的 `stra
 > **★ StrategyBase 注册字段 (必填, 与 strategy.py Strategy 类一一对应)**:
 > - **strategy_code**: `SECTOR_ROTATION_V1`        ← UPPER_SNAKE, 全局唯一索引, cache / standard 入库 key
 > - **strategy_name**: `行业轮动策略`              ← 中文名, web 前端展示
-> - **author**: `<user>`                           ← 与 strategy/<user>/ 目录一致
+> - **author**: `<user>`                           ← 与 strategy/ 目录一致
 > - **version**: `0.1.0`                            ← SemVer, SPEC 每次 fork 同步 bump
 > - **category**: `rotation`/`timing`/`enhancement`/`active`/`arbitrage`/`tool`   ← StrategyBase.tags.category, 影响 standard 入库目录
 > - **horizon**: `D`/`W`/`M`/`Q`                    ← StrategyBase.tags.horizon, 持仓周期 / 调仓粒度
@@ -214,7 +214,7 @@ SPEC header 必填字段, 与 `quant_core.strategy.StrategyBase` 子类的 `stra
 > **命名规则**:
 > - `strategy_name_snake` (目录名 + SPEC 文件名) 用 snake_case 全小写, 如 `sector_rotation` / `dual_ma_timing`
 > - `strategy_code` 用 UPPER_SNAKE_CASE — 派生关系: `strategy_code = strategy_name_snake.upper() + "_V" + major_version`
-> - 例: 目录 `strategy/<user>/rotation/sector_rotation/` ↔ `strategy_code = "SECTOR_ROTATION_V1"`
+> - 例: 目录 `strategy/rotation/sector_rotation/` ↔ `strategy_code = "SECTOR_ROTATION_V1"`
 
 > **单策略 vs 多策略**:
 > - **单策略**: SPEC header 字段对应**唯一** Strategy 类 (类名 `Strategy`)
@@ -489,11 +489,11 @@ SPEC 初稿完成后, 生成确认摘要之前:
 ```bash
 # 1. 结构合规校验 (9 类)
 .venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py \
-    strategy/{user}/{category}/{name}/SPEC.md
+    strategy/{category}/{name}/SPEC.md
 
 # 2. 深度内容回检 (10 类)
 .venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py \
-    strategy/{user}/{category}/{name}/SPEC.md
+    strategy/{category}/{name}/SPEC.md
 ```
 
 二者退出码 ≠ 0 → 停止 + 修正 SPEC + 重跑直至 PASS (或 PASS_WITH_WARN 经用户授权放行).
@@ -528,7 +528,7 @@ SPEC 初稿完成后, 生成确认摘要之前:
 
 **理由**:
 - 文献池只记录"研报本身在研究队列里的位置" (triage/research/discard 三态)
-- 策略是否真正存在由 `strategy/<author>/<cat>/<strategy_name>/` 目录的存在性反映
+- 策略是否真正存在由 `strategy/<cat>/<strategy_name>/` 目录的存在性反映
 - 策略的研究阶段 (researching/standardized/paused/abandoned) 由 SPEC.md 头部 (`暂停推进` / `是否废弃`) + StateIndex 记录
 
 **SPEC.md `文献ID` 字段的作用**:
@@ -585,7 +585,7 @@ SPEC.10 前视清单: [N 项] ✓/✗
 | skill (下游) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | 主线下一步 (§4.4) |
 | skill (下游) | [[agent/skills/strategy/align/SKILL.md\|align]] | spec-only 对齐 (§4.4) |
 | reference (跨 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验前视检索协议 (§1.3) |
-| Subagent | `auto-data-ops` (Task A / Task C) | 数据盘点 / 字段语义验证 (§1.6) |
+| Skill | [[agent/skills/aliyun/aliyun-data-ops/SKILL.md\|aliyun-data-ops]] (Task A / Task C) | 数据盘点 / 字段语义验证 (§1.6) |
 | Subagent | `quant-spec-auditor` | spec-only 增强审计 (由 align §2.1 调度) |
 | Python API | `quant_core.strategy.StrategyBase` (含 8 元数据 + tags + prepare/init/handle_bar) | SPEC header → strategy.py 落点 (§0 / §2.1) |
 | Python API | `quant_core.strategy.RQAlphaPlusRunner` | SPEC §4/§5/§6/§7 → run() 参数化执行入口 (§0 / §2.10) |
@@ -593,7 +593,7 @@ SPEC.10 前视清单: [N 项] ✓/✗
 | Python API | `quant_core.data.matrix.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `rqalpha.apis.*` (order_target_percent / history_bars / scheduler) | SPEC §7 引用 API 校验 (§3.2) |
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
-| 派生产物 | `strategy/{user}/{category}/{name}/SPEC.md` | 本 skill 主输出 |
+| 派生产物 | `strategy/{category}/{name}/SPEC.md` | 本 skill 主输出 |
 | 派生产物 | `.data/state_index.sqlite` | 策略族检测 StateIndex 扫盘源 (§1.2) |
 | 文献池入口 | `.data/literature/catalog/manual/index.csv` + `.data/literature/docs/manual/` | 研报入池前置 (§1.1) |
 | 文献池工具 | `agent.skills.shared.literature.pool_manager.PoolManager` | triage → research promote / discard (§1.1 / §4.2)

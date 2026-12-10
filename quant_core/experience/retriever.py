@@ -117,7 +117,9 @@ class ExperienceRetriever:
             else [ExperienceStore.pipeline_for_domain(domain)]
             if domain
             else [
+                "auto-factor",
                 "auto-factor-replicate",
+                "auto-strategy",
                 "auto-strategy-replicate",
                 "auto-model",
                 "auto-quant-core",

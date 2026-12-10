@@ -1,27 +1,27 @@
 ---
 name: spec
-description: 因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor-replicate:spec、新因子、SPEC对齐、因子规约
+description: 因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor:spec、新因子、SPEC对齐、因子规约
 argument-hint: [factor_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
-# ── 流程编排 (详见 /auto-factor-replicate:factor) ──
+# ── 流程编排 (详见 /auto-factor:factor) ──
 phase: 1
 depends-on: []
-produces: ["factor/{user}/{name}/SPEC.md"]
-next: /auto-factor-replicate:align --mode spec-only 或 /auto-factor-replicate:construct  # 条件路由
+produces: ["factor/{name}/SPEC.md"]
+next: /auto-factor:align --mode spec-only 或 /auto-factor:construct  # 条件路由
 skip-allowed: false  # 入口阶段, 不可跳过
 ---
 
-# /auto-factor-replicate:spec — 因子规约 (Phase 1)
+# /auto-factor:spec — 因子规约 (Phase 1)
 
 > **流程位置**: Phase 1 — 入口 | 下一步: 条件路由（见 §4.3）
-> **流程总控**: `/auto-factor-replicate:factor` 查看全局流程和因子状态
+> **流程总控**: `/auto-factor:factor` 查看全局流程和因子状态
 
 ## 概述
 
 将因子想法、研报、或口头描述转化为精确的 SPEC.md 规约文件。通过苏格拉底式对话（类似量化因子路演），逐步澄清经济逻辑、参数定义、因子构建、Backtest 参数、回测预期和前视偏差风险。
 
 - **输入**: 研报 PDF / 因子想法描述 / 持仓数据 / 现有代码
-- **输出**: `factor/{user}/{factor_name}/SPEC.md`
+- **输出**: `factor/{factor_name}/SPEC.md`
 
 ---
 
@@ -76,7 +76,7 @@ for factor_code in score_results:
 
 SPEC 创建前确认因子作者用户，据此确定目录位置：
 
-**目标路径**: `factor/{user}/{factor_name}/SPEC.md`
+**目标路径**: `factor/{factor_name}/SPEC.md`
 
 > 资产类型作为 SPEC header 元数据保留（`> **资产类型**: ...`），不影响目录位置。
 
@@ -92,7 +92,7 @@ SPEC 创建前确认因子作者用户，据此确定目录位置：
    - 在 `index.csv` 追加记录（补全 author/institution/tags 等元数据）
    - 入池完成后将 `doc_id` 透传到 SPEC header 的 `文献ID` 字段
 
-> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/<author>/<factor_name>/` 目录的存在性反映, 不在文献池冗余。
+> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/<factor_name>/` 目录的存在性反映, 不在文献池冗余。
 
 **历史依赖报告闭包（研报复现必须）**:
 
@@ -174,25 +174,25 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.7` Backtest 参数表 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/{user}/{name}/SPEC.md` |
-| [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制回检 (9 类深度内容检查: 摘录页码 + 参数跨章节一致 + Backtest 参数表 + 预期数值范围 + 锚点页码 + 数据合约/因子定义一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.7` Backtest 参数表 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制回检 (9 类深度内容检查: 摘录页码 + 参数跨章节一致 + Backtest 参数表 + 预期数值范围 + 锚点页码 + 数据合约/因子定义一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/{name}/SPEC.md` |
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 
-### §1.6 数据子助理 (auto-data-ops) 委派 — Task A 盘点 + Task C 语义验证
+### §1.6 云上全域数据盘点 (aliyun-data-ops) — Task A 盘点 + Task C 语义验证
 
-讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式. 委派 auto-data-ops subagent 现场探索 (Read-only).
+讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式. 调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]] 现场探索 (Read-only).
 
 **默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.matrix.MatrixCatalog.get_by_field(...)` 现场查, 不委派.
 
-**委派 auto-data-ops** 两种任务:
+**调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]** 两种任务:
 
 | 任务 | 触发 | 子任务输入 | 返回 |
 |---|---|---|---|
 | **Task A 数据可用性盘点** | `SPEC.5` 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大 | 需求清单 (资产/字段/频率/区间/口径) | 每项 HIT / PARTIAL / MISS + 补齐源建议 |
 | **Task C 字段语义 sample 验证** ⭐ | `SPEC.5` 含切片字段 (e.g. `con_year=base` / `standard=9` / `enddate.month=12`) **或** 切换数据源 (Wind→gogoal 类) | (matrix_name + `SPEC.4` 因子定义 + 1-2 个 sample) | 对每个 sample: matrix 值 / raw 同条件全行 / 切片推断 / 语义判定 ✅⚠️❌ |
 
-**调用模板** — 用 Agent 工具 + `subagent_type="auto-data-ops"`, 描述任务类型 (A 或 C) + 输入. **不要在 AskUser 选项里列固定源名/路径示例**, 由 subagent 动态给出.
+**调用模板** — 用 Agent 工具 + `skill `auto-aliyun:aliyun-data-ops` (已替代原 aliyun-data-ops 子代理)`, 描述任务类型 (A 或 C) + 输入. **不要在 AskUser 选项里列固定源名/路径示例**, 由 subagent 动态给出.
 
 **主 agent 消化**:
 - Task A: HIT → 写入 `SPEC.5`; PARTIAL → AskUser 确认补齐; MISS → AskUser 选源 → `/auto-data:{源}` 落数据 → 复验
@@ -394,7 +394,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 
 **Runtime / artifact inputs (模型类因子, SPEC.7.4)**:
 - `training_mode`: `none` / `inference_only` / `train_and_infer` / `train_only`
-- `runtime_env`: `local` / `featurize` / 其他执行环境
+- `runtime_env`: `aliyun-cpu` / `aliyun-gpu`（默认云上优先）/ `local` / 其他执行环境
 - `artifact_inputs`: checkpoint、权重、词表、registry key；`training_mode=inference_only` 时必填
 - `required_env`: 必需环境变量名；不得把 artifact 路径只藏在环境变量里
 
@@ -475,11 +475,11 @@ SPEC 初稿完成后，生成确认摘要之前：
 ```bash
 # 1. 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 标注规范)
 .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \
-    factor/{user}/{name}/SPEC.md
+    factor/{name}/SPEC.md
 
 # 2. 深度内容回检 (9 类: 摘录页码 + 参数跨章节 + Backtest参数表 + 数值范围 + 锚点 + 数据合约 + 前视 + 暂停/废弃 + SPEC.5 字段语义 Task C)
 .venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py \
-    factor/{user}/{name}/SPEC.md
+    factor/{name}/SPEC.md
 ```
 
 二者退出码 ≠ 0 → 停止 + 修正 SPEC + 重跑直至 PASS (或 PASS_WITH_WARN 经用户授权放行).
@@ -523,7 +523,7 @@ SPEC.9 前视清单: [N 项] ✓/✗
 
 - **有研报来源** (`research_replication`) → AskUserQuestion: "先做 [[agent/skills/factor/align/SKILL.md|align]] `--mode spec-only` 对齐，还是直接 [[agent/skills/factor/construct/SKILL.md|construct]]？"
 - **自研** (`self_built`) → 推荐 [[agent/skills/factor/construct/SKILL.md|construct]]
-- **matrix 衍生** (`matrix_derived`) → 先生成/确认 BaseFactor `factor.py`, 再走 [[agent/skills/factor/standard/SKILL.md|standard]] `--origin matrix_derived` 简化分支 (跳过研报 align)
+- **matrix 衍生** (`matrix_derived`) → 先生成/确认 BaseFactor `factor.py`, 再走 [[agent/skills/factor/experience/SKILL.md|experience]] `--origin matrix_derived` 简化分支 (跳过研报 align)
 
 ---
 
@@ -543,14 +543,14 @@ SPEC.9 前视清单: [N 项] ✓/✗
 | 模板 | `templates/backtest_params.md` | SPEC.7 Backtest 参数表模板 (§2.9) |
 | skill (下游) | [[agent/skills/factor/construct/SKILL.md\|construct]] | 主线下一步 (§4.3) |
 | skill (下游) | [[agent/skills/factor/align/SKILL.md\|align]] | spec-only 对齐 (§4.3) |
-| skill (下游) | [[agent/skills/factor/standard/SKILL.md\|standard]] | matrix_derived 简化分支 (§4.3) |
+| skill (下游) | [[agent/skills/factor/experience/SKILL.md\|experience]] | matrix_derived 简化分支 (§4.3) |
 | reference (跨 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验前视检索协议 (§1.4) |
-| Subagent | `auto-data-ops` (Task A / Task C) | 数据盘点 / 字段语义验证 (§1.6) |
+| Skill | [[agent/skills/aliyun/aliyun-data-ops/SKILL.md\|aliyun-data-ops]] (Task A / Task C) | 数据盘点 / 字段语义验证 (§1.6) |
 | Subagent | `quant-spec-auditor` | spec-only 增强审计 (由 align §2.1 调度) |
 | Python API | `quant_core.factor.BaseFactor` 8 字段 | SPEC header → factor.py 落点 (§0) |
 | Python API | `quant_core.factor.FactorClassRegistry().discover()` | 因子族检测动态发现 (§1.2) |
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
 | Python API | `quant_core.data.matrix.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验前视检索 (§1.4) |
-| 派生产物 | `factor/{user}/{name}/SPEC.md` | 本 skill 主输出 |
+| 派生产物 | `factor/{name}/SPEC.md` | 本 skill 主输出 |
 | 派生产物 | StateIndex `factor_standard` 实体 | 因子族检测扫盘源 (§1.2) |

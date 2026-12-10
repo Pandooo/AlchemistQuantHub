@@ -1,0 +1,39 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "us_abcm_research",
+  "factor_code": "US_ABCM_RGRU_COMBINED",
+  "factor_name": "ABCM式GRU深度学习合成因子(美股)",
+  "path": "factor/us_abcm_research",
+  "spec_path": "factor/us_abcm_research/SPEC.md",
+  "origin": "self_built",
+  "status": "r5_judged_negative__r6_design_frozen_pending_build",
+  "source_report": "基于 abcm_research (华源/东方 ABCM 生产源码 tmp/ABCM + 东方证券 AI 量价系列) 架构迁移",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "abcm_us_r5_style_enhanced_weekly",
+    "workflow_kind": "self_built",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "align",
+      "backtest",
+      "standard",
+      "experience"
+    ]
+  },
+  "review_gates": [
+    "SPEC 0.7.1: r5 判负; r6 设计定稿 (施工未启动) —— 三路线统一为「只改标签」, 损失函数结构不动",
+    "★ 用户修正: 历史波动率作损失惩罚项是层次错位 (t 时刻已知量, 惩罚其相关实为约束特征却写进目标) → 改为标签改造",
+    "r6 基线: r4 的 6 通道纯量价; 明令不得混入 r5 的 8 个风格通道; d_in 恒为 6",
+    "r6-A 市值中性化: fwd10 与 fwd20 都对 log(market_cap) OLS 取残差, 中性化在 rank_cdf 之前",
+    "r6-B 风险调整收益: 仅 MSE 项改 rank_cdf(fwd10 / vol60_past); 分母=过去60日已实现波动率(事前 Sharpe, 相对误差9%, 设1%分位 floor); R² 项与早停保持 r4 原样 (代价: 训练目标与选点不同源, 用户明确接受)",
+    "r6-C 波动率中性化: fwd10~vol_future_10d, fwd20~vol_future_20d 各自对齐窗口 OLS 取残差",
+    "★ 前视性质: 标签用未来信息不构成前视 (与既有 fwd 标签同性质); 唯一硬约束=波动率量只作标签中间件不得进 fields, selftest 断言推理张量通道数==6",
+    "r6 训练: 各 1 seed (990203 与 r4 同 seed 配对), 8 个模型年, 单卡 3 进程并行, 必须开 CUDA MPS (不开=零增益 0.91x)",
+    "r6 算力: 约 12 小时 ¥36",
+    "r6 工程: feature_r6.py / train_r6.py / factor_r6.py 三文件划分 (construct skill §4.8), 从 r4 时期实现复制而非 r5"
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "author": "panyue",
+  "category": "rotation",
+  "name": "team_industry_rotation",
+  "strategy_code": "TEAM_HIGH_PROSPERITY_TREND_CROWD_V1",
+  "strategy_name": "TEAM行业轮动三策略复现",
+  "path": "strategy/rotation/team_industry_rotation",
+  "spec_path": "strategy/rotation/team_industry_rotation/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-strategy-replicate:strategy",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "TEAM行业轮动策略：四主体行为解构与信号合成 (天风证券)",
+  "doc_id": "manual_20260602_c8a3bf",
+  "strategy_set": [
+    "TEAM_TREND_CROWD_FUNDAMENTAL_V1",
+    "TEAM_HIGH_PROSPERITY_TREND_CROWD_V1",
+    "TEAM_FUND_LEADING_INDUSTRY_V1"
+  ],
+  "status": "data_vendor_gap_not_standard_ready"
+}

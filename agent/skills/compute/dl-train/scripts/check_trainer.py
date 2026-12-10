@@ -114,6 +114,17 @@ def check(path: Path) -> list[tuple[str, str, str]]:
         "检查点含 norm 字段" if has_norm else "未找到 norm 字段（推理须使用训练期统计量，禁止重拟合）",
     )
 
+    has_uni_gate = bool(
+        re.search(r"min_listing_days|universe_rules|ipo365|label_masked_to_member", code)
+    )
+    add(
+        "PASS" if has_uni_gate else "WARN",
+        "标准股票池三项硬约束",
+        "检测到标准股票池/新股365日门禁校验"
+        if has_uni_gate
+        else "未检测到 min_listing_days>=365 / universe_rules 校验（常规 A 股训练须在特征与标签中剔除停牌、ST 与上市不满 365 自然日新股）",
+    )
+
     parquet = [m.start() for m in re.finditer(r"to_parquet\(|atomic_parquet\(|_atomic_parquet\(", code)]
     marker = [m.start() for m in re.finditer(r"atomic_json(?:_save)?\(|json\.dump\(", code)]
     if parquet and marker and max(marker) > max(parquet):

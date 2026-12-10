@@ -65,28 +65,28 @@ private plugin 可自由组织中间步骤, 但必须满足:
 
 | 约束 | 说明 |
 |---|---|
-| 标准输出 | 最终只能落 `factor.standard` / `strategy.standard` / `model.standard` 中一种或多种 |
-| 标准输入 | 输入只能来自 `.data/matrix`, `.data/cache`, 或已有 standard 产物 |
+| 目录扁平化 | 所有插件统一位于 `agent/plugins/<name>/`（不再区分 `common/public/private` 三层） |
+| 数据输入契约 | 输入只能来自云上/本地标准 `matrix` / `pools` / `features` 或已发布产物，禁止直接消费原始数据（P3） |
 | 可插拔 | plugin 只单向依赖 `quant_core`; `quant_core` 禁止 import plugin |
-| standard skill | 必须有 `standard` skill, 负责注册 standard、pipeline、cache |
-| 流水线方法 | 每个 research 项目必须写 `manifest.json#pipeline_method`, 并由对应 `research_catalog` 聚合 |
+| 研究主线终点 | 研究类插件（`auto-factor` / `auto-strategy`）以 `experience` 为终点，不含 `standard` skill；提交/增量维护由用户显式调用 `auto-aliyun:aliyun-submit` |
+| 流水线方法 | 每个 research 项目必须写 `manifest.json#pipeline_method`, 并由 StateIndex 聚合 |
 
-private plugin 的 `pipeline_method` 建议最小结构:
+研究类 plugin 的 `pipeline_method` 建议最小结构:
 
 ```json
 {
-  "plugin": "auto-factor-replicate",
+  "plugin": "auto-factor",
   "method": "research_replication",
   "workflow_kind": "replication",
-  "entry_command": "/auto-factor-replicate:factor",
-  "skills": ["spec", "construct", "backtest", "align", "standard", "experience"]
+  "entry_command": "/auto-factor",
+  "skills": ["spec", "construct", "backtest", "align", "experience"]
 }
 ```
 
 ## §3 目录模板
 
 ```
-agent/plugins/<common|private>/<name>/
+agent/plugins/<name>/
 ├── README.md
 ├── marketplace.json
 ├── commands/<cmd>.md

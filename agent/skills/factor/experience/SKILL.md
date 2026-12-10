@@ -1,19 +1,19 @@
 ---
 name: experience
-description: 经验沉淀工具。在每次因子标准化或 align 出陷阱后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-factor-replicate:experience、经验沉淀、研究复盘、经验审计
+description: 经验沉淀工具。在每次因子标准化或 align 出陷阱后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-factor:experience、经验沉淀、研究复盘、经验审计
 argument-hint: "[factor_name | --action audit] [--version vN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-factor-replicate:factor) ──
+# ── 流程编排 (详见 /auto-factor:factor) ──
 phase: null  # 旁路由，非固定阶段
-depends-on: ["/auto-factor-replicate:align (中/大偏差) | /auto-factor-replicate:standard (标准化版本就绪)"]
+depends-on: ["/auto-factor:align (中/大偏差) | /auto-factor:experience (标准化版本就绪)"]
 produces: [".data/experience/{pipeline}/{user}/entries/{tag_slug}.md", ".data/experience/{pipeline}/{user}/factors/{name}_{version}.md", ".data/experience/{pipeline}/{user}/events/{date}_{factor}_{version}.jsonl", ".data/experience/{pipeline}/{user}/AUDIT_REPORT.md (action=audit)"]
 next: null
 skip-allowed: false  # align/standard 后的经验沉淀不可跳过
 ---
 
-# /auto-factor-replicate:experience — 经验沉淀
+# /auto-factor:experience — 经验沉淀
 
-> **流程位置**: align/standard 旁路由 — 上一步: `/auto-factor-replicate:align` (命中陷阱时) 或 `/auto-factor-replicate:standard` (新版本就绪时)
+> **流程位置**: align/standard 旁路由 — 上一步: `/auto-factor:align` (命中陷阱时) 或 `/auto-factor:experience` (新版本就绪时)
 > **前置检查**: 当前因子必须有可读的 SPEC + 至少一份轮次报告 (BACKTEST/ALIGN)。
 
 ## §1 Action 分派
@@ -26,8 +26,8 @@ skip-allowed: false  # align/standard 后的经验沉淀不可跳过
 | `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/{pipeline}/{user}/AUDIT_REPORT.md` + 人工决策清单 |
 
 Action 路由:
-- 命令形如 `/auto-factor-replicate:experience {factor_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
-- 命令形如 `/auto-factor-replicate:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
+- 命令形如 `/auto-factor:experience {factor_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
+- 命令形如 `/auto-factor:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
 - 触发词含"审计/audit/合并/精简"时优先识别为 audit
 
 ## §2 用途与产物布局
@@ -96,23 +96,23 @@ Action 路由:
 
 ### 3.1 pipeline 路由规则
 
-| caller | 默认 pipeline | 可读 pipeline |
+| caller | 默认 pipeline（磁盘目录键） | 可读 pipeline |
 |---|---|---|
-| auto-factor-replicate 系列 skill (spec/construct/backtest/align/standard 等) | `auto-factor-replicate` | `auto-factor-replicate` + `shared` |
-| 未来 auto-factor-* private plugin | 插件名自身 | 自身 pipeline + `shared` + 用户显式授权的其他 pipeline |
-| auto-strategy-replicate 系列 skill | `auto-strategy-replicate` | `auto-strategy-replicate` + `shared` + `auto-factor-replicate` 中 `cross_domain_eligible: true` 的条目 |
+| `auto-factor` 系列 skill (`spec`/`construct`/`backtest`/`align`/`experience`) | `auto-factor-replicate`（沿用历史经验目录键） | `auto-factor-replicate` + `shared` |
+| 其他 `auto-factor-*` 扩展插件 | 插件名自身 | 自身 pipeline + `shared` + 显式授权的其他 pipeline |
+| `auto-strategy` 系列 skill | `auto-strategy-replicate`（沿用历史经验目录键） | `auto-strategy-replicate` + `shared` + `auto-factor-replicate` 中 `cross_domain_eligible: true` 的条目 |
 
 显式 `--pipeline shared` 写入跨管线共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
 
 ## §4 前置条件
 
-- `FactorClassRegistry().discover()` 能发现该因子, 或 `.data/factor/code/{cat}/{name}/v{N}/` 已落 (任一即可)
-- 当前因子已有可读的研究轮次报告或标准化材料
+- `FactorClassRegistry().discover()` 能发现该因子，或本地 `factor/{name}/SPEC.md` 已落盘（本 skill 为因子研究主线终点，不要求先执行标准化/提交）
+- 当前因子已有可读的研究轮次报告（云上 `rounds/rN/` 回拉的轻量报告或本地产物）
 - 至少能读到以下材料中的两类:
-  - `factor/{user}/{name}/SPEC.md`
+  - `factor/{name}/SPEC.md`
   - 最新 `BACKTEST_REPORT.md`
   - 最新 `ALIGN_REPORT.md`
-  - 标准化版本目录 `.data/factor/code/{cat}/{name}/v{N}/` 内的 `factor.py` 类属性 + StateIndex 实体信息
+  - `EVOLUTION.jsonl` 或 `exploration/factor.py` 类属性 + StateIndex 实体信息
 
 ## §5 经验分类规则
 
@@ -187,7 +187,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 至少通读以下材料:
 
-1. `factor/{user}/{name}/SPEC.md`
+1. `factor/{name}/SPEC.md`
 2. 最新轮次报告（BACKTEST/ALIGN）
 3. 当前标准化版本目录 `.data/factor/code/{cat}/{name}/v{N}/` 内的 `factor.py` + StateIndex 实体信息
 
@@ -363,8 +363,8 @@ last_updated: 2026-05-24
 
 | User | Domain | Total | Success | Failure | Theory | Last Updated |
 |---|---|---|---|---|---|---|
-| [[factor/<user>/SUMMARY|<user>]] | factor | 7 | 0 | 3 | 1 | 2026-05-24 |
-| [[strategy/<user>/SUMMARY|<user>]] | strategy | 11 | 0 | 7 | 4 | 2026-05-23 |
+| [[factor/SUMMARY|<user>]] | factor | 7 | 0 | 3 | 1 | 2026-05-24 |
+| [[strategy/SUMMARY|<user>]] | strategy | 11 | 0 | 7 | 4 | 2026-05-23 |
 ```
 
 ## §8 AskUserQuestion 触发点
@@ -511,7 +511,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 | 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/patch_keywords.py\|patch_keywords.py]] | 批量补 keywords frontmatter (审计后修复, Step A4) |
 | reference (本 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验检索 subagent 调用协议 — 被 spec / construct / align 跨 skill 引用 |
 | skill (上游触发) | [[agent/skills/factor/align/SKILL.md\|align]] | 命中陷阱时触发 add 流程 |
-| skill (上游触发) | [[agent/skills/factor/standard/SKILL.md\|standard]] | 新版本就绪时触发 add 流程 |
+| skill (上游触发) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 新版本就绪时触发 add 流程 |
 | skill (检索方) | [[agent/skills/factor/spec/SKILL.md\|spec]] / [[agent/skills/factor/construct/SKILL.md\|construct]] / [[agent/skills/factor/align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验检索后端 (被 spec/construct/align 调用) |
 | 派生产物 | `.data/experience/auto-factor-replicate/{user}/entries/{tag_slug}.md` | 单条经验详情 |

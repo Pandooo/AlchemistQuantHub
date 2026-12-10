@@ -1,0 +1,45 @@
+{
+  "name": "auto-factor",
+  "version": "3.0.0",
+  "research_domain": "factor",
+  "workflow_kind": "research",
+  "description": "因子研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报阅读与经验回溯、SPEC 数据合约、云上数据盘点/构建衔接、代码构建、云上冒烟与正式回测、锚点对齐与经验沉淀（研究终点）。不涉及标准化或提交（提交由用户按需显式调度 auto-aliyun:aliyun-submit）。",
+  "commands_dir": "commands",
+  "skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "align",
+    "experience"
+  ],
+  "required_skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "experience"
+  ],
+  "subagents": [
+    "quant-spec-auditor"
+  ],
+  "input_contracts": [
+    "data.matrix",
+    "data.pool",
+    "data.feature",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "factor.research_round",
+    "experience.entry"
+  ],
+  "research_catalog": "state_index:factor_research",
+  "depends_on_quant_core": [
+    "quant_core.factor",
+    "quant_core.factor.dependency_graph",
+    "quant_core.data.adapter",
+    "quant_core.data.universe",
+    "quant_core.scorer",
+    "quant_core.experience",
+    "quant_core.evolution",
+    "quant_core.runtime"
+  ]
+}

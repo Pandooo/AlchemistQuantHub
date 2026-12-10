@@ -13,13 +13,6 @@
       ]
     },
     {
-      "path": "agent/skills/handoff",
-      "include_only": [
-        "handoff-pack",
-        "handoff-unpack"
-      ]
-    },
-    {
       "path": "agent/skills/literature",
       "include_only": [
         "literature-arxiv",

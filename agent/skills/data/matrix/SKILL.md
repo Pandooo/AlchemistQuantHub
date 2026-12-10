@@ -13,7 +13,12 @@ produces:
   - ".data/matrix/CATALOG.md"
 ---
 
-# /auto-data:matrix — matrix 层总入口
+# /auto-data:matrix — matrix 层构建规则总入口
+
+> **权责边界（双向 wiki-link）**：
+> - **本 skill（`auto-data`）**负责：matrix 的**命名规范（`<src>_<region>_<asset>_<cat>_<dt>_<ind>`）、class-base `BaseMatrix` 注册、双 index PIT 契约、4 节 `.md` 元数据规范与 `quant_core.matrix` 工具调度**。
+> - **云上落盘位置与执行（`/lakebase/panyue/private/matrix/`、PolarDB / `public/data` 直连构建、PolarFS 写盘铁律）** → 见 [[agent/skills/aliyun/aliyun-data-build/SKILL.md|aliyun-data-build]]。
+> - 配套标准化规则：[[agent/skills/data/pool/SKILL.md|pool]] · [[agent/skills/data/feature/SKILL.md|feature]] · [[agent/skills/data/align/SKILL.md|align]] · [[agent/skills/data/dq/SKILL.md|dq]]。
 
 本 skill 只描述 matrix 系统的定义、约束、内部路由和 CLI 调度。实际增删改查由 `quant_core.matrix` 提供的确定性工具完成:
 
@@ -231,8 +236,7 @@ matrix_contract 表 (统一状态库)
 4. 研究成熟后 `aqh data push-registry` (本地库 draft → 池 inbox) — **matrix parquet 本身不上收**;
    管理员 `registry-import matrix <inbox文件>` 转正后凭 contract 即可在池上回放重建 (raw 更新时 factor 依赖链不断)
 
-**管理员侧回放**: raw 更新 → `affected-by-matrix` 反查受影响 factor → 对其依赖的研究员自建 matrix
-直接 `build --from-registry` 回放 (contract 已在池中) → factor-standard 增量照常。
+**回放与增量维护**: 上游数据更新后，经 `build --from-registry`（本地）或 `/auto-aliyun:aliyun-data-build`（云上）回放构建；已发布因子的水位与增量更新由用户显式路由 `/auto-aliyun:aliyun-submit`。
 
 ## 7. 禁止项
 

@@ -1,0 +1,285 @@
+# AQH 拐角路标单一事实源 (Local + Cloud AGENTS.md)
+# 由 agent/harness/sync_signposts.py 确定性渲染，严禁手工编辑派生的子目录 AGENTS.md。
+# 规则：每个路标固定 6 节结构（用途 / 允许写与命名 / 禁止项 / 必用 Skill / 校验命令 / 下一路口）。
+
+schema_version: 1
+owner: panyue
+
+local_signposts:
+  - path: factor/AGENTS.md
+    title: 因子研究区路标 (`factor/`)
+    purpose: 个人因子研究项目根目录（已去 `<user>` 层，每个因子独占 `factor/<name>/`）。本地是代码与 SPEC 事实源；云上 `rounds/rN/` 是计算结果事实源。
+    allowed:
+      - "新项目结构：`factor/<name>/{SPEC.md, manifest.json, EVOLUTION.jsonl, exploration/, rounds/rN/}`"
+      - "代码构建放 `exploration/`；本地 `rounds/rN/` 仅回拉轻量报告、指标 JSON 与图表"
+      - "每次试验须经 `python -m quant_core.evolution` 记录到 `EVOLUTION.jsonl`"
+    forbidden:
+      - "[硬] 禁止新建 `factor/panyue/` 等 `<user>` 子目录"
+      - "[硬] 动代码前未读 `SPEC.md` 或遇数据缺口擅自降窗口/改超参（见 `docs/harness/spec-and-data-discipline.md`）"
+      - "[硬] 禁止在 `factor.py` 中直读原始数据、PolarDB 或绕过 `Dependency`"
+      - "[硬] 禁止把通用行情/股票池/特征存进单项目 `cache/`，或在本区建 `tests/`"
+      - "[软] 本区研究终点是 `experience`（经验沉淀），不在此执行标准化或自动提交"
+    skills:
+      - "主线总控：`/auto-factor`（`spec` → `construct` → `backtest` → `align` → `experience`）"
+      - "云上数据盘点/构建：`auto-aliyun:aliyun-data-ops` → `auto-aliyun:aliyun-data-build`"
+      - "上云冒烟与正式计算：`auto-aliyun:aliyun-cloud-run`（GPU 走 `aliyun-gpu-queue` + `auto-compute:dl-train`）"
+    verify:
+      - ".venv/bin/python3 agent/harness/research_preflight.py factor/<name> --gate all"
+      - ".venv/bin/python3 agent/plugins/auto-factor/scripts/rebuild_catalog.py"
+    next_stop: "定版沉淀经验后研究结束；若需交付公共流水线维护，由用户显式调度 `/auto-aliyun:aliyun-submit`。"
+
+  - path: strategy/AGENTS.md
+    title: 策略研究区路标 (`strategy/`)
+    purpose: 个人策略研究项目根目录（保留 `<cat>` 分类层、已去 `<user>` 层：`strategy/<cat>/<name>/`，分类含 `active/enhancement/rotation/timing/tool`）。
+    allowed:
+      - "项目结构：`strategy/<cat>/<name>/{SPEC.md, manifest.json, EVOLUTION.jsonl, exploration/strategy.py, rounds/rN/}`"
+      - "遵循 P13 回测口径铁律：T0 出信号 → T+1 收盘调仓，单边综合费率千 1.5（0.0015）"
+      - "本地 `rounds/rN/` 仅回拉轻量报告、净值与指标摘要"
+    forbidden:
+      - "[硬] 禁止新建 `strategy/panyue/` 等 `<user>` 子目录"
+      - "[硬] 禁止擅自偏离 P13 时点/费率口径或未问用户即改 SPEC/超参"
+      - "[硬] 禁止直读原始数据或在本区子目录建 `tests/`"
+      - "[软] 研究终点是 `experience`（经验沉淀），不自动触发提交"
+    skills:
+      - "主线总控：`/auto-strategy`（`spec` → `construct` → `backtest` → `align` → `experience`）"
+      - "云上数据与运行：`auto-aliyun:aliyun-data-ops` / `aliyun-data-build` / `aliyun-cloud-run`"
+    verify:
+      - ".venv/bin/python3 agent/harness/research_preflight.py strategy/<cat>/<name> --gate all"
+      - ".venv/bin/python3 agent/plugins/auto-strategy/scripts/rebuild_catalog.py"
+    next_stop: "定版沉淀经验后研究结束；若需交付公共流水线维护，由用户显式调度 `/auto-aliyun:aliyun-submit`。"
+
+  - path: matrix/AGENTS.md
+    title: Matrix 构建类区路标 (`matrix/`)
+    purpose: class-base 标准矩阵定义代码库（`matrix/<source>/<dataset>.py` 中声明 `BaseMatrix` 子类，类即事实源）。
+    allowed:
+      - "在 `matrix/<source>/` 定义或扩展 `BaseMatrix` 子类（含 `matrix_schema` 与双 index `MultiIndex(ann_date, biz_date)`）"
+      - "遵循 `<src>_<region>_<asset>_<cat>_<dt>_<ind>` 命名规范；云上直连构建支持 `PolarDBSource` / `LakebaseFileSource`"
+      - "同步生成同名 4 节 `.md` 与 `CATALOG.md`"
+    forbidden:
+      - "[硬] 命名严禁带项目名或轮次号（如 `factorgcl`/`r5`）"
+      - "[硬] 禁止绕过 `MatrixBuilder` / `quant_core.matrix` 直接 `df.to_parquet` 写 matrix 目录"
+      - "[硬] 改动或 `--force` 重建既有 matrix 前必须先算四笔账并优先行/列增量追加"
+    skills:
+      - "构建规则：`auto-data:matrix`（互链 `auto-data:pool` / `auto-data:feature`）"
+      - "云上落地执行：`auto-aliyun:aliyun-data-build`（落 `/lakebase/panyue/private/matrix/`）"
+      - "质量校验：`auto-data:align` + `auto-data:dq`"
+    verify:
+      - ".venv/bin/python3 -m quant_core.matrix audit"
+      - ".venv/bin/pytest tests/test_p3_cloud_data_layer.py"
+    next_stop: "云上标准数据构建完成后刷新 `inventory_cloud.py refresh`，供 `factor/` / `strategy/` 消费。"
+
+  - path: data/AGENTS.md
+    title: 本地数据管线区路标 (`data/`)
+    purpose: 保留用于本地 `.data/raw/` 接入与运维（主要承接 `ricequant` / `ifind` / `fmp` / `crsp` 等 API 或本地数据源）。云上已废弃 `private/raw/`。
+    allowed:
+      - "在 `data/pipeline/sources/<source>/` 维护 API 源拉取、断点续拉与 raw 元数据维护脚本"
+      - "本地 `.data/raw/<source>/` 须配套 `README.md` 与 `FIELD_INDEX.md`"
+    forbidden:
+      - "[硬] 禁止在 `data/pipeline/` 中编写 matrix 构建脚本（matrix 构建唯一落点是 `matrix/<source>/`）"
+      - "[硬] 禁止在云上写入 `/lakebase/panyue/private/raw/`（云上直连 PolarDB 或 `/lakebase/public/data/`）"
+      - "[硬] 禁止在 factor / strategy 代码中直接消费 `.data/raw/`"
+    skills:
+      - "数据源字典与查询：`auto-data` 下对应数据源 skill（`gild` / `gogoal` / `ricequant` / `ifind` / `fmp` 等）"
+      - "云上直连构建：`auto-aliyun:aliyun-data-build`"
+    verify:
+      - ".venv/bin/python3 -m quant_core.state_index summary"
+    next_stop: "API 数据落本地 raw 后走 `matrix/` 转为标准 matrix；云上数据直接走 `aliyun-data-build`。"
+
+  - path: quant_core/AGENTS.md
+    title: 核心引擎区路标 (`quant_core/`)
+    purpose: AQH 确定性计算与基础设施底座（P1 计算落点：factor / strategy / matrix / scorer / optimizer / runtime / state_index / evolution）。
+    allowed:
+      - "沉淀跨研究复用的确定性计算、多根 `MatrixAdapter`、云上直连数据源适配器与状态索引能力"
+      - "所有改动须配套根目录 `tests/` 单测与模块文档更新"
+    forbidden:
+      - "[硬] 严禁反向 `import agent.plugins` / `agent.skills` 或引入项目外业务依赖（P11）"
+      - "[硬] 禁止在 `quant_core/**/tests/` 子目录新建测试文件（测试统一落根目录 `tests/`）"
+      - "[硬] 禁止将单个研究项目的业务假设塞进 `quant_core`"
+    skills:
+      - "框架迭代总控：`/auto-quant-core`（`improve` → `align` → `archive`）"
+    verify:
+      - ".venv/bin/pytest tests/"
+      - ".venv/bin/python3 agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py --all --strict"
+    next_stop: "改动通过单测与插件契约回归后，经 `auto-quant-core:archive` 沉淀经验。"
+
+  - path: ops/AGENTS.md
+    title: 个人算子区路标 (`ops/`)
+    purpose: P8 个人级纯函数算子库（`ops/<user>/`），供本人研究脚本按显式函数名引用，发布提交时自动内联。
+    allowed:
+      - "在 `ops/panyue/` 编写无副作用的纯 pandas / numpy / torch 数学与截面算子函数"
+    forbidden:
+      - "[硬] 禁止文件 I/O、网络/数据库访问或 `import quant_core` / `import factor` / `import strategy`"
+      - "[软] 不在此存放特定研究项目的硬编码配置或业务状态"
+    skills:
+      - "提交自动内联检查：`auto-aliyun:aliyun-submit`（`pack_submit.py`）"
+    verify:
+      - ".venv/bin/python3 -c 'import ops.panyue; print(\"ops import ok\")'"
+    next_stop: "在 `factor/<name>/exploration/` 引用；经 `aliyun-submit` 提交时内联为 standalone 代码。"
+
+  - path: agent/AGENTS.md
+    title: Agent 插件与 Harness 治理区路标 (`agent/`)
+    purpose: 扁平化插件（`agent/plugins/<name>/`）、Canonical Skills（`agent/skills/<domain>/<skill>/`）、Harness 闸门（`agent/harness/`）与个人知识库（`agent/knowledge/`）。
+    allowed:
+      - "业务逻辑写在 `agent/skills/` 或 `agent/harness/`；`agent/plugins/<name>/` 只做命令编排与声明"
+      - "增删或修改插件/路标后，必须运行 `bin/sync_agent_context.py` 刷新三端投影"
+    forbidden:
+      - "[硬] 禁止恢复 `agent/plugins/{common,public,private}` 三层目录"
+      - "[硬] 禁止在 `auto-factor` / `auto-strategy` 中重新耦合 `standard` 或自动提交逻辑"
+      - "[硬] 禁止在任何 skill / 知识库文档中写入明文密码、TOTP 密钥或私钥"
+    skills:
+      - "治理与审计：`/auto-scaffold`（`audit` / `plugin-contract-audit` / `workflow-audit` / `evolve`）"
+    verify:
+      - ".venv/bin/python3 bin/sync_agent_context.py"
+      - ".venv/bin/python3 agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py --all --strict"
+      - ".venv/bin/python3 agent/harness/sync_signposts.py --check"
+    next_stop: "全部契约审计与路标漂移检查全绿后交付使用。"
+
+cloud_signposts:
+  - path: /home/panyue/AGENTS.md
+    title: 阿里云 ECS 登录首屏路标 (`quant02`)
+    purpose: SSH 登录后个人家目录首屏地图。实际代码与研究工作一律进入 `/lakebase/panyue/workspace/aqh/`，不把研究数据或产物留在 `/home/panyue/`。
+    allowed:
+      - "个人 CPU Python 3.13 虚拟环境可建在本地系统盘 `~/.venvs/`（规避 PolarFS 元数据争用）"
+    forbidden:
+      - "[硬] 普通研究账号无 `sudo`，严禁 `sudo` / `su` 或 `kubectl exec` 直连 GPU Pod"
+      - "[硬] 严禁写入 `/lakebase/public/`、`/lakebase/envs/`、`/lakebase/ops/` 或他人目录"
+    skills:
+      - "`auto-aliyun:aliyun-access` · `aliyun-environment` · `aliyun-data-ops` · `aliyun-cloud-run`"
+    verify:
+      - "hostname; id; cat /lakebase/public/docs/AGENT_GUIDE.md"
+    next_stop: "切到 `/lakebase/panyue/workspace/aqh/` 开展研究计算，或读 `/lakebase/panyue/private/AGENTS.md` 查看标准数据。"
+
+  - path: /lakebase/panyue/workspace/aqh/AGENTS.md
+    title: 云上 AQH 工作区路标 (`/lakebase/panyue/workspace/aqh/`)
+    purpose: 与本地仓库同构的云上执行目录。代码由本地单向推送；计算结果事实源落 `workspace/aqh/{factor,strategy}/.../rounds/rN/`。
+    allowed:
+      - "新研究项目落 `factor/<name>/` 与 `strategy/<cat>/<name>/`，轮次结果落 `rounds/rN/`"
+      - "注：正在运行训练的 `factor/panyue/factorgcl_research` 暂保留原路径，待训练结束后再搬迁"
+      - "作业日志落 `logs/`、临时中间产物落 `tmp/`、云上临时测试脚本落 `tests/`"
+    forbidden:
+      - "[硬] 禁止在工作区根目录散放日志、临时文件或大张量缓存"
+      - "[硬] 禁止把通用 matrix/pools/features 存进单项目 `cache/`（须进 `/lakebase/panyue/private/`）"
+      - "[硬] GPU 任务一律走 `aqh-gpu smoke` → `submit`，禁止 `kubectl exec` 或自行 `nohup`"
+    skills:
+      - "`auto-aliyun:aliyun-cloud-run` · `aliyun-gpu-queue` · `auto-compute:dl-train`"
+    verify:
+      - "aqh-gpu status && ls -la /lakebase/panyue/workspace/aqh/{logs,tmp,tests}"
+    next_stop: "作业完成校验产物后，仅将 `rounds/rN/` 轻量报告与指标回拉本地做 `align` 与 `experience`。"
+
+  - path: /lakebase/panyue/workspace/aqh/logs/AGENTS.md
+    title: 云上作业日志区路标 (`workspace/aqh/logs/`)
+    purpose: 统一收口 CPU 长跑作业与评估脚本的标准输出/错误日志（GPU 队列权威日志仍以 `aqh-gpu logs <job_id>` 为准）。
+    allowed:
+      - "推荐命名：`<module>_<name>_rN_<YYYYMMDD_HHMMSS>.log`"
+    forbidden:
+      - "[硬] 禁止在本目录存放模型权重、数据成品或含明文凭据的调试输出"
+    skills:
+      - "`auto-aliyun:aliyun-cloud-run` · `aliyun-access`"
+    verify:
+      - "ls -lht /lakebase/panyue/workspace/aqh/logs | head -20"
+    next_stop: "定期清理已完成作业的过期大日志，关键结论记入本地 `EVOLUTION.jsonl`。"
+
+  - path: /lakebase/panyue/workspace/aqh/tmp/AGENTS.md
+    title: 云上中间产物临时区路标 (`workspace/aqh/tmp/`)
+    purpose: 存放单次运行过程中的临时切片、中间打包文件与可随时重建的过渡产物。
+    allowed:
+      - "按任务建子目录并在任务结束后清理，不作为长期事实源"
+    forbidden:
+      - "[硬] 禁止在 PolarFS 上对大文件做跨步随机写 `memmap`（防 D-state 挂死）"
+      - "[硬] 禁止把需要跨任务复用的标准数据放在 `tmp/`（须按规范进 `/lakebase/panyue/private/`）"
+    skills:
+      - "`auto-aliyun:aliyun-cloud-run`"
+    verify:
+      - "du -sh /lakebase/panyue/workspace/aqh/tmp/*"
+    next_stop: "确认无引用后及时清理，正式产出写回 `rounds/rN/` 或 `/lakebase/panyue/private/`。"
+
+  - path: /lakebase/panyue/workspace/aqh/tests/AGENTS.md
+    title: 云上临时测试区路标 (`workspace/aqh/tests/`)
+    purpose: 与本地根目录 `tests/` 对齐，统一存放云上临时验证脚本与冒烟自测脚本。
+    allowed:
+      - "随用随写、用完即弃的验证脚本；不随代码入 git"
+    forbidden:
+      - "[硬] 禁止在 `factor/`、`strategy/`、`quant_core/` 子目录内新建 `tests/`"
+    skills:
+      - "`auto-aliyun:aliyun-cloud-run`"
+    verify:
+      - "ls -la /lakebase/panyue/workspace/aqh/tests"
+    next_stop: "验证通过后清理临时测试脚本，正式代码留在本地事实源。"
+
+  - path: /lakebase/panyue/private/AGENTS.md
+    title: 云上个人标准数据总路标 (`/lakebase/panyue/private/`)
+    purpose: 个人可写标准数据三层总入口：`matrix/`、`pools/`、`features/`。与只读公共区 `/lakebase/public/` 并行消费（公共优先）。
+    allowed:
+      - "仅允许写入 `matrix/`、`pools/`、`features/` 三个标准层"
+      - "原始数据直接从 PolarDB 只读库或 `/lakebase/public/data/` 读取后构建落盘"
+    forbidden:
+      - "[硬] **云上已废弃 `private/raw/`，严禁向 `private/raw/` 写入任何文件**"
+      - "[硬] 命名严禁带项目名或轮次号（如 `factorgcl`/`r5`）"
+      - "[硬] 更新共享数据必须写**新版本路径**，禁止原地 `os.replace` 覆盖 GPU Pod 已缓存旧 inode 目录"
+    skills:
+      - "盘点：`auto-aliyun:aliyun-data-ops`；落地构建：`auto-aliyun:aliyun-data-build`"
+      - "标准化规则：`auto-data:matrix` / `pool` / `feature`"
+    verify:
+      - "ls -la /lakebase/panyue/private/{matrix,pools,features}"
+    next_stop: "构建完成后在本地跑 `inventory_cloud.py refresh` 刷新全域缓存索引。"
+
+  - path: /lakebase/panyue/private/matrix/AGENTS.md
+    title: 云上个人 Matrix 路标 (`private/matrix/`)
+    purpose: 个人标准矩阵存储目录（目录式年块+水位年逐日 parquet + 同名 4 节 `.md` + `CATALOG.md`）。
+    allowed:
+      - "遵循 `<src>_<region>_<asset>_<cat>_<dt>_<ind>` 命名与双 index `MultiIndex(ann_date, biz_date)`"
+      - "同名 matrix 单写者；更新写新版本路径或 append-only 新日期分区"
+    forbidden:
+      - "[硬] 禁止裸写无 `.md` 元数据的 parquet；禁止多进程并发写同名目录"
+      - "[硬] 命名禁止带项目名/轮次号"
+    skills:
+      - "规则：`auto-data:matrix`；云上构建落地：`auto-aliyun:aliyun-data-build`"
+    verify:
+      - "ls /lakebase/panyue/private/matrix | head -30"
+    next_stop: "通过 `MatrixAdapter.for_lakebase()` 与 `/lakebase/public/matrix` 联合只读消费。"
+
+  - path: /lakebase/panyue/private/pools/AGENTS.md
+    title: 云上个人股票池路标 (`private/pools/`)
+    purpose: 个人股票池/研究域存储目录（全 A 统一使用 `ALL` 标签，如 `ALL.parquet`）。
+    allowed:
+      - "按标准指数/域口径命名（`ALL`、`000300.SH`、`000905.SH`、`000852.SH` 等）并附同名 `.md`"
+      - "严格 PIT 成分回放与可追溯过滤规则"
+    forbidden:
+      - "[硬] 禁止用最新成分反推历史；命名禁止带项目名/轮次号"
+    skills:
+      - "规则：`auto-data:pool`；云上构建落地：`auto-aliyun:aliyun-data-build`"
+    verify:
+      - "ls -lh /lakebase/panyue/private/pools"
+    next_stop: "在训练、评估、回测消费 `features/` 时按需叠加对应 pool 掩码。"
+
+  - path: /lakebase/panyue/private/features/AGENTS.md
+    title: 云上个人特征集路标 (`private/features/`)
+    purpose: 个人特征面板与深度学习离线张量包目录。**所有特征统一按全 A 构建，不区分 pool**。
+    allowed:
+      - "按 `<src>_<market>_<freq>_<feat>_v<ver>` 命名，包含 `meta.json` / `README.md` 与连续顺序落盘数组"
+      - "更新时必须建新版本目录（如 `_v20261210`）"
+    forbidden:
+      - "[硬] 禁止按单个股票池拆分或以项目名/轮次号命名特征包"
+      - "[硬] 禁止原地覆盖 GPU Pod 正在读取或缓存过的旧特征目录；禁止 PolarFS 跨步 `memmap`"
+      - "[硬] 禁止在离线特征包中用全样本拟合 scaler/码本造成未来泄露"
+    skills:
+      - "规则：`auto-data:feature`；云上构建落地：`auto-aliyun:aliyun-data-build`；训练门禁：`auto-compute:dl-train`"
+    verify:
+      - "ls -la /lakebase/panyue/private/features"
+    next_stop: "训练时叠加 `private/pools/<pool>.parquet`；如需共享交付，经 `aliyun-submit` 打包成品与构建脚本。"
+
+  - path: /lakebase/panyue/submit/AGENTS.md
+    title: 云上人工交付区路标 (`/lakebase/panyue/submit/`)
+    purpose: 成熟研究脚本与共享标准数据的人工审核交付区（由用户显式调度 `/auto-aliyun:aliyun-submit`，不嵌入研究主线）。
+    allowed:
+      - "按 `<category>/<name>/v<N>/` 落盘，含 `MANIFEST.json` (`aqh-manual-review/v1`)、`SPEC.md`、`requirements.lock`、`code/`、`evidence/`"
+      - "共享标准数据（`features`/`matrix`/`pools`）必须将**已建成成品（`data/`）与可复现构建脚本（`code/`）一并打包**"
+    forbidden:
+      - "[硬] 禁止覆盖已交付版本（修订必须升版本号建 `v2`）"
+      - "[硬] 禁止包含软链、明文凭据、私人绝对路径或研究目录反向 import"
+      - "[硬] 保持本目录权限 `0700`，不要改为 `0755`"
+    skills:
+      - "`auto-aliyun:aliyun-submit`（打包脚本 `pack_submit.py`）"
+    verify:
+      - "/lakebase/public/envs/cpu-python/bin/python3.13 /lakebase/public/docs/validate_submission.py /lakebase/panyue/submit/<cat>/<name>/v<N>"
+    next_stop: "官方校验返回 `CHECKSUM_PASS_NOT_APPROVED` 后，按 `SUBMISSION_SPEC.md` 发送人工交付申请给管理员。"

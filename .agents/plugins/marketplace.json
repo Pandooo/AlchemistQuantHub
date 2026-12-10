@@ -8,14 +8,13 @@
       "name": "auto-aliyun",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/common/auto-aliyun"
+        "path": "./agent/plugins/auto-aliyun"
       },
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity",
-      "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops"
     },
@@ -23,14 +22,13 @@
       "name": "auto-compute",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/common/auto-compute"
+        "path": "./agent/plugins/auto-compute"
       },
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity",
-      "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops"
     },
@@ -38,22 +36,35 @@
       "name": "auto-data",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/common/auto-data"
+        "path": "./agent/plugins/auto-data"
       },
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity",
-      "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops"
+    },
+    {
+      "name": "auto-factor",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/auto-factor"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "research_domain": "factor",
+      "workflow_kind": "research"
     },
     {
       "name": "auto-literature",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/common/auto-literature"
+        "path": "./agent/plugins/auto-literature"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -68,7 +79,7 @@
       "name": "auto-quant-core",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/common/auto-quant-core"
+        "path": "./agent/plugins/auto-quant-core"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -83,7 +94,7 @@
       "name": "auto-scaffold",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/common/auto-scaffold"
+        "path": "./agent/plugins/auto-scaffold"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -95,34 +106,18 @@
       "workflow_kind": "platform_governance"
     },
     {
-      "name": "auto-factor-replicate",
+      "name": "auto-strategy",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/public/auto-factor-replicate"
+        "path": "./agent/plugins/auto-strategy"
       },
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity",
-      "tier": "public",
-      "research_domain": "factor",
-      "workflow_kind": "replication"
-    },
-    {
-      "name": "auto-strategy-replicate",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/public/auto-strategy-replicate"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "public",
       "research_domain": "strategy",
-      "workflow_kind": "replication"
+      "workflow_kind": "research"
     }
   ]
 }

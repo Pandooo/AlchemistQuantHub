@@ -25,7 +25,7 @@ DEFAULT_PIPELINE = "auto-strategy-replicate"
 NOTE_TEMPLATE = """# EXPERIENCE NOTE — {strategy_name} / {version}
 
 > 本文件记录该策略版本在复现完成后的经验沉淀。
-> 由 `/auto-strategy-replicate:experience` 维护，摘要同步到 `SUMMARY.md` 和 `entries/`。
+> 由 `/auto-strategy:experience` 维护，摘要同步到 `SUMMARY.md` 和 `entries/`。
 
 ## 成功经验
 

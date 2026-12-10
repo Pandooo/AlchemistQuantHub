@@ -1,0 +1,27 @@
+{
+  "schema_version": "research_manifest.v1",
+  "domain": "factor",
+  "author": "panyue",
+  "name": "tonglian_factors",
+  "factor_code": "L2_TAIL_LCVOLES1",
+  "factor_name": "小单改进卖出反弹占比尾盘",
+  "factor_family": "tonglian_factors",
+  "path": "factor/tonglian_factors",
+  "spec_path": "factor/tonglian_factors/SPEC.md",
+  "pipeline_method": {
+    "plugin": "auto-factor-replicate",
+    "method": "research_replication",
+    "workflow_kind": "replication",
+    "entry_command": "/auto-factor-replicate:factor",
+    "skills": [
+      "spec",
+      "construct",
+      "backtest",
+      "align",
+      "standard",
+      "experience"
+    ]
+  },
+  "origin": "research_replication",
+  "source_report": "FAA standalone 因子脚本 `L2_TAIL_LCVOLES1` / `L2_TAIL_HCVOLES2` / `L2_TAIL_LCPES` (内部 AlchemistLevel2 维护者编写, 供 FAA 上收 / DBA 定时更新)"
+}

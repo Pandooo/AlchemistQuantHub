@@ -51,22 +51,15 @@ matrix/
 - **按数据源, 不区分用户** —— matrix 是团队共享基础资产, 命名空间是 `<source>`, 不出现 author。
 - **derived/** —— factor-derived / 远端因子池 / 模型输出等 source-less matrix, 按 `owner_code` 归档。
 
-## 公共 vs 个人管线 (本层特有, factor/strategy 无)
+## 云上落地与提交发布（2026-12 云上优先架构）
 
-matrix **不在项目目录区分公共/个人**, 靠 **git 生命周期 + 部署位置**区分:
+- **本地代码、云上落盘**：`matrix/<source>/*.py` 仍是 `BaseMatrix` 声明式事实源；在阿里云研究环境下，经 `/auto-aliyun:aliyun-data-build` 直连 PolarDB 或 `/lakebase/public/data/` 构建至 `/lakebase/panyue/private/matrix/`（云上已废弃 `private/raw/`；更新共享数据时须写新版本路径防 PolarFS stale dentry）。本地 API 源（`ricequant`/`ifind`/`fmp` 等）仍保留 `.data/raw/` → `.data/matrix/` 管线。
+- **多根联合读取**：消费端通过 `MatrixAdapter.for_lakebase()` 按「`/lakebase/public/matrix`（只读优先）→ `/lakebase/panyue/private/matrix` → 本地 `.data/matrix`」顺序读取。
+- **人工交付发布**：需要把自建 matrix 提交给公共流水线维护时，由用户显式调度 `/auto-aliyun:aliyun-submit`，将**已建好的成品数据与可复现构建脚本**一并打包落盘 `/lakebase/panyue/submit/matrix/<name>/v<N>/`。
 
-- **个人 (研究阶段)**: 研究员在本地 workspace 增量写 matrix 类 → 本地构建验证。
-  此阶段是本地未 merge 的类文件。
-- **公共 (注册后)**: `git push` + MR → 合入公共池 → 公共 matrix 代码部署到**公共机器定时处理**。
+## 为何单层（无 research 晋升过程）
 
-因此 matrix 是基础资产, 用 **git 做版本管理 + 去重** (`MatrixClassRegistry` 强制 `matrix_name` 全局
-唯一, 禁止重复定义)。转正 = 人把类从本地分支 push 上收, 非自动 promote。
-
-## 为何单层 (与 factor/strategy 双层的差异)
-
-factor/strategy 有 research→standard 双层, 因为 research **可能失败、非标、要迭代**。matrix 不同:
-matrix **定义上就是"稳定标准数据资产"** —— 一个 pivot 要么正确要么错误, 没有 IC 阈值晋升过程。
-所以 matrix 是 **代码 (`matrix/*.py`) → 数据 (`.data/matrix`) 一层映射**, 不设 research→standard 晋升。
+`matrix` 定义上就是「稳定标准数据资产」——只要通过 PIT 契约校验和 `align`/`dq` 质检即为可用标准层，不设探索→标准化晋升；命名严禁带项目名或轮次号。
 
 ## BaseMatrix 类注册规范
 

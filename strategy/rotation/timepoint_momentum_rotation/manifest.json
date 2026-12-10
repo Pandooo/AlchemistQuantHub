@@ -1,0 +1,53 @@
+{
+  "name": "timepoint_momentum_rotation",
+  "author": "panyue",
+  "category": "rotation",
+  "status": "draft",
+  "created_at": "2026-07-07",
+  "pipeline_method": {
+    "plugin": "auto-strategy-replicate",
+    "method": "research_replication",
+    "workflow_kind": "strategy_replication",
+    "entry_command": "/auto-strategy-replicate:strategy timepoint_momentum_rotation",
+    "skills": [
+      "auto-strategy-replicate:spec",
+      "auto-strategy-replicate:construct",
+      "auto-strategy-replicate:backtest",
+      "auto-strategy-replicate:align"
+    ]
+  },
+  "source": {
+    "type": "research_report",
+    "doc_id": "manual_20260331_9d9416",
+    "title": "因子选股系列之九十二：基于时点动量的因子轮动",
+    "institution": "东方证券",
+    "pdf": ".data/literature/docs/manual/20230628-基于时点动量的因子轮动.pdf",
+    "adaptation_note": "方法移植: 因子池对齐 factor_momentum_tracking 43 AI 槽位, universe hs300, 4 信号版 (剔北向/宏观降级前值), 与 R12_300_ICCALMAR_SW_K15_BM_W10 比较"
+  },
+  "strategy_codes": [
+    "TPM_300_TPWT (主: 复合时点动量加权共识 top30, 不定期 T+1 close, 持有 20 交易日)",
+    "TPM_300_GRP5 (子: 时点动量 Group5 分组等权共识 top30)"
+  ],
+  "schema_version": "research_manifest.v1",
+  "domain": "strategy",
+  "strategy_code": "TPM_300_TPWT",
+  "strategy_name": "时点动量因子轮动策略",
+  "path": "strategy/rotation/timepoint_momentum_rotation",
+  "spec_path": "strategy/rotation/timepoint_momentum_rotation/SPEC.md",
+  "origin": "research_replication",
+  "compare_baseline": {
+    "research": "strategy/panyue/rotation/factor_momentum_tracking",
+    "strategy_code": "R12_300_ICCALMAR_SW_K15_BM_W10",
+    "metrics": {
+      "annual_return": 0.37998,
+      "excess_ann": 0.34905,
+      "sharpe": 1.7762,
+      "max_drawdown": -0.17797,
+      "calmar": 2.1351,
+      "turnover": 68.08,
+      "period": "2020-01-01 ~ 2026-06-12"
+    }
+  },
+  "source_report": "因子选股系列之九十二：基于时点动量的因子轮动（东方证券）",
+  "doc_id": "manual_20260331_9d9416"
+}

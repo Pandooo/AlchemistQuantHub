@@ -1,0 +1,54 @@
+{
+  "name": "auto-factor",
+  "version": "3.0.0",
+  "description": "因子研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报阅读与经验回溯、SPEC 数据合约、云上数据盘点/构建衔接、代码构建、云上冒烟与正式回测、锚点对齐与经验沉淀（研究终点）。不涉及标准化或提交（提交由用户按需显式调度 auto-aliyun:aliyun-submit）。",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "plugin",
+    "factor",
+    "auto-factor"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Factor",
+    "shortDescription": "因子研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报阅读与经验回溯、SPEC 数据合约、云上数据盘点/",
+    "longDescription": "因子研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报阅读与经验回溯、SPEC 数据合约、云上数据盘点/构建衔接、代码构建、云上冒烟与正式回测、锚点对齐与经验沉淀（研究终点）。不涉及标准化或提交（提交由用户按需显式调度 auto-aliyun:aliyun-submit）。\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "启动一个因子研究的 spec 到对齐与经验沉淀流程",
+      "检查某个 research 因子的下一步"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/",
+  "research_domain": "factor",
+  "workflow_kind": "research",
+  "input_contracts": [
+    "data.matrix",
+    "data.pool",
+    "data.feature",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "factor.research_round",
+    "experience.entry"
+  ],
+  "required_skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "experience"
+  ],
+  "research_catalog": "state_index:factor_research"
+}

@@ -1,0 +1,48 @@
+{
+  "name": "auto-strategy",
+  "version": "3.0.0",
+  "research_domain": "strategy",
+  "workflow_kind": "research",
+  "description": "策略研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报/思路规约、云上数据盘点/构建衔接、strategy.py 构建、云上冒烟与回测评估、锚点对齐与经验沉淀（研究终点）。不涉及标准化或提交（提交由用户按需显式调度 auto-aliyun:aliyun-submit）。",
+  "commands_dir": "commands",
+  "skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "align",
+    "experience"
+  ],
+  "required_skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "experience"
+  ],
+  "subagents": [
+    "quant-spec-auditor"
+  ],
+  "input_contracts": [
+    "data.matrix",
+    "data.pool",
+    "data.feature",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "strategy.research_round",
+    "experience.entry"
+  ],
+  "research_catalog": "state_index:strategy_research",
+  "depends_on_quant_core": [
+    "quant_core.strategy",
+    "quant_core.strategy.strategy_base",
+    "quant_core.strategy.runner",
+    "quant_core.strategy.registry",
+    "quant_core.strategy.templates",
+    "quant_core.strategy.rqalpha_runner",
+    "quant_core.strategy.nav_frame",
+    "quant_core.data.adapter",
+    "quant_core.factor.ops",
+    "quant_core.experience",
+    "quant_core.evolution"
+  ]
+}

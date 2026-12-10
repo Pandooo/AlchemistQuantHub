@@ -15,13 +15,15 @@ data/
     └── README.md
 ```
 
-## 三层数据架构 (跨模块, 也归本模块文档)
+> **云上优先声明**：研究数据与计算默认基于阿里云 Lakebase 与 PolarDB 执行——云上已废弃 `/lakebase/panyue/private/raw/`，标准数据直接经 `/auto-aliyun:aliyun-data-build` 从 PolarDB / `/lakebase/public/data/` 直连构建落盘 `/lakebase/panyue/private/{matrix,pools,features}/`；本目录（`data/`）与本地 `.data/raw/` 保留承接 `ricequant` / `ifind` / `fmp` / `crsp` / `mysteel` 等 API 或本地数据接入。
 
-| 层 | 路径 | 命名 | 消费规则 |
-|----|------|------|---------|
-| **raw** | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** |
-| **matrix** | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 共享基础数据协议; raw_direct / raw_state / source_normalized / factor 覆盖 |
-| **factor/strategy 两域** | `paths.<mod>.code` → standard 包; `paths.<mod>.result` → raw score/nav (standard) 与 `result/research/<author>/` (探索期); 杂项临时走 `paths.cache` (`.data/cache/<user>_<module>_<name>/`) | code 版本化 + result 子目录式 | result/cache 自由读; 写走 pipeline/runner/CacheWriter |
+## 数据分层架构 (云上优先 + 本地保留)
+
+| 层 | 云上路径（优先） | 本地路径（保留） | 命名 / 消费规则 |
+|----|------------------|------------------|----------------|
+| **原始层** | PolarDB（只读）+ `/lakebase/public/data/`（**云上无 `private/raw/`**） | `.data/raw/<source>/...` | **不可在 factor/strategy 中直接消费（P3）** |
+| **标准层** | `/lakebase/public/matrix/`（只读优先）→ `/lakebase/panyue/private/{matrix,pools,features}/` | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>`（matrix）、全 A `ALL`（pools）、全 A 不区分 pool（features）；严禁带项目名/轮次号 |
+| **研究与交付层** | 计算结果事实源：`/lakebase/panyue/workspace/aqh/{factor,strategy}/.../rounds/rN/`；人工交付：`/lakebase/panyue/submit/` | 本地轻量报告：`{factor,strategy}/.../rounds/rN/`；`paths.<mod>.result` / `.data/cache/` | 研究主线止于 `experience`；提交/增量维护由用户显式调度 `/auto-aliyun:aliyun-submit` |
 
 ## raw 元数据维护流程
 

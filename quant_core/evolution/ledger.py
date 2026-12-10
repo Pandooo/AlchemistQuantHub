@@ -146,15 +146,15 @@ def ledger_path(project_dir: str | Path) -> Path:
 
 
 def _research_dirs(root: Path) -> list[Path]:
-    """研究目录 = 含 manifest.json 的 factor/<author>/<name> 与 strategy/<author>/<cat>/<name>。"""
+    """研究目录 = 含 manifest.json 的 factor/<name> 与 strategy/<cat>/<name>。"""
     out: list[Path] = []
-    out.extend(p.parent for p in sorted((root / "factor").glob("*/*/manifest.json")))
-    out.extend(p.parent for p in sorted((root / "strategy").glob("*/*/*/manifest.json")))
+    out.extend(p.parent for p in sorted((root / "factor").glob("*/manifest.json")))
+    out.extend(p.parent for p in sorted((root / "strategy").glob("*/*/manifest.json")))
     return out
 
 
 def resolve_project(ref: str | Path, root: Path | None = None) -> Path:
-    """研究目录解析: 接受相对项目根的路径 (factor/panyue/x) 或研究名 (x)。"""
+    """研究目录解析: 接受相对项目根的路径 (factor/x 或 strategy/cat/x) 或研究名 (x)。"""
     root = root or _PROJECT_ROOT
     p = Path(ref)
     cand = p if p.is_absolute() else root / p
@@ -165,15 +165,15 @@ def resolve_project(ref: str | Path, root: Path | None = None) -> Path:
     if len(hits) == 1:
         return hits[0]
     if not hits:
-        raise LedgerError(f"找不到研究目录: {ref} (需为 factor/<author>/<name> 或 strategy/<author>/<cat>/<name>)")
+        raise LedgerError(f"找不到研究目录: {ref} (需为 factor/<name> 或 strategy/<cat>/<name>)")
     raise LedgerError(f"研究名 {ref} 有多个匹配, 请写全路径: " + ", ".join(project_rel(h) for h in hits))
 
 
 def discover_ledgers(root: Path | None = None) -> list[Path]:
     """全部已有试验记录的研究目录。"""
     root = root or _PROJECT_ROOT
-    out = [p.parent for p in sorted((root / "factor").glob(f"*/*/{LEDGER_FILENAME}"))]
-    out += [p.parent for p in sorted((root / "strategy").glob(f"*/*/*/{LEDGER_FILENAME}"))]
+    out = [p.parent for p in sorted((root / "factor").glob(f"*/{LEDGER_FILENAME}"))]
+    out += [p.parent for p in sorted((root / "strategy").glob(f"*/*/{LEDGER_FILENAME}"))]
     return out
 
 

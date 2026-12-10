@@ -299,7 +299,7 @@ def check_semantic_sample_verification(spec_md: str) -> list[tuple[str, str]]:
             "WARN",
             "SPEC.5 数据合约含切片表达式 (con_year/standard/enddate.month 等), "
             "但 SPEC 内未找到 Task C 语义验证记录. "
-            "建议委派 auto-data-ops Task C 抽样验证 (详见 spec SKILL §1.6)",
+            "建议经 /auto-aliyun:aliyun-data-ops 与 /auto-aliyun:aliyun-db-readonly 做抽样语义验证 (详见 spec SKILL §1.6)",
         ))
     return issues
 

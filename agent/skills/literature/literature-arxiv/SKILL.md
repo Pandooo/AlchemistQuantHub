@@ -148,5 +148,5 @@ arXiv 检索: momentum [q-fin]
 
 - 上游: 用户指令 (`/auto-literature:literature-arxiv` 或 `/literature arxiv`) / 研究中需要找论文
 - 平级: 与 `literature-screen` (券商研报来源) 并列, 同写 `triage` 池
-- 下游: `literature-review` 从 triage 取条目粗读 → `research` 池 → `auto-factor-replicate` / `auto-strategy-replicate` 复现
+- 下游: `literature-review` 从 triage 取条目粗读 → `research` 池 → `auto-factor` / `auto-strategy` 复现
 - 共享: `UnifiedCatalog` 已扩展 `arxiv` 来源, web 文献库页面 / screen 的 `list_all(source="arxiv")` 可统一查询

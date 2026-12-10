@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""plugin-contract-audit — common/private plugin deterministic contract checks."""
+"""plugin-contract-audit — flat plugin deterministic contract checks (personal AQH layout)."""
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import sys
 from datetime import date, datetime
@@ -11,18 +12,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[5]
 REPORT_DIR = REPO_ROOT / ".platform" / "scaffold_reports"
 
-PRIVATE_ALLOWED_INPUTS = {
-    "data.matrix",
-    "data.cache",
-    "factor.standard",
-    "strategy.standard",
-    "model.standard",
-}
-PRIVATE_REQUIRED_OUTPUT_BY_DOMAIN = {
-    "factor": "factor.standard",
-    "strategy": "strategy.standard",
-    "model": "model.standard",
-}
+RESEARCH_DOMAINS = {"factor", "strategy", "model"}
 
 
 def _load_json(path: Path) -> dict:
@@ -39,18 +29,10 @@ def _iter_text_files(root: Path):
 def _plugin_dir_by_name() -> dict[str, Path]:
     plugins_root = REPO_ROOT / "agent" / "plugins"
     plugin_dirs: dict[str, Path] = {}
-    for tier_dir in (plugins_root / "common", plugins_root / "public", plugins_root / "private"):
-        if not tier_dir.is_dir():
-            continue
-        for plugin_dir in tier_dir.iterdir():
-            if plugin_dir.is_dir() and (plugin_dir / "marketplace.json").is_file():
-                plugin_dirs[plugin_dir.name] = plugin_dir
-    for plugin_dir in plugins_root.iterdir():
-        if (
-            plugin_dir.is_dir()
-            and plugin_dir.name not in {"common", "public", "private"}
-            and (plugin_dir / "marketplace.json").is_file()
-        ):
+    if not plugins_root.is_dir():
+        return plugin_dirs
+    for plugin_dir in sorted(plugins_root.iterdir()):
+        if plugin_dir.is_dir() and (plugin_dir / "marketplace.json").is_file():
             plugin_dirs[plugin_dir.name] = plugin_dir
     return plugin_dirs
 
@@ -59,9 +41,7 @@ def audit_plugin(plugin_name: str) -> dict:
     failures: list[str] = []
     warnings: list[str] = []
     plugin_dirs = _plugin_dir_by_name()
-    plugin_dir = plugin_dirs.get(plugin_name)
-    if plugin_dir is None:
-        plugin_dir = REPO_ROOT / "agent" / "plugins" / plugin_name
+    plugin_dir = plugin_dirs.get(plugin_name) or (REPO_ROOT / "agent" / "plugins" / plugin_name)
     market_path = plugin_dir / "marketplace.json"
     if not market_path.exists():
         return {
@@ -84,16 +64,12 @@ def audit_plugin(plugin_name: str) -> dict:
             "warnings": warnings,
         }
 
-    tier = meta.get("tier")
-    if tier not in {"common", "public", "private"}:
-        failures.append("tier 必须为 common 或 private")
     plugins_root = REPO_ROOT / "agent" / "plugins"
-    if plugin_dir.parent == plugins_root:
-        failures.append("plugin 必须位于 agent/plugins/{common,public,private}/ 之一, 禁止放在根目录")
-    if plugin_dir.parent.name in {"common", "public", "private"} and tier != plugin_dir.parent.name:
-        failures.append(
-            f"marketplace.json#tier={tier!r} 与目录 agent/plugins/{plugin_dir.parent.name}/ 不一致"
-        )
+    if plugin_dir.parent != plugins_root:
+        failures.append(f"扁平化规范要求 plugin 位于 agent/plugins/<name>/, 实际为 {plugin_dir}")
+
+    if meta.get("name") != plugin_dir.name:
+        failures.append(f"marketplace.json#name={meta.get('name')!r} 与目录名 {plugin_dir.name!r} 不一致")
 
     for field in (
         "research_domain",
@@ -112,49 +88,51 @@ def audit_plugin(plugin_name: str) -> dict:
     if missing_required:
         failures.append(f"required_skills 未包含在 skills 中: {sorted(missing_required)}")
 
-    if tier == "common":
-        if meta.get("research_domain") is not None:
-            failures.append("common plugin 的 research_domain 必须为 null")
-    elif tier == "private":
-        domain = meta.get("research_domain")
-        if domain not in PRIVATE_REQUIRED_OUTPUT_BY_DOMAIN:
-            failures.append("private plugin 的 research_domain 必须为 factor/strategy/model")
-        if "standard" not in skills:
-            failures.append("private plugin 必须在 skills 中包含 standard")
-
+    domain = meta.get("research_domain")
+    if domain is not None:
+        if domain not in RESEARCH_DOMAINS:
+            failures.append(f"research_domain 非法: {domain!r}, 允许 {sorted(RESEARCH_DOMAINS)} 或 null")
         input_contracts = set(meta.get("input_contracts") or [])
-        illegal_inputs = sorted(input_contracts - PRIVATE_ALLOWED_INPUTS)
-        if illegal_inputs:
-            failures.append(f"private plugin 输入契约非法: {illegal_inputs}")
         if "data.raw" in input_contracts:
-            failures.append("private plugin 禁止声明 data.raw 输入")
+            failures.append("研究类 plugin 禁止声明 data.raw 输入 (P3)")
+        if not meta.get("research_catalog"):
+            failures.append("研究类 plugin 必须声明 research_catalog")
 
-        expected_output = PRIVATE_REQUIRED_OUTPUT_BY_DOMAIN.get(domain)
-        output_contracts = set(meta.get("output_contracts") or [])
-        if expected_output and expected_output not in output_contracts:
-            failures.append(f"private plugin 输出契约必须包含 {expected_output}")
-
-        catalog = meta.get("research_catalog")
-        if not catalog:
-            failures.append("private plugin 必须声明 research_catalog")
-        elif not (REPO_ROOT / str(catalog)).parent.is_dir():
-            warnings.append(f"research_catalog 父目录不存在: {catalog}")
+    commands_dir = plugin_dir / str(meta.get("commands_dir") or "commands")
+    expected_cmd = commands_dir / f"{plugin_dir.name}.md"
+    if not expected_cmd.is_file():
+        failures.append(f"缺少主命令文件: {expected_cmd.relative_to(REPO_ROOT)}")
 
     quant_core = REPO_ROOT / "quant_core"
     if quant_core.is_dir():
         needle = plugin_name.replace("-", "_")
-        for path in _iter_text_files(quant_core):
+        forbidden_prefixes = ("agent.plugins", "agent.skills", plugin_name, needle)
+        for path in quant_core.rglob("*.py"):
             rel = path.relative_to(REPO_ROOT)
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            if plugin_name in text or needle in text or "agent.plugins" in text:
-                failures.append(f"quant_core 出现 plugin 反向依赖痕迹: {rel}")
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8", errors="ignore"), filename=str(rel))
+            except SyntaxError:
+                continue
+            hit = None
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if any(alias.name == p or alias.name.startswith(f"{p}.") for p in forbidden_prefixes):
+                            hit = alias.name
+                            break
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    if any(node.module == p or node.module.startswith(f"{p}.") for p in forbidden_prefixes):
+                        hit = node.module
+                if hit:
+                    break
+            if hit:
+                failures.append(f"quant_core 出现 plugin 反向 import ({hit}): {rel}")
                 break
 
     return {
         "status": "PASS" if not failures else "FAIL",
         "plugin": plugin_name,
-        "tier": tier,
-        "research_domain": meta.get("research_domain"),
+        "research_domain": domain,
         "failures": failures,
         "warnings": warnings,
     }
@@ -174,15 +152,24 @@ def write_report(result: dict) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="plugin contract audit")
-    parser.add_argument("--plugin", required=True)
+    parser.add_argument("--plugin", help="plugin name (or use --all)")
+    parser.add_argument("--all", action="store_true", help="audit all plugins under agent/plugins/")
     parser.add_argument("--strict", action="store_true")
     args = parser.parse_args()
 
-    result = audit_plugin(args.plugin)
-    report = write_report(result)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    print(f"[OK] report: {report}")
-    return 1 if args.strict and result["status"] != "PASS" else 0
+    targets = sorted(_plugin_dir_by_name().keys()) if args.all else ([args.plugin] if args.plugin else [])
+    if not targets:
+        parser.error("请指定 --plugin <name> 或 --all")
+
+    any_fail = False
+    for name in targets:
+        result = audit_plugin(name)
+        report = write_report(result)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        print(f"[OK] report: {report}")
+        if result["status"] != "PASS":
+            any_fail = True
+    return 1 if args.strict and any_fail else 0
 
 
 if __name__ == "__main__":

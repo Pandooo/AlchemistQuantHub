@@ -142,6 +142,7 @@ strategy/**/literature/
 # ops 一级目录即个人算子 (author 直隔离); 个人算子不入主仓库 git (见 ops/README.md)
 ops/*
 !ops/README.md
+!ops/AGENTS.md
 !ops/__init__.py
 
 # CC Hooks 运行时状态文件 (不入 git, .gitkeep 保留目录)

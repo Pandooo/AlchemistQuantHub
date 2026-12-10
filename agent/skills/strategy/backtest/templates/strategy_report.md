@@ -64,5 +64,5 @@
 
 | 条件 | 建议 |
 |---|---|
-| 有研报 + 任一锚点 WARN/FAIL | `/auto-strategy-replicate:align --mode full` |
-| 全 PASS | `/auto-strategy-replicate:standard` |
+| 有研报 + 任一锚点 WARN/FAIL | `/auto-strategy:align --mode full` |
+| 全 PASS | `/auto-strategy:experience`（研究主线终点；成熟需发布时由用户显式调用 `/auto-aliyun:aliyun-submit`） |

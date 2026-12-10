@@ -1,0 +1,6 @@
+{
+  "name": "auto-compute",
+  "version": "2.0.0",
+  "author": "panyue",
+  "description": "深度学习训练标准与第三方云 GPU 计算插件 — 2 skills（dl-train / featurize）。dl-train 为 AQH 标准的深度学习构建技巧、显存预算与上云前本地门禁；featurize 为第三方云 GPU（含通用 SSH 远程多进程调度与回收，原 autodl 经验已并入并卸载）。阿里云集群算力与队列统一归 auto-aliyun 插件。"
+}

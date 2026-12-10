@@ -28,6 +28,12 @@ from quant_core.matrix.builder import MatrixBuilder
 from quant_core.matrix.catalog_builder import (
     rebuild as rebuild_catalog,
 )
+from quant_core.matrix.cloud_sources import (
+    LakebaseFileSource,
+    PolarDBConfig,
+    PolarDBSource,
+    validate_readonly_sql,
+)
 from quant_core.matrix.delete import (
     MatrixDeleteError,
     MatrixDeletePlan,
@@ -75,6 +81,10 @@ __all__ = [
     "store",
     # ── 稳定工具 (原 quant_core.data.matrix 导出) ────────────────────────────
     "MatrixAdapter",
+    "PolarDBConfig",
+    "PolarDBSource",
+    "LakebaseFileSource",
+    "validate_readonly_sql",
     "MatrixPreloadBundle",
     "MatrixPreloadError",
     "MatrixPreloadFrameSemantics",

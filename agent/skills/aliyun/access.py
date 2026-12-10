@@ -10,11 +10,11 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent
 TARGETS = {
-    "ecs": "aliyuncs/scripts/bastion.py",
-    "gpu": "aliyunGPU/scripts/gpu.py",
-    "db": "aliyunDB/scripts/pgq.py",
-    "put": "aliyuncs/scripts/bput.py",
-    "session": "aliyuncs/scripts/bastion_session.py",
+    "ecs": "aliyun-access/scripts/bastion.py",
+    "gpu": "aliyun-gpu-queue/scripts/gpu.py",
+    "db": "aliyun-db-readonly/scripts/pgq.py",
+    "put": "aliyun-access/scripts/bput.py",
+    "session": "aliyun-access/scripts/bastion_session.py",
 }
 
 
@@ -34,7 +34,7 @@ def doctor():
         path = ROOT / relative
         if not path.is_file():
             raise SystemExit("缺少配套脚本：" + relative)
-    sys.path.insert(0, str(ROOT / "aliyuncs/scripts"))
+    sys.path.insert(0, str(ROOT / "aliyun-access/scripts"))
     from share_config import load_config
     cfg = load_config()
     print("共享包目录：", ROOT)

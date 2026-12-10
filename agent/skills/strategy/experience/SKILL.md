@@ -1,20 +1,20 @@
 ---
 name: experience
-description: 经验沉淀工具。在每次策略归档后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-strategy-replicate:experience、经验沉淀、研究复盘、经验审计
+description: 经验沉淀工具。在每次策略归档后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-strategy:experience、经验沉淀、研究复盘、经验审计
 argument-hint: "[strategy_name | --action audit] [--version vN]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
+# ── 流程编排 (详见 /auto-strategy:strategy) ──
 phase: null  # 旁路由，非固定阶段
-depends-on: ["/auto-strategy-replicate:standard → 归档版本"]
+depends-on: ["/auto-strategy:experience → 归档版本"]
 produces: [".data/experience/auto-strategy-replicate/{user}/entries/{tag_slug}.md", ".data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md", ".data/experience/auto-strategy-replicate/{user}/events/{date}_{strategy}_{version}.jsonl", ".data/experience/auto-strategy-replicate/{user}/AUDIT_REPORT.md (action=audit)"]
 next: null
 skip-allowed: false  # 归档后的经验沉淀不可跳过
 ---
 
-# /auto-strategy-replicate:experience — 经验沉淀
+# /auto-strategy:experience — 经验沉淀
 
-> **流程位置**: 归档旁路由 — 上一步: `/auto-strategy-replicate:standard`
-> **前置检查**: 当前策略必须已有归档版本。无归档版本则拒绝执行，建议先跑 `/auto-strategy-replicate:standard`。
+> **流程位置**: 归档旁路由 — 上一步: `/auto-strategy:experience`
+> **前置检查**: 当前策略必须已有归档版本。无归档版本则拒绝执行，建议先跑 `/auto-strategy:experience`。
 
 ## §1 Action 分派
 
@@ -26,8 +26,8 @@ skip-allowed: false  # 归档后的经验沉淀不可跳过
 | `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/auto-strategy-replicate/{user}/AUDIT_REPORT.md` + 人工决策清单 |
 
 Action 路由:
-- 命令形如 `/auto-strategy-replicate:experience {strategy_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
-- 命令形如 `/auto-strategy-replicate:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
+- 命令形如 `/auto-strategy:experience {strategy_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
+- 命令形如 `/auto-strategy:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
 - 触发词含"审计/audit/合并/精简"时优先识别为 audit
 
 ## §2 用途与产物布局
@@ -96,23 +96,23 @@ Action 路由:
 
 ### §3.1 pipeline 路由规则
 
-| caller | 默认 pipeline | 可读 pipeline |
+| caller | 默认 pipeline（磁盘目录键） | 可读 pipeline |
 |---|---|---|
-| auto-strategy-replicate 系列 skill (strategy/spec/construct/backtest/align/standard/experience) | `auto-strategy-replicate` | `auto-strategy-replicate` + `shared` |
-| auto-factor-replicate 系列 skill | `auto-factor-replicate` | `auto-factor-replicate` + `shared` |
+| `auto-strategy` 系列 skill (`spec`/`construct`/`backtest`/`align`/`experience`) | `auto-strategy-replicate`（沿用历史经验目录键） | `auto-strategy-replicate` + `shared` |
+| `auto-factor` 系列 skill | `auto-factor-replicate`（沿用历史经验目录键） | `auto-factor-replicate` + `shared` |
 
 显式 `--pipeline shared` 写入跨管线共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
 
 ## §4 前置条件
 
-- StateIndex 中存在该策略 (已标准化入库)
-- 当前策略已有可读的标准化材料和研究轮次报告
+- StateIndex 中存在该策略研究条目，或本地 `strategy/{cat}/{name}/SPEC.md` 已落盘（本 skill 为策略研究主线终点，不要求先执行标准化/提交）
+- 当前策略已有可读的研究轮次报告（云上 `rounds/rN/` 回拉的轻量报告或本地产物）
 - 至少能读到以下材料中的两类:
-  - `strategy/{user}/{name}/SPEC.md`
+  - `strategy/{cat}/{name}/SPEC.md`
   - 最新 `CONSTRUCT_LOG.md`
   - 最新 `BACKTEST_REPORT.md`
   - 最新 `ALIGN_REPORT.md`
-  - 归档版本目录中的 `REPORT.md` / `config.yaml`
+  - `EVOLUTION.jsonl` 或 `exploration/strategy.py`
 
 ## §5 经验分类规则
 
@@ -457,7 +457,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 | 脚本 (本 skill) | [[agent/skills/strategy/experience/scripts/citation_stats.py\|citation_stats.py]] | 引用热度统计 (Step 5.6) |
 | reference (本 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验检索 subagent 调用协议 — 被 spec / construct / align 跨 skill 引用 |
 | skill (上游触发) | [[agent/skills/strategy/align/SKILL.md\|align]] | 命中陷阱时触发 add 流程 |
-| skill (上游触发) | [[agent/skills/strategy/standard/SKILL.md\|standard]] | 新版本就绪时触发 add 流程 |
+| skill (上游触发) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 新版本就绪时触发 add 流程 |
 | skill (检索方) | [[agent/skills/strategy/spec/SKILL.md\|spec]] / [[agent/skills/strategy/construct/SKILL.md\|construct]] / [[agent/skills/strategy/align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
 | skill (跨管线) | [[agent/skills/factor/experience/SKILL.md\|factor/experience]] | 因子复现管线经验 (cross_domain_eligible 时可读) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验检索后端 |

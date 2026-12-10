@@ -1,19 +1,19 @@
 ---
 name: construct
-description: 策略构建工具。从 SPEC.md 全自动生成 strategy.py (含 prepare() hook)，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy-replicate:construct、构建策略、施工
+description: 策略构建工具。从 SPEC.md 全自动生成 strategy.py (含 prepare() hook)，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy:construct、构建策略、施工
 argument-hint: [strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
+# ── 流程编排 (详见 /auto-strategy:strategy) ──
 phase: 2
-depends-on: ["/auto-strategy-replicate:spec → SPEC.md"]
-produces: ["strategy/{user}/{category}/{name}/exploration/strategy.py"]
-next: /auto-strategy-replicate:backtest
+depends-on: ["/auto-strategy:spec → SPEC.md"]
+produces: ["strategy/{category}/{name}/exploration/strategy.py"]
+next: /auto-strategy:backtest
 skip-allowed: true
 ---
 
-# /auto-strategy-replicate:construct — 策略构建 (Phase 2)
+# /auto-strategy:construct — 策略构建 (Phase 2)
 
-> **流程位置**: Phase 2 — 上一步: `/auto-strategy-replicate:spec` | 下一步: `/auto-strategy-replicate:backtest`
+> **流程位置**: Phase 2 — 上一步: `/auto-strategy:spec` | 下一步: `/auto-strategy:backtest`
 > **交互模式**: 全自动施工, 用户触发后等结果. 仅多次自动修复仍失败时才请用户决策.
 
 ---
@@ -67,15 +67,15 @@ skip-allowed: true
 
 ### §1.1 前置条件
 
-- `strategy/{user}/{category}/{name}/SPEC.md` 存在, 且 StateIndex 可发现对应条目
+- `strategy/{category}/{name}/SPEC.md` 存在, 且 StateIndex 可发现对应条目
 - SPEC 已通过 [[agent/skills/strategy/spec/scripts/validate_spec.py|validate_spec.py]] (9 类) + [[agent/skills/strategy/spec/scripts/post_spec_check.py|post_spec_check.py]] (10 类) 校验 — 见 spec SKILL §1.5
 
 ### §1.2 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/strategy/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 `strategy.py` (StrategyBase 子类, 含 prepare() hook + 8 元数据字段) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/{user}/{category}/{name}/SPEC.md` |
-| [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 约束模式跑通) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/{user}/{category}/{name} [--round rN]` |
+| [[agent/skills/strategy/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 `strategy.py` (StrategyBase 子类, 含 prepare() hook + 8 元数据字段) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/{category}/{name}/SPEC.md` |
+| [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 约束模式跑通) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/{category}/{name} [--round rN]` |
 
 ---
 
@@ -93,7 +93,7 @@ skip-allowed: true
 
 读 [[agent/skills/data/matrix/SKILL.md|matrix SKILL]] §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点. 同时确认 SPEC.5 / §7 内的 `<source>_cn_eq_*` matrix unique_name 都能在 catalog 找到.
 
-**可选: 委派 auto-data-ops subagent** (仅 SPEC.5 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大): 见 spec SKILL §1.6 调用模板, 模板内只要求 read-only, 不执行 fetch / build.
+**可选: 调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]** (仅 SPEC.5 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大): 见 spec SKILL §1.6 调用模板, 模板内只要求 read-only, 不执行 fetch / build.
 
 **输出格式**: `[x]` HIT / `[~]` PARTIAL / `[ ]` MISS — 需求描述 — 访问信息或缺失说明.
 
@@ -236,7 +236,7 @@ scaffold 自动渲染. 每个策略 `exploration/` 含一个文件 `strategy.py`
 #### `strategy.py` — Strategy 类定义
 
 ```python
-# strategy/{user}/{category}/{name}/exploration/strategy.py
+# strategy/{category}/{name}/exploration/strategy.py
 """
 Strategy: {strategy_code}
 SPEC: (see SPEC.md)
@@ -387,7 +387,7 @@ AQH 支持单文件多策略, 适合 SPEC.8 声明的对照实验 / 参数化变
 | **记录** | `StrategyResult.portfolio` 行数 / handle_bar 触发次数 (≥1) / 是否生成 1 笔以上 trade |
 | **PASS** | portfolio.shape[0] ≥ 1 (rqalpha event loop 跑通); 无异常; 数据加载无报错 |
 | **常见失败** | matrix 字段映射缺失 → 检查 SPEC.5 vs `default_mapping.yaml`; obid 不在 universe → 主 agent 调 `MatrixCatalog.suggest()`; benchmark 缺数据 → 替换或置 None |
-| **不验** | ★ NAV / sharpe / trades 数量是否合理 — 归 `/auto-strategy-replicate:align --mode full` |
+| **不验** | ★ NAV / sharpe / trades 数量是否合理 — 归 `/auto-strategy:align --mode full` |
 
 #### Checkpoint 2: 完整区间跑通 (代码通)
 
@@ -439,8 +439,8 @@ Checkpoint 2 (完整跑通):    PASS — {start}~{end}, trades={N}, nav start=1.
 Checkpoint 3 (约束模式):    PASS — constraints=realistic, trades={M} (vs CP2: {N}), 拒单 {N-M} 单
 
 生成文件:
-  strategy/{user}/{category}/{name}/exploration/strategy.py
-  strategy/{user}/{category}/{name}/rounds/r{N}/CONSTRUCT_LOG.md
+  strategy/{category}/{name}/exploration/strategy.py
+  strategy/{category}/{name}/rounds/r{N}/CONSTRUCT_LOG.md
 ```
 
 ### §4.5 ASK 触发点
@@ -515,13 +515,13 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 | skill (跨插件) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | 数据缺口补齐 (§2.1) |
 | reference (跨域) | `quant_core/factor/ops/catalog.yaml` + `operators/*.md` | 已有算子公式只读参考 (§2.3 算子术语对齐) |
 | reference (跨 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.3) |
-| Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
+| Skill | [[agent/skills/aliyun/aliyun-data-ops/SKILL.md\|aliyun-data-ops]] | 大批量数据盘点 (§2.1) |
 | Python API | `quant_core.strategy` (StrategyBase / StrategyRunner / StrategyResult / BacktestConstraints) | 策略主类与调度入口 (§0 / §4) |
 | Python API | `quant_core.strategy.registry.load_strategy_classes` | strategy.py 多 Strategy 子类加载 (§0) |
 | Python API | `quant_core.data.matrix.MatrixAdapter` (load_panel / load_state_panel / state_at / get_matrix) | ★ prepare() 内合法落点 — 加载 panel 到 self._xxx (§0 / §3.1) |
 | Python API | `quant_core.data.rqalpha_bridge.BacktestConstraints` (+ PriceLimit/Suspension/ST/Delist/Dividend/Split Config) | 回测约束配置 (§2.2 / SPEC §6) |
 | Python API | `rqalpha.apis` (order_target_percent / history_bars / get_position / scheduler / logger) | handle_bar 内允许的下单 / 数据 API (§0) |
-| 派生产物 | `strategy/{user}/{cat}/{name}/exploration/strategy.py` | 单文件主产物 (§4.1) |
-| 派生产物 | `strategy/{user}/{cat}/{name}/rounds/r{N}/CONSTRUCT_LOG.md` | CP1-3 结果摘要 (§4.4) |
+| 派生产物 | `strategy/{cat}/{name}/exploration/strategy.py` | 单文件主产物 (§4.1) |
+| 派生产物 | `strategy/{cat}/{name}/rounds/r{N}/CONSTRUCT_LOG.md` | CP1-3 结果摘要 (§4.4) |
 | 派生产物 | `rounds/r{N}/_metadata.json.phases.construct` | round 状态 |
 | 派生产物 | `rounds/latest -> r{N}` | 最新研究轮次指针, 由 `quant_core.utils.round_manager.next_round_dir()` 维护 |

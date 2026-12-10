@@ -4,46 +4,49 @@
     "name": "panyue"
   },
   "metadata": {
-    "description": "AlchemistQuantHub — agent + 人共治的量化研究平台 2.0",
+    "description": "AlchemistQuantHub — 个人云上优先量化研究平台",
     "version": "2.0.0a0",
     "pluginRoot": "./agent/plugins",
     "pluginRoots": [
-      "./agent/plugins/common",
-      "./agent/plugins/public",
-      "./agent/plugins/private"
+      "./agent/plugins"
     ]
   },
   "plugins": [
     {
       "name": "auto-aliyun",
-      "source": "./agent/plugins/common/auto-aliyun",
-      "description": "阿里云量化研究基础设施与云上运维总控插件 — 封装 8 个云上 skill（aliyuncs / aliyunGPU / aliyunDB / aqh-aliyun-access / aqh-environment / aqh-gpu-queue / aqh-db-readonly / aqh-factor-update）；覆盖堡垒机自动 TOTP 与跨平台 ECS 访问、Lakebase 目录与公共数据快照消费、aqh-gpu 协作式整卡队列、PolarDB 只读查询与云上标准因子隔离更新。",
-      "version": "1.0.0",
-      "tier": "common",
+      "source": "./agent/plugins/auto-aliyun",
+      "description": "阿里云量化研究基础设施与云上执行总控插件 — 统一收敛为 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue / aliyun-data-ops / aliyun-data-build / aliyun-cloud-run / aliyun-submit），覆盖 quant02 堡垒机连机、Lakebase 路径契约、全域数据盘点与直连构建、PolarDB 只读查询、上云执行与 aqh-gpu 整卡队列，以及用户主动调度的 submit 提交与增量更新。",
+      "version": "2.0.0",
       "research_domain": null,
       "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-compute",
-      "source": "./agent/plugins/common/auto-compute",
-      "description": "云计算流程总控插件 — 3 skills (featurize/autodl/dl-train); 把因子/策略代码 + 数据打包同步到 Featurize/AutoDL 云 GPU 平台远程执行回收结果 (featurize/autodl); dl-train 沉淀量化深度学习训练方法 (特征/标签包、数据常驻 GPU、训练循环、逐轮中继与检查点、多卡排程), 并提供训练器上云前静态门禁与显存预算. 阿里云堡垒机/GPU 队列/PolarDB/云上因子运维已独立迁至 auto-aliyun 插件. 触发: construct §2.3 Level 3 / debug 总耗时 > 2.5h 路由 GPU 流水线",
-      "version": "1.3.0",
-      "tier": "common",
+      "source": "./agent/plugins/auto-compute",
+      "description": "深度学习训练标准与第三方云 GPU 计算插件 — 2 skills（dl-train / featurize）。dl-train 为 AQH 标准的深度学习构建技巧、显存预算与上云前本地门禁；featurize 为第三方云 GPU（含通用 SSH 远程多进程调度与回收，原 autodl 经验已并入并卸载）。阿里云集群算力与队列统一归 auto-aliyun 插件。",
+      "version": "2.0.0",
       "research_domain": null,
       "workflow_kind": "platform_ops"
     },
     {
       "name": "auto-data",
-      "source": "./agent/plugins/common/auto-data",
-      "description": "数据模块编排插件 — 11 源 skill (gild/ricequant/fmp/crsp/ifind/wind/mysteel/gogoal/mkt/ugreen/tinysoft) + 4 数据 skill (matrix/factor-standard/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; raw 更新后 matrix → factor → strategy 全局增量的血缘更新流程 (data-pipeline-update) 已内联到 /data command. CRSP skill 通过 WRDS PostgreSQL 以MFA安全、只读、schema-first方式访问CIZ 2.0。走 raw → matrix → cache → align/dq 数据飞轮。 ugreen 为绿联 NAS 内网私有数据池 (level2 归档 + 衍生因子 parquet), 经 SMB 挂载 + symlink 接入 raw 层。",
-      "version": "1.10.0",
-      "tier": "common",
+      "source": "./agent/plugins/auto-data",
+      "description": "数据知识与标准化规则编排插件 — 两大核心职责：① 数据源查询与字典（gild/gogoal/ricequant/fmp/crsp/ifind/wind/mysteel/mkt + 5 Gangtise SaaS）；② 标准数据构建与质检规则（matrix/pool/feature + align/dq）。云上全域盘点、落地路径与构建执行由 auto-aliyun 的 aliyun-data-ops / aliyun-data-build 负责，两类 skill 间双向 wiki-link 互链。",
+      "version": "2.0.0",
       "research_domain": null,
       "workflow_kind": "platform_ops"
     },
     {
+      "name": "auto-factor",
+      "source": "./agent/plugins/auto-factor",
+      "description": "因子研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报阅读与经验回溯、SPEC 数据合约、云上数据盘点/构建衔接、代码构建、云上冒烟与正式回测、锚点对齐与经验沉淀（研究终点）。不涉及标准化或提交（提交由用户按需显式调度 auto-aliyun:aliyun-submit）。",
+      "version": "3.0.0",
+      "research_domain": "factor",
+      "workflow_kind": "research"
+    },
+    {
       "name": "auto-literature",
-      "source": "./agent/plugins/common/auto-literature",
+      "source": "./agent/plugins/auto-literature",
       "description": "文献运维编排插件 — 三池 (triage/research/discard) + 三 skill (literature-screen 清单筛选 / literature-review 粗读评估 / literature-arxiv arXiv 检索接入), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.",
       "version": "1.0.0",
       "tier": "common",
@@ -52,7 +55,7 @@
     },
     {
       "name": "auto-quant-core",
-      "source": "./agent/plugins/common/auto-quant-core",
+      "source": "./agent/plugins/auto-quant-core",
       "description": "quant_core 自迭代插件 — 3 skill (improve/align/archive) 三步飞轮闭环. improve 改 quant_core 子模块代码 (排除 ops markdown), align 跑全单测 + standard 契约 + cache 复算 + Public Interfaces 不变性, archive bump version + 沉淀经验. P11 + P8 双约束.",
       "version": "1.0.0",
       "tier": "common",
@@ -61,7 +64,7 @@
     },
     {
       "name": "auto-scaffold",
-      "source": "./agent/plugins/common/auto-scaffold",
+      "source": "./agent/plugins/auto-scaffold",
       "description": "全局脚手架治理插件 — plugin-build / audit / plugin-contract-audit / workflow-audit / evolve. 支持 common/private plugin 构建、契约审计、工作流语义审计与治理后处置.",
       "version": "1.2.0",
       "tier": "common",
@@ -69,22 +72,12 @@
       "workflow_kind": "platform_governance"
     },
     {
-      "name": "auto-factor-replicate",
-      "source": "./agent/plugins/public/auto-factor-replicate",
-      "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
-      "version": "2.6.0",
-      "tier": "public",
-      "research_domain": "factor",
-      "workflow_kind": "replication"
-    },
-    {
-      "name": "auto-strategy-replicate",
-      "source": "./agent/plugins/public/auto-strategy-replicate",
-      "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
-      "version": "2.2.0",
-      "tier": "public",
+      "name": "auto-strategy",
+      "source": "./agent/plugins/auto-strategy",
+      "description": "策略研究流程总控插件 — 5 skill（spec / construct / backtest / align / experience）+ quant-spec-auditor。覆盖研报/思路规约、云上数据盘点/构建衔接、strategy.py 构建、云上冒烟与回测评估、锚点对齐与经验沉淀（研究终点）。不涉及标准化或提交（提交由用户按需显式调度 auto-aliyun:aliyun-submit）。",
+      "version": "3.0.0",
       "research_domain": "strategy",
-      "workflow_kind": "replication"
+      "workflow_kind": "research"
     }
   ]
 }

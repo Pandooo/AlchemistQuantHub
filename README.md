@@ -1,174 +1,111 @@
 # 炼金术师量化平台 — AlchemistQuantHub (AQH)
 
-> agent + 人共治的量化研究平台
+> **个人自用 · 云上（阿里云 Lakebase + PolarDB + `aqh-gpu`）优先**的 Agent 驱动量化研究平台
 
-AI Agent 与研究员共同维护的端到端量化研究环境。**agent 主导长流程, 人在关键 checkpoint 审核**。平台标准化的是数据底座、runner、审计与最终因子/策略产物, 不强行标准化研究员的研究方法; 个性化因子/策略研究范式通过 private plugin 接入, 在开放研究过程中保留方法差异, 最终收敛成可追溯、可复用的 standard 产物。
+AI Agent 与个人研究员协同运作的端到端量化研究工作台。**Agent 主导长流程推进，研究员在关键 checkpoint 审核决策**。平台以清晰的 Harness 路标（`AGENTS.md`）、数据三层规范与 `quant_core` 确定性引擎为护栏，实现从文献立项、云上数据盘点/构建、本地编码、上云冒烟/训练/回测、锚点对齐、经验沉淀，到人工显式提交发布的全链路闭环。
 
 ```bash
-bin/start.sh init      # 初始化环境 (uv sync + settings + agent 上下文)
-bin/start.sh claude    # 启动 Claude 终端 (自动加载全部 plugin)
+bin/start.sh init      # 初始化环境 (uv sync + settings + 多端插件/路标投影)
+bin/start.sh claude    # 启动 Claude 终端 (自动加载全部 8 个 plugin)
 bin/start.sh codex     # 启动 Codex 终端 (同步 .agents/plugins marketplace)
 bin/start.sh artifacts # 启动 Artifacts 路由微服务 (默认 :8800)
 ```
 
 ---
 
-## 项目是什么
+## 核心架构特性
 
-一个把**量化研究流程交给 AI agent 长流程驱动**, 同时让研究员保留监督与决策权的项目工作台。它包含:
-
-- **数据底座** — raw / matrix 双层准入 + factor|strategy 两域 (code|result) 数据池, 时间切分防未来信息, 命名 + 元数据强约束
-- **因子 / 策略两层** — research 保留研究员方法个性, standard 统一产物契约, 两层严格分离
-- **quant_core 横向收束** — BaseFactor 因子计算器 / 算子公式库 / 回测引擎 / 优化器 / 归因 / cache 全链路追溯
-- **agent 编排层** — common / private plugin + 60+ skill 按 forward / align / backward 三步飞轮组织, 暴露给 Claude / Codex 自动发现
-- **Artifacts 可视化中心** — 按门类与版本集中管理所有可视化看板与研究报告，根目录轻量路由微服务 (`artifacts/server.mjs`) 统一提供查询、检索与 redirect (规范 `artifacts/README.md`)
-- **经验池** — 每轮 SPEC / 报告 / 失败教训沉淀, 跨用户跨会话 RAG 检索
-
-## 为什么构建这个项目
-
-量化研究天然存在四对张力, 本项目用一致的工程化方案把它们逐一收敛:
-
-1. **探索 vs 复用** — research 层放任 agent 探索 (失败也无所谓), standard 层只保留通过审计的成熟产物
-2. **算子封装 vs 公式自由** — 算子库不是函数包, 是已有 markdown 公式参考; agent 看公式自己写 pandas/numpy, 新公式优先留在 SPEC / 实现 / 经验记录中, 不再作为流程旁路由沉淀
-3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 产物落 `.data/<mod>/result/` 与 `.data/cache/` 下由 `settings.yaml` 派生的子目录, 可追溯
-4. **公共平台 vs 私域方法** — 公共能力沉淀为 common plugin / quant_core, 研究员自己的因子或策略研究范式沉淀为 private plugin; 平台统一管理输入、审计、产物与版本, 不吞掉方法差异
-
-> 设计目标: 研究员从"手写每根 pipeline"中解放, 把精力投到"决策与审核"; agent 在严格的目录纪律 + SPEC 对齐 + 三步飞轮约束下, 长流程自跑而不失控。
+- **云上优先的数据与计算底座**：研究数据优先消费 `/lakebase/public/` 只读快照与 `/lakebase/panyue/private/{matrix,pools,features}/`，缺口经 `/auto-aliyun:aliyun-data-build` 从 PolarDB / `/lakebase/public/data/` 直连构建（云上已废弃 `private/raw/`）；本地 `.data/raw/` 与 `data/pipeline/` 保留承接 `ricequant` / `ifind` / `fmp` / `crsp` 等 API 源。计算一律在 `quant02` CPU 与 `aqh-gpu` 整卡队列完成，轮次结果事实源落云上 `/lakebase/panyue/workspace/aqh/{factor,strategy}/.../rounds/rN/`。
+- **单人简洁目录**：取消研究目录 `<user>` / `<author>` 层级，本地研究直接落 `factor/<name>/` 与 `strategy/<cat>/<name>/`（保留策略 `<cat>` 分类层）。
+- **扁平化 8 插件体系**：取消旧 `common/public/private` 三层，统一位于 `agent/plugins/<name>/`：
+  - `auto-aliyun`（云上接入/数据盘点/直连构建/云上执行/GPU 队列/人工提交）
+  - `auto-data`（双职责：数据源字典查询 + `matrix`/`pool`/`feature` 标准化规则与 `align`/`dq` 质检）
+  - `auto-factor` / `auto-strategy`（研究主线：`spec` → `construct` → `backtest` → `align` → `experience`，**研究止于经验沉淀，不含标准化/提交**）
+  - `auto-compute`（`dl-train` 标准深度学习构建规范与本地门禁 + `featurize` 第三方云 GPU）
+  - `auto-literature`、`auto-quant-core`、`auto-scaffold`
+- **人工显式提交发布**：研究主线不包含自动标准化/提交；当某因子、策略、模型或标准数据（`matrix`/`pools`/`features`）成熟后，由用户显式调度 `/auto-aliyun:aliyun-submit` 打包至 `/lakebase/panyue/submit/` 并通过官方离线校验。
+- **Harness 护栏与路标网**：精简版根目录 `CLAUDE.md`（`AGENTS.md` symlink，≤ 15 KB）+ `docs/harness/` 细则 + `agent/harness/` 统一路标生成（7 份本地 + 10 份云上 `AGENTS.md`）+ PreToolUse 硬守卫钩子（`.agents/hooks.json`）+ 研究前哨检查（`research_preflight.py`）。
+- **quant_core 确定性引擎（P1）**：LLM 只做判断与路由，所有确定性计算（`BaseFactor` / `FactorRunner` / `StrategyRunner` / `MatrixAdapter` / `PolarDBSource` / `StateIndex` / `quant_core.evolution`）统一收口 `quant_core/`。
+- **Artifacts 可视化中心 & 双层经验库**：看板/报告按 `artifacts/<category>/<name>/<version>/` 归档；研究经验沉淀 `.data/experience/`，跨会话工程/运维经验沉淀本机个人共享知识库 `agent/knowledge/`。
 
 ---
 
-## 模块
+## 模块总览
 
 | # | 模块 | 路径 | 职责 |
 |---|------|------|------|
-| ① | 数据 | `data/` | 25+ 数据源接入脚本 (raw 维护); raw → matrix adapter 集中在 quant_core |
-| ② | 因子 | `factor/` | 一级目录即 research (`factor/<author>/`); standard 入池 `.data/factor/code|result` 两域 |
-| ③ | 策略 | `strategy/` | 一级目录即 research (`strategy/<author>/`); standard 入池 `.data/strategy/code|result` (RQAlphaPlus 风格 init+handle_bar) |
-| ④ | Agent | `agent/` | common/public/private plugins + skills + gateway 集中管理 |
-| ⑤ | Artifacts | `artifacts/` | 轻量微服务可视化产物中心: 按门类与版本管理看板/跟踪页/报告，根目录路由微服务统一查询与 redirect |
-| ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor BaseFactor + 算子公式 / data adapter / strategy 引擎 / scorer / optimizer / runtime) |
-| ⑦ | logs | `logs/` | 长跑任务运行态与本地排障 (不入版本) |
+| ① | 因子研究 | `factor/` | 单人因子研究主目录：`factor/<name>/[SPEC.md, EVOLUTION.jsonl, exploration/, rounds/rN/]`（云上 `rounds/rN/` 为计算事实源，本地拉取轻量报告） |
+| ② | 策略研究 | `strategy/` | 单人策略研究主目录：`strategy/<cat>/<name>/`（RQAlphaPlus 风格，固定 P13 T0→T+1 与千 1.5 费率） |
+| ③ | 数据与矩阵 | `data/` · `matrix/` | 本地 API 数据源接入脚本（`.data/raw/`）与 `BaseMatrix` 转换定义；云上标准数据落 `/lakebase/panyue/private/{matrix,pools,features}/` |
+| ④ | Agent 编排 | `agent/` | 扁平 `plugins/`（8 插件）、`skills/`、`harness/`（路标与门禁）、`knowledge/`（共享知识库）、`subagents/`、`gateway/` |
+| ⑤ | quant_core | `quant_core/` | 横向确定性计算与状态底座（`factor` / `strategy` / `matrix` / `state_index` / `evolution` / `runtime`） |
+| ⑥ | 个人算子库 | `ops/<user>/` | 个人纯函数算子，支持 `aliyun-submit` 提交时 standalone 自动内联 |
+| ⑦ | Artifacts | `artifacts/` | 零依赖 Node 可视化产物路由微服务（`artifacts/server.mjs`，默认 `:8800`） |
+| ⑧ | 运行与临时区 | `logs/` · `tmp/` · `tests/` | 本地运行日志、临时产物与单测（不入 git）；云上对应 `/lakebase/panyue/workspace/aqh/{logs,tmp,tests}/` |
 
-## 数据三层
+---
 
-```
-.data/
-├── raw/<source>/...                       第 1 层: 原生路径, 不可直接消费
-├── matrix/<unique_name>.parquet + .md     第 2 层: 唯一消费入口, 5 形态强约束
-├── factor/                                第 3 层 (因子两域):
-│   ├── code/<cat>/<name>/v{N}/            standard 因子包 (factor.py + 模型 artifacts)
-│   └── result/{<cat>/<name>/, research/<author>/<name>/}   raw score + meta (锚定 code 版本)
-├── strategy/                              第 3 层 (策略两域, 对称)
-└── cache/<user>_<module>_<name>/          杂项临时 (factor/strategy 之外)
-```
+## 云上与本地数据布局
 
-| 层 | 命名 | 谁能写 | 谁能读 |
-|----|------|-------|-------|
-| raw | 按数据源原生路径 | data/pipeline/<source>/ 接入脚本 | 仅 adapter |
-| matrix | `<src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet` + 同名 `.md` (4 节强制) | `quant_core.data.matrix.MatrixBuilder` | `quant_core.data.matrix.MatrixAdapter` |
-| factor/strategy 两域 | code: `.data/<mod>/code/<cat>/<name>/v{N}/`; result: `.data/<mod>/result/<cat>/<name>/score.parquet` (standard) 或 `result/research/<author>/<name>/` (探索期) | standardize 写 code; pipeline/runner/CacheWriter 写 result | 全模块 (经 `quant_core.runtime.paths` 解析) |
-| cache (杂项) | `<user>_<module>_<name>/<indicator>.parquet` + `meta.md` | CacheWriter | 全模块 |
+```text
+阿里云 Lakebase（研究首选）
+├── /lakebase/public/                        只读公共区（先读 DATA_RELEASE.json 锁定 releases/<ver>）
+│   ├── matrix/ · factors/ · ext_factor/     公共标准产物
+│   ├── data/                                公共原始文件（如 minData 分钟行情）
+│   └── docs/                                官方环境/队列/提交规范
+├── /lakebase/panyue/private/                个人标准数据区（已废弃 private/raw/）
+│   ├── matrix/                              <src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet + .md
+│   ├── pools/                               股票池（全 A 使用 ALL.parquet）
+│   └── features/                            全 A 特征/离线张量包（不区分 pool，消费时叠加 pools/）
+├── /lakebase/panyue/workspace/aqh/          与本地仓库同构的云上工作区
+│   ├── factor/<name>/rounds/rN/             计算结果事实源（大体积产物留云上）
+│   ├── strategy/<cat>/<name>/rounds/rN/     策略回测结果事实源
+│   └── {logs,tmp,tests}/                    云上日志、中间产物与测试脚本
+└── /lakebase/panyue/submit/                 人工显式提交区（经 /auto-aliyun:aliyun-submit 打包校验）
 
-> raw 不可被因子/策略/artifacts 直接消费; 所有消费必经 matrix 层 (统一格式 + 时间切分防未来信息)。
-
-## 项目结构
-
-```
-AlchemistQuantHub/
-├── data/               ① 数据接入脚本 (25+ 数据源 raw 落地) + registry.yaml (编辑格式, registry-sync 入库)
-├── factor/             ② 因子 research (一级即 research, factor/<author>/<name>/)
-├── strategy/           ③ 策略 research (strategy/<author>/<cat>/<name>/)
-├── agent/              ④ Agent 编排层
-│   ├── plugins/        common + public + private 三层 (平台能力 / 团队标准范式 / 个人自留)
-│   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / scaffold / compute / core / literature / handoff)
-│   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
-│   └── gateway/        scheduler + task_queue
-├── artifacts/          ⑤ 轻量可视化产物中心与路由微服务 (按门类/版本组织, 规范见 artifacts/README.md)
-├── quant_core/         ⑥ 横向收束工具 (factor / data / strategy / scorer / optimizer / runtime / spec / version)
-├── config/             settings.example.yaml → settings.yaml
-├── bin/                start.sh + sync_agent_context.py
-├── logs/               运行日志
-├── tests/              单测 (合成数据)，定时清理
-├── scripts/            standalone脚本区，定时清理
-├── tmp/                临时产物区，定时清理
-│
-│── 本地数据 / 产出 ─────────────────────────────
-└── .data/              (状态快照与注册声明统一收口 PostgreSQL aqh_state — state_db.url)
-    ├── raw/            数据源原生落地
-    ├── matrix/         统一格式 (唯一消费入口)
-    ├── factor/         因子两域 (code: standard 包 / result: raw score)
-    ├── strategy/       策略两域 (对称)
-    ├── cache/          杂项临时 (factor/strategy 之外)
-    └── experience/     经验池 (每轮失败/成功记录)
+本地工作区（代码事实源 + API 源本地保留）
+├── factor/<name>/ · strategy/<cat>/<name>/  本地代码、SPEC、EVOLUTION 与轻量报告
+└── .data/
+    ├── raw/<source>/                        保留承接 ricequant / ifind / fmp 等 API 源
+    ├── matrix/                              本地矩阵层（兼容多根读取 MatrixAdapter）
+    └── experience/                          历史与新增研究经验库
 ```
 
-## Plugin 分层
+> **数据三铁律**：① 原始数据（PolarDB / `public/data` / 本地 `raw`）严禁在因子/策略中直接消费（P3）；② `private/{matrix,pools,features}` 命名严禁带项目名或轮次号；③ PolarFS 更新共享数据必须写新版本路径（防 GPU Pod stale dentry）。
 
-plugin 按物理目录三层: `agent/plugins/common/` 平台能力, `agent/plugins/public/` 团队公开维护的标准范式 (aqh-plugins 注册表分发), `agent/plugins/private/` 个人自留。`marketplace.json#tier` 与目录一致:
+---
 
-- **common plugin**: 公共 AI 能力, 如 `auto-data` / `auto-scaffold` / `auto-literature` / `auto-compute` / `auto-aliyun` / `auto-quant-core`
-- **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy-replicate`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy
-- **research 流程路由**: private plugin 必须在 `factor|strategy/<author>/.../manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 再由 StateIndex 聚合
+## 端到端研究主线（`auto-factor` / `auto-strategy`）
 
-## 个性化研究方法接入
+```text
+[0] 立项检索 (读报告 + 检索 .data/experience/ 与 agent/knowledge/)
+ ↓
+[1] 规约对齐 (spec → SPEC.md + 初始化 EVOLUTION.jsonl)
+ ↓
+[2] 云上数据盘点 (/auto-aliyun:aliyun-data-ops: public → private → PolarDB & public/data)
+ ↓
+[3] 缺口直连构建 (/auto-aliyun:aliyun-data-build + auto-data 的 matrix/pool/feature 规则)
+ ↓
+[4] 本地编码与冒烟 (construct → exploration/ + 静态与小样本校验；DL 任务必过 dl-train 两道门禁)
+ ↓
+[5] 上云同步与正式计算 (/auto-aliyun:aliyun-cloud-run + /auto-aliyun:aliyun-gpu-queue)
+ ↓
+[6] 对齐与迭代 (align + quant_core.evolution；不达标回到 [1])
+ ↓
+[7] 经验沉淀 (experience + knowledge)  ← 研究主线终点
 
-AQH 的核心边界是: **研究方法开放, 标准产物统一**。研究员可以把自己认可的因子/策略研究范式封装成 private plugin, 例如当前的 `auto-factor-replicate`, 以及未来可能出现的 `auto-factor-*` / `auto-strategy-*` 方法插件。
-
-private plugin 不直接把某个研究流派写死进平台内核, 也不替代 `quant_core` 做计算; 它只负责调度、门控、监控与经验沉淀, 实际任务由 skill 组织, deterministic 计算仍由 `quant_core` runner 执行。
-
-```
-研究员方法
-  -> private plugin (调度 / 门控 / 监控)
-  -> factor|strategy/<author>/.../manifest.json#pipeline_method
-  -> StateIndex 聚合 (quant_core.state_index)
-  -> spec / construct / backtest / align / experience
-  -> standard skill
-  -> .data/factor|strategy/code|result 两域 + data/pipeline
-```
-
-落地约束:
-
-- **输入统一**: private plugin 只能消费 `.data/matrix` / 两域 result / 杂项 cache / standard 产物, 不直接消费 raw
-- **过程开放**: research 目录允许保留不同研究员、不同方法、不同轮次的探索痕迹
-- **路由可追溯**: 每个 research 项目的 `manifest.json#pipeline_method` 记录 `plugin / method / workflow_kind / entry_command / skills`
-- **出口统一**: 每个 private plugin 必须有 `standard` skill, 最终只能产出标准 factor / strategy
-- **依赖单向**: plugin / skill 可以依赖 `quant_core`, `quant_core` 不反向依赖任何 plugin / skill
-
-## 多人多方案治理
-
-平台用目录命名空间 + manifest + StateIndex 管理不同人、不同研究方案:
-
-- **不同人**: `factor/<author>/<factor_name>/` 与 `strategy/<author>/<cat>/<strategy_name>/` 以 `<author>` 隔离研究过程, 研究员可以保留自己的 SPEC、rounds、对齐报告与经验记录
-- **不同方法**: 同一个研究主题可以由不同 private plugin 或不同 `pipeline_method.method` 推进, 差异写入 manifest, 由 StateIndex 聚合展示
-- **不同成熟度**: research 是探索事实源; standard 是通过审计后的稳定产物库, 用不可变版本管理, 可被其他研究员、策略、artifacts 与数据管线复用
-- **不同视角**: `auto-scaffold:audit` 检查目录 / manifest / StateIndex 一致性, `plugin-contract-audit` 检查 private plugin 契约, `workflow-audit` 检查研究工作流语义
-- **不同入口**: 可视化看板与评估报告统一经 `artifacts/` 路由微服务查询与访问; 终端仍通过 plugin command + skill 执行深度研究
-
-## Agent 编排速查
-
-```
-forward (执行) ── align (审计) ── backward (沉淀)
-   │                  │                  │
-   写代码/跑回测     检查 SPEC / 锚点    沉淀经验 / 更新池
+[按需独立动作] 成熟产物发布或增量更新 → 用户显式触发 /auto-aliyun:aliyun-submit
 ```
 
-| 模块 | forward | align | backward |
-|------|---------|-------|---------|
-| 数据 | data-fetch / matrix | data-align / dq | matrix-update / catalog-rebuild |
-| 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
-| 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
-| 策略 research | strategy / construct / backtest | align (7 层) | experience |
-| 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
+### 三步飞轮（P7）
 
-> 任何 forward 必须有对应 align (审计闭环) — 不允许跳过。
-
-## Artifacts 路由微服务
-
-```bash
-bin/start.sh artifacts   # 启动路由微服务 (默认 http://127.0.0.1:8800)
-```
-
-纯 Node 零依赖轻量微服务：统一扫描 `artifacts/<category>/<name>/<version>/artifact.json`，提供门类与版本索引页、`/api/artifacts` 查询 API 与 `/go/<category>/<name>[/<version>]` 智能 redirect，替代重型 Web 平台。
+| 域 | forward（执行） | align（审计） | backward（沉淀） |
+|---|---|---|---|
+| 云上/本地数据 | `aliyun-data-ops` / `aliyun-data-build` / `auto-data` (`matrix`/`pool`/`feature`) | `auto-data:align` / `auto-data:dq` | `CATALOG.md` / `StateIndex` / `.platform/lakebase_catalog.md` |
+| 因子研究 | `auto-factor` (`spec`/`construct`/`backtest`) + `aliyun-cloud-run` | `auto-factor:align` | `auto-factor:experience` + `knowledge` |
+| 策略研究 | `auto-strategy` (`spec`/`construct`/`backtest`) + `aliyun-cloud-run` | `auto-strategy:align` | `auto-strategy:experience` + `knowledge` |
+| `quant_core` | `auto-quant-core:improve` | `auto-quant-core:align` | `auto-quant-core:archive` |
+| 全局治理 | `auto-scaffold:plugin-build` | `audit` / `plugin-contract-audit` / `workflow-audit` | `auto-scaffold:evolve` |
 
 ---
 
@@ -176,37 +113,33 @@ bin/start.sh artifacts   # 启动路由微服务 (默认 http://127.0.0.1:8800)
 
 ```bash
 # 1. 准备配置
-cp config/settings.example.yaml config/settings.yaml   # 按需修改数据库 / API 密钥
+cp config/settings.example.yaml config/settings.yaml
 
-# 2. 安装依赖
-uv sync                                                # 核心
-uv sync --all-extras                                   # 全量 (含可选)
+# 2. 安装依赖 (Python 3.13 + uv)
+uv sync
 
-# 3. 初始化
-bin/start.sh init                                      # 创建 .venv + 注册 agent 上下文
+# 3. 同步多端插件、技能投影与本地路标
+.venv/bin/python3 bin/sync_agent_context.py
 
-# 4. 启动
-bin/start.sh claude                                    # Claude 终端 (推荐)
-bin/start.sh codex                                     # Codex 终端 (代码介入模式)
-bin/start.sh artifacts                                 # Artifacts 路由微服务 (默认 :8800)
+# 4. 校验插件契约与路标一致性
+.venv/bin/python3 agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py --all --strict
+.venv/bin/python3 agent/harness/sync_signposts.py --check
 ```
 
 ### 环境要求
 
-- **Python ≥ 3.13** (≥ 3.14 暂不支持, rqalpha 依赖冲突)
-- **uv** 管理虚拟环境与依赖, venv 路径 `.venv/`
-- 配置加载优先级: 环境变量 `AQH__SECTION__KEY` > `config/settings.yaml` > `config/settings.example.yaml`
+- **本地 Python**：3.13（由 `uv` 管理 `.venv/`）；配置加载优先级：`AQH__SECTION__KEY` > `config/settings.yaml` > `config/settings.example.yaml`。
+- **云上默认主机**：阿里云 `quant02`（`172.16.0.209`，资产序号 `002`，统一 `--line 2`）；GPU 训练统一走 `aqh-gpu` 队列（禁止 `kubectl exec` 与 `sudo`）。
 
 ---
 
 ## 文档导航
 
 | 你想了解 | 看哪里 |
-|---------|--------|
-| 顶层架构 / 设计原则 | 本文件 |
-| agent 行为规范 / 约束 | `CLAUDE.md` (= `AGENTS.md`) |
-| 模块用途与操作规范 | `<module>/README.md` (data / factor / strategy / agent / artifacts / quant_core) |
-| 数据源元数据 (机读) | `data/registry.yaml` (编辑格式) → 统一状态库 `aqh_state.raw_registry` (运行时读取口, `registry-sync` 导入) |
-| matrix 元数据 | `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` |
-| skill 入口文档 | `agent/skills/<domain>/<skill>/SKILL.md` |
-| 插件清单 | Claude: `.claude-plugin/marketplace.json`; Codex: `.agents/plugins/marketplace.json` + `agent/plugins/{common,private}/*/.codex-plugin/plugin.json` |
+|---|---|
+| Agent 顶层规范与红线速查 | `CLAUDE.md`（= `AGENTS.md`） |
+| Harness 完整硬约束细则 | `docs/harness/{architecture-principles,spec-and-data-discipline,change-accounting-and-gates,evolution-and-dev-discipline}.md` |
+| 路标与目录规范 | 各目录 `AGENTS.md` / `<module>/README.md`；路标单一事实源 `agent/harness/signposts.yaml` |
+| 云上布局配置 | `config/lakebase_layout.yaml` + `.platform/lakebase_catalog.md` |
+| 扁平插件清单 | `agent/plugins/README.md`；Claude: `.claude-plugin/marketplace.json`；Codex: `.agents/plugins/marketplace.json`；Antigravity: `.agents/plugins.json` |
+| 个人跨 Agent 共享知识库 | `agent/knowledge/INDEX.md` |

@@ -26,13 +26,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-from quant_core.runtime.paths import strategy_code_root
+from quant_core.runtime.paths import current_user, strategy_code_root
 from quant_core.strategy.strategy_base import StrategyBase
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STANDARD_ROOT = strategy_code_root()  # settings paths.strategy.code 派生 (.data/strategy/code)
-DEFAULT_RESEARCH_ROOT = REPO_ROOT / "strategy"  # 一级目录即 research (author 直隔离)
+DEFAULT_RESEARCH_ROOT = REPO_ROOT / "strategy"  # 一级目录即 research (strategy/<category>/<name>/)
 
 
 @dataclass(frozen=True)
@@ -302,9 +302,10 @@ class StrategyRegistry:
         return entries
 
     def _scan_research(self, root: Path) -> list[StrategyEntry]:
-        """strategy/<user>/<category>/<name>/exploration/strategy.py."""
+        """strategy/<category>/<name>/exploration/strategy.py."""
         entries: list[StrategyEntry] = []
         seen: set[Path] = set()
+        default_user = current_user() or "panyue"
         for strategy_py in sorted(root.rglob("strategy.py")):
             if strategy_py in seen:
                 continue
@@ -312,12 +313,11 @@ class StrategyRegistry:
             try:
                 rel = strategy_py.relative_to(root)
                 parts = rel.parts
-                # <user>/<category>/<name>/exploration/strategy.py → 5 parts
-                # <user>/<category>/<name>/strategy.py → 4 parts
-                if len(parts) < 4:
+                # <category>/<name>/exploration/strategy.py → 4 parts
+                # <category>/<name>/strategy.py → 3 parts
+                if len(parts) < 3 or "rounds" in parts or "cloud_deploy" in parts:
                     continue
-                user = parts[0]
-                category = parts[1]
+                category = parts[0]
                 classes = load_strategy_classes(strategy_py)
                 for cls in classes:
                     md = cls.metadata()
@@ -328,7 +328,7 @@ class StrategyRegistry:
                             category=cls.category or category,
                             version=cls.version or "0.1.0",
                             source="research",
-                            user=user,
+                            user=str(cls.author or default_user),
                             path=str(strategy_py),
                             origin=md.origin,
                             strategy_cls=cls,
