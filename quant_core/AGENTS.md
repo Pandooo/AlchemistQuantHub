@@ -1,15 +1,16 @@
 <!-- AUTO-GENERATED from agent/harness/signposts.yaml; DO NOT EDIT MANUALLY -->
-# 核心引擎区路标 (`quant_core/`)
+# 综合回测与项目治理核心区路标 (`quant_core/`)
 
 ## 1. 用途
-AQH 确定性计算与基础设施底座（P1 计算落点：factor / strategy / matrix / scorer / optimizer / runtime / state_index / evolution）。
+<project> 综合回测、研究评测与 Matrix 项目级治理底座（`factor` / `strategy` / `lightbacktest` / `rqalpha_bridge` / `scorer` / `optimizer` / `state_index` / `evolution` + `quant_core/matrix/` 管理 `data/matrix/` 声明类与云数据源）。通用源无关的 Matrix/Pool/Feature 原子读写引擎分别独立位于 `agent/skills/data/{matrix,pool,feature}/scripts/`（暂不在 `quant_core` 中增设 `pool`/`feature` 治理）。
 
 ## 2. 允许写入与命名规范
-- 沉淀跨研究复用的确定性计算、多根 `MatrixAdapter`、云上直连数据源适配器与状态索引能力
-- 所有改动须配套根目录 `tests/` 单测与模块文档更新
+- 沉淀跨研究复用的综合回测、因子评测、策略撮合、组合优化、归因、试验台账与 <project> 项目级矩阵治理能力
+- 在 `quant_core/matrix/` 复用 `agent.skills.data.matrix.scripts` 原子原语（`symbols`/`pit`/`store`/`manifest`），所有改动配套根目录 `tests/` 单测
 
 ## 3. 禁止事项
-- [硬] 严禁反向 `import agent.plugins` / `agent.skills` 或引入项目外业务依赖（P11）
+- [硬] 禁止把通用矩阵化原语重复实现到 `quant_core/matrix/`，或把 <project> 项目治理逻辑塞进 `agent/skills/data/{matrix,pool,feature}/scripts/`
+- [硬] 严禁反向 `import agent.plugins` / 其他 `agent.skills` 或引入项目外业务依赖（P11）
 - [硬] 禁止在 `quant_core/**/tests/` 子目录新建测试文件（测试统一落根目录 `tests/`）
 - [硬] 禁止将单个研究项目的业务假设塞进 `quant_core`
 

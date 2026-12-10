@@ -2,15 +2,15 @@
 """aliyun-data-ops 云上全域数据盘点索引工具。
 
 通过 aliyun-access (aqh_bastion.py) 在 quant02 一次性只读扫描：
-  1. /lakebase/public/ (DATA_RELEASE.json, matrix, factors, ext_factor, features, strategies, data, raw)
-  2. /lakebase/panyue/private/ (matrix, pools, features)
+  1. /lakebase/public/ (DATA_RELEASE.json, matrix, factors, ext_factor, features, strategies, data)
+  2. /lakebase/<user>/private/ (matrix, pools, features)
 生成本地缓存索引：
   - .platform/lakebase_catalog.json
   - .platform/lakebase_catalog.md
 
 用法：
-  .venv/bin/python3 agent/skills/aliyun/aliyun-data-ops/scripts/inventory_cloud.py refresh
-  .venv/bin/python3 agent/skills/aliyun/aliyun-data-ops/scripts/inventory_cloud.py search close totalmv minData
+  python3 scripts/inventory_cloud.py refresh [--local] [--bastion <path>] [--out-dir <dir>]
+  python3 scripts/inventory_cloud.py search close totalmv minData [--out-dir <dir>]
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -25,13 +26,50 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[5]
-BASTION_SCRIPT = ROOT / "agent/skills/aliyun/aliyun-access/scripts/aqh_bastion.py"
-CATALOG_JSON = ROOT / ".platform/lakebase_catalog.json"
-CATALOG_MD = ROOT / ".platform/lakebase_catalog.md"
+_HERE = Path(__file__).resolve().parent
+SKILL_DIR = _HERE.parent
+
+
+def _resolve_workspace_root() -> Path:
+    for env_key in ("AQH_WORKSPACE_ROOT", "AQH_PROJECT_ROOT"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val:
+            return Path(val).expanduser().resolve()
+    for base in (Path.cwd().resolve(), _HERE):
+        for cand in (base, *base.parents):
+            if (cand / "config" / "auto_compute.yaml").is_file() or (cand / "config" / "settings.yaml").is_file():
+                return cand
+    for base in (Path.cwd().resolve(), _HERE):
+        for cand in (base, *base.parents):
+            if (cand / ".git").exists():
+                return cand
+    return Path.cwd().resolve()
+
+
+def _resolve_bastion_script(explicit: str = "") -> Path | None:
+    raw = (explicit or os.environ.get("ALIYUN_BASTION_SCRIPT") or "").strip()
+    if raw:
+        p = Path(raw).expanduser().resolve()
+        return p if p.is_file() else None
+    candidates = [
+        SKILL_DIR.parent / "aliyun-access" / "scripts" / "aqh_bastion.py",
+        SKILL_DIR.parent / "aliyun-access" / "scripts" / "bastion.py",
+        ROOT / "agent" / "skills" / "aliyun" / "aliyun-access" / "scripts" / "aqh_bastion.py",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+ROOT = _resolve_workspace_root()
+BASTION_SCRIPT = _resolve_bastion_script()
+DEFAULT_OUT_DIR = ROOT / ".platform"
+CATALOG_JSON = DEFAULT_OUT_DIR / "lakebase_catalog.json"
+CATALOG_MD = DEFAULT_OUT_DIR / "lakebase_catalog.md"
 
 _REMOTE_PROBE_PY = r"""
-import json, os, re
+import getpass, json, os, re
 from datetime import datetime
 from pathlib import Path
 
@@ -94,17 +132,6 @@ def scan_public_data(base: Path):
             out.append({"name": p.name, "path": str(p), "bytes": p.stat().st_size})
     return out
 
-def scan_public_raw(base: Path):
-    out = []
-    if not base.is_dir():
-        return out
-    for src in sorted(base.iterdir()):
-        if not src.is_dir() or src.name.startswith("."):
-            continue
-        datasets = sorted(d.name for d in src.iterdir() if not d.name.startswith("."))
-        out.append({"source": src.name, "datasets": datasets})
-    return out
-
 def scan_ext_factor(base: Path):
     out = []
     if not base.is_dir():
@@ -116,8 +143,9 @@ def scan_ext_factor(base: Path):
         out.append({"name": p.name, "path": str(p), "sample_children": children})
     return out
 
+user = (os.environ.get("AQH__PROJECT__USER") or os.environ.get("AQH_USER") or getpass.getuser()).strip()
 pub = Path("/lakebase/public")
-priv = Path("/lakebase/panyue/private")
+priv = Path(f"/lakebase/{user}/private")
 rel_json = {}
 rel_file = pub / "DATA_RELEASE.json"
 if rel_file.is_file():
@@ -129,6 +157,7 @@ if rel_file.is_file():
 payload = {
     "scanned_at": datetime.now().isoformat(timespec="seconds"),
     "host": os.uname().nodename,
+    "user": user,
     "public": {
         "release": rel_json.get("release", ""),
         "target_date": rel_json.get("target_date", ""),
@@ -139,7 +168,6 @@ payload = {
         "features": scan_std_dir(pub / "features"),
         "strategies": scan_std_dir(pub / "strategies"),
         "data": scan_public_data(pub / "data"),
-        "raw": scan_public_raw(pub / "raw"),
     },
     "private": {
         "matrix": scan_std_dir(priv / "matrix"),
@@ -182,9 +210,10 @@ def _render_markdown(cat: dict[str, Any]) -> str:
             f"| `{item.get('name')}` | {item.get('entries', item.get('bytes', '-'))} | "
             f"{item.get('date_min', '-')} | {item.get('date_max', '-')} |"
         )
+    user = cat.get("user") or "<user>"
     lines.extend([
         "",
-        "## 2. `/lakebase/panyue/private/` 个人标准数据区",
+        f"## 2. `/lakebase/{user}/private/` 个人标准数据区",
         "",
         f"- **Private Matrix**：**{len(priv.get('matrix') or [])}** 套",
         f"- **Private Pools**：**{len(priv.get('pools') or [])}** 套 → "
@@ -206,15 +235,30 @@ def _render_markdown(cat: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def refresh_catalog(*, local_lakebase: bool = False) -> dict[str, Any]:
-    if local_lakebase and Path("/lakebase/public").is_dir():
+def refresh_catalog(
+    *,
+    local_lakebase: bool = False,
+    bastion_script: str = "",
+    out_dir: Path | None = None,
+) -> dict[str, Any]:
+    target_dir = Path(out_dir).expanduser().resolve() if out_dir else DEFAULT_OUT_DIR
+    cat_json = target_dir / "lakebase_catalog.json"
+    cat_md = target_dir / "lakebase_catalog.md"
+
+    if (local_lakebase or Path("/lakebase/public").is_dir()) and Path("/lakebase/public").is_dir():
         proc = subprocess.run([sys.executable, "-c", _REMOTE_PROBE_PY], capture_output=True, text=True, check=True)
         out = proc.stdout
     else:
+        bastion = _resolve_bastion_script(bastion_script)
+        if bastion is None:
+            raise SystemExit(
+                "未找到 aliyun-access 堡垒机脚本，且本机无 /lakebase/public。"
+                "请在 quant02 使用 `--local` 执行，或通过 `--bastion <path>` / `ALIYUN_BASTION_SCRIPT` 指定 aqh_bastion.py / bastion.py。"
+            )
         b64 = base64.b64encode(_REMOTE_PROBE_PY.encode("utf-8")).decode("ascii")
         remote_cmd = f"python3 -c 'import base64; exec(base64.b64decode(\"{b64}\").decode())'"
         proc = subprocess.run(
-            [sys.executable, str(BASTION_SCRIPT), "run", remote_cmd],
+            [sys.executable, str(bastion), "run", remote_cmd],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
@@ -226,17 +270,23 @@ def refresh_catalog(*, local_lakebase: bool = False) -> dict[str, Any]:
     if not m:
         raise RuntimeError(f"未能解析云上盘点输出:\n{out[:1000]}")
     cat = json.loads(m.group(1))
-    CATALOG_JSON.parent.mkdir(parents=True, exist_ok=True)
-    CATALOG_JSON.write_text(json.dumps(cat, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    CATALOG_MD.write_text(_render_markdown(cat), encoding="utf-8")
+    cat_json.parent.mkdir(parents=True, exist_ok=True)
+    cat_json.write_text(json.dumps(cat, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    cat_md.write_text(_render_markdown(cat), encoding="utf-8")
     return cat
 
 
-def search_catalog(keywords: list[str], *, catalog: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def search_catalog(
+    keywords: list[str],
+    *,
+    catalog: dict[str, Any] | None = None,
+    out_dir: Path | None = None,
+) -> list[dict[str, Any]]:
     if catalog is None:
-        if not CATALOG_JSON.is_file():
-            raise SystemExit(f"缓存索引不存在: {CATALOG_JSON}，请先运行 `inventory_cloud.py refresh`")
-        catalog = json.loads(CATALOG_JSON.read_text(encoding="utf-8"))
+        cat_json = (Path(out_dir).expanduser().resolve() / "lakebase_catalog.json") if out_dir else CATALOG_JSON
+        if not cat_json.is_file():
+            raise SystemExit(f"缓存索引不存在: {cat_json}，请先运行 `inventory_cloud.py refresh`")
+        catalog = json.loads(cat_json.read_text(encoding="utf-8"))
 
     pub = catalog.get("public") or {}
     priv = catalog.get("private") or {}
@@ -248,7 +298,6 @@ def search_catalog(keywords: list[str], *, catalog: dict[str, Any] | None = None
         ("2.private.pools", [{"name": x["name"], "meta": f"md={x.get('has_md')}"} for x in priv.get("pools") or []]),
         ("2.private.features", [{"name": x["name"], "meta": f"files={x.get('files', 1)},md={x.get('has_md')}"} for x in priv.get("features") or []]),
         ("3.public.data", [{"name": x["name"], "meta": f"{x.get('date_min', '')}..{x.get('date_max', '')}"} for x in pub.get("data") or []]),
-        ("3.public.raw", [{"name": f"{x['source']}/{ds}", "meta": "raw"} for x in pub.get("raw") or [] for ds in x.get("datasets") or []]),
     ]
 
     results = []
@@ -259,7 +308,7 @@ def search_catalog(keywords: list[str], *, catalog: dict[str, Any] | None = None
             for e in entries:
                 if needle in e["name"].lower() or needle in e["meta"].lower():
                     hits.append({"layer": layer, "name": e["name"], "meta": e["meta"]})
-        status = "HIT" if any(h["layer"].startswith(("1.", "2.")) for h in hits) else ("PARTIAL_RAW" if hits else "MISS")
+        status = "HIT" if any(h["layer"].startswith(("1.", "2.")) for h in hits) else ("PARTIAL" if hits else "MISS")
         results.append({"query": kw, "status": status, "hits": hits[:12], "total_hits": len(hits)})
     return results
 
@@ -267,15 +316,19 @@ def search_catalog(keywords: list[str], *, catalog: dict[str, Any] | None = None
 def main() -> int:
     parser = argparse.ArgumentParser(description="aliyun-data-ops 云上全域数据盘点索引工具")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p_ref = sub.add_parser("refresh", help="连接 quant02 刷新本地缓存索引 (.platform/lakebase_catalog.{json,md})")
+    p_ref = sub.add_parser("refresh", help="连接 quant02 或本地扫描 /lakebase 刷新缓存索引")
     p_ref.add_argument("--local", action="store_true", help="在云上 ECS 直接本地扫描 /lakebase")
+    p_ref.add_argument("--bastion", default="", help="显式指定 aqh_bastion.py 或 bastion.py 路径")
+    p_ref.add_argument("--out-dir", default="", help="缓存索引输出目录（默认 <project_root>/.platform）")
     p_s = sub.add_parser("search", help="按优先级检索本地缓存索引并输出 HIT/PARTIAL/MISS")
     p_s.add_argument("keywords", nargs="+", help="检索关键词（可多个）")
+    p_s.add_argument("--out-dir", default="", help="缓存索引所在目录（默认 <project_root>/.platform）")
     p_s.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args()
 
+    out_dir = Path(args.out_dir).expanduser().resolve() if args.out_dir else DEFAULT_OUT_DIR
     if args.cmd == "refresh":
-        cat = refresh_catalog(local_lakebase=args.local)
+        cat = refresh_catalog(local_lakebase=args.local, bastion_script=args.bastion, out_dir=out_dir)
         pub = cat["public"]
         priv = cat["private"]
         print(
@@ -283,11 +336,11 @@ def main() -> int:
             f"public(matrix={len(pub['matrix'])}, factors={len(pub['factor_codes'])}, ext={len(pub['ext_factor'])}, data={len(pub['data'])}) | "
             f"private(matrix={len(priv['matrix'])}, pools={len(priv['pools'])}, features={len(priv['features'])})"
         )
-        print(f"  JSON: {CATALOG_JSON}")
-        print(f"  MD  : {CATALOG_MD}")
+        print(f"  JSON: {out_dir / 'lakebase_catalog.json'}")
+        print(f"  MD  : {out_dir / 'lakebase_catalog.md'}")
         return 0
 
-    rows = search_catalog(args.keywords)
+    rows = search_catalog(args.keywords, out_dir=out_dir)
     if args.as_json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
         return 0

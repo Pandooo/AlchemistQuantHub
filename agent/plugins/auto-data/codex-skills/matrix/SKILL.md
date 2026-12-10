@@ -1,6 +1,6 @@
 ---
 name: matrix
-description: "matrix 层唯一总入口 — class-base 注册 (matrix/<source>/*.py BaseMatrix 子类) + 定义 base (raw_direct/raw_state/source_normalized/factor) 边界, 调度 quant_core.matrix (MatrixRunner / MatrixClassRegistry / MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix) / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix、写 matrix 脚本。插件：auto-data"
+description: "源无关、独立自包含、可跨项目/跨人分发的标准矩阵化原子引擎 Skill。内置 9 个纯原子脚本（scripts/，零外部项目依赖、零数据源预设、包内全相对导入），可将任意来源数据（Excel/CSV/Parquet/JSON、任意数据库查询 DataFrame、API 响应或内存计算结果）一键转换为标准 PIT 矩阵并落盘至用户指定目录（阿里云环境落 /lakebase/<user>/private/matrix/），支持在 data/matrix/ 下编写零依赖 Class-Based 构建脚本并提供严格 PIT 只读读取方法。触发词：/auto-data:matrix、矩阵化、matrixify、构建/查询标准 matrix。插件：auto-data"
 ---
 
 # auto-data:matrix

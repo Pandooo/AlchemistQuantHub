@@ -152,10 +152,10 @@ def audit_registry_alignment(
 ) -> dict[str, Any]:
     project_root = project_root.resolve()
     if registry_path is None:
-        from quant_core.data.matrix.executor import MatrixBuildRegistry
+        from quant_core.matrix.executor import MatrixBuildRegistry
         registry = MatrixBuildRegistry.load(None)  # 统一状态库读取
     elif Path(registry_path).is_dir():
-        from quant_core.data.matrix.executor import MatrixBuildRegistry
+        from quant_core.matrix.executor import MatrixBuildRegistry
         registry = MatrixBuildRegistry.load(Path(registry_path))
     else:
         registry = _load_yaml(registry_path)

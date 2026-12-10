@@ -1,91 +1,123 @@
 ---
 name: feature
-description: 特征数据集与深度学习离线张量包（Features）标准化构建规则定义（短小命名 3 条硬底线 + _manifest.json 承载完整维度、全市场全历史最大化适用性、Wind 代码与数值契约、两阶段原子落盘、动态交集消费最佳实践）。本 skill 负责「怎么构建特征」的算法与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:feature、特征集构建、建 feature、离线特征包、张量包。插件：auto-data
-allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
+description: 源无关、独立自包含、可跨项目/跨人分发的标准特征集与深度学习离线张量包（Feature）原子构建与读取 Skill。内置 7 个纯原子脚本（scripts/，零外部项目依赖、零跨 skill 依赖、包内全相对导入），支持 Parquet 特征面板（宽表/MultiIndex）与 DL 离线 .npy 张量包（含 build_tensor_pack_from_frames 与 mmap 零拷贝读取），脚本沉淀在 data/feature/，数据原子写入用户指定目标目录（阿里云环境落 /lakebase/<user>/private/features/），并提供 FeatureReader 支持消费时动态叠加 pool_mask。触发词：/auto-data:feature、特征集构建、建 feature、离线特征包、张量包。插件：auto-data
+argument-hint: [操作: ingest | run | scaffold | list | inspect | get | validate-name | catalog-scan | delete]
+allowed-tools: [Read, Glob, Grep, Bash, Edit, AskUserQuestion]
+phase: forward
+produces:
+  - "data/feature/<name>.py (可选 Class-Based 构建脚本)"
+  - "<target_feature_root>/<name>/ (data.parquet 或 *.npy 张量包 + _manifest.json + README.md)"
 ---
 
-# /auto-data:feature — 特征数据集（Features）标准化构建规则
+# Feature — 源无关、独立自包含的标准特征集 / 离线张量包 Skill
 
-> **权责边界（双向 wiki-link）**：
-> - **本 skill（`auto-data`）**负责：特征数据集/离线张量包的**统一命名规约、最大化适用性原则、跨层对接与数值硬契约、目录内 `_manifest.json` 原子落盘与组合消费最佳实践**。
-> - **云上落盘位置与写盘执行** → [[agent/skills/aliyun/aliyun-data-build/SKILL.md|aliyun-data-build]]（落 `/lakebase/panyue/private/features/`，遵守 PolarFS 新版本路径写盘铁律）。
-> - 相关标准化规则：[[agent/skills/data/matrix/SKILL.md|matrix]] · [[agent/skills/data/pool/SKILL.md|pool]] · [[agent/skills/compute/dl-train/SKILL.md|dl-train]]。
-
----
-
-## 一、命名原则与 `_manifest.json` 职责分工
-
-目录名定位为**「短而稳的人类可读主键」**（建议 ≤ 64 字符），不再把多源供应商、完整分类和复杂过滤表达式硬塞进文件名；所有完整结构化维度（多源 `sources[]`、`region`、`asset_class`、`variant`、`constraints[]`）统一落盘在目录内同位 **`_manifest.json`** 中，供 `CATALOG.json` 按字段检索。
-
-### 1.1 命名 3 条硬底线（代码自动拦截）
-
-1. **严禁包含项目名或轮次号**：禁止出现 `factorgcl` / `prismvq` / `r5` / `r6` 等，严禁落进单项目 `cache/`；
-2. **涉及指数范围一律用 Wind `{code}`**：如 `000300` / `000905` / `000852` / `881001.WI`，严禁 `hs300` / `zz500` / `csi1000` 等非标别名；
-3. **字符集安全与精简长度**：无空格或路径分隔符，建议 ≤ 64 字符（超出给软提醒）。
-
-### 1.2 精简命名风格与 `_manifest.json` 维度映射
-
-- **推荐精简格式（按需省略高频缺省段，多源写 `mix`）**：
-  - 全 A 全历史通用特征：`gild_alpha158_1d_v1`、`mindata_ohlcv6_30m_v1`、`barra_style_1d_v1`、`mix_trifreq_v1`
-  - 特例收窄范围（命名用短标，精确过滤条件写入 `_manifest.json#contract.constraints`）：`gild_alpha158_1d_clean_v1`、`gild_alpha158_1d_000300_v1`、`gild_alpha158_1d_ipo365_v1`
-- **完整七段参考模板（可选，用于需极强区分度的跨市场表）**：`{供应商}_{地区}_{一二级资产分类}_{数据指标名}[_{变种}][_{约束}][_{其他注释}]`；对应结构化维度均在 `_manifest.json` 中强制/默认记录：
-  - `sources`：`["gild"]`、`["gogoal"]`、`["barra"]`、`["minData"]` 或多源列表 `["gild", "minData", "barra"]`
-  - `region`：`cn` / `hk` / `us` / `eu` / `gb`(global) / `ea`(east asia)
-  - `asset_class`：`eq_stock` / `eq_index` / `fund` / `fi_cb` / `fi_bond` / `edb`
-  - `variant`（可选）：`TTM` / `QOQ` / `YOY`；`constraints`（可选）：收窄条件列表（如 `["ex_st", "ex_suspended", "ipo_days>365"]`）
+> **核心边界（独立、自包含、零外部框架依赖）**：
+> - **唯一职责**：把任意来源计算出的特征面板（Parquet）或深度学习离线张量包（`.npy` 字典 / `(T, N, F)`），按「全市场全历史最大化适用性 + 数值红线」两阶段原子写入用户指定目标目录，并提供 `FeatureReader`（含零拷贝 `mmap` 与动态叠加 `pool_mask` 读取能力）。
+> - **零外部依赖、不含宿主治理**：全部代码内置于本 skill 同级 `scripts/`（7 个纯 `.py` 文件，100% 相对导入，不依赖外部 `<project>` 平台代码也不强依赖其他 skill），完整张量契约与写盘纪律随包置于 [[feature/references/dl_tensor_pack_contract.md|dl_tensor_pack_contract]] 与 [[feature/references/storage_and_cloud_discipline.md|storage_and_cloud_discipline]]。拷贝整个 `feature/` 目录给同事即可独立开箱即用，治理交由用户自行维护。
+> - **工作约定（共享给同事可直接照用）**：
+>   - **Class-Based 脚本存放位置**：`data/feature/<name>.py`（继承零依赖 `BaseFeature`，可用 `cli.py scaffold --storage-mode panel|tensor` 生成、`cli.py run` 运行）；
+>   - **数据写入目标位置**：由用户通过 `--root` 指定任意目录；**若在阿里云 Lakebase 环境下，默认落盘 `/lakebase/<user>/private/features/`**；
+>   - **读取方法**：`FeatureReader(root).load_panel(name, pool_mask=...)` / `load_tensor_pack(name, mmap=True, pool_mask=...)` / `load(name)`。
 
 ---
 
-## 二、最大化适用性原则、特例边界与动态交集最佳实践
+## 一、内置 7 文件引擎结构 (`scripts/`)
 
-1. **最大化适用性原则（资产全集 + 时间全历史）**：
-   - **资产项默认取全市场全集**：A 股特征一律默认取**全 A**，其他市场一律默认取该市场**全部标的**，不在特征打包阶段按特定股票池预裁剪，确保后续其他研究和协作者可直接复用。
-   - **时间范围尽可能覆盖引用源全历史**：默认从上游可用最早日期一直覆盖至最新水位，不因单个回测区间而截断历史。
-2. **允许特例收窄落盘的客观边界**：
-   - 仅当满足以下任一充分条件时，允许收窄标的域构建独立特征集，且**必须在命名 `{约束}` 段显式体现**并在 `_manifest.json#contract.narrowed_reason` 写明理由：
-     1. **截面强依赖**：特征值本身随截面域变化（如在 `000300` 域内做行业市值中性化、域内截面图邻接边权），无法由全 A 特征事后取交集等价得到；
-     2. **存储/I/O 量级差异**：全市场高频 3D 张量体量过大（如 > 50 GB）且团队高频复用固定子域。
-3. **动态交集消费最佳实践（Feature / Pool / Matrix 解耦）**：
-   - **典型示例**：模型回测需要在沪深 300 域内「剔除 ST、剔除停牌、上市天数 > 500 天」：
-     1. 从 `features/` 读取全 A 全历史特征集（如 `gild_cn_eq_stock_alpha158_1d_v1`）；
-     2. 从 `pools/` 读取对应指数成分池（如 `gild_cn_eq_index_universe_000300`）；
-     3. 从 `matrix/` 读取原子状态/基础信息矩阵（ST、停牌、上市天数等各自独立的原子 matrix）；
-     4. **在训练/回测代码中经 `quant_core.matrix.load_universe_mask()` 动态取交集**，避免预烘专用裁剪特征包或专用 matrix。
+| 文件 | 职责 |
+|---|---|
+| `symbols.py` | Wind 证券代码归一化（`.SH/.SZ/.BJ`，含北交所 `920xxx.BJ`）与出口风格翻译 |
+| `manifest.py` | 3 条命名硬底线 + 特征硬规约（禁 `forward`、禁 `zero_fill`、收窄必写 `narrowed_reason`）、`_manifest.json`、自动 `README.md`、Parquet Footer `b"matrix_manifest"` 与目录扫盘 |
+| `builder.py` | 双形态原子落盘 `save_feature` / `ingest_feature`（Parquet 面板 & `.npy` 离线张量包）、`build_tensor_pack_from_frames`（多特征宽表一键堆叠 `(T, N, F)`）、零依赖 `BaseFeature` / `run_feature_script` / `scaffold_feature_script` |
+| `reader.py` | 单根/多根 `FeatureReader`（`load_panel` / `load_tensor_pack(mmap=True)` / `load`），原生支持消费时动态叠加 `pool_mask` |
+| `cli.py` | 自举独立 CLI（`ingest` / `run` / `scaffold` / `list` / `inspect` / `get` / `validate-name` / `catalog-scan` / `delete`） |
+| `__init__.py` / `__main__.py` | 统一公开 API 导出与 `python -m` 入口 |
 
 ---
 
-## 三、跨层对接与数值语义硬契约
+## 二、开箱即用指南
 
-1. **统一 Wind 证券代码风格**：标准三层（`matrix`/`pools`/`features`）物理存储与 `MatrixAdapter` 全局默认出口一律统一为 **Wind 风格**（`000001.SZ`、`600519.SH`、`430047.BJ`，含北交所 `920xxx.BJ`），确保跨层动态交集零转换、不丢票（`rqalpha_bridge` 在引擎边界按需内部翻译，不污染标准层）。
-2. **时间戳锚点明确**：分钟/高频特征必须在 `_manifest.json#contract` 中显式声明 `calendar`、`tz`（默认 `Asia/Shanghai`）与 `bar_anchor`（bar 起点 vs 终点，是否含集合竞价），杜绝高低频拼接差一根 bar 造成前视泄露。
-3. **复权与缺失值红线**：
-   - **严禁存前复权（`adj_mode="forward"`）**：前复权随未来分红不断漂移，共享特征价格派生只允许基于「名义价 + 独立复权因子」或稳定后复权（`adj_mode="backward"`）；
-   - **严禁预填 0 掩盖缺失（`missing_policy="zero_fill"`）**：缺失统一保持 `NaN`（或配独立有效掩码），将填补策略留给具体模型训练代码；
-   - **防跨期泄露**：涉及训练集拟合参数（时序 scaler、均值/方差、码本）严禁在离线特征包中全样本拟合；特征与未来收益率标签严格分离（label 仅用复权后 T+1→T+1+H 口径，对齐 P13）。
+设 `<SKILL_DIR>` 为本 `SKILL.md` 所在目录，`<TARGET_ROOT>` 为目标特征目录（本地如 `./data_store/features`，阿里云如 `/lakebase/<user>/private/features`）。
+
+### 2.1 Class-Based 脚本工作流（脚本沉淀到 `data/feature/`）
+
+```bash
+# 1) 在 data/feature/ 生成 Class-Based 构建脚本模板（支持 panel 面板 或 tensor 离线张量包）
+python3 <SKILL_DIR>/scripts/cli.py scaffold --name vendor_alpha158_1d_v1 --output-dir data/feature --storage-mode tensor
+
+# 2) 编辑 data/feature/vendor_alpha158_1d_v1.py 实现 build() 后执行落盘至目标目录
+python3 <SKILL_DIR>/scripts/cli.py run data/feature/vendor_alpha158_1d_v1.py --root <TARGET_ROOT>
+```
+
+### 2.2 常用 CLI 命令（含本地文件/.npz 直转与动态叠加 Pool 预览）
+
+| 场景 | 命令示例 |
+|---|---|
+| **表格文件或 `.npz` 张量归档一键落盘** | `python3 <SKILL_DIR>/scripts/cli.py ingest -i alpha158.parquet -n vendor_alpha158_1d_v1 -r <TARGET_ROOT> --sources vendor --adj-mode backward` |
+| **列举 / 查看特征元数据、张量形状与缺失率** | `python3 <SKILL_DIR>/scripts/cli.py list -r <TARGET_ROOT>` · `inspect -n vendor_alpha158_1d_v1 -r <TARGET_ROOT> --json` |
+| **读取特征并动态叠加股票池掩码** | `python3 <SKILL_DIR>/scripts/cli.py get -n vendor_alpha158_1d_v1 -r <TARGET_ROOT> --start 2024-01-01 --pool-mask <POOL_ROOT>/vendor_000300 --json` |
+| **命名校验 / 扫盘目录索引** | `python3 <SKILL_DIR>/scripts/cli.py validate-name mix_trifreq_v1 --json` · `catalog-scan -r <TARGET_ROOT> --json` |
+
+### 2.3 Python 写入与读取 API（支持面板 & 离线张量包双形态）
+
+```python
+import sys
+sys.path.insert(0, "<SKILL_DIR>")  # 同事脱离宿主仓库独立使用时加此行
+from scripts import (
+    BaseFeature,
+    FeatureReader,
+    build_tensor_pack_from_frames,
+    save_feature,
+)
+
+# 写入方式 A：多张全市场 date × symbol 特征表一键打包为 (T, N, F) 连续 float32 离线张量包
+pack_build = build_tensor_pack_from_frames({"ret_1d": ret_df, "vol_20d": vol_df}, dtype="float32")
+save_feature(
+    pack_build,
+    name="vendor_alpha_1d_v1",
+    root="<TARGET_ROOT>",          # 阿里云环境填 "/lakebase/<user>/private/features"
+    sources=["vendor"],
+    description="全 A 全历史量价特征张量包",
+)
+
+# 写入方式 B：Parquet 特征面板（支持宽表 date×symbol 或 MultiIndex(date, symbol)×features）
+save_feature(panel_df, name="vendor_panel_1d_v1", root="<TARGET_ROOT>", sources=["vendor"])
+
+# 读取：按全市场一次构建，训练/回测消费时按需零拷贝加载并动态叠加任意股票池掩码
+reader = FeatureReader(["/lakebase/public/features", "<TARGET_ROOT>"], code_style="wind")
+pack = reader.load_tensor_pack(
+    "vendor_alpha_1d_v1",
+    mmap=True,
+    start="2022-01-01",
+    pool_mask="<POOL_ROOT>/vendor_000300",  # 自动对齐生成 (T, N) bool ndarray: pack.pool_mask
+)
+X = pack.arrays["X"]       # shape (T, N, F), float32
+mask = pack.pool_mask      # shape (T, N), bool，与 (pack.dates, pack.symbols) 逐格对齐
+```
+
+> *配套标准数据技能：矩阵见 [[matrix/SKILL.md|matrix]]，股票池见 [[pool/SKILL.md|pool]]；深度学习训练门禁见 [[dl-train/SKILL.md|dl-train]]；云上落地规范见 [[aliyun-data-build/SKILL.md|aliyun-data-build]]。详细规范见随包参考文档：[[feature/references/dl_tensor_pack_contract.md|dl_tensor_pack_contract]] · [[feature/references/storage_and_cloud_discipline.md|storage_and_cloud_discipline]]。*
 
 ---
 
-## 四、统一 `_manifest.json` 原子落盘与版本演进纪律
+## 三、Feature 专属核心规范
 
-规约、运行时状态与血缘不放 PolarDB，统一收敛为数据所在目录内同生共死的唯一机器事实源 **`_manifest.json`**（人读 `README.md` 由其自动渲染，禁止手工双写）：
-
-| 形态 | 适用场景 | 结构要点与落盘入口 |
-|---|---|---|
-| **列式特征面板（Parquet）** | 表格类/树模型/截面因子研究 | `data.parquet`（footer 同步内嵌 `b"aqh_manifest"`）+ `_manifest.json` + 自动渲染 `README.md` |
-| **深度学习离线张量包** | PyTorch 全 GPU 训练（P14 `_GpuPack`） | `dates.npy`、`symbols.npy`（Wind 风格）、`feature_names.json`、顺序连续 `float32` `.npy`（禁 PolarFS 跨步 `memmap`）+ `_manifest.json` + `README.md` |
-
-- **统一写入入口（自动校验 + 两阶段原子落盘）**：统一调用 `quant_core.matrix.save_feature(...)`：
-  1. 写前自动校验 3 条命名硬底线、禁前复权、禁填 0、收窄理由，并将多源 `sources` / `region` / `asset_class` / `variant` / `constraints` 写入 `_manifest.json`；
-  2. 自动归一化 `symbols` 为 Wind 风格并统计 `date_min`/`date_max`/`n_dates`/`n_symbols`/`null_rate`/`git_commit`；
-  3. 先写隐藏临时目录 `.tmp_<name>_<pid>/`，校验通过且落盘 `_manifest.json` + `README.md` 后原子 `os.rename` 到目标目录（默认 `allow_overwrite=False`，**严禁原地覆盖旧目录 inode**）。
-- **版本演进纪律（防炸共享作业）**：
-  - **纯时间追加（历史值一字不变）**：按日期分区 append-only 追加后，经 `append_watermark()` 原子推进 `_manifest.json` 水位；
-  - **任何公式/口径/bug 修正（历史值变化）**：强制升版本号建新路径（如 `_v1` → `_v2` 或 `_v20261210`），旧版在 `_manifest.json` 标 `status="deprecated"` + `replaced_by` 并保留冷静期（14–30 天）再清理。
-- **最小共享元数据与扫盘投影**：`_manifest.json` 必须完整记录 `owner`、`status`（`experimental`/`stable`/`deprecated`）、`build_script`、`git_commit`、`upstream` 与 `known_limitations`；构建完成后跑 `rebuild_asset_catalog()` 刷新轻量 `CATALOG.json`/`CATALOG.md`（纯派生视图，随时可重建）。
+1. **最大化适用性原则（默认全市场 + 全历史）**：
+   - 资产项默认取全市场全集（如全 A），时间尽可能覆盖上游全历史，不在打包阶段按单一股票池预裁剪；消费时由 `FeatureReader(..., pool_mask=...)` 动态叠加。
+   - **允许收窄落盘的唯一客观边界**：截面强依赖（如域内中性化/截面图边权）或体量极大（如高频 3D 张量），此时必须在命名中加短标并**强制同时填写 `constraints` 与 `narrowed_reason`**（引擎硬门拦截未写理由的收窄）。
+2. **短小命名（3 条硬底线）+ `_manifest.json`**：
+   - 字符安全、禁研究轮次号（`r1`/`r5`）、涉及指数一律采用 Wind `{code}`（如 `000300`，禁 `hs300`/`zz500`）；多源可简写 `mix_*`，完整源清单写入 `_manifest.json#identity.sources`。
+3. **数值语义与防泄露红线（`FeatureContract.validate()` 硬拦截）**：
+   - **禁存前复权（`adj_mode="forward"`）**：价格派生须基于稳定后复权（`backward`）或名义价+复权因子；
+   - **禁预填 0 掩盖缺失（`missing_policy="zero_fill"`）**：缺失统一保留 `NaN`（或独立掩码），填补策略留给训练代码；
+   - **防跨期泄露**：严禁在离线特征包中用全样本拟合 scaler/码本；高频特征须声明 `calendar` / `tz` / `bar_anchor`。
+4. **双存储形态与两阶段原子落盘**：
+   - **列式特征面板**：`data.parquet`（Footer 同步写 `b"matrix_manifest"`）+ `_manifest.json` + `README.md`；
+   - **深度学习离线张量包**：顺序连续 `float32` `.npy`（禁止共享盘跨步 `memmap` 写）+ `dates.npy` + Wind `symbols.npy` + `feature_names.json` + `_manifest.json` + `README.md`；
+   - 默认 `allow_overwrite=False`，任何口径/公式修改必须升版本号写新目录（如 `_v1` → `_v2`），防止并发读取或 GPU Pod 缓存失效。
 
 ---
 
-## 五、质量校验与发布衔接
+## 四、禁止项
 
-- 落盘后必须检查：特征覆盖率、极端值/全 NaN/全常数列、跨日对齐与日期单调性、复权一致性。
-- 保留确定性构建脚本与目录内 `_manifest.json`，后续按需经 [[agent/skills/aliyun/aliyun-submit/SKILL.md|aliyun-submit]] 将成品、`_manifest.json` 与构建脚本一并打包发布。
+- 禁止在 `scripts/` 内引入任何宿主 `<project>` 框架依赖、硬编码数据源或项目历史清单。
+- 禁止无 `narrowed_reason` 擅自按单一股票池预裁剪特征集；禁止存前复权、禁止预填 0 掩盖缺失。
+- 禁止原地覆盖已有特征版本目录，或绕过 `save_feature` / `BaseFeature` 裸写无 `_manifest.json` 的特征目录。

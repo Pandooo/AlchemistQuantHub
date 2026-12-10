@@ -100,7 +100,7 @@ def _load_one(
         frame = frame.loc[(frame.index >= pd.Timestamp(start)) & (frame.index <= pd.Timestamp(end))]
         frame = frame.reindex(columns=[c for c in symbols if c in frame.columns])
     else:
-        from quant_core.data.matrix import MatrixAdapter
+        from quant_core.matrix import MatrixAdapter
 
         adapter = MatrixAdapter(matrix_root=matrix_root) if matrix_root else MatrixAdapter()
         frame = _normalize(

@@ -1,6 +1,6 @@
 ---
 name: aliyun-access
-description: "阿里云堡垒机与 ECS 远端运维唯一连接入口（已合并原 aliyuncs 与 aqh-aliyun-access）。默认通过 `aqh_bastion.py connect --line 2` 全自动完成钥匙串 TOTP 过 MFA 并连接默认主机 `quant02`（172.16.0.209），支持 `keeper` 保活、`launch/jobs/signal` CPU 长跑托管、小包 `upload` 与 Bastionhost SFTP 大文件分流，同时保留跨平台 `access.py ecs/put` 入口。触发词：/auto-aliyun:aliyun-access、阿里云堡垒机、连机、quant02、上传代码。"
+description: "阿里云堡垒机与 ECS 远端运维唯一连接入口。默认通过 `aqh_bastion.py connect --line 2` 全自动完成钥匙串 TOTP 过 MFA 并连接默认主机 `quant02`（172.16.0.209），支持 `keeper` 保活、`launch/jobs/signal` CPU 长跑托管、小包 `upload` 与 Bastionhost SFTP 大文件分流，同时提供跨平台 `access.py ecs/put` 入口。触发词：/auto-aliyun:aliyun-access、阿里云堡垒机、连机、quant02、上传代码。"
 ---
 
 # auto-aliyun:aliyun-access

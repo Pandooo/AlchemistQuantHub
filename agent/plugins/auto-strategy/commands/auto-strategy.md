@@ -31,7 +31,7 @@ skip-allowed: true
     │   └─ 本地静态与小样本检查点 PASS
     │
     ├─ Phase 3: backtest    → 经 auto-aliyun:aliyun-cloud-run 上云冒烟与正式回测
-    │                         结果事实源落云上 workspace/aqh/.../rounds/r{N}/，本地回拉 BACKTEST_REPORT.md
+    │                         结果事实源落云上 workspace/<project>/.../rounds/r{N}/，本地回拉 BACKTEST_REPORT.md
     │   └─ 异常指标 / 与研报有差距 → align(--mode full)
     │
     ├─ (条件触发) align     → rounds/r{N}/ALIGN_REPORT.md（4 层归因 DATA/IMPLICIT/CODE）

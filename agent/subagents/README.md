@@ -4,8 +4,6 @@
 
 本目录保存 AQH 专属 subagent profile。Claude 通过 `.claude/agents/*.md` 加载这些文件；Codex 通过 `bin/sync_agent_context.py` 保留同一份 profile，并按文档里的「Codex 介入方式」映射到 explorer / worker 执行模式。
 
-> **2026-12-10 调整**：原 `auto-data-ops` 子代理已移除；云上/本地数据盘点统一由主 agent 直接调用 `auto-aliyun:aliyun-data-ops` 执行。
-
 ## 兼容约定
 
 - Claude frontmatter 保留 `name` / `description` / `model` / `tools` 等字段。

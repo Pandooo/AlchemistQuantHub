@@ -45,14 +45,49 @@ from aqh_bastion_session import (  # noqa: E402  (local sibling module)
     render_screen,
 )
 
-ROOT = _HERE.parents[4]  # scripts -> aliyuncs -> aliyun -> skills -> agent -> ROOT
-CONFIG = ROOT / "config" / "auto_compute.yaml"
+_SKILL_DIR = _HERE.parent
+
+
+def _resolve_workspace_root() -> Path:
+    """Resolve project root without assuming a fixed directory depth."""
+    for env_key in ("AQH_WORKSPACE_ROOT", "AQH_PROJECT_ROOT"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val:
+            return Path(val).expanduser().resolve()
+    for base in (Path.cwd().resolve(), _HERE):
+        for cand in (base, *base.parents):
+            if (cand / "config" / "auto_compute.yaml").is_file() or (cand / "config" / "settings.yaml").is_file():
+                return cand
+    for base in (Path.cwd().resolve(), _HERE):
+        for cand in (base, *base.parents):
+            if (cand / ".git").exists():
+                return cand
+    return Path.cwd().resolve()
+
+
+def _resolve_config_path(root: Path) -> Path:
+    explicit = (os.environ.get("AQH_BASTION_CONFIG") or "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    for cand in (
+        root / "config" / "auto_compute.yaml",
+        _SKILL_DIR / "config.yaml",
+        _SKILL_DIR / "auto_compute.yaml",
+    ):
+        if cand.is_file():
+            return cand
+    return root / "config" / "auto_compute.yaml"
+
+
+ROOT = _resolve_workspace_root()
+CONFIG = _resolve_config_path(ROOT)
 SETTINGS_FILES = (ROOT / "config" / "settings.yaml", ROOT / "config" / "settings.example.yaml")
 _USER_PLACEHOLDERS = {"", "<user>", "<用户名>", "<本人cpu用户名>"}
+_PROJECT_PLACEHOLDERS = {"", "<project>", "<项目名>"}
 
 
 def _resolve_project_user() -> str:
-    """Resolve current AQH user from env or config/settings.yaml#project.user."""
+    """Resolve current user from env or config/settings.yaml#project.user."""
     for env_key in ("AQH__PROJECT__USER", "AQH_USER"):
         val = (os.environ.get(env_key) or "").strip()
         if val and val.lower() not in _USER_PLACEHOLDERS:
@@ -71,8 +106,34 @@ def _resolve_project_user() -> str:
     return ""
 
 
-def _expand_user_token(value: str, user: str) -> str:
-    return value.replace("<user>", user).replace("<用户名>", user)
+def _resolve_project_name(aliyuncs_cfg: dict | None = None) -> str:
+    """Resolve remote workspace project directory name."""
+    for env_key in ("AQH_PROJECT", "AQH__PROJECT__NAME"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val and val.lower() not in _PROJECT_PLACEHOLDERS:
+            return val
+    cfg_proj = str((aliyuncs_cfg or {}).get("project") or "").strip()
+    if cfg_proj and cfg_proj.lower() not in _PROJECT_PLACEHOLDERS:
+        return cfg_proj
+    try:
+        import yaml
+        for cfg_path in SETTINGS_FILES:
+            if not cfg_path.is_file():
+                continue
+            cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+            val = str(((cfg.get("project") or {}).get("name") or "")).strip()
+            if val and val.lower() not in _PROJECT_PLACEHOLDERS:
+                return val
+    except Exception:
+        pass
+    return "aqh" if ROOT.name.lower() in {"alchemistquanthub", "aqh"} else (ROOT.name or "aqh")
+
+
+def _expand_user_token(value: str, user: str, project: str = "") -> str:
+    out = value.replace("<user>", user).replace("<用户名>", user)
+    if project:
+        out = out.replace("<project>", project).replace("<项目名>", project)
+    return out
 
 # split-string sentinel: the full token never appears in the *typed* command
 # (there is a "" seam), only in the command's OUTPUT — so waiting on it can
@@ -172,9 +233,10 @@ def load_lakebase() -> dict:
             "project.user in config/settings.yaml, or set AQH__PROJECT__USER / AQH_USER"
         )
     mount = str(lb.get("cloud_host_mount", "/lakebase")).rstrip("/") or "/lakebase"
-    default_remote_base = f"{mount}/{personal_ns}/workspace/aqh"
+    project = _resolve_project_name(aliyuncs)
+    default_remote_base = f"{mount}/{personal_ns}/workspace/{project}"
     raw_remote_base = str(aliyuncs.get("remote_base") or default_remote_base).strip()
-    remote_base = _expand_user_token(raw_remote_base, personal_ns).rstrip("/")
+    remote_base = _expand_user_token(raw_remote_base, personal_ns, project).rstrip("/")
     personal_prefix = f"{mount}/{personal_ns}/"
     if not (remote_base + "/").startswith(personal_prefix):
         raise SystemExit(
@@ -856,16 +918,25 @@ _CLOUD_FORBIDDEN_WRITE_OPS = r"(?:>|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\b
 
 
 def _forbidden_write_prefixes() -> list[str]:
-    defaults = ["/lakebase/public", "/lakebase/envs", "/lakebase/ops", "/lakebase/panyue/private/raw"]
+    defaults = ["/lakebase/public", "/lakebase/envs", "/lakebase/ops"]
     layout_path = ROOT / "config" / "lakebase_layout.yaml"
     if not layout_path.is_file():
         return defaults
     try:
         import yaml  # type: ignore[import-not-found]
         cfg = yaml.safe_load(layout_path.read_text(encoding="utf-8")) or {}
-        user = str(((cfg.get("default_ecs") or {}).get("user") or "panyue")).strip()
-        raw = cfg.get("forbidden_write_prefixes") or defaults
-        return [str(p).replace("{user}", user).rstrip("/") for p in raw]
+        user = str(((cfg.get("default_ecs") or {}).get("user") or "")).strip() or _resolve_project_user()
+        entries = cfg.get("forbidden_write_prefixes") or defaults
+        out: list[str] = []
+        for p in entries:
+            s = str(p).rstrip("/")
+            if "{user}" in s:
+                if user:
+                    out.append(s.replace("{user}", user))
+                out.append(s.replace("{user}", "<user>"))
+            else:
+                out.append(s)
+        return out
     except Exception:
         return defaults
 
@@ -876,9 +947,13 @@ def _check_cloud_command_guard(command: str) -> str | None:
     if re.search(r"(?:^|[;&|\s])sudo(?:\s|$)", command):
         return "[guard] 普通研究员账号无 sudo 权限，禁止在云上命令中调用 sudo。"
     for pref in _forbidden_write_prefixes():
-        pat = rf"{_CLOUD_FORBIDDEN_WRITE_OPS}[^\n;&|]*{re.escape(pref)}(?:/|\b)"
+        if "<user>" in pref:
+            pref_re = re.escape(pref).replace(re.escape("<user>"), r"[^/\s;&|]+")
+        else:
+            pref_re = re.escape(pref)
+        pat = rf"{_CLOUD_FORBIDDEN_WRITE_OPS}[^\n;&|]*{pref_re}(?:/|\b)"
         if re.search(pat, command):
-            return f"[guard] 禁止向受保护/已废弃云上路径写入或修改: {pref}"
+            return f"[guard] 禁止向受保护云上路径写入或修改: {pref}"
     return None
 
 
@@ -1285,7 +1360,7 @@ def cmd_upload(a: argparse.Namespace) -> int:
     norm_dest = remote_path.rstrip("/")
     for pref in _forbidden_write_prefixes():
         if norm_dest == pref or norm_dest.startswith(pref + "/"):
-            print(f"[upload] REFUSED: 禁止上传至受保护或已废弃云上路径: {remote_path}", file=sys.stderr)
+            print(f"[upload] REFUSED: 禁止上传至受保护云上路径: {remote_path}", file=sys.stderr)
             return 2
 
     # 1. Create tar.gz while preserving AQH-root-relative paths.  Missing or

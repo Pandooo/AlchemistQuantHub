@@ -40,11 +40,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 DB_SCRIPTS = os.path.join(os.path.dirname(SKILL), "aliyun-db-readonly", "scripts")
 SHARED_SCRIPTS = os.path.join(os.path.dirname(SKILL), "aliyun-access", "scripts")
-sys.path.insert(0, SHARED_SCRIPTS)
-sys.path.insert(1, DB_SCRIPTS)
-from share_config import load_config, read_secret
-import bastion_session as bs  # noqa: E402
-import pgq  # noqa: E402
+if os.path.isdir(SHARED_SCRIPTS):
+    sys.path.insert(0, SHARED_SCRIPTS)
+if os.path.isdir(DB_SCRIPTS):
+    sys.path.insert(1, DB_SCRIPTS)
+try:
+    from share_config import load_config, read_secret
+    import bastion_session as bs  # noqa: E402
+    import pgq  # noqa: E402
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        f"[gpu] 缺少同级共享依赖 ({exc.name})；日常 GPU 作业请直接在 quant02 使用 `aqh-gpu` 整卡队列 CLI，"
+        "或在完整 aliyun 多技能包下通过 `access.py gpu` 调用。"
+    ) from exc
 
 BS = os.path.join(SHARED_SCRIPTS, "bastion_session.py")
 RESULTS = os.path.join(SKILL, "results")

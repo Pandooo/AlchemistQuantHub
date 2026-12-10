@@ -40,9 +40,13 @@
     "data.cache"
   ],
   "research_catalog": null,
+  "depends_on_modules": [
+    "agent.skills.data.matrix.scripts",
+    "agent.skills.data.pool.scripts",
+    "agent.skills.data.feature.scripts"
+  ],
   "depends_on_quant_core": [
-    "quant_core.data.matrix",
-    "quant_core.data.adapter",
+    "quant_core.matrix",
     "quant_core.data.raw_layer",
     "quant_core.data.dq",
     "quant_core.data.align",

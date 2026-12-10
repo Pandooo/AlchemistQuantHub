@@ -11,9 +11,9 @@
 - **P3 — 数据使用三规范**：
   - 原始数据（本地 `.data/raw/`、云上 PolarDB 与 `/lakebase/public/data/`·`public/raw/`）**不可在 factor / strategy / artifacts 中直接消费**；
   - 所有消费必经标准化层（`matrix` / `pool` / `feature`），统一格式 + 双 index PIT 时间切分防未来信息；
-  - 因子/策略轮次产物落云上 `/lakebase/panyue/workspace/aqh/{factor,strategy}/.../rounds/rN/`（本地仅回拉轻量报告）；写入标准资产走 runner / `aliyun-data-build` / `CacheWriter`。
+  - 因子/策略轮次产物落云上 `/lakebase/<user>/workspace/<project>/{factor,strategy}/.../rounds/rN/`（本地仅回拉轻量报告）；写入标准资产走 runner / `aliyun-data-build` / `CacheWriter`。
 - **P4 — 模块内闭环，模块间引用**：跨模块只通过标准数据层（`matrix` / `pool` / `feature`）或已提交包引用，不串他人或他项目的 research 内部细节。
-- **P5 — Research 与 Submit 分离 + Standalone 铁律**：研究探索在 `{factor,strategy}/` 下完成并沉淀经验；需要进入公共流水线维护时由用户显式调用 `aliyun-submit` 打包至 `/lakebase/panyue/submit/`。提交包代码必须 **standalone**（零 research 内部 import、个人算子经 `quant_core.factor.ops_inline` 自动内联、无私人绝对路径或凭据）。
+- **P5 — Research 与 Submit 分离 + Standalone 铁律**：研究探索在 `{factor,strategy}/` 下完成并沉淀经验；需要进入公共流水线维护时由用户显式调用 `aliyun-submit` 打包至 `/lakebase/<user>/submit/`。提交包代码必须 **standalone**（零 research 内部 import、个人算子经 `quant_core.factor.ops_inline` 自动内联、无私人绝对路径或凭据）。
 - **P6 — 轻量可视化出口**：不维护重型前后端一体化 Web 服务；可视化结果（看板 / 跟踪页 / 评估报告）统一按 P15 归档至 `artifacts/`，经 `artifacts/server.mjs` 路由访问。
 - **P7 — 三步飞轮**：任何流程必须完成 `forward`（写代码/跑回测/转数据）→ `align`（对照 SPEC/锚点/一致性校验）→ `backward`（经验沉淀/索引更新）三步闭环；禁止跳过 `align` 直接 `backward`。
 - **P8 — 算子分层**：公共级算子 `quant_core/factor/ops/operators/*.md` 为公式文档参考；个人级算子放根目录 `ops/<user>/`（纯函数、禁 I/O、禁 import `quant_core` 与 research，见 `ops/README.md`），提交打包时自动内联。
@@ -42,7 +42,7 @@
 | 层级 | 云上路径 | 读写与消费规则 | 负责 Skill |
 |---|---|---|---|
 | 公共标准数据（优先） | `/lakebase/public/{matrix,factors,ext_factor}/`（固定 `DATA_RELEASE.json` 指向的 `releases/<ver>`） | **只读消费**，不复制、不写入；先读 `DATA_RELEASE.json` 与同名 `.md` | `aliyun-data-ops` / `aliyun-environment` |
-| 个人标准数据 | `/lakebase/panyue/private/{matrix,pools,features}/` | 个人可写；命名严禁带项目名/轮次号；更新写**新版本路径**（禁原地 `os.replace` 覆盖 GPU Pod 缓存目录） | 构建规则：`matrix`/`pool`/`feature`；落地：`aliyun-data-build` |
+| 个人标准数据 | `/lakebase/<user>/private/{matrix,pools,features}/` | 个人可写；命名严禁带项目名/轮次号；更新写**新版本路径**（禁原地 `os.replace` 覆盖 GPU Pod 缓存目录） | 构建规则：`matrix`/`pool`/`feature`；落地：`aliyun-data-build` |
 | 云上原始数据源 | PolarDB 只读库（`gild_normal_quant` / `gogoal_normal_quant`）+ `/lakebase/public/data/`（`minData` 等）+ `/lakebase/public/raw/` | **仅用于构建标准数据**，严禁在 factor / strategy 中直接消费；云上**废弃 `private/raw/`** | 字典查询：`gild`/`gogoal`；只读查库：`aliyun-db-readonly`；直连构建：`aliyun-data-build` |
 | 本地原始与矩阵层（保留） | `.data/raw/<source>/` · `.data/matrix/` | 仅承接 ricequant / ifind / fmp 等 API 或本地数据；遵循原 class-base 管线 | `auto-data` 各数据源 skill + `matrix` |
 
@@ -52,5 +52,5 @@
 - **严禁反模式**：
   - ❌ 在 factor / strategy 代码中直接读取原始表/文件或 `import MatrixAdapter` 绕过 `Dependency`
   - ❌ 直接 `df.to_parquet('.../matrix/xxx.parquet')` 跳过 class-base 管线（导致 `.md` 缺失、catalog 漂移）
-  - ❌ 在 `data/pipeline/` 写 matrix 构建脚本（matrix 构建唯一落点是 `matrix/<source>/*.py` 的 `BaseMatrix` 子类）
+  - ❌ 在 `data/pipeline/` 写 matrix/pool/feature 构建脚本（构建脚本按类型归口 `data/{matrix,pool,feature}/`）
   - ❌ 在单项目 `cache/` 中存放通用矩阵/股票池/特征，或在命名中混入项目名/轮次号

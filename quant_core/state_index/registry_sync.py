@@ -188,7 +188,7 @@ def project_class_contracts(*, stage: str = "published", shard: str = "class_pro
 
     registry = MatrixClassRegistry()
     if not registry.root.exists():
-        return {"projected": 0, "note": "matrix/ 不存在"}
+        return {"projected": 0, "note": "data/matrix/ 不存在"}
     registry.discover(strict=True)
 
     stats = {"inserted": 0, "updated": 0, "skipped_published": 0, "projected": 0}

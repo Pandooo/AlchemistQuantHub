@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import getpass
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -87,16 +89,48 @@ def sync_local(*, check_only: bool = False) -> dict[str, list[str]]:
     return actions
 
 
+def _resolve_deploy_user(spec: dict[str, Any]) -> str:
+    raw = str(spec.get("owner") or "").strip()
+    if raw and raw != "<user>":
+        return raw
+    for env_key in ("AQH__PROJECT__USER", "AQH_USER", "USER"):
+        v = os.environ.get(env_key, "").strip()
+        if v:
+            return v
+    settings = ROOT / "config" / "settings.yaml"
+    if settings.is_file():
+        cfg = yaml.safe_load(settings.read_text(encoding="utf-8")) or {}
+        u = str((cfg.get("project") or {}).get("user") or "").strip()
+        if u and u != "<user>":
+            return u
+    return getpass.getuser()
+
+
+def _resolve_deploy_project(spec: dict[str, Any]) -> str:
+    raw = str(spec.get("project") or "").strip()
+    if raw and raw != "<project>":
+        return raw
+    env_p = os.environ.get("CLOUD_PROJECT_DIR", "").strip()
+    if env_p:
+        return env_p
+    return "aqh"
+
+
 def deploy_cloud() -> dict[str, Any]:
     """经 aliyun-access 安全将云上个人路标落盘到 quant02（逐份 zlib+b64 规避 PTY 4KB 行长限制，
     只写本人可写目录，自动跳过管理员软链，绝不动正在训练的目录）。"""
     spec = load_spec()
-    owner = str(spec.get("owner") or "panyue").strip()
+    owner = _resolve_deploy_user(spec)
+    project_dir = _resolve_deploy_project(spec)
     allowed_prefixes = (f"/home/{owner}/", f"/lakebase/{owner}/")
     res: dict[str, list[str]] = {"written": [], "unchanged": [], "skipped_symlink": []}
 
     for entry in spec.get("cloud_signposts") or []:
-        remote_path = str(entry["path"]).strip()
+        remote_path = (
+            str(entry["path"]).strip()
+            .replace("<user>", owner)
+            .replace("<project>", project_dir)
+        )
         if not any(remote_path.startswith(pref) for pref in allowed_prefixes):
             raise ValueError(f"拒绝写入非个人目录云上路标: {remote_path}")
         content_text = render_signpost(entry)

@@ -27,7 +27,7 @@ Windows 上还要再套一层 wsl.exe), 几百块就是几分钟纯开销。本�
 ------------------------
   # 多文件: 打 tar.gz 一次传完, 保留相对 repo 的路径结构
   python3 agent/skills/aliyun/aliyun-access/scripts/bput.py \
-      quant_core/matrix/delta_archive.py tests/x.py --dest /lakebase/<user>/workspace/aqh
+      quant_core/matrix/delta_archive.py tests/x.py --dest /lakebase/<user>/workspace/<project>
 
   # 单文件: 直传到远端绝对路径
   python3 .../bput.py logs/a.txt --to /lakebase/<user>/workspace/tmp/a.txt

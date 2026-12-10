@@ -10,7 +10,7 @@
 - 每次试验须经 `python -m quant_core.evolution` 记录到 `EVOLUTION.jsonl`
 
 ## 3. 禁止事项
-- [硬] 禁止新建 `factor/panyue/` 等 `<user>` 子目录
+- [硬] 禁止新建 `factor/<user>/` 等 `<user>` 子目录
 - [硬] 动代码前未读 `SPEC.md` 或遇数据缺口擅自降窗口/改超参（见 `docs/harness/spec-and-data-discipline.md`）
 - [硬] 禁止在 `factor.py` 中直读原始数据、PolarDB 或绕过 `Dependency`
 - [硬] 禁止把通用行情/股票池/特征存进单项目 `cache/`，或在本区建 `tests/`

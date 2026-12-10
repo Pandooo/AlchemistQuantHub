@@ -33,7 +33,7 @@ agent/
 │   ├── core/                        improve / align / archive
 │   ├── literature/                  literature-screen / literature-review / literature-arxiv
 │   └── scaffold/                    plugin-build / audit / plugin-contract-audit / workflow-audit / evolve / knowledge
-├── subagents/                       专属 Subagent Profile（如 quant-spec-auditor；原 auto-data-ops 已废止并入 aliyun-data-ops）
+├── subagents/                       专属 Subagent Profile（如 quant-spec-auditor、dependency-report-auditor）
 ├── mcp/                             自托管 MCP 服务（如 aqh-obsidian）
 └── gateway/                         调度网关与 PreToolUse 硬守卫钩子（cc_hooks/agy_pre_tool_guard.py）
 ```

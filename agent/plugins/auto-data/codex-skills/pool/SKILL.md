@@ -1,6 +1,6 @@
 ---
 name: pool
-description: "股票池 / 研究域（Pools）标准化构建规则定义（短小命名 3 条硬底线与 Wind {code}、_manifest.json 承载完整维度、时间最大化、Wind 代码风格、原子落盘、PIT 成分回放与动态交集最佳实践）。本 skill 负责「怎么构建池」的业务与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:pool、股票池构建、建 pool、全 A 池、成分股池。插件：auto-data"
+description: "源无关、独立自包含、可跨项目/跨人分发的标准股票池/研究域（Pool）原子构建与读取 Skill。内置 7 个纯原子脚本（scripts/，零外部项目依赖、零跨 skill 依赖、包内全相对导入），支持宽表掩码、长表成分及 PIT 进出区间 [entry_date, exit_date) 回放，脚本沉淀在 data/pool/，数据原子写入用户指定目标目录（阿里云环境落 /lakebase/<user>/private/pools/），并提供 PoolReader 与 load_universe_mask 动态交集读取方法。触发词：/auto-data:pool、股票池构建、建 pool、全 A 池、成分股池。插件：auto-data"
 ---
 
 # auto-data:pool

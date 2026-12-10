@@ -1,64 +1,121 @@
 ---
 name: pool
-description: 股票池 / 研究域（Pools）标准化构建规则定义（短小命名 3 条硬底线与 Wind {code}、_manifest.json 承载完整维度、时间最大化、Wind 代码风格、原子落盘、PIT 成分回放与动态交集最佳实践）。本 skill 负责「怎么构建池」的业务与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:pool、股票池构建、建 pool、全 A 池、成分股池。插件：auto-data
-allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
+description: 源无关、独立自包含、可跨项目/跨人分发的标准股票池/研究域（Pool）原子构建与读取 Skill。内置 7 个纯原子脚本（scripts/，零外部项目依赖、零跨 skill 依赖、包内全相对导入），支持宽表掩码、长表成分及 PIT 进出区间 [entry_date, exit_date) 回放，脚本沉淀在 data/pool/，数据原子写入用户指定目标目录（阿里云环境落 /lakebase/<user>/private/pools/），并提供 PoolReader 与 load_universe_mask 动态交集读取方法。触发词：/auto-data:pool、股票池构建、建 pool、全 A 池、成分股池。插件：auto-data
+argument-hint: [操作: ingest | run | scaffold | list | inspect | get | members-at | intersect | validate-name | catalog-scan | delete]
+allowed-tools: [Read, Glob, Grep, Bash, Edit, AskUserQuestion]
+phase: forward
+produces:
+  - "data/pool/<name>.py (可选 Class-Based 构建脚本)"
+  - "<target_pool_root>/<name>/ (data.parquet + _manifest.json + README.md) 或 <name>.parquet"
 ---
 
-# /auto-data:pool — 股票池 / 域（Pools）标准化构建规则
+# Pool — 源无关、独立自包含的标准股票池 / 研究域 Skill
 
-> **权责边界（双向 wiki-link）**：
-> - **本 skill（`auto-data`）**负责：股票池/域的**统一命名规约、时间最大化原则、Wind 代码与 PIT 契约、目录内 `_manifest.json` 原子落盘与动态交集最佳实践**。
-> - **云上落盘位置与写盘执行** → [[agent/skills/aliyun/aliyun-data-build/SKILL.md|aliyun-data-build]]（落 `/lakebase/panyue/private/pools/`）。
-> - 相关标准化规则：[[agent/skills/data/matrix/SKILL.md|matrix]] · [[agent/skills/data/feature/SKILL.md|feature]] · [[agent/skills/data/dq/SKILL.md|dq]]。
-
----
-
-## 一、命名原则与范围定位
-
-### 1.1 短小命名（3 条硬底线）与 `_manifest.json` 分工
-
-`pool` 本身就是高度概括的标的范围表，表名应**越短越顺手**（建议 ≤ 64 字符），不再硬拼冗长前缀；完整维度（`sources[]`、`region`、`asset_class`、`constraints[]`）全部由目录内同位 **`_manifest.json`** 承载，供 `CATALOG.json` 精确检索。
-
-代码层强制校验 3 条硬底线：
-1. **严禁包含项目名或轮次号**（如 `factorgcl` / `r5` / `r6`）；
-2. **涉及指数范围一律用 Wind `{code}`**（如 `000300` / `000905` / `000852`，严禁 `hs300` / `zz500` 等非标别名）；
-3. **字符集安全**：无空格与路径分隔符。
-
-### 1.2 Pool 专属命名示例与范围原则
-
-1. **主观清晰优先，精简短标**：在守住 3 条硬底线前提下，具体命名以作者清晰表达业务意图为准；若固化了组合过滤条件，命名中只需加 1~2 个可读短标（如 `_clean`、`_ipo365`），精确规则逐条写入 `_manifest.json#contract.constraints`：
-   - **全 A 通用池**：`ALL`（如 `pools/ALL/` 或 `pools/ALL.parquet`）；
-   - **基础指数成分池（推荐精简形式）**：`gild_000300`、`gild_000905`、`gild_000852`（或单源唯一时直接 `000300`、`000905`；如需跨市场/全路径展开也兼容七段参考模板 `gild_cn_eq_index_universe_000300`）；
-   - **带收窄范围约束的参考命名（确需固化高频复用域时）**：`ALL_clean`、`gild_000300_clean`、`ALL_ipo365`。
-2. **时间最大化原则**：`pool` 虽然在**资产维度**负责收窄范围，但在**时间维度**必须遵循**最大化覆盖原则**——尽可能覆盖引用源的全历史交易日，保证不同回测区间的研究都能直接复用同一份股票池。
-3. **组合过滤最佳实践（基础 Pool + 原子 Matrix 代码层求交集）**：
-   - `features` 统一按全市场全历史构建，不区分 pool；`pool` 优先维护基础且稳定的研究域（如全 A 或主流 Wind 指数成分）。
-   - **典型示例**：若模型回测需要在沪深 300 域内同时满足「剔除 ST、剔除停牌、上市天数 > 500 天」，最佳实践是从 `pools/` 读取 `gild_000300`（或 `gild_cn_eq_index_universe_000300`），从 `matrix/` 分别读取 ST、停牌、上市天数等原子状态矩阵，**经 `quant_core.matrix.load_universe_mask()` 在代码中动态求交集**（自动统一 Wind 代码风格并在有效票数骤降/空交集时告警），而不是为每种临时过滤组合新建专用 `matrix` 或大量一次性派生池。
+> **核心边界（独立、自包含、零外部框架依赖）**：
+> - **唯一职责**：把任意来源的成分/研究域数据（宽表布尔掩码、长表成分记录、或 PIT 进出区间表 `[entry_date, exit_date)`）转为标准 **Pool（股票池）**，两阶段原子写入用户指定目标目录，并提供 `PoolReader` 与 `load_universe_mask` 动态交集读取能力。
+> - **零外部依赖、不含宿主治理**：全部代码内置于本 skill 同级 `scripts/`（7 个纯 `.py` 文件，100% 相对导入，不依赖外部 `<project>` 平台代码也不强依赖其他 skill），完整规约与写盘纪律随包置于 [[pool/references/schema_and_intersection.md|schema_and_intersection]] 与 [[pool/references/storage_and_cloud_discipline.md|storage_and_cloud_discipline]]。拷贝整个 `pool/` 目录给同事即可独立开箱即用，治理交由用户自行维护。
+> - **工作约定（共享给同事可直接照用）**：
+>   - **Class-Based 脚本存放位置**：`data/pool/<name>.py`（继承零依赖 `BasePool`，可用 `cli.py scaffold` 生成、`cli.py run` 运行）；
+>   - **数据写入目标位置**：由用户通过 `--root` 指定任意目录；**若在阿里云 Lakebase 环境下，默认落盘 `/lakebase/<user>/private/pools/`**；
+>   - **读取方法**：`PoolReader(root).load(name)` / `members_at(name, date)` / `load_universe_mask(pool, filters=[...])`。
 
 ---
 
-## 二、数据结构、Wind 代码与 PIT 契约
+## 一、内置 7 文件引擎结构 (`scripts/`)
 
-- **标准宽表形态**：`index = trading_date`（`datetime64[ns]` 交易日，单调递增），`columns = symbol`（**统一 Wind 风格**：`000001.SZ` / `600519.SH` / `430047.BJ`，含北交所 `920xxx.BJ`），`values = bool`（`True` 一律表示在池内；或成分权重 `float32/float64` + 布尔在池定义）。
-- **严格 PIT（杜绝前视偏差）**：
-  - 指数成分必须按成分生效日/变动表回放，严禁拿最新一期成分反推历史；
-  - ST/*ST、停牌、退市、次新（如上市满 N 个交易日/自然日）、板块过滤均须使用 T 日已知状态（`ann_date <= T`）。
-
----
-
-## 三、统一 `_manifest.json` 原子落盘与版本演进
-
-- **唯一同位机器事实源**：统一通过 `quant_core.matrix.save_pool(...)` 落盘，自动校验命名与合约、归一化列名为 Wind 风格、计算实际起止日期/有效票数/缺失率，并原子写入目录内 **`_manifest.json`**（同时自动渲染人读 `README.md`，且在 Parquet Footer 写入 `b"aqh_manifest"`；不将状态事实源写入 PolarDB）。
-- **版本演进纪律**：
-  - 纯时间追加（历史成分不变）允许 append-only 追加并用 `append_watermark()` 原子推进水位；
-  - 任何过滤口径修正必须升版本号建新路径（`allow_overwrite=False` 防 PolarFS `stale dentry`），旧版本标 `status="deprecated"` + `replaced_by` 留冷静期再清理。
-- **最小共享元数据与扫盘索引**：`_manifest.json` 强制包含 `owner`、`status`（`experimental`/`stable`/`deprecated`）、`build_script`、`git_commit`、`upstream` 与 `known_limitations`；更新后执行 `rebuild_asset_catalog()` 刷新轻量 `CATALOG.json`/`CATALOG.md`。
+| 文件 | 职责 |
+|---|---|
+| `symbols.py` | Wind 证券代码归一化（`.SH/.SZ/.BJ`，含北交所 `920xxx.BJ`）与出口风格翻译 |
+| `manifest.py` | 3 条命名硬底线（Wind `{code}`、禁轮次号、字符安全）、`_manifest.json`、自动 `README.md`、Parquet Footer `b"matrix_manifest"` 与目录扫盘 |
+| `builder.py` | 支持 3 种形态（`wide` / `long` / PIT `intervals` 进出区间回放 `intervals_to_pool_mask`）、两阶段原子落盘 `save_pool` / `ingest_pool` 与零依赖 `BasePool` / `run_pool_script` / `scaffold_pool_script` |
+| `reader.py` | 单根/多根 `PoolReader`（`load` / `members_at` / `coverage_stats` / `inspect`）与跨层动态交集 `load_universe_mask` |
+| `cli.py` | 自举独立 CLI（`ingest` / `run` / `scaffold` / `list` / `inspect` / `get` / `members-at` / `intersect` / `validate-name` / `catalog-scan` / `delete`） |
+| `__init__.py` / `__main__.py` | 统一公开 API 导出与 `python -m` 入口 |
 
 ---
 
-## 四、质量检查清单（落盘前必过）
+## 二、开箱即用指南
 
-1. 交易日历连续性：与基准交易日历逐日核对，无缺失交易日、无非交易日脏行。
-2. Wind 代码唯一性：归一化 Wind 后缀后无重复列、无非标后缀混入。
-3. 截面覆盖度趋势：每日有效成分数变化平滑合理（如 `000300` ≈ 300、`000905` ≈ 500、全 A 随年份单调上升无断崖）。
-4. 可复现脚本留痕：保留确定性构建脚本与 `_manifest.json`，后续按需经 [[agent/skills/aliyun/aliyun-submit/SKILL.md|aliyun-submit]] 与成品一起打包发布。
+设 `<SKILL_DIR>` 为本 `SKILL.md` 所在目录，`<TARGET_ROOT>` 为目标股票池目录（本地如 `./data_store/pools`，阿里云如 `/lakebase/<user>/private/pools`）。
+
+### 2.1 Class-Based 脚本工作流（脚本沉淀到 `data/pool/`）
+
+```bash
+# 1) 在 data/pool/ 生成 Class-Based Pool 构建脚本模板（支持 intervals / long / wide）
+python3 <SKILL_DIR>/scripts/cli.py scaffold --name vendor_000300 --output-dir data/pool --format intervals
+
+# 2) 编辑 data/pool/vendor_000300.py 实现 build() 后执行落盘至目标目录
+python3 <SKILL_DIR>/scripts/cli.py run data/pool/vendor_000300.py --root <TARGET_ROOT>
+```
+
+### 2.2 常用 CLI 命令（含 PIT 区间直转、读取与动态交集）
+
+| 场景 | 命令示例 |
+|---|---|
+| **PIT 进出区间文件一键回放为股票池** | `python3 <SKILL_DIR>/scripts/cli.py ingest -i idx_changes.csv -n vendor_000300 -r <TARGET_ROOT> --format intervals --symbol-col code --entry-col in_date --exit-col out_date --calendar-file cal.csv` |
+| **宽表/单文件落盘（如全 A `ALL.parquet`）** | `python3 <SKILL_DIR>/scripts/cli.py ingest -i all_mask.parquet -n ALL -r <TARGET_ROOT> --single-file` |
+| **列举 / 查看覆盖度与水位** | `python3 <SKILL_DIR>/scripts/cli.py list -r <TARGET_ROOT>` · `inspect -n vendor_000300 -r <TARGET_ROOT> --json` |
+| **查询 T 日 PIT 成分股列表** | `python3 <SKILL_DIR>/scripts/cli.py members-at -n vendor_000300 -r <TARGET_ROOT> --date 2025-12-31 --json` |
+| **基础池 + 原子过滤矩阵动态求交集** | `python3 <SKILL_DIR>/scripts/cli.py intersect --pool <TARGET_ROOT>/vendor_000300 --filter <MATRIX_ROOT>/is_st:exclude_true --filter <MATRIX_ROOT>/ipo_days:gt:500 --json` |
+| **命名校验 / 扫盘目录索引** | `python3 <SKILL_DIR>/scripts/cli.py validate-name vendor_000300 --json` · `catalog-scan -r <TARGET_ROOT> --json` |
+
+### 2.3 Python 写入与读取 API
+
+```python
+import sys
+sys.path.insert(0, "<SKILL_DIR>")  # 同事脱离宿主仓库独立使用时加此行
+from scripts import BasePool, PoolReader, load_universe_mask, save_pool
+
+# 写入：支持 wide / long / intervals 三种形态自动成形并两阶段原子落盘
+save_pool(
+    intervals_df,
+    name="vendor_000300",
+    root="<TARGET_ROOT>",          # 阿里云环境填 "/lakebase/<user>/private/pools"
+    format="intervals",
+    symbol_col="secucode",
+    entry_col="indate",
+    exit_col="outdate",
+    calendar=trading_calendar,
+    sources=["vendor"],
+)
+
+# 读取：支持多根优先级（如公共池优先 -> 个人池）
+reader = PoolReader(["/lakebase/public/pools", "<TARGET_ROOT>"], code_style="wind")
+mask_df = reader.load("vendor_000300", start="2020-01-01", end="2025-12-31")
+members = reader.members_at("vendor_000300", "2025-12-31")
+
+# 最佳实践：基础池 + 原子过滤矩阵动态求交集（自动统一 Wind 代码，内置空交集/骤降告警）
+tradable = load_universe_mask(
+    mask_df,
+    filters=[
+        ("<MATRIX_ROOT>/cn_stock_is_st", "exclude_true"),
+        ("<MATRIX_ROOT>/cn_stock_is_suspended", "exclude_true"),
+        ("<MATRIX_ROOT>/cn_stock_ipo_days", "gt", 500),
+    ],
+)
+```
+
+> *配套标准数据技能：矩阵见 [[matrix/SKILL.md|matrix]]，特征集见 [[feature/SKILL.md|feature]]；云上落地路径另见 [[aliyun-data-build/SKILL.md|aliyun-data-build]]。详细规范见随包参考文档：[[pool/references/schema_and_intersection.md|schema_and_intersection]] · [[pool/references/storage_and_cloud_discipline.md|storage_and_cloud_discipline]]。*
+
+---
+
+## 三、Pool 专属核心规范
+
+1. **短小命名（3 条硬底线）+ `_manifest.json` 承载完整维度**：
+   - 字符安全、禁研究轮次号、**涉及指数一律采用 Wind `{code}`**（如 `ALL`、`000300`、`vendor_000300`、`000300_clean`，严禁 `hs300`/`zz500`/`csi1000`）；
+   - 完整来源与过滤条件写入同目录 `_manifest.json`。
+2. **时间最大化原则 + 严格 PIT**：
+   - 池在资产维度收窄范围，但**时间维度必须尽可能覆盖引用源全历史**，保证不同区间的研究复用同一份股票池；
+   - 成分变动严格按 `[entry_date, exit_date)` 回放，**严禁用最新成分反推历史**；所有 ST/停牌/退市过滤须使用 T 日已知状态。
+3. **Wind 代码统一 + 两阶段原子写盘**：
+   - 物理存储为 `DatetimeIndex × Wind symbol (bool)`（`True` = 在池内），同位写入 `_manifest.json` + 自动渲染 `README.md` + Parquet Footer `b"matrix_manifest"`；
+   - 默认 `allow_overwrite=False`（口径修正升版本号写新路径，防止共享文件系统并发读缓存失效）。
+4. **动态交集优先**：
+   - 优先维护稳定基础池（如 `ALL`、`000300`、`000905`），临时多条件过滤通过 `load_universe_mask()` 在代码层动态求交集，避免为每种组合生成大量一次性派生池。
+
+---
+
+## 四、质量检查与禁止项
+
+- 落盘后查看 `cli.py inspect` 中的 `coverage`：核对每日有效成分数平滑合理（无断崖或全零日 `zero_days == 0`）、交易日历无缺失、Wind 代码无重复列。
+- 禁止在 `scripts/` 内引入任何宿主 `<project>` 框架依赖；禁止用最新成分反推历史；禁止非标指数别名或原地覆盖旧目录。

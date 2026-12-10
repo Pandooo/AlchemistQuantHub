@@ -1,6 +1,6 @@
 ---
 name: aliyun-submit
-description: "阿里云成熟产物提交发布与增量更新总入口（已合并原 aqh-factor-update 与原 auto-data:factor-standard 更新职责，并扩展为全资产提交与维护）。仅在用户显式下达提交/发布/更新指令时执行，不嵌入 auto-factor / auto-strategy 研究主线。支持将定版研究脚本（factor/strategy/model）及共享标准数据（matrix/features/pools 的成品与构建脚本）打包至 /lakebase/panyue/submit/ 并执行官方离线校验，以及已提交/标准产物的水位检查与增量更新。触发词：/auto-aliyun:aliyun-submit、提交到 submit、发布因子、发布策略、发布标准数据、更新标准因子。"
+description: "阿里云成熟产物提交发布与增量更新总入口。仅在用户显式下达提交/发布/更新指令时执行，不嵌入 auto-factor / auto-strategy 研究主线。支持将定版研究脚本（factor/strategy/model）及共享标准数据（matrix/features/pools 的成品与构建脚本）打包至 /lakebase/<user>/submit/ 并执行官方离线校验，以及已提交/标准产物的水位检查与增量更新。触发词：/auto-aliyun:aliyun-submit、提交到 submit、发布因子、发布策略、发布标准数据、更新标准因子。"
 ---
 
 # auto-aliyun:aliyun-submit

@@ -253,7 +253,7 @@ SMB 挂载点模式下远端只是个文件系统、没有 rsync 进程, 这套�
 带宽实测: SMB **写 84 / 读 40 MB/s**; 小文件固定开销 25 ms/个。
 
 米筐委托 NAS 托管的完整方案见
-[[../ricequant/references/nas_delegation|米筐委托 NAS 部署方案]]。
+[[ricequant/references/nas_delegation|米筐委托 NAS 部署方案]]。
 
 ## 消费纪律
 

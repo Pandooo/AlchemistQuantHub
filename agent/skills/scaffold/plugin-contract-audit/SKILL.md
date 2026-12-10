@@ -47,6 +47,6 @@ skip-allowed: false
 
 | 类型 | 资源 | 用途 |
 |---|---|---|
-| 脚本 | [[agent/skills/scaffold/plugin-contract-audit/scripts/audit_contract.py|audit_contract.py]] | 执行契约校验 |
-| skill | [[agent/skills/scaffold/workflow-audit/SKILL.md|workflow-audit]] | 契约通过后的语义审计 |
-| 文档 | [[agent/skills/scaffold/workflow-audit/references/directory_semantics.md|directory_semantics.md]] | I/O 目录语义基线 |
+| 脚本 | [[plugin-contract-audit/scripts/audit_contract.py|audit_contract.py]] | 执行契约校验 |
+| skill | [[workflow-audit/SKILL.md|workflow-audit]] | 契约通过后的语义审计 |
+| 文档 | [[workflow-audit/references/directory_semantics.md|directory_semantics.md]] | I/O 目录语义基线 |

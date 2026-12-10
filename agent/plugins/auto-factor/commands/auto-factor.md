@@ -40,7 +40,7 @@ spec (Phase 1)  ←── 读报告 + 检索 .data/experience/ 与 agent/knowled
                                 ▼
                            上云冒烟与正式计算 → backtest (Phase 3)
                                 │   - 经 auto-aliyun:aliyun-cloud-run（GPU 走 aliyun-gpu-queue + dl-train 门禁）
-                                │   - 结果事实源落云上 workspace/aqh/.../rounds/r{N}/，本地回拉轻量报告
+                                │   - 结果事实源落云上 workspace/<project>/.../rounds/r{N}/，本地回拉轻量报告
                                 ├─ 有研报 + 差距 / 异常 → 询问 → align (--mode full)
                                 │                                   ├─ 可执行优化 → 迭代 spec/construct
                                 │                                   └─ 结论收敛 ──→ experience
@@ -92,7 +92,7 @@ spec (Phase 1)  ←── 读报告 + 检索 .data/experience/ 与 agent/knowled
 
 ### 3.3 数据缺口与上云协作路由
 
-- **数据盘点**：统一调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]（优先 `/lakebase/public/` → `/lakebase/panyue/private/` → PolarDB & `public/data`）。
+- **数据盘点**：统一调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]（优先 `/lakebase/public/` → `/lakebase/<user>/private/` → PolarDB & `public/data`）。
 - **缺失或范围不符**：先经 `AskUserQuestion` 确认，严禁绕道改参数；确认补数后调用 [[agent/skills/aliyun/aliyun-data-build/SKILL.md|aliyun-data-build]]（构建规则见 `auto-data` 的 `[[matrix]]` / `[[pool]]` / `[[feature]]`）。
 - **上云计算**：统一调用 [[agent/skills/aliyun/aliyun-cloud-run/SKILL.md|aliyun-cloud-run]]（GPU 走 `[[aliyun-gpu-queue]]` + `[[dl-train]]` 本地门禁）。
 

@@ -25,8 +25,8 @@ from typing import Iterable
 
 import pandas as pd
 
-from quant_core.data.adapter.code_style import default_code_style, translate
-from quant_core.data.adapter.symbol_normalize import normalize_symbol
+from quant_core.matrix.code_style import default_code_style, translate
+from quant_core.matrix.symbol_normalize import normalize_symbol
 
 
 class UniverseMembershipNotAvailable(LookupError):
@@ -401,13 +401,13 @@ class Universe:
     # ----- 内部 -----
 
     def _load_membership_matrix(self) -> pd.DataFrame:
-        from quant_core.data.matrix import MatrixAdapter
+        from quant_core.matrix import MatrixAdapter
 
         adapter = MatrixAdapter()
         return adapter.load_panel(self.matrix_name_for_membership())
 
     def _load_legacy_membership_matrix(self) -> pd.DataFrame:
-        from quant_core.data.matrix import MatrixAdapter
+        from quant_core.matrix import MatrixAdapter
 
         adapter = MatrixAdapter()
         return adapter.get_matrix(

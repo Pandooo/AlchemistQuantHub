@@ -1,15 +1,15 @@
 # 用 Claude / Antigravity / Codex 访问阿里云 (`aliyun-access`) 上手指南
 
-> 适用对象：在 AQH 工作区里，通过 agent 登录阿里云堡垒机、在 `quant02` 上跑 CPU 任务、或经 `aqh-gpu` 队列提交 GPU 训练任务。
-> 核实日期：2026-12-10。文中 `<user>` 一律替换为本人堡垒机/CPU 账号（默认 `panyue`）；本文不含任何账号、密码或 MFA 密钥，凭据向管理员申请。
-> 技术细节的事实源是 [SKILL.md](../SKILL.md)、[aliyun-environment](../../aliyun-environment/SKILL.md) 与 [aliyun-gpu-queue](../../aliyun-gpu-queue/SKILL.md)；本文只讲「怎么配、怎么用、哪些事不能做」。
+> 适用对象：在 <project> 工作区里，通过 agent 登录阿里云堡垒机、在 `quant02` 上跑 CPU 任务、或经 `aqh-gpu` 队列提交 GPU 训练任务。
+> 文中 `<user>` 一律替换为本人堡垒机/CPU 账号；本文不含任何账号、密码或 MFA 密钥，凭据向管理员申请。
+> 技术细节的事实源是 [[aliyun-access/SKILL.md|aliyun-access]]、[[aliyun-environment/SKILL.md|aliyun-environment]] 与 [[aliyun-gpu-queue/SKILL.md|aliyun-gpu-queue]]；本文只讲「怎么配、怎么用、哪些事不能做」。
 
 ---
 
 ## 1. 整体结构
 
 ```
-你的电脑 (AQH 工作区 + agent)
+你的电脑 (<project> 工作区 + agent)
   └─ SSH → 阿里云堡垒机 cnlindvhpy-public.bastionhost.aliyuncs.com:60022 (SSH 公钥 + MFA 动态码)
        └─ 资产菜单 → 跳板机 ECS: quant01 (172.16.0.208) / quant02 (172.16.0.209)（本人 CPU 账号，无 sudo）
             ├─ CPU 任务: 直接在跳板机上跑 (32 核 / 247 GiB, 无 GPU)
@@ -17,12 +17,12 @@
                         (每个 8× RTX PRO 5000 72GB, 容器 openclip；不直连 kubectl exec)
 ```
 
-堡垒机要先过 MFA、再从菜单里选机器，普通的一次性 `ssh host cmd` 走不通。AQH 的 `aliyun-access` skill 用一个本地后台进程把登录会话一直开着，agent 每次调用只是往这个会话里送命令、读输出。所以无论用哪个 agent，**都是让它去调同一套脚本**：
+堡垒机要先过 MFA、再从菜单里选机器，普通的一次性 `ssh host cmd` 走不通。<project> 的 `aliyun-access` skill 用一个本地后台进程把登录会话一直开着，agent 每次调用只是往这个会话里送命令、读输出。所以无论用哪个 agent，**都是让它去调同一套脚本**：
 
 | 脚本 | 作用 |
 |---|---|
-| `agent/skills/aliyun/aliyun-access/scripts/aqh_bastion.py` | 统一入口：连接（默认 `--line 2` 连 `quant02`）、跑命令、起后台任务、查路标、断开 |
-| `agent/skills/aliyun/aliyun-access/scripts/mfa_totp.py` | 在本机按 MFA 密钥算动态码 (密钥只存在 macOS 钥匙串里) |
+| `scripts/aqh_bastion.py` | 统一入口：连接（默认 `--line 2` 连 `quant02`）、跑命令、起后台任务、查路标、断开 |
+| `scripts/mfa_totp.py` | 在本机按 MFA 密钥算动态码 (密钥只存在 macOS 钥匙串里) |
 
 ---
 
@@ -33,9 +33,9 @@
 | 1 | 堡垒机账号 `<user>`，并授权 quant01 / quant02 两台资产 | 登录后资产菜单里能看到这两台 |
 | 2 | MFA 绑定为 **OTP 令牌**，并**保存好绑定时给出的密钥** (一串 Base32 字符，或 `otpauth://totp/...` 链接) | 绑定页面一般会同时给二维码和密钥文本；只扫了二维码没留密钥的，请管理员重置 MFA 后重新绑定 |
 | 3 | **SSH 公钥登录**：把本机公钥 (`~/.ssh/id_ed25519.pub` 等) 加到堡垒机账号上 (堡垒机运维门户的个人设置里，或请管理员添加；入口以控制台实际为准) | 手动 `ssh -p 60022 <user>@cnlindvhpy-public.bastionhost.aliyuncs.com` 时**不问密码、直接出现 MFA 提示** |
-| 4 | 跳板机上可用 `aqh-gpu` 队列 CLI (`command -v aqh-gpu && aqh-gpu status`) | 见 [aliyun-gpu-queue](../../aliyun-gpu-queue/SKILL.md)（普通研究员无 sudo，不走 `kubectl exec`） |
+| 4 | 跳板机上可用 `aqh-gpu` 队列 CLI (`command -v aqh-gpu && aqh-gpu status`) | 见 [[aliyun-gpu-queue/SKILL.md|aliyun-gpu-queue]]（普通研究员无 sudo，不走 `kubectl exec`） |
 | 5 | 本机是 **macOS** (自动算 MFA 码依赖钥匙串)；其他系统只能手动输码，见 §7 | — |
-| 6 | 本机有 AQH 工作区和 `.venv` (`bin/start.sh init` 装好) | `.venv/bin/python3 -V` ≥ 3.13 |
+| 6 | 本机有 <project> 工作区和 `.venv` (`bin/start.sh init` 装好) | `.venv/bin/python3 -V` ≥ 3.13 |
 
 > **为什么必须用公钥、不能用密码**：agent 不会、也不应该替你输入密码；脚本里没有处理密码提示的逻辑，账号如果只支持密码登录，会一直卡在密码提示上。
 
@@ -43,21 +43,21 @@
 
 ## 3. 一次性配置
 
-以下命令都在 AQH 项目根目录执行。
+以下命令都在 <project> 项目根目录执行。
 
 ```bash
-PY=.venv/bin/python3
-B=agent/skills/aliyun/aliyun-access/scripts/aqh_bastion.py
-T=agent/skills/aliyun/aliyun-access/scripts/mfa_totp.py
+PY=${PY:-python3}                     # 存在项目 .venv 时设为 .venv/bin/python3
+B=<skill_dir>/scripts/aqh_bastion.py  # 在本 skill 目录下直接用 scripts/aqh_bastion.py
+T=<skill_dir>/scripts/mfa_totp.py
 ```
 
 ### 3.1 写连接配置
 
-编辑 `config/auto_compute.yaml` (不入 git)，**合并**加入下面的 `aliyuncs` 段（保留历史 YAML 键名供脚本读取）；文件里已有 `featurize` 等段的不要整体覆盖。
+编辑 `config/auto_compute.yaml` (不入 git)，**合并**加入下面的 `aliyuncs` 段；文件里已有 `featurize` 等段的不要整体覆盖。
 
 ```yaml
 aliyuncs:
-  remote_base: /lakebase/<user>/workspace/aqh # 可保留 <user> 占位符，由 settings.yaml#project.user 或 AQH__PROJECT__USER 自动补位
+  remote_base: /lakebase/<user>/workspace/<project> # 可保留 <user>/<project> 占位符，自动由环境变量或项目配置补位
   lakebase:
     cloud_host_mount: /lakebase
     gpu_pod_mount: /lakebase
@@ -158,7 +158,7 @@ TUN 模式会把堡垒机域名解析成 `198.18.x.x` 假地址，表现为连�
 
 ## 4. 在 Claude Code / Antigravity 里使用
 
-AQH 工作区已经通过 `auto-aliyun` 插件注册了这个 skill，打开项目就能用。
+<project> 工作区已经通过 `auto-aliyun` 插件注册了这个 skill，打开项目就能用。
 
 ### 4.1 怎么叫它
 
@@ -172,7 +172,7 @@ AQH 工作区已经通过 `auto-aliyun` 插件注册了这个 skill，打开项�
 |---|---|
 | 连一下阿里云，看看 quant02 的磁盘和内存 | `connect --line 2` → `run 'df -h; free -g'` |
 | 看看 GPU 队列现在有没有空闲卡 | `connect --line 2` → `run 'aqh-gpu status'` |
-| 把 `factor/<name>` 传上去，在 GPU 上跑训练 | 小包用 `upload`（落 `/lakebase/<user>/workspace/aqh`）；按 `aliyun-gpu-queue` 先 `aqh-gpu smoke` 再 `submit` |
+| 把 `factor/<name>` 传上去，在 GPU 上跑训练 | 小包用 `upload`（落 `/lakebase/<user>/workspace/<project>`）；按 `aliyun-gpu-queue` 先 `aqh-gpu smoke` 再 `submit` |
 | 训练跑到哪了 | `run 'aqh-gpu get <job_id>'` / `run 'aqh-gpu logs <job_id>'`（CPU 后台长任务用 `jobs --job <任务名> --tail 40`） |
 | 用完了，断开 | `logout` |
 
@@ -180,12 +180,12 @@ AQH 工作区已经通过 `auto-aliyun` 插件注册了这个 skill，打开项�
 
 - **不会向你要动态码**：动态码由脚本在本机钥匙串里算，不经过聊天。
 - **CPU 长任务用 `launch`，GPU 任务统一走 `aqh-gpu` 队列**：不前台阻塞，也不自行 `nohup` 逃离 GPU 队列监督。
-- **只写 `/lakebase/<user>/workspace/`、`/lakebase/<user>/private/{matrix,pools,features}/` 与 `/lakebase/<user>/submit/`**：公共数据 `/lakebase/public/` 只读，已废弃 `private/raw/`，其他人的目录不碰。
+- **只写 `/lakebase/<user>/workspace/`、`/lakebase/<user>/private/{matrix,pools,features}/` 与 `/lakebase/<user>/submit/`**：公共数据 `/lakebase/public/` 只读，其他人的目录不碰。
 - **不使用 `sudo`、不切 `root`、不直连 `kubectl exec`**，绝不删除或重建 GPU Pod。
 
 ### 4.4 GPU 任务提交与调试
 
-正式 GPU 冒烟、训练、推理与交互调试均经本人 CPU 账号上的 `aqh-gpu` 队列完成（详见 [aliyun-gpu-queue/SKILL.md](../../aliyun-gpu-queue/SKILL.md)）：
+正式 GPU 冒烟、训练、推理与交互调试均经本人 CPU 账号上的 `aqh-gpu` 队列完成（详见 [[aliyun-gpu-queue/SKILL.md|aliyun-gpu-queue]]）：
 
 ```bash
 $PY $B connect --line 2
@@ -201,11 +201,11 @@ $PY $B run 'aqh-gpu list'
 
 脚本是普通命令行程序，只要 agent 能在本机跑 shell 命令就能用。
 
-- **Codex**：AQH 通过 `.agents/plugins/marketplace.json` 注册了 `auto-aliyun` 插件，对话中提到阿里云堡垒机 / `quant02` 即可触发。没有触发时，用下面的提示词。
+- **Codex**：<project> 通过 `.agents/plugins/marketplace.json` 注册了 `auto-aliyun` 插件，对话中提到阿里云堡垒机 / `quant02` 即可触发。没有触发时，用下面的提示词。
 - **其他 agent**：把下面这段作为任务开头发给它：
 
 ```text
-请用 AQH 的 auto-aliyun 插件访问阿里云。先完整阅读
+请用 <project> 的 auto-aliyun 插件访问阿里云。先完整阅读
 agent/skills/aliyun/aliyun-access/SKILL.md（GPU 任务另读 aliyun-gpu-queue/SKILL.md），
 然后只通过 .venv/bin/python3 agent/skills/aliyun/aliyun-access/scripts/aqh_bastion.py 的子命令操作:
 connect --line 2 连接 quant02 (自动 MFA, 不要向我要验证码) → run 执行短命令 →
@@ -222,7 +222,7 @@ CPU 长任务用 launch / jobs → GPU 作业在 CPU 机走 `aqh-gpu` 整卡队�
 | 允许访问外网 (至少堡垒机 60022 端口) | 有的 agent 默认沙箱禁网，需要放开或逐次批准 |
 | 允许在多次命令之间保留后台进程 | 登录会话由一个后台进程持有，被沙箱回收会导致每次重登 |
 | 允许读 macOS 钥匙串 (`security` 命令) | 自动算动态码 |
-| 在 AQH 项目根目录执行 | 脚本按项目相对路径找配置和会话目录 |
+| 在 <project> 项目根目录执行 | 脚本按项目相对路径找配置和会话目录 |
 
 ---
 
@@ -236,7 +236,7 @@ $PY $B run '<命令>' --timeout 120     # 跑短命令 (≤5 分钟), 回收输�
 $PY $B launch --job <任务名> '<命令>' # CPU 后台长任务, 日志落 <remote_base>/logs/jobs/<任务名>/
 $PY $B jobs --job <任务名> --tail 40  # 查任务状态 (RUNNING / EXITED=退出码 / DEAD) 与日志尾部
 $PY $B signal --job <任务名> --sig TERM   # 结束任务
-$PY $B upload <路径1> [路径2...]      # 传小代码包 (压缩后 ≤4 MiB) 到 remote_base (/lakebase/<user>/workspace/aqh)
+$PY $B upload <路径1> [路径2...]      # 传小代码包 (压缩后 ≤4 MiB) 到 remote_base (/lakebase/<user>/workspace/<project>)
 $PY $B screen                         # 看当前终端画面 (排障)
 $PY $B keeper start --hours 6         # 需要长时间在线时: 本地守护, 掉线自动重连, 到时自退
 $PY $B logout                         # 断开 (会先停 keeper)
@@ -269,7 +269,7 @@ $PY $B mfa --code-stdin   # 由你本人在终端里运行, 输入令牌上的 6
 | 自检 | `/lakebase/envs/torch29-cu128-py310/bin/python /lakebase/envs/tools/gpu_check.py`，输出 `GPU_CHECK PASS` 即正常 |
 | 已装的包 | numpy / pandas / pyarrow / scipy / scikit-learn；**没有 PyYAML** |
 | 装包 | Pod 没有公网，只能走内网镜像：`pip install -i http://mirrors.cloud.aliyuncs.com/pypi/simple/ --trusted-host mirrors.cloud.aliyuncs.com <包名>`。上面这个公共环境是团队共用的，**不要往里装包**，个人依赖另建环境放到 `/lakebase/<user>/` 下 |
-| AQH 代码 | 公共环境是 Python 3.10，而 AQH 要求 3.13 以上，`quant_core` 还依赖 PyYAML：要 import `quant_core` 的训练脚本需要先建个人环境；只依赖 torch / numpy / pandas 的脚本可以直接跑 |
+| <project> 代码 | 公共环境是 Python 3.10，而 <project> 要求 3.13 以上，`quant_core` 还依赖 PyYAML：要 import `quant_core` 的训练脚本需要先建个人环境；只依赖 torch / numpy / pandas 的脚本可以直接跑 |
 
 ### 8.2 资源约束
 
@@ -282,7 +282,7 @@ $PY $B mfa --code-stdin   # 由你本人在终端里运行, 输入令牌上的 6
 
 ### 8.3 文件属主与完整流程
 
-通过 `aqh-gpu` 队列提交的作业会自动按提交人 CPU UID/GID 降权运行，无需手工 `setpriv` 或 `kubectl exec`；完整 YAML 模板、`smoke` / `submit` / `shell` 门禁及上卡前 `dl-train` 本地检查见 [aliyun-gpu-queue/SKILL.md](../../aliyun-gpu-queue/SKILL.md)。
+通过 `aqh-gpu` 队列提交的作业会自动按提交人 CPU UID/GID 降权运行，无需手工 `setpriv` 或 `kubectl exec`；完整 YAML 模板、`smoke` / `submit` / `shell` 门禁及上卡前 `dl-train` 本地检查见 [[aliyun-gpu-queue/SKILL.md|aliyun-gpu-queue]]。
 
 ---
 
@@ -309,13 +309,13 @@ $PY $B mfa --code-stdin   # 由你本人在终端里运行, 输入令牌上的 6
 | `personal_ns is not set` | 3.1 里漏填 `lakebase.personal_ns` |
 | `[gpu] REFUSED ... not the ECS/K8s control host` | 该资产的 `role` 不是 `ecs_k8s_control`，改配置后 `connect --force` |
 | 进 Pod 报凭据错误 | 见 §4.4 |
-| `pods "nffund-pod" not found` | 旧 Pod 名已废弃，现在是 `nffund-pod-0` / `nffund-pod-1` |
+| `pods "nffund-pod" not found` | GPU Pod 名称应为 `nffund-pod-0` / `nffund-pod-1` |
 | 命令返回 75 | 另一个 agent 或 keeper 正在用同一个会话，等一会儿，或另开 `--session <名字>` |
 | 训练中断后产物没了 | 写到了 Pod 根盘，必须写 `/lakebase/<user>/` |
 
 ---
 
-## 11. 环境拓扑参考 (2026-12-08 已对齐)
+## 11. 环境拓扑参考
 
-- `quant01`（`172.16.0.208`）与 `quant02`（`172.16.0.209`，默认）共享同一 Lakebase 存储；`quant02` 已建 `/lakebase -> /mnt/lakebase` 兼容软链且共同账号 UID/GID 已对齐（实时详情以 [aliyun-environment](../../aliyun-environment/SKILL.md) 为准）。
+- `quant01`（`172.16.0.208`）与 `quant02`（`172.16.0.209`，默认）共享同一 Lakebase 存储；`quant02` 已建 `/lakebase -> /mnt/lakebase` 兼容软链且共同账号 UID/GID 已对齐（实时详情以 [[aliyun-environment/SKILL.md|aliyun-environment]] 为准）。
 - 两台跳板机本身都没有 GPU；GPU 运算统一经本人 CPU 账号上的 `aqh-gpu` 队列派发至 `nffund-pod-0` / `nffund-pod-1`。

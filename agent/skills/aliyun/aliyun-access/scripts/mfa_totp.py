@@ -15,6 +15,7 @@ import ctypes
 import getpass
 import hashlib
 import hmac
+import os
 import re
 import struct
 import subprocess
@@ -275,7 +276,18 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
-_STATE_DIR = HERE.parents[4] / "logs" / "bastion" / ".sessions"
+def _resolve_state_dir() -> Path:
+    explicit = (os.environ.get("AQH_BASTION_STATE_DIR") or "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    for base in (Path.cwd().resolve(), HERE):
+        for cand in (base, *base.parents):
+            if (cand / "config" / "auto_compute.yaml").is_file() or (cand / ".git").exists():
+                return cand / "logs" / "bastion" / ".sessions"
+    return Path.home() / ".cache" / "aliyun-access" / "sessions"
+
+
+_STATE_DIR = _resolve_state_dir()
 
 
 def claim_code(

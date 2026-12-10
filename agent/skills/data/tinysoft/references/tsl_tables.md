@@ -1,7 +1,7 @@
 # 天软 TSL 取数契约 — 表名、函数、周期常量
 
 > 来源: `2026-07-06-深圳天软科技-数据更新-行情数据：沪深Level2行情数据.pdf` §3。
-> 上游: [[../SKILL|/auto-data:tinysoft]] · 姊妹: [[l2_indicators|L2 指标字典]]
+> 上游: [[tinysoft/SKILL.md|/auto-data:tinysoft]] · 姊妹: [[l2_indicators|L2 指标字典]]
 
 ## 1. ★ 表名后缀 — 最容易踩的坑
 

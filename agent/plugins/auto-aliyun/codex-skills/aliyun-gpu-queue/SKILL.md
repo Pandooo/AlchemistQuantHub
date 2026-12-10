@@ -1,6 +1,6 @@
 ---
 name: aliyun-gpu-queue
-description: "阿里云 `aqh-gpu` 协作式整卡队列操作与只读显卡巡检（已合并原 aqh-gpu-queue 与 aliyunGPU 只读巡检，彻底移除 kubectl exec 训练入口）。覆盖队列状态、冒烟、训练提交、日志查看、取消、交互调试与中断续训验证，衔接 auto-compute:dl-train 本地门禁。触发词：/auto-aliyun:aliyun-gpu-queue、aqh-gpu、GPU 队列、GPU 冒烟、GPU 训练。"
+description: "阿里云 `aqh-gpu` 协作式整卡队列操作与只读显卡巡检入口。覆盖队列状态、冒烟、训练提交、日志查看、取消、交互调试与中断续训验证，衔接 auto-compute:dl-train 本地门禁，统一经整卡队列调度 GPU 作业。触发词：/auto-aliyun:aliyun-gpu-queue、aqh-gpu、GPU 队列、GPU 冒烟、GPU 训练。"
 ---
 
 # auto-aliyun:aliyun-gpu-queue

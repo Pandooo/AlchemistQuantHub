@@ -346,7 +346,7 @@ class MatrixAdapter:
 
         严格锁定 public/current 指向的具体 releases/<ver>/matrix 防止运行中混读软链切换。
         """
-        from quant_core.runtime.paths import lakebase_layout
+        from quant_core.matrix.paths import lakebase_layout
 
         layout = lakebase_layout(user=user)
         roots: list[Path] = []
@@ -1334,7 +1334,7 @@ class MatrixAdapter:
             If *True*, return ``MultiIndex(ann_date, biz_date)`` where both
             levels equal the score date. If *False*, return ``DatetimeIndex``.
         """
-        from quant_core.runtime.paths import factor_result_root
+        from quant_core.matrix.paths import factor_result_root
 
         name = factor_key.strip().strip("/").rsplit("/", 1)[-1]
         if not name:

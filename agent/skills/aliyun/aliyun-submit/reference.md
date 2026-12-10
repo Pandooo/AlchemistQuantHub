@@ -2,7 +2,7 @@
 
 ## 真实 CLI
 
-在已授权 AQH 项目根，用该项目 `.venv/bin/python3` 执行 `-m data.pipeline.sources.factor_standard.cli`。下面只说明参数，不代表授权执行。
+在已授权 <project> 项目根，用该项目 `.venv/bin/python3` 执行 `-m data.pipeline.sources.factor_standard.cli`。下面只说明参数，不代表授权执行。
 
 | 子命令 | 参数与含义 | 风险/限制 |
 |---|---|---|
@@ -47,7 +47,7 @@ watermark 区分 `at_watermark`、`data_bounded`、`lagging`、`blocked`、`no_c
 
 当前 `quant_core.runtime.paths` 和 `quant_core.state_index.db` 直接读取 settings YAML，不采用 common.config 的全部环境覆盖语义。仅改 `AQH__PATHS__...` 或 `AQH__STATE_DB__URL` 不足以保证隔离；修改本人项目的 YAML 后应启动新 CLI 进程，再核对实际路径。
 
-个人配置片段使用相对 `.data`，解析到该 AQH 项目根，不是任意当前 shell 的 cwd。SQLite fallback 也是项目根 `.data/state_index.sqlite`；`paths.data_root` 改到外面并不自动搬动 SQLite fallback。`state_db.url: ""` 才显式选择本地 fallback；不把生产状态库复制到本人环境。
+个人配置片段使用相对 `.data`，解析到该 <project> 项目根，不是任意当前 shell 的 cwd。SQLite fallback 也是项目根 `.data/state_index.sqlite`；`paths.data_root` 改到外面并不自动搬动 SQLite fallback。`state_db.url: ""` 才显式选择本地 fallback；不把生产状态库复制到本人环境。
 
 Pipeline.__init__ 可 mkdir 结果根；plan 可 repair 写 StateIndex；state/汇总也可能调用计划。scheduler plan、journal/status 的具体调用链和初始化副作用需按部署版本核对。因此“计划/状态查询”不一律等于零写入，不在只读公共消费路径执行它们。
 

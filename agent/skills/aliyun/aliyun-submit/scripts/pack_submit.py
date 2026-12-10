@@ -11,7 +11,7 @@
 做体积/文件数/凭据/软链离线预检，并输出人工交付申请文本与远端 validate_submission.py 校验命令。
 
 用法示例：
-  .venv/bin/python3 agent/skills/aliyun/aliyun-submit/scripts/pack_submit.py \
+  python3 scripts/pack_submit.py \
     --category factors --name my_factor --version v1 \
     --code factor/my_factor/exploration/factor.py \
     --spec factor/my_factor/SPEC.md \
@@ -22,8 +22,10 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
+import os
 import platform
 import re
 import shutil
@@ -32,9 +34,47 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[5]
+def _resolve_workspace_root() -> Path:
+    for env_key in ("AQH_WORKSPACE_ROOT", "AQH_PROJECT_ROOT"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val:
+            return Path(val).expanduser().resolve()
+    here = Path(__file__).resolve().parent
+    for base in (Path.cwd().resolve(), here):
+        for cand in (base, *base.parents):
+            if (cand / "config" / "settings.yaml").is_file() or (cand / ".git").exists():
+                return cand
+    return Path.cwd().resolve()
+
+
+ROOT = _resolve_workspace_root()
 CATEGORIES = ("factors", "strategies", "models", "features", "matrix", "pools")
 SHARED_DATA_CATEGORIES = {"features", "matrix", "pools"}
+_USER_PLACEHOLDERS = {"", "<user>", "<用户名>", "<本人cpu用户名>"}
+
+
+def _default_author() -> str:
+    """Resolve default submit author from env, config/settings.yaml#project.user, or OS user."""
+    for env_key in ("AQH__PROJECT__USER", "AQH_USER"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val and val.lower() not in _USER_PLACEHOLDERS:
+            return val
+    try:
+        import yaml  # type: ignore[import-not-found]
+        for cfg_name in ("settings.yaml", "settings.example.yaml"):
+            cfg_path = ROOT / "config" / cfg_name
+            if not cfg_path.is_file():
+                continue
+            cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+            val = str(((cfg.get("project") or {}).get("user") or "")).strip()
+            if val and val.lower() not in _USER_PLACEHOLDERS:
+                return val
+    except Exception:
+        pass
+    try:
+        return getpass.getuser()
+    except Exception:
+        return ""
 
 MAX_FILES = 10_000
 MAX_SINGLE_BYTES = 1024 ** 3          # 1 GiB
@@ -275,7 +315,7 @@ def main() -> int:
     parser.add_argument("--category", required=True, choices=CATEGORIES)
     parser.add_argument("--name", required=True)
     parser.add_argument("--version", default="v1")
-    parser.add_argument("--author", default="panyue")
+    parser.add_argument("--author", default=_default_author(), help="作者/本人 CPU 账号（默认读取 AQH__PROJECT__USER / config/settings.yaml#project.user）")
     parser.add_argument("--description", default="AQH 定版人工交付包")
     parser.add_argument("--code", action="append", default=[], help="代码文件或目录（共享数据时传构建脚本）")
     parser.add_argument("--data", action="append", default=[], help="共享标准数据成品文件或目录（features/matrix/pools 必填）")

@@ -24,11 +24,11 @@
 |---|---|---|---|
 | 0 | 立项检索 | `auto-factor` / `auto-strategy` → `spec` §0 | 读报告 + 检索 `.data/experience/` 与 `agent/knowledge/`（必留检索痕迹） |
 | 1 | 规约对齐 | `spec` | `SPEC.md`（数据合约必须标明来源层级）；初始化 `EVOLUTION.jsonl` |
-| 2 | 云上数据盘点 | `aliyun-data-ops`（`auto-aliyun`） | 优先 `/lakebase/public/` → `/lakebase/panyue/private/`（matrix / features / pools → factors / strategies）→ PolarDB & `/lakebase/public/data/` |
-| 3 | 新建标准数据 | `aliyun-data-build`（规则见 `auto-data` 的 `matrix` / `pool` / `feature`） | 从 PolarDB / `public/data` 直连构建至 `/lakebase/panyue/private/{matrix,pools,features}/`（云上无 `private/raw`） |
+| 2 | 云上数据盘点 | `aliyun-data-ops`（`auto-aliyun`） | 优先 `/lakebase/public/` → `/lakebase/<user>/private/`（matrix / features / pools → factors / strategies）→ PolarDB & `/lakebase/public/data/` |
+| 3 | 新建标准数据 | `aliyun-data-build`（规则见 `auto-data` 的 `matrix` / `pool` / `feature`） | 从 PolarDB / `public/data` 直连构建至 `/lakebase/<user>/private/{matrix,pools,features}/`（云上无 `private/raw`） |
 | 4 | 本地构建 | `construct` | `exploration/` 代码 + 本地静态与小样本检查 |
-| 5 | 上云同步与冒烟 | `aliyun-cloud-run`（GPU 先过 `dl-train` 门禁） | 同步至 `/lakebase/panyue/workspace/aqh/`，日志/临时文件落 `{logs,tmp,tests}/` |
-| 6 | 云上正式计算 | `aliyun-cloud-run` / `aliyun-gpu-queue` | 轮次结果事实源落云上 `workspace/aqh/{factor,strategy}/.../rounds/rN/`，本地仅回拉轻量报告 |
+| 5 | 上云同步与冒烟 | `aliyun-cloud-run`（GPU 先过 `dl-train` 门禁） | 同步至 `/lakebase/<user>/workspace/<project>/`，日志/临时文件落 `{logs,tmp,tests}/` |
+| 6 | 云上正式计算 | `aliyun-cloud-run` / `aliyun-gpu-queue` | 轮次结果事实源落云上 `workspace/<project>/{factor,strategy}/.../rounds/rN/`，本地仅回拉轻量报告 |
 | 7 | 对齐与迭代 | `align` + `quant_core.evolution` | 锚点对齐报告、试验台账更新；需迭代回关口 1 |
 | 8 | 经验沉淀（终点） | `experience` + `knowledge` | 写入 `.data/experience/` 与 `agent/knowledge/inbox/` |
 
@@ -36,7 +36,7 @@
 
 | 用户意图 | 路由 | 说明 |
 |---|---|---|
-| 提交成熟因子/策略/模型/标准数据到公共维护，或做增量更新 | `auto-aliyun:aliyun-submit` | 落 `/lakebase/panyue/submit/`，含 `MANIFEST.json`、standalone 代码、依赖数据成品与构建脚本、离线校验；**不嵌入研究主线** |
+| 提交成熟因子/策略/模型/标准数据到公共维护，或做增量更新 | `auto-aliyun:aliyun-submit` | 落 `/lakebase/<user>/submit/`，含 `MANIFEST.json`、standalone 代码、依赖数据成品与构建脚本、离线校验；**不嵌入研究主线** |
 | 阿里云堡垒机连机、环境拓扑、PolarDB 只读探索、GPU 队列 | `auto-aliyun` | 8 个统一 `aliyun-*` skill：`access` / `environment` / `db-readonly` / `gpu-queue` / `data-ops` / `data-build` / `cloud-run` / `submit` |
 | 数据源字典查询或数据标准化规则 | `auto-data` | 双职责：① 数据查询（`gild` / `gogoal` / `ifind` / `ricequant` / `wind` / `mysteel` / `fmp` / `crsp` / `mkt` / `gangtise-*`）② 标准化规则（`matrix` / `pool` / `feature` + `align` / `dq`） |
 | 文献检索、初筛与粗读 | `auto-literature` | `literature-screen` / `literature-review` / `literature-arxiv` |
@@ -53,20 +53,21 @@
 
 | 模块 / 域 | 物理路径 | 职责与硬边界 |
 |---|---|---|
-| 研究代码（本地事实源） | `factor/`、`strategy/`、`ops/<user>/` | 代码在本地维护，单向同步到云上 `workspace/aqh/` |
-| 云上工作区 | `/lakebase/panyue/workspace/aqh/` | 与本地仓库结构一致；计算结果事实源在 `rounds/rN/`；中间产物/日志/测试统一放 `workspace/aqh/{tmp,logs,tests}/` |
+| 研究代码（本地事实源） | `factor/`、`strategy/`、`ops/<user>/` | 代码在本地维护，单向同步到云上 `workspace/<project>/` |
+| 云上工作区 | `/lakebase/<user>/workspace/<project>/` | 与本地仓库结构一致；计算结果事实源在 `rounds/rN/`；中间产物/日志/测试统一放 `workspace/<project>/{tmp,logs,tests}/` |
 | 云上公共数据（只读优先） | `/lakebase/public/{matrix,factors,ext_factor,data,raw,docs}/` | 消费前先读 `DATA_RELEASE.json` 锁定 `releases/<ver>`，只读不写；`public/data/` 含 `minData` 等原始文件 |
-| 云上个人标准数据 | `/lakebase/panyue/private/{matrix,pools,features}/` | 个人可写；**云上已废弃 `private/raw/`**；命名禁带项目名/轮次号；更新写**新版本路径**（防 PolarFS stale dentry） |
-| 云上交付区 | `/lakebase/panyue/submit/{factors,features,models,strategies,...}/` | 由 `aliyun-submit` 打包交付与人工审核（遵循 `/lakebase/public/docs/SUBMISSION_SPEC.md`） |
+| 云上个人标准数据 | `/lakebase/<user>/private/{matrix,pools,features}/` | 个人可写；**云上已废弃 `private/raw/`**；命名禁带项目名/轮次号；更新写**新版本路径**（防 PolarFS stale dentry） |
+| 云上交付区 | `/lakebase/<user>/submit/{factors,features,models,strategies,...}/` | 由 `aliyun-submit` 打包交付与人工审核（遵循 `/lakebase/public/docs/SUBMISSION_SPEC.md`） |
 | 本地原始与矩阵层（保留） | `.data/raw/<source>/` · `.data/matrix/` | 保留承接 `ricequant` / `ifind` / `fmp` 等 API 或本地数据；遵循 class-base 管线 |
-| 状态库与核心引擎 | `quant_core/` · `config/settings.yaml` | P1 计算落点 + P12 StateIndex 统一状态库 + `quant_core.evolution` 试验台账 |
+| 三类源无关原子数据引擎 | `agent/skills/data/{matrix,pool,feature}/scripts/` | **零外部依赖、可单独拷贝分发给同事**：各自内置读写与零依赖 `Base{Matrix,Pool,Feature}` 脚本运行器（`matrix` 9 文件 / `pool` 7 文件 / `feature` 7 文件），脚本放 `data/{matrix,pool,feature}/`，数据落目标目录（阿里云落 `private/{matrix,pools,features}/`） |
+| 综合回测与项目治理核心 | `quant_core/` · `data/matrix/` · `config/settings.yaml` | 综合回测评测（`factor`/`strategy`/`lightbacktest`/`rqalpha_bridge`/`scorer`/`optimizer`）+ AQH `quant_core/matrix/` 治理（暂不增设 `pool`/`feature` 治理）+ `StateIndex` + `quant_core.evolution` |
 | 个人共享知识库 | `agent/knowledge/INDEX.md` | 跨 Agent 经验与运维参考；新经验写入 `agent/knowledge/inbox/<agent>/` |
 
 ---
 
 ## 三、路标协议与最高优先级硬约束索引
 
-> **★ 路标协议（最高前置）**：进入或修改任何目录（本地研究/数据/代码目录，或云上 `workspace/aqh`、`private`、`submit` 等受管目录）前，**必须先读该目录最近一级的 `AGENTS.md`（若无则读 `README.md`）**；局部路标约束优先于本文件通用规则。
+> **★ 路标协议（最高前置）**：进入或修改任何目录（本地研究/数据/代码目录，或云上 `workspace/<project>`、`private`、`submit` 等受管目录）前，**必须先读该目录最近一级的 `AGENTS.md`（若无则读 `README.md`）**；局部路标约束优先于本文件通用规则。
 
 | # | 硬约束 | 核心红线（违反即阻断/停下） | 完整细则 |
 |---|---|---|---|

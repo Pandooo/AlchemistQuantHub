@@ -1,6 +1,6 @@
 ---
 name: feature
-description: "特征数据集与深度学习离线张量包（Features）标准化构建规则定义（短小命名 3 条硬底线 + _manifest.json 承载完整维度、全市场全历史最大化适用性、Wind 代码与数值契约、两阶段原子落盘、动态交集消费最佳实践）。本 skill 负责「怎么构建特征」的算法与结构规范；云上落盘路径与执行见 auto-aliyun 的 aliyun-data-build。触发词：/auto-data:feature、特征集构建、建 feature、离线特征包、张量包。插件：auto-data"
+description: "源无关、独立自包含、可跨项目/跨人分发的标准特征集与深度学习离线张量包（Feature）原子构建与读取 Skill。内置 7 个纯原子脚本（scripts/，零外部项目依赖、零跨 skill 依赖、包内全相对导入），支持 Parquet 特征面板（宽表/MultiIndex）与 DL 离线 .npy 张量包（含 build_tensor_pack_from_frames 与 mmap 零拷贝读取），脚本沉淀在 data/feature/，数据原子写入用户指定目标目录（阿里云环境落 /lakebase/<user>/private/features/），并提供 FeatureReader 支持消费时动态叠加 pool_mask。触发词：/auto-data:feature、特征集构建、建 feature、离线特征包、张量包。插件：auto-data"
 ---
 
 # auto-data:feature

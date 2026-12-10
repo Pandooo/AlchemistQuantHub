@@ -1,6 +1,6 @@
 ---
 name: aliyun-environment
-description: "说明并核对 AQH 阿里云研究环境的 CPU/GPU 拓扑、Lakebase 公共与个人路径契约、运行环境初始化（CPU Python 3.13 与 GPU Pod 底座分离）以及 PolarFS 实战写盘纪律。适用于路径选择、目录权限核对、环境初始化、公共发布清单核查与权限排障。触发词：/auto-aliyun:aliyun-environment、Lakebase 目录、云上环境、环境初始化。"
+description: "说明并核对 <project> 阿里云研究环境的 CPU/GPU 拓扑、Lakebase 公共与个人路径契约、运行环境初始化（CPU Python 3.13 与 GPU Pod 底座分离）以及 PolarFS 实战写盘纪律。适用于路径选择、目录权限核对、环境初始化、公共发布清单核查与权限排障。触发词：/auto-aliyun:aliyun-environment、Lakebase 目录、云上环境、环境初始化。"
 ---
 
 # auto-aliyun:aliyun-environment

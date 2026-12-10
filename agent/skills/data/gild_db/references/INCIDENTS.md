@@ -1,6 +1,6 @@
 # gild_db 入库事故档案
 
-> 导航: [[../SKILL.md|← gild_db skill]] · 上游 [[../../gild/SKILL.md|gild 导出 skill]]
+> 导航: [[gild_db/SKILL.md|← gild_db skill]] · 上游 [[gild/SKILL.md|gild 导出 skill]]
 
 ## ⓪ 关系库方案本身被推翻 (2026-09-09 用户裁定)
 

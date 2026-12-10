@@ -81,7 +81,7 @@ Action 路由:
 - factors/ 笔记不引用任何 entry → 失败, 因子笔记应至少 link 1 条相关 entry
 - 非 `{pipeline}/{user}/` 路径下的 .md → 必须挂载到某个 SUMMARY 或 INDEX, 不允许游离
 
-**审计入口**: `--action audit` 启动时 (§9), [[agent/skills/factor/experience/scripts/audit_experience.py|audit_experience.py]] 必须输出 "wiki-link 断链清单" 段, 含 INDEX/SUMMARY/entry 三向链接缺失统计.
+**审计入口**: `--action audit` 启动时 (§9), [[experience/scripts/audit_experience.py|audit_experience.py]] 必须输出 "wiki-link 断链清单" 段, 含 INDEX/SUMMARY/entry 三向链接缺失统计.
 
 ## §3 用户隔离 + 管线 (pipeline) 隔离
 
@@ -171,7 +171,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 再运行初始化脚本:
 
-入口脚本 [[agent/skills/factor/experience/scripts/bootstrap_experience.py|bootstrap_experience.py]]:
+入口脚本 [[experience/scripts/bootstrap_experience.py|bootstrap_experience.py]]:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/experience/scripts/bootstrap_experience.py --factor {name} --user "$USER_NAME" [--version vN]
@@ -254,7 +254,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 
 ### Step 5.6: 运行引用统计
 
-入口脚本 [[agent/skills/factor/experience/scripts/citation_stats.py|citation_stats.py]]:
+入口脚本 [[experience/scripts/citation_stats.py|citation_stats.py]]:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/experience/scripts/citation_stats.py
@@ -409,7 +409,7 @@ last_updated: 2026-05-24
 
 #### Step A1: 运行审计脚本
 
-入口脚本 [[agent/skills/factor/experience/scripts/audit_experience.py|audit_experience.py]]:
+入口脚本 [[experience/scripts/audit_experience.py|audit_experience.py]]:
 
 ```bash
 USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
@@ -501,18 +501,18 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 | 类型 | 资源 | 用途 |
 |------|------|------|
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/bootstrap_experience.py\|bootstrap_experience.py]] | 初始化用户经验库目录结构 (Step 1) |
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/audit_experience.py\|audit_experience.py]] | 经验池审计 (Step A1) |
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/citation_stats.py\|citation_stats.py]] | 引用热度统计 (Step 5.6) |
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/cite_experience.py\|cite_experience.py]] | 记录引用事件 (主 agent 检索后调用) |
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/export_kw_candidates.py\|export_kw_candidates.py]] | 导出关键词候选 |
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/list_backfill_targets.py\|list_backfill_targets.py]] | 列出需回填引用的因子 |
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/migrate_experience.py\|migrate_experience.py]] | 旧版本经验迁移 |
-| 脚本 (本 skill) | [[agent/skills/factor/experience/scripts/patch_keywords.py\|patch_keywords.py]] | 批量补 keywords frontmatter (审计后修复, Step A4) |
-| reference (本 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验检索 subagent 调用协议 — 被 spec / construct / align 跨 skill 引用 |
-| skill (上游触发) | [[agent/skills/factor/align/SKILL.md\|align]] | 命中陷阱时触发 add 流程 |
-| skill (上游触发) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 新版本就绪时触发 add 流程 |
-| skill (检索方) | [[agent/skills/factor/spec/SKILL.md\|spec]] / [[agent/skills/factor/construct/SKILL.md\|construct]] / [[agent/skills/factor/align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
+| 脚本 (本 skill) | [[experience/scripts/bootstrap_experience.py\|bootstrap_experience.py]] | 初始化用户经验库目录结构 (Step 1) |
+| 脚本 (本 skill) | [[experience/scripts/audit_experience.py\|audit_experience.py]] | 经验池审计 (Step A1) |
+| 脚本 (本 skill) | [[experience/scripts/citation_stats.py\|citation_stats.py]] | 引用热度统计 (Step 5.6) |
+| 脚本 (本 skill) | [[experience/scripts/cite_experience.py\|cite_experience.py]] | 记录引用事件 (主 agent 检索后调用) |
+| 脚本 (本 skill) | [[experience/scripts/export_kw_candidates.py\|export_kw_candidates.py]] | 导出关键词候选 |
+| 脚本 (本 skill) | [[experience/scripts/list_backfill_targets.py\|list_backfill_targets.py]] | 列出需回填引用的因子 |
+| 脚本 (本 skill) | [[experience/scripts/migrate_experience.py\|migrate_experience.py]] | 旧版本经验迁移 |
+| 脚本 (本 skill) | [[experience/scripts/patch_keywords.py\|patch_keywords.py]] | 批量补 keywords frontmatter (审计后修复, Step A4) |
+| reference (本 skill) | [[experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验检索 subagent 调用协议 — 被 spec / construct / align 跨 skill 引用 |
+| skill (上游触发) | [[align/SKILL.md\|align]] | 命中陷阱时触发 add 流程 |
+| skill (上游触发) | [[experience/SKILL.md\|experience]] | 新版本就绪时触发 add 流程 |
+| skill (检索方) | [[spec/SKILL.md\|spec]] / [[construct/SKILL.md\|construct]] / [[align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验检索后端 (被 spec/construct/align 调用) |
 | 派生产物 | `.data/experience/auto-factor-replicate/{user}/entries/{tag_slug}.md` | 单条经验详情 |
 | 派生产物 | `.data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md` | 单因子版本笔记 |

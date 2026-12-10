@@ -1,6 +1,6 @@
 """MatrixClassRegistry — matrix 类发现与加载索引 (对齐 factor_class_registry)。
 
-扫描 ``matrix/<source>/**/*.py`` 加载所有 ``BaseMatrix`` 子类。git 层 ``matrix/`` 是
+扫描 ``data/matrix/<source>/**/*.py`` 加载所有 ``BaseMatrix`` 子类。git 层 ``data/matrix/`` 是
 class-base 事实源 (与 ``factor/`` 平级, 但按数据源组织, 不区分用户)。
 
 接口:
@@ -23,12 +23,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from quant_core.matrix.base import BaseMatrix
+from quant_core.matrix.paths import REPO_ROOT
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MATRIX_ROOT = REPO_ROOT / "matrix"  # git 子项目, 按数据源组织
+DEFAULT_MATRIX_ROOT = REPO_ROOT / "data" / "matrix"  # git 子项目, 按数据源组织
 
-# 扫描时跳过的非 matrix 脚本名 (辅助/包初始化)
+# 扫描时跳过的非 matrix 脚本名与引擎目录 (辅助/包初始化/引擎本身)
 _SKIP_STEMS = {"__init__", "conftest"}
+_SKIP_DIRS = {"script", "scripts", "__pycache__"}
+
+
+def _should_skip_matrix_file(py: Path, root_path: Path) -> bool:
+    if py.stem in _SKIP_STEMS:
+        return True
+    try:
+        rel_parts = py.resolve().relative_to(root_path.resolve()).parts[:-1]
+    except ValueError:
+        rel_parts = py.parts[:-1]
+    return any(part in _SKIP_DIRS for part in rel_parts)
 
 
 @dataclass(frozen=True)
@@ -121,7 +132,7 @@ def find_matrix_file(matrix_name: str, root: str | Path | None = None) -> Path |
     from quant_core.matrix.meta_sync import extract_matrix_meta
 
     for py in sorted(root_path.rglob("*.py")):
-        if py.stem in _SKIP_STEMS:
+        if _should_skip_matrix_file(py, root_path):
             continue
         try:
             metas = extract_matrix_meta(py)
@@ -171,7 +182,7 @@ class MatrixClassRegistry:
         entries: list[MatrixEntry] = []
         if self.root.exists():
             for py in sorted(self.root.rglob("*.py")):
-                if py.stem in _SKIP_STEMS:
+                if _should_skip_matrix_file(py, self.root):
                     continue
                 try:
                     classes = load_matrix_classes(py)

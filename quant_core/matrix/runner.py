@@ -1,12 +1,14 @@
-"""MatrixRunner — class-base matrix 构建执行器 (对齐 quant_core.factor.FactorRunner)。
+"""MatrixRunner — 独立自包含的 class-base matrix 构建执行器（零依赖 quant_core）。
 
-deterministic 计算落点 (P1): 实例化 BaseMatrix 子类 → execute_matrix → 复用
-MatrixBuilder 落库。``run_many`` 按 matrix→matrix 依赖拓扑排序 (同层可并行)。
+实例化 BaseMatrix 子类 → execute_matrix → 复用 MatrixBuilder 落库。
+``run_many`` 按 matrix→matrix 依赖拓扑排序 (同层可并行)。
 """
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -14,10 +16,19 @@ from quant_core.matrix.base import BaseMatrix
 from quant_core.matrix.execute import MatrixBuildContext, execute_matrix
 from quant_core.matrix.executor import MatrixBuildError, MatrixBuildResult
 from quant_core.matrix.sync import infer_project_root
-from quant_core.runtime.runner_base import Runner
 
 
-class MatrixRunner(Runner):
+class _MatrixRunnerBase(ABC):
+    """独立 Runner 协议基类，解除对 quant_core.runtime.runner_base 的强耦合。"""
+
+    runner_name: str = "matrix_runner"
+
+    @abstractmethod
+    def run(self, *args: Any, **kwargs: Any) -> Any:
+        ...
+
+
+class MatrixRunner(_MatrixRunnerBase):
     runner_name = "matrix_runner"
 
     def __init__(

@@ -984,11 +984,11 @@ def _read_matrix_md_meta(md_path: Path) -> dict[str, Any]:
 
 
 def _matrix_class_paths(project_root: Path) -> dict[str, str]:
-    """best-effort: matrix_name → matrix/<source>/*.py 代码路径 (class 事实源关联)。
+    """best-effort: matrix_name → data/matrix/<source>/*.py 代码路径 (class 事实源关联)。
 
-    matrix/ 目录不存在 / 发现出错时返回空 dict (不阻塞 scan)。
+    data/matrix/ 目录不存在 / 发现出错时返回空 dict (不阻塞 scan)。
     """
-    matrix_root = project_root / "matrix"
+    matrix_root = project_root / "data" / "matrix"
     if not matrix_root.exists():
         return {}
     try:

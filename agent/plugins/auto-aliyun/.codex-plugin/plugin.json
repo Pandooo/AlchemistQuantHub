@@ -1,9 +1,9 @@
 {
   "name": "auto-aliyun",
   "version": "2.0.0",
-  "description": "阿里云量化研究基础设施与云上执行总控插件 — 统一收敛为 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue / aliyun-data-ops / aliyun-data-build / aliyun-cloud-run / aliyun-submit），覆盖 quant02 堡垒机连机、Lakebase 路径契约、全域数据盘点与直连构建、PolarDB 只读查询、上云执行与 aqh-gpu 整卡队列，以及用户主动调度的 submit 提交与增量更新。",
+  "description": "阿里云量化研究基础设施与云上执行总控插件 — 包含 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue / aliyun-data-ops / aliyun-data-build / aliyun-cloud-run / aliyun-submit），覆盖 quant02 堡垒机连机、Lakebase 路径契约、全域数据盘点与直连构建、PolarDB 只读查询、上云执行与 aqh-gpu 整卡队列，以及用户主动调度的 submit 提交与增量更新。",
   "author": {
-    "name": "panyue"
+    "name": "<user>"
   },
   "license": "UNLICENSED",
   "keywords": [
@@ -16,9 +16,9 @@
   ],
   "interface": {
     "displayName": "AQH Auto Aliyun",
-    "shortDescription": "阿里云量化研究基础设施与云上执行总控插件 — 统一收敛为 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-que",
-    "longDescription": "阿里云量化研究基础设施与云上执行总控插件 — 统一收敛为 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue / aliyun-data-ops / aliyun-data-build / aliyun-cloud-run / aliyun-submit），覆盖 quant02 堡垒机连机、Lakebase 路径契约、全域数据盘点与直连构建、PolarDB 只读查询、上云执行与 aqh-gpu 整卡队列，以及用户主动调度的 submit 提交与增量更新。\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
-    "developerName": "panyue",
+    "shortDescription": "阿里云量化研究基础设施与云上执行总控插件 — 包含 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue ",
+    "longDescription": "阿里云量化研究基础设施与云上执行总控插件 — 包含 8 个 aliyun-* skill（aliyun-access / aliyun-environment / aliyun-db-readonly / aliyun-gpu-queue / aliyun-data-ops / aliyun-data-build / aliyun-cloud-run / aliyun-submit），覆盖 quant02 堡垒机连机、Lakebase 路径契约、全域数据盘点与直连构建、PolarDB 只读查询、上云执行与 aqh-gpu 整卡队列，以及用户主动调度的 submit 提交与增量更新。\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "<user>",
     "category": "Productivity",
     "capabilities": [
       "Interactive",

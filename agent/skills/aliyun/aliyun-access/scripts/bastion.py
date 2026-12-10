@@ -51,7 +51,7 @@ from bastion_session import (  # noqa: E402  (local sibling module)
     render_screen,
 )
 
-ROOT = _HERE.parents[2]
+ROOT = _HERE.parents[2] if len(_HERE.parents) > 2 else _HERE.parent
 from share_config import load_config, read_secret
 
 # split-string sentinel: the full token never appears in the *typed* command

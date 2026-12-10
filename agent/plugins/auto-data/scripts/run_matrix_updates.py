@@ -22,7 +22,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_matrix_updates
 
-from quant_core.data.matrix.executor import MatrixBuildExecutor
+from quant_core.matrix.executor import MatrixBuildExecutor
 
 PLANNED_STATUSES = {"auto_ready", "derived_auto_ready", "superseded_by_class"}
 

@@ -425,7 +425,7 @@ class LightBacktestPlanEngine:
                 if self.data_loader is not None:
                     frame = _normalize_frame(self.data_loader(fields["close"]), "benchmark")
                 else:
-                    from quant_core.data.matrix import MatrixAdapter
+                    from quant_core.matrix import MatrixAdapter
 
                     adapter = MatrixAdapter(matrix_root=matrix_root) if matrix_root else MatrixAdapter()
                     frame = _normalize_frame(

@@ -109,6 +109,6 @@ agent/skills/<domain>/<skill>/
 
 | 类型 | 资源 | 用途 |
 |---|---|---|
-| skill | [[agent/skills/scaffold/plugin-contract-audit/SKILL.md|plugin-contract-audit]] | 构建后契约审计 |
-| skill | [[agent/skills/scaffold/workflow-audit/SKILL.md|workflow-audit]] | 工作流语义审计 |
+| skill | [[plugin-contract-audit/SKILL.md|plugin-contract-audit]] | 构建后契约审计 |
+| skill | [[workflow-audit/SKILL.md|workflow-audit]] | 工作流语义审计 |
 | 脚本 | [[bin/sync_agent_context.py|sync_agent_context.py]] | 重建 Claude/Codex plugin 发现面 |

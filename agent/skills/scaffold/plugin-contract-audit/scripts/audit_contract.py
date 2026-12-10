@@ -103,6 +103,10 @@ def audit_plugin(plugin_name: str) -> dict:
     if not expected_cmd.is_file():
         failures.append(f"缺少主命令文件: {expected_cmd.relative_to(REPO_ROOT)}")
 
+    # 2026-12-10: matrix skill 的 scripts/ 为独立自包含、可跨人分发的标准数据引擎（零强依赖 quant_core），
+    # 允许聚焦综合回测的 quant_core 只读消费及保留兼容转发壳；其余一切 agent.plugins / agent.skills 仍严禁反向依赖。
+    allowed_standalone_engines = ("agent.skills.data.matrix.scripts",)
+
     quant_core = REPO_ROOT / "quant_core"
     if quant_core.is_dir():
         needle = plugin_name.replace("-", "_")
@@ -117,10 +121,14 @@ def audit_plugin(plugin_name: str) -> dict:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
+                        if any(alias.name == a or alias.name.startswith(f"{a}.") for a in allowed_standalone_engines):
+                            continue
                         if any(alias.name == p or alias.name.startswith(f"{p}.") for p in forbidden_prefixes):
                             hit = alias.name
                             break
                 elif isinstance(node, ast.ImportFrom) and node.module:
+                    if any(node.module == a or node.module.startswith(f"{a}.") for a in allowed_standalone_engines):
+                        continue
                     if any(node.module == p or node.module.startswith(f"{p}.") for p in forbidden_prefixes):
                         hit = node.module
                 if hit:

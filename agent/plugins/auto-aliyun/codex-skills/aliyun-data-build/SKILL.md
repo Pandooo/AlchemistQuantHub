@@ -1,6 +1,6 @@
 ---
 name: aliyun-data-build
-description: "阿里云个人标准数据构建与落地执行入口。云上已废弃 private/raw/ 目录：原始数据直接从 PolarDB 只读库或 /lakebase/public/data/（及 public/raw/）读取，直接构建落盘至 /lakebase/panyue/private/{matrix,pools,features}/。本 skill 负责云上落地路径、版本写盘与 PolarFS 纪律；具体构建规范双向互链 auto-data 的 matrix / pool / feature skill。触发词：/auto-aliyun:aliyun-data-build、云上建 matrix、云上建 pool、云上建 feature、PolarDB 构建标准数据。"
+description: "阿里云个人标准数据构建与落地执行入口。直接从 PolarDB 只读库或 /lakebase/public/data/ 读取原始数据，构建并落盘至 /lakebase/<user>/private/{matrix,pools,features}/。本 skill 负责云上落地路径、版本写盘与 PolarFS 纪律；具体构建规范双向互链 auto-data 的 matrix / pool / feature skill。触发词：/auto-aliyun:aliyun-data-build、云上建 matrix、云上建 pool、云上建 feature、PolarDB 构建标准数据。"
 ---
 
 # auto-aliyun:aliyun-data-build

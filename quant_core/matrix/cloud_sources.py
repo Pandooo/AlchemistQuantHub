@@ -21,7 +21,7 @@ from typing import Any
 import pandas as pd
 import yaml
 
-from quant_core.runtime.paths import REPO_ROOT, lakebase_layout
+from quant_core.matrix.paths import REPO_ROOT, lakebase_layout
 
 _READONLY_SQL_HEAD = re.compile(r"^\s*(?:select|with|show|explain|table|values)\b", re.IGNORECASE)
 _FORBIDDEN_SQL_TOKENS = re.compile(

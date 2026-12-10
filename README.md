@@ -15,7 +15,7 @@ bin/start.sh artifacts # 启动 Artifacts 路由微服务 (默认 :8800)
 
 ## 核心架构特性
 
-- **云上优先的数据与计算底座**：研究数据优先消费 `/lakebase/public/` 只读快照与 `/lakebase/panyue/private/{matrix,pools,features}/`，缺口经 `/auto-aliyun:aliyun-data-build` 从 PolarDB / `/lakebase/public/data/` 直连构建（云上已废弃 `private/raw/`）；本地 `.data/raw/` 与 `data/pipeline/` 保留承接 `ricequant` / `ifind` / `fmp` / `crsp` 等 API 源。计算一律在 `quant02` CPU 与 `aqh-gpu` 整卡队列完成，轮次结果事实源落云上 `/lakebase/panyue/workspace/aqh/{factor,strategy}/.../rounds/rN/`。
+- **云上优先的数据与计算底座**：研究数据优先消费 `/lakebase/public/` 只读快照与 `/lakebase/<user>/private/{matrix,pools,features}/`，缺口经 `/auto-aliyun:aliyun-data-build` 从 PolarDB / `/lakebase/public/data/` 直连构建（云上已废弃 `private/raw/`）；本地 `.data/raw/` 与 `data/pipeline/` 保留承接 `ricequant` / `ifind` / `fmp` / `crsp` 等 API 源。计算一律在 `quant02` CPU 与 `aqh-gpu` 整卡队列完成，轮次结果事实源落云上 `/lakebase/<user>/workspace/<project>/{factor,strategy}/.../rounds/rN/`。
 - **单人简洁目录**：取消研究目录 `<user>` / `<author>` 层级，本地研究直接落 `factor/<name>/` 与 `strategy/<cat>/<name>/`（保留策略 `<cat>` 分类层）。
 - **扁平化 8 插件体系**：取消旧 `common/public/private` 三层，统一位于 `agent/plugins/<name>/`：
   - `auto-aliyun`（云上接入/数据盘点/直连构建/云上执行/GPU 队列/人工提交）
@@ -23,9 +23,9 @@ bin/start.sh artifacts # 启动 Artifacts 路由微服务 (默认 :8800)
   - `auto-factor` / `auto-strategy`（研究主线：`spec` → `construct` → `backtest` → `align` → `experience`，**研究止于经验沉淀，不含标准化/提交**）
   - `auto-compute`（`dl-train` 标准深度学习构建规范与本地门禁 + `featurize` 第三方云 GPU）
   - `auto-literature`、`auto-quant-core`、`auto-scaffold`
-- **人工显式提交发布**：研究主线不包含自动标准化/提交；当某因子、策略、模型或标准数据（`matrix`/`pools`/`features`）成熟后，由用户显式调度 `/auto-aliyun:aliyun-submit` 打包至 `/lakebase/panyue/submit/` 并通过官方离线校验。
+- **人工显式提交发布**：研究主线不包含自动标准化/提交；当某因子、策略、模型或标准数据（`matrix`/`pools`/`features`）成熟后，由用户显式调度 `/auto-aliyun:aliyun-submit` 打包至 `/lakebase/<user>/submit/` 并通过官方离线校验。
 - **Harness 护栏与路标网**：精简版根目录 `CLAUDE.md`（`AGENTS.md` symlink，≤ 15 KB）+ `docs/harness/` 细则 + `agent/harness/` 统一路标生成（7 份本地 + 10 份云上 `AGENTS.md`）+ PreToolUse 硬守卫钩子（`.agents/hooks.json`）+ 研究前哨检查（`research_preflight.py`）。
-- **quant_core 确定性引擎（P1）**：LLM 只做判断与路由，所有确定性计算（`BaseFactor` / `FactorRunner` / `StrategyRunner` / `MatrixAdapter` / `PolarDBSource` / `StateIndex` / `quant_core.evolution`）统一收口 `quant_core/`。
+- **三类源无关原子数据引擎（Skill 即独立引擎）**：**`agent/skills/data/{matrix,pool,feature}/scripts/`** 各自完全独立自包含（9/7/7 文件，零 `quant_core` 依赖、零数据源预设、全相对导入），同事拷贝任意单个 skill 即可按约定将 Class-Based 脚本放 `data/{matrix,pool,feature}/`、数据原子落盘至指定目标目录（阿里云为 `/lakebase/<user>/private/{matrix,pools,features}/`）并直接读取；AQH 仓内综合回测与 `data/matrix/` 治理归 **`quant_core/`**（暂不增设 `pool`/`feature` 治理）。
 - **Artifacts 可视化中心 & 双层经验库**：看板/报告按 `artifacts/<category>/<name>/<version>/` 归档；研究经验沉淀 `.data/experience/`，跨会话工程/运维经验沉淀本机个人共享知识库 `agent/knowledge/`。
 
 ---
@@ -36,12 +36,12 @@ bin/start.sh artifacts # 启动 Artifacts 路由微服务 (默认 :8800)
 |---|------|------|------|
 | ① | 因子研究 | `factor/` | 单人因子研究主目录：`factor/<name>/[SPEC.md, EVOLUTION.jsonl, exploration/, rounds/rN/]`（云上 `rounds/rN/` 为计算事实源，本地拉取轻量报告） |
 | ② | 策略研究 | `strategy/` | 单人策略研究主目录：`strategy/<cat>/<name>/`（RQAlphaPlus 风格，固定 P13 T0→T+1 与千 1.5 费率） |
-| ③ | 数据与矩阵 | `data/` · `matrix/` | 本地 API 数据源接入脚本（`.data/raw/`）与 `BaseMatrix` 转换定义；云上标准数据落 `/lakebase/panyue/private/{matrix,pools,features}/` |
+| ③ | 数据脚本与原子引擎 | `data/{matrix,pool,feature,pipeline}/` · `agent/skills/data/{matrix,pool,feature}/scripts/` | 三类独立可分发读写原子引擎 + Class-Based 构建脚本目录（原根目录 `matrix/` 已迁至 `data/matrix/`）；云上落 `/lakebase/<user>/private/{matrix,pools,features}/` |
 | ④ | Agent 编排 | `agent/` | 扁平 `plugins/`（8 插件）、`skills/`、`harness/`（路标与门禁）、`knowledge/`（共享知识库）、`subagents/`、`gateway/` |
-| ⑤ | quant_core | `quant_core/` | 横向确定性计算与状态底座（`factor` / `strategy` / `matrix` / `state_index` / `evolution` / `runtime`） |
+| ⑤ | 综合回测与治理核心 | `quant_core/` | 综合回测评测（`factor` / `strategy` / `lightbacktest` / `rqalpha_bridge` / `scorer` / `optimizer` / `state_index` / `evolution`）+ AQH `quant_core/matrix/` 治理（暂不含 `pool`/`feature` 治理） |
 | ⑥ | 个人算子库 | `ops/<user>/` | 个人纯函数算子，支持 `aliyun-submit` 提交时 standalone 自动内联 |
 | ⑦ | Artifacts | `artifacts/` | 零依赖 Node 可视化产物路由微服务（`artifacts/server.mjs`，默认 `:8800`） |
-| ⑧ | 运行与临时区 | `logs/` · `tmp/` · `tests/` | 本地运行日志、临时产物与单测（不入 git）；云上对应 `/lakebase/panyue/workspace/aqh/{logs,tmp,tests}/` |
+| ⑧ | 运行与临时区 | `logs/` · `tmp/` · `tests/` | 本地运行日志、临时产物与单测（不入 git）；云上对应 `/lakebase/<user>/workspace/<project>/{logs,tmp,tests}/` |
 
 ---
 
@@ -53,15 +53,15 @@ bin/start.sh artifacts # 启动 Artifacts 路由微服务 (默认 :8800)
 │   ├── matrix/ · factors/ · ext_factor/     公共标准产物
 │   ├── data/                                公共原始文件（如 minData 分钟行情）
 │   └── docs/                                官方环境/队列/提交规范
-├── /lakebase/panyue/private/                个人标准数据区（已废弃 private/raw/）
+├── /lakebase/<user>/private/                个人标准数据区（已废弃 private/raw/）
 │   ├── matrix/                              <src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet + .md
 │   ├── pools/                               股票池（全 A 使用 ALL.parquet）
 │   └── features/                            全 A 特征/离线张量包（不区分 pool，消费时叠加 pools/）
-├── /lakebase/panyue/workspace/aqh/          与本地仓库同构的云上工作区
+├── /lakebase/<user>/workspace/<project>/          与本地仓库同构的云上工作区
 │   ├── factor/<name>/rounds/rN/             计算结果事实源（大体积产物留云上）
 │   ├── strategy/<cat>/<name>/rounds/rN/     策略回测结果事实源
 │   └── {logs,tmp,tests}/                    云上日志、中间产物与测试脚本
-└── /lakebase/panyue/submit/                 人工显式提交区（经 /auto-aliyun:aliyun-submit 打包校验）
+└── /lakebase/<user>/submit/                 人工显式提交区（经 /auto-aliyun:aliyun-submit 打包校验）
 
 本地工作区（代码事实源 + API 源本地保留）
 ├── factor/<name>/ · strategy/<cat>/<name>/  本地代码、SPEC、EVOLUTION 与轻量报告

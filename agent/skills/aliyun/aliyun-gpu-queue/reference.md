@@ -1,6 +1,6 @@
 # GPU 队列研究员参考
 
-适用实现：`v1-20261208-a`。先遵守 SKILL.md 的本人身份、授权和整卡队列边界；服务或公共规范变化时以现场为准。
+先遵守 SKILL.md 的本人身份、授权和整卡队列边界；服务或公共规范变化时以现场为准。
 
 ## 拓扑与账号
 
@@ -8,24 +8,7 @@
 
 身份由本机 socket 的 `SO_PEERCRED` 决定，修改 `USER`、YAML 或请求体不能切换 owner。机器证书由管理员管理，不向研究员发 token，不需要 sudo/kubectl。
 
-| CPU 用户名 | UID=GID | 可用 CPU 机 |
-|---|---:|---|
-| wuhengfeng | 1000 | quant01、quant02 |
-| xierui | 1001 | quant01、quant02 |
-| panyue | 1002 | quant01、quant02 |
-| lintuoyu | 1003 | quant01、quant02 |
-| qianziwen | 1004 | quant01、quant02 |
-| youtao | 1005 | quant01、quant02 |
-| fujiongyi | 1006 | quant02 |
-| chenjiemin | 1007 | quant02 |
-| zuoyafei | 1014 | quant02 |
-| zhangjiaqi1 | 1015 | quant02 |
-| xugonglei | 1016 | quant02 |
-| wanghansheng | 1017 | quant02 |
-| shizhanshuo | 1018 | quant02 |
-| niyukai | 1019 | quant02 |
-
-此表是上线时映射，不代替本人堡垒机资产授权。管理员研究作业也以 UID 1000 执行，root 不提交研究作业。
+每位研究员均使用管理员开户发放的本人 CPU 账号 `<user>`（在 `quant01` / `quant02` 上 UID=GID 一致），以实际登录后的 `id` 输出和堡垒机资产授权为准。管理员研究作业同样以普通研究 UID 执行，`root` 不提交研究作业。
 
 quant02 的 `/lakebase` 是到 `/mnt/lakebase` 的兼容软链；研究 YAML 仍使用 `/lakebase/<user>/workspace/...`，不能因此尝试进入受保护的运维真实路径。两 Pod 使用同一共享存储。
 

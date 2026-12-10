@@ -53,7 +53,7 @@ raw_registry 记的是「本工作区有哪些数据集可消费」, 属于**消
 **③ 配置是合并式写入。** 工作区 `aqh_worker` 由 fmp / ricequant / tinysoft 共用,
 `deploy` 只增改 `data_sources.fmp` 段, 整体覆盖会抹掉别人的凭据 (表现为对方日更静默失败)。
 
-> 上游细节与踩坑清单见 [[../ricequant/references/nas_delegation|米筐委托 NAS 部署实录]] ——
+> 上游细节与踩坑清单见 [[ricequant/references/nas_delegation|米筐委托 NAS 部署实录]] ——
 > venv 的 ensurepip 缺失、pandas 版本漂移、普通用户无 crontab、unit 权限位等
 > 都已在那份实录里记过, FMP 这次直接复用了同一个 venv, 没有重复踩。
 

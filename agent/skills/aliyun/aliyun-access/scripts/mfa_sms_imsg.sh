@@ -17,8 +17,27 @@ set -euo pipefail
 set +x
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ROOT=$(cd "$HERE/../../../../.." && pwd)
-PY="$ROOT/.venv/bin/python3"
+_find_root() {
+    local d
+    for d in "$PWD" "$HERE"; do
+        while [[ "$d" != "/" ]]; do
+            if [[ -f "$d/config/auto_compute.yaml" || -e "$d/.git" ]]; then
+                printf '%s\n' "$d"
+                return 0
+            fi
+            d=$(dirname "$d")
+        done
+    done
+    printf '%s\n' "$PWD"
+}
+ROOT="${AQH_WORKSPACE_ROOT:-$(_find_root)}"
+if [[ -n "${AQH_PYTHON:-}" ]]; then
+    PY="$AQH_PYTHON"
+elif [[ -x "$ROOT/.venv/bin/python3" ]]; then
+    PY="$ROOT/.venv/bin/python3"
+else
+    PY="$(command -v python3 || true)"
+fi
 BASTION="$HERE/aqh_bastion.py"
 DRIVER="$HERE/aqh_bastion_session.py"
 

@@ -1,71 +1,37 @@
-"""Deprecated compatibility aliases for registry-backed matrix builds."""
+"""Deprecated compatibility alias — 请改用 ``MatrixBuildExecutor``。"""
 
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
-from quant_core.matrix.executor import MatrixBuildError, MatrixBuildExecutor, MatrixBuildResult
+from quant_core.matrix.executor import MatrixBuildError, MatrixBuildExecutor
 
 
 class MatrixEnsureError(MatrixBuildError):
-    """Raised when deprecated ensure cannot build the requested matrix."""
+    """兼容旧异常类型。"""
 
 
-@dataclass(frozen=True)
+@dataclass
 class MatrixEnsureResult:
     name: str
     status: str
-    paths: tuple[Path, ...]
-    contract_id: str | None = None
+    paths: list[Path] = field(default_factory=list)
     message: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "status": self.status,
-            "paths": [str(path) for path in self.paths],
-            "contract_id": self.contract_id,
-            "message": self.message,
-        }
 
 
 def ensure_matrix(
     name: str,
     *,
     matrix_root: str | Path = ".data/matrix",
-    registry_path: str | Path | None = None,
     project_root: str | Path | None = None,
     force: bool = False,
-    _seen: set[str] | None = None,
 ) -> MatrixEnsureResult:
-    """Deprecated alias for :class:`MatrixBuildExecutor`.
-
-    Use ``python -m quant_core.matrix build --from-registry <name>`` or
-    ``MatrixBuildExecutor.build(name)`` for explicit matrix construction.
-    """
-
     warnings.warn(
-        "ensure_matrix() is deprecated; use MatrixBuildExecutor.build() or "
-        "`python -m quant_core.matrix build --from-registry <name>`.",
+        "ensure_matrix is deprecated; use MatrixBuildExecutor().build(name) directly.",
         DeprecationWarning,
         stacklevel=2,
     )
-    executor = MatrixBuildExecutor(
-        matrix_root=matrix_root,
-        registry_path=registry_path,
-        project_root=project_root,
-    )
-    try:
-        result: MatrixBuildResult = executor.build(name, force=force, _seen=_seen)
-    except MatrixBuildError as exc:
-        raise MatrixEnsureError(str(exc)) from exc
-    return MatrixEnsureResult(
-        name=result.name,
-        status=result.status,
-        paths=result.paths,
-        contract_id=result.contract_id,
-        message=result.message,
-    )
+    res = MatrixBuildExecutor(matrix_root=matrix_root, project_root=project_root).build(name, force=force)
+    return MatrixEnsureResult(name=name, status="built" if res.paths else "skipped", paths=list(res.paths))

@@ -1,6 +1,6 @@
 ---
 name: aliyun-data-ops
-description: "阿里云全域数据盘点总入口（涵盖 public 与 private 全层级、PolarDB 业务库与 public/data 原始区，替代原 auto-data-ops 子代理）。按「public 标准数据 → private 标准数据 → factors/strategies 产物 → PolarDB 与 public/data 原始资源」的固定顺序输出 HIT/PARTIAL/MISS 盘点表，并指引引用或路由至 aliyun-data-build 构建。触发词：/auto-aliyun:aliyun-data-ops、云上数据盘点、查云上有没有数据、盘点 Lakebase。"
+description: "阿里云全域数据盘点总入口（涵盖 public 与 private 全层级、PolarDB 业务库与 public/data 原始区）。按「public 标准数据 → private 标准数据 → factors/strategies 产物 → PolarDB 与 public/data 原始资源」的固定顺序输出 HIT/PARTIAL/MISS 盘点表，并指引引用或路由至 aliyun-data-build 构建。触发词：/auto-aliyun:aliyun-data-ops、云上数据盘点、查云上有没有数据、盘点 Lakebase。"
 ---
 
 # auto-aliyun:aliyun-data-ops

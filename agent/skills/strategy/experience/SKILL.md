@@ -66,7 +66,7 @@ Action 路由:
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-**5 条强约束** (与 [[agent/skills/factor/experience/SKILL.md|factor/experience]] §2.2 同款):
+**5 条强约束** (与 [[experience/SKILL.md|factor/experience]] §2.2 同款):
 
 1. **INDEX → SUMMARY**: `INDEX.md` 中每行 (pipeline, user) 必须包含 `[[{pipeline}/{user}/SUMMARY|user 名]]` wiki-link, 不允许纯文本
 2. **SUMMARY → INDEX**: `SUMMARY.md` 顶部"导航"行必须含 `[[../../INDEX|经验总索引]]` 反向链
@@ -81,7 +81,7 @@ Action 路由:
 - strategies/ 笔记不引用任何 entry → 失败, 策略笔记应至少 link 1 条相关 entry
 - 非 `{pipeline}/{user}/` 路径下的 .md → 必须挂载到某个 SUMMARY 或 INDEX, 不允许游离
 
-**审计入口**: `--action audit` 启动时 (§9), [[agent/skills/strategy/experience/scripts/audit_experience.py|audit_experience.py]] 必须输出 "wiki-link 断链清单" 段.
+**审计入口**: `--action audit` 启动时 (§9), [[experience/scripts/audit_experience.py|audit_experience.py]] 必须输出 "wiki-link 断链清单" 段.
 
 ## §3 用户隔离 + 管线 (pipeline) 隔离
 
@@ -170,7 +170,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 再运行初始化脚本:
 
-入口脚本 [[agent/skills/strategy/experience/scripts/bootstrap_experience.py|bootstrap_experience.py]]:
+入口脚本 [[experience/scripts/bootstrap_experience.py|bootstrap_experience.py]]:
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/experience/scripts/bootstrap_experience.py --strategy {name} --user "$USER_NAME" [--version vN]
@@ -252,7 +252,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 
 ### Step 5.6: 运行引用统计
 
-入口脚本 [[agent/skills/strategy/experience/scripts/citation_stats.py|citation_stats.py]]:
+入口脚本 [[experience/scripts/citation_stats.py|citation_stats.py]]:
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/experience/scripts/citation_stats.py
@@ -360,7 +360,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 
 #### Step A1: 运行审计脚本
 
-入口脚本 [[agent/skills/strategy/experience/scripts/audit_experience.py|audit_experience.py]]:
+入口脚本 [[experience/scripts/audit_experience.py|audit_experience.py]]:
 
 ```bash
 USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
@@ -452,14 +452,14 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 | 类型 | 资源 | 用途 |
 |------|------|------|
-| 脚本 (本 skill) | [[agent/skills/strategy/experience/scripts/bootstrap_experience.py\|bootstrap_experience.py]] | 初始化用户经验库目录结构 (Step 1) |
-| 脚本 (本 skill) | [[agent/skills/strategy/experience/scripts/audit_experience.py\|audit_experience.py]] | 经验池审计 (Step A1) |
-| 脚本 (本 skill) | [[agent/skills/strategy/experience/scripts/citation_stats.py\|citation_stats.py]] | 引用热度统计 (Step 5.6) |
-| reference (本 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验检索 subagent 调用协议 — 被 spec / construct / align 跨 skill 引用 |
-| skill (上游触发) | [[agent/skills/strategy/align/SKILL.md\|align]] | 命中陷阱时触发 add 流程 |
-| skill (上游触发) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 新版本就绪时触发 add 流程 |
-| skill (检索方) | [[agent/skills/strategy/spec/SKILL.md\|spec]] / [[agent/skills/strategy/construct/SKILL.md\|construct]] / [[agent/skills/strategy/align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
-| skill (跨管线) | [[agent/skills/factor/experience/SKILL.md\|factor/experience]] | 因子复现管线经验 (cross_domain_eligible 时可读) |
+| 脚本 (本 skill) | [[experience/scripts/bootstrap_experience.py\|bootstrap_experience.py]] | 初始化用户经验库目录结构 (Step 1) |
+| 脚本 (本 skill) | [[experience/scripts/audit_experience.py\|audit_experience.py]] | 经验池审计 (Step A1) |
+| 脚本 (本 skill) | [[experience/scripts/citation_stats.py\|citation_stats.py]] | 引用热度统计 (Step 5.6) |
+| reference (本 skill) | [[experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验检索 subagent 调用协议 — 被 spec / construct / align 跨 skill 引用 |
+| skill (上游触发) | [[align/SKILL.md\|align]] | 命中陷阱时触发 add 流程 |
+| skill (上游触发) | [[experience/SKILL.md\|experience]] | 新版本就绪时触发 add 流程 |
+| skill (检索方) | [[spec/SKILL.md\|spec]] / [[construct/SKILL.md\|construct]] / [[align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
+| skill (跨管线) | [[experience/SKILL.md\|factor/experience]] | 因子复现管线经验 (cross_domain_eligible 时可读) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验检索后端 |
 | 派生产物 | `.data/experience/auto-strategy-replicate/{user}/entries/{tag_slug}.md` | 单条经验详情 |
 | 派生产物 | `.data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md` | 单策略版本笔记 |

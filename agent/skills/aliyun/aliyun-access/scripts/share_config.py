@@ -5,16 +5,49 @@ import json
 import os
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+SKILL_DIR = Path(__file__).resolve().parent.parent
+ROOT = SKILL_DIR.parent
+
+_DEFAULT_CONFIG = {
+    "bastion": {
+        "host": "cnlindvhpy-public.bastionhost.aliyuncs.com",
+        "ip": "47.116.142.27",
+        "port": 60022,
+        "user": "",
+        "asset": "quant02",
+        "asset_account": "",
+    },
+    "gpu": {
+        "pod": "nffund-pod-0",
+        "container": "openclip",
+        "namespace": "nffund",
+    },
+    "database": {
+        "host": "pc-uf648l6ngzk0e1a8c.rwlb.rds.aliyuncs.com",
+        "port": 1521,
+        "user": "",
+        "default_db": "gogoal",
+    },
+}
 
 
 def load_config():
     custom = os.environ.get("AQH_ACCESS_CONFIG", "").strip()
-    path = Path(custom).expanduser() if custom else ROOT / "config.json"
-    if not path.exists():
-        if custom:
+    if custom:
+        path = Path(custom).expanduser()
+        if not path.exists():
             raise SystemExit("AQH_ACCESS_CONFIG 指定的配置文件不存在")
-        path = ROOT / "config.example.json"
+    else:
+        candidates = (
+            Path.cwd() / "config.json",
+            SKILL_DIR / "config.json",
+            ROOT / "config.json",
+            SKILL_DIR / "config.example.json",
+            ROOT / "config.example.json",
+        )
+        path = next((p for p in candidates if p.is_file()), None)
+        if path is None:
+            return json.loads(json.dumps(_DEFAULT_CONFIG))
     try:
         cfg = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:

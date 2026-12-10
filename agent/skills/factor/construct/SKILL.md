@@ -68,14 +68,14 @@ skip-allowed: true
 ### §1.1 前置条件
 
 - `factor/{factor_name}/SPEC.md` 存在 (通过 `FactorClassRegistry().discover()` 动态发现, `_path_index.yaml` 范式已废弃)
-- SPEC 已通过 [[agent/skills/factor/spec/scripts/validate_spec.py|validate_spec.py]] 校验
+- SPEC 已通过 [[spec/scripts/validate_spec.py|validate_spec.py]] 校验
 
 ### §1.2 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/factor/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/{name}/SPEC.md` |
-| [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 支持显式服务月与同源 symbol 文件；通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/{name} [--smoke-start YYYY-MM-DD --smoke-end YYYY-MM-DD] [--ids-file FILE --max-ids N]` |
+| [[construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/{name}/SPEC.md` |
+| [[construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 支持显式服务月与同源 symbol 文件；通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/{name} [--smoke-start YYYY-MM-DD --smoke-end YYYY-MM-DD] [--ids-file FILE --max-ids N]` |
 
 ---
 
@@ -91,7 +91,7 @@ skip-allowed: true
 
 读 `agent/skills/data/matrix/SKILL.md` §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点.
 
-**可选: 调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]** (仅 `SPEC.5` 数据需求 ≥ 6 项 / 上下文压力大):
+**可选: 调用 [[aliyun-data-ops/SKILL.md|aliyun-data-ops]]** (仅 `SPEC.5` 数据需求 ≥ 6 项 / 上下文压力大):
 
 1. 从 `SPEC.5` 数据合约逐项提取需求 (资产 / 字段 / 频率 / 年份 / 特殊口径)
 2. Agent 工具 + `skill `auto-aliyun:aliyun-data-ops` (已替代原 aliyun-data-ops 子代理)` 发起 read-only 盘点 — subagent 只返 HIT/MISS 列表, 不执行 fetch/build
@@ -143,7 +143,7 @@ SPEC 引用 `quant_core.factor.ops` 共享算子时 (P8: 算子是公式文档, 
 
 **严禁**: factor.py 内自跑 main() 循环 / 自实现 cumprod NAV / 自实现并行 — 这些**全部由 quant_core 接管**.
 
-**云 GPU 路由**: 预估总耗时 > 2 小时 (高频 / 全市场 / ML), AskUser 路由阿里云自有集群 `/auto-aliyun:aliyun-cloud-run` / `/auto-aliyun:aliyun-gpu-queue` (`aqh-gpu` 整卡队列, 代码与产物落 `/lakebase/panyue/workspace/aqh/`) 或第三方平台 `/auto-compute:featurize`. 路由前提硬门槛: 因子代码必须含 `import torch / cupy / tensorflow / jax / mlx` (grep 自检), 且须先通过 `/auto-compute:dl-train` 本地静态门禁 (`check_trainer.py`) 与显存预算 (`gpu_budget.py`) — 不满足则回去重写 calc, 不上 GPU.
+**云 GPU 路由**: 预估总耗时 > 2 小时 (高频 / 全市场 / ML), AskUser 路由阿里云自有集群 `/auto-aliyun:aliyun-cloud-run` / `/auto-aliyun:aliyun-gpu-queue` (`aqh-gpu` 整卡队列, 代码与产物落 `/lakebase/<user>/workspace/<project>/`) 或第三方平台 `/auto-compute:featurize`. 路由前提硬门槛: 因子代码必须含 `import torch / cupy / tensorflow / jax / mlx` (grep 自检), 且须先通过 `/auto-compute:dl-train` 本地静态门禁 (`check_trainer.py`) 与显存预算 (`gpu_budget.py`) — 不满足则回去重写 calc, 不上 GPU.
 
 ---
 
@@ -413,7 +413,7 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 |------|------|
 | **执行** | `run_checkpoints.py` 用 `make_loader` 解析 leaf matrix / 外部 standard factor / 本文件上游 factor, 按 dependency.window / 本地拓扑 / frequency 推断短 smoke 窗口. **精确月份 artifact 的模型类因子必须用 `--smoke-start/--smoke-end` 对齐首个真实服务月, 禁止为自动推断出的更早月份伪造 artifact**；检查器会按本地拓扑向前生成上游 score 预热，但 CP1/CP2 仍只评价显式服务窗口，终端模型不会跨月执行。动态或外部同源股票池可用 `--ids-file`, 大池用 `--max-ids` 保序抽取 smoke 样本. **若 Factor.masks 非空, 同样 dry-load 每个 mask.field**, 验证 matrix 存在 + shape 非空 |
 | **PASS** | 字段能加载并让 `execute_factor` 产出非空 factor_values; universe 覆盖率可诊断; mask 字段加载成功 |
-| **FAIL** | dep 字段加载失败 → 主 agent 调 `MatrixCatalog.suggest()` 复核 matrix 名 (大批量盘点可调用 [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]); **mask 字段加载失败** → AskUser: 该 mask matrix 是否需要先 build (e.g. ST/停牌 OTV→日历 ffill) 还是改 `SPEC.6` |
+| **FAIL** | dep 字段加载失败 → 主 agent 调 `MatrixCatalog.suggest()` 复核 matrix 名 (大批量盘点可调用 [[aliyun-data-ops/SKILL.md|aliyun-data-ops]]); **mask 字段加载失败** → AskUser: 该 mask matrix 是否需要先 build (e.g. ST/停牌 OTV→日历 ffill) 还是改 `SPEC.6` |
 
 #### CP2: 5-bar smoke calc
 
@@ -431,7 +431,7 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 当 CP 自动修复 1 次仍失败时:
 
 1. 触发条件: 首次自动修复后 re-run 仍 FAIL
-2. 执行: 按 [[agent/skills/factor/experience/references/retrieval_protocol.md|retrieval_protocol.md]] 检索协议, 调 `ExperienceRetriever.retrieve(phase="construct", concern=...)`, concern 描述失败模式 (e.g. "CP2 calc shape mismatch")
+2. 执行: 按 [[experience/references/retrieval_protocol.md|retrieval_protocol.md]] 检索协议, 调 `ExperienceRetriever.retrieve(phase="construct", concern=...)`, concern 描述失败模式 (e.g. "CP2 calc shape mismatch")
 3. 匹配 → 应用建议修复
 4. 仍失败 → AskUser, 附经验检索结果
 5. 记录: `CitationLogger.cite(phase="construct")`
@@ -486,7 +486,7 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
 - smoke 须验证 resume 读写: 写 resume → 模拟中断 → 重启续训 → ep 号连续
 - smoke 须验证 GPU 路径: `_batch_gpu` 输出与 `build_day_sample` (numpy) 数值一致 (<1e-5)
 
-**参考实现**: 通用全 GPU 训练、原子断点续训与合成自测骨架见 [[agent/skills/compute/dl-train/references/pseudocode_trainer_loop.md|dl-train pseudocode_trainer_loop.md]]。
+**参考实现**: 通用全 GPU 训练、原子断点续训与合成自测骨架见 [[dl-train/references/pseudocode_trainer_loop.md|dl-train pseudocode_trainer_loop.md]]。
 
 **上云前检查**: 统一执行 `/auto-compute:dl-train` 两道本地硬门禁 (`check_trainer.py` + `gpu_budget.py`) 及部署前检查清单；阿里云集群经 `/auto-aliyun:aliyun-cloud-run` + `/auto-aliyun:aliyun-gpu-queue`（先 `aqh-gpu smoke` 再 `submit`，禁止 `kubectl exec` / `sudo` / 自行 `nohup`），第三方租卡经 `/auto-compute:featurize`。
 
@@ -536,7 +536,7 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 
 | 下一步 | 条件 | 说明 |
 |---|---|---|
-| [[agent/skills/factor/backtest/SKILL.md\|backtest]] | 默认 | FactorRunner 跑所有 Factor 类 → factors/ |
+| [[backtest/SKILL.md\|backtest]] | 默认 | FactorRunner 跑所有 Factor 类 → factors/ |
 
 > **完整流程**: spec → construct → backtest → align → standard.
 > **construct 边界**: 静态合规 (CP0) + 数据可达 (CP1) + calc 可跑通 (CP2) + r{N} 创建. **不构成因子有效性判断**.
@@ -548,15 +548,15 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 
 | 类型 | 资源 | 用途 |
 |------|------|------|
-| 脚本 (本 skill) | [[agent/skills/factor/construct/scripts/scaffold.py\|scaffold.py]] | SPEC.md → factor.py 骨架渲染 (§1.2 / §4.1) |
-| 脚本 (本 skill) | [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | CP0-2 smoke + rounds/r{N} 创建 (§1.2 / §4.2 / §4.3) |
-| 脚本 (跨 skill) | [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | SPEC 结构合规前置 (§1.1) |
-| skill (上游) | [[agent/skills/factor/spec/SKILL.md\|spec]] | SPEC.md 来源 (Phase 1) |
-| skill (下游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | 完整 FactorRunner + 8 字段产物 (§5) |
-| skill (跨插件) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | 数据缺口补齐 (§2.1.A 路径 A) |
-| skill (跨插件) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | 云 GPU 路由 (§2.3, >2h 阈值) |
-| reference (跨 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.4) |
-| Skill | [[agent/skills/aliyun/aliyun-data-ops/SKILL.md\|aliyun-data-ops]] | 大批量数据盘点 (§2.1) |
+| 脚本 (本 skill) | [[construct/scripts/scaffold.py\|scaffold.py]] | SPEC.md → factor.py 骨架渲染 (§1.2 / §4.1) |
+| 脚本 (本 skill) | [[construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | CP0-2 smoke + rounds/r{N} 创建 (§1.2 / §4.2 / §4.3) |
+| 脚本 (跨 skill) | [[spec/scripts/validate_spec.py\|validate_spec.py]] | SPEC 结构合规前置 (§1.1) |
+| skill (上游) | [[spec/SKILL.md\|spec]] | SPEC.md 来源 (Phase 1) |
+| skill (下游) | [[backtest/SKILL.md\|backtest]] | 完整 FactorRunner + 8 字段产物 (§5) |
+| skill (跨插件) | [[matrix/SKILL.md\|matrix]] | 数据缺口补齐 (§2.1.A 路径 A) |
+| skill (跨插件) | [[featurize/SKILL.md\|featurize]] | 云 GPU 路由 (§2.3, >2h 阈值) |
+| reference (跨 skill) | [[experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.4) |
+| Skill | [[aliyun-data-ops/SKILL.md\|aliyun-data-ops]] | 大批量数据盘点 (§2.1) |
 | Python API | `quant_core.factor` (BaseFactor / Dependency / Mask / PostProcess / FieldMeta / FactorArtifactResponse + 预定义后处理) | factor.py 唯一允许的导入面 (§0 / §3.2) |
 | Python API | `quant_core.factor.validators.validate_factor` | AST 静态扫描 (CP0, §4.3) |
 | Python API | `quant_core.factor.factor_class_registry.load_factor_classes` / `FactorClassRegistry` | factor.py 加载 + 全局因子发现 (§0 / §3.1) |

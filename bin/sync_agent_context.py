@@ -476,12 +476,13 @@ def _codex_plugin_manifest(plugin_dir: Path, meta: dict) -> dict:
     name = meta.get("name", plugin_dir.name)
     display_name = PLUGIN_DISPLAY_NAMES.get(plugin_dir.name, name.replace("-", " ").title())
     description = meta.get("description", f"{plugin_dir.name} plugin")
+    author = str(meta.get("author") or OWNER_NAME)
     prompts = PLUGIN_DEFAULT_PROMPTS.get(plugin_dir.name, [description[:120]])
     payload: dict = {
         "name": name,
         "version": meta.get("version", "0.1.0"),
         "description": description,
-        "author": {"name": OWNER_NAME},
+        "author": {"name": author},
         "license": "UNLICENSED",
         "keywords": [
             "aqh",
@@ -499,7 +500,7 @@ def _codex_plugin_manifest(plugin_dir: Path, meta: dict) -> dict:
                 "Codex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 "
                 "marketplace.json 与 commands/ 入口。"
             ),
-            "developerName": OWNER_NAME,
+            "developerName": author,
             "category": "Productivity",
             "capabilities": CODEX_CODE_CAPABILITIES.get(plugin_dir.name, ["Interactive"]),
             "defaultPrompt": prompts[:3],
@@ -573,10 +574,11 @@ def sync_antigravity_plugin_manifests() -> dict[str, list[str]]:
     for plugin_dir in _iter_plugin_dirs():
         manifest_path = plugin_dir / "plugin.json"
         meta = _read_plugin_meta(plugin_dir)
+        author = str(meta.get("author") or OWNER_NAME)
         payload = {
             "name": meta.get("name", plugin_dir.name),
             "version": meta.get("version", "0.1.0"),
-            "author": OWNER_NAME,
+            "author": author,
             "description": meta.get("description", f"{plugin_dir.name} plugin"),
         }
         result = _write_json_if_changed(manifest_path, payload)
@@ -805,7 +807,7 @@ def main() -> int:
     )
 
     print()
-    print("[11/11] 同步本地拐角路标 → {factor,strategy,matrix,data,quant_core,ops,agent}/AGENTS.md")
+    print("[11/11] 同步本地拐角路标 → {factor,strategy,data,data/{matrix,pool,feature},quant_core,ops,agent}/AGENTS.md")
     signposts_script = ROOT / "agent" / "harness" / "sync_signposts.py"
     if signposts_script.is_file():
         import importlib.util

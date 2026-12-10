@@ -224,7 +224,7 @@ def _owner_pipeline_nodes(project_root: Path, scan: dict[str, Any]) -> list[dict
 def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any]:
     scan = lineage_scan.scan(project_root, include_watermark=include_watermark)
 
-    from quant_core.data.matrix.executor import BUILTIN_CUSTOM_CONTRACTS, MatrixBuildError, MatrixBuildRegistry
+    from quant_core.matrix.executor import BUILTIN_CUSTOM_CONTRACTS, MatrixBuildError, MatrixBuildRegistry
 
     # ★ 血缘发现前先刷新 class 投影契约 (幂等): 新落地的 matrix/ 类即刻具备
     #   matrix_regex × raw_path_regex, 无需人工跑 registry-export 即可被本 plan 纳入。

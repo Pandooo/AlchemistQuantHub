@@ -194,7 +194,7 @@ class StrategyRunner:
             _bench_ok = False
             if index_fields:
                 # 显式 index_fields → 通过 MatrixAdapter 检查 routed matrix 是否存在
-                from quant_core.data.matrix import MatrixAdapter as _MatrixAdapter
+                from quant_core.matrix import MatrixAdapter as _MatrixAdapter
 
                 _adapter = _MatrixAdapter(
                     matrix_root=Path(matrix_root or ".data/matrix"),
@@ -581,7 +581,7 @@ def _auto_discover_index_fields(
     import logging
 
     try:
-        from quant_core.data.matrix import MatrixAdapter, MatrixCatalog
+        from quant_core.matrix import MatrixAdapter, MatrixCatalog
         from quant_core.data.rqalpha_bridge.field_mapping import to_obid
     except ImportError:
         return None

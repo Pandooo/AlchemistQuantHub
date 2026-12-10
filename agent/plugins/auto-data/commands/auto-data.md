@@ -13,7 +13,7 @@ description: "数据知识与标准化规则编排总控入口。包含两大职
 
 > **与 `auto-aliyun` 的权责边界**：
 > - 云上全域盘点（`public` / `private` / PolarDB / `public/data`）→ [[agent/skills/aliyun/aliyun-data-ops/SKILL.md|aliyun-data-ops]]；
-> - 云上落地位置（`/lakebase/panyue/private/{matrix,pools,features}/`，废弃 `private/raw/`）与直连构建执行 → [[agent/skills/aliyun/aliyun-data-build/SKILL.md|aliyun-data-build]]；
+> - 云上落地位置（`/lakebase/<user>/private/{matrix,pools,features}/`，废弃 `private/raw/`）与直连构建执行 → [[agent/skills/aliyun/aliyun-data-build/SKILL.md|aliyun-data-build]]；
 > - 成熟产物提交与标准因子增量更新（原 `factor-standard` 已并入）→ [[agent/skills/aliyun/aliyun-submit/SKILL.md|aliyun-submit]]（由用户显式调度）；
 > - 本地 `.data/raw/` 与 `data/pipeline/` 仍保留承接 `ricequant` / `ifind` / `fmp` 等 API 类数据源。
 
@@ -42,7 +42,7 @@ description: "数据知识与标准化规则编排总控入口。包含两大职
 
 ```
 任何数据需求:
-1. 【云上优先】先经 /auto-aliyun:aliyun-data-ops 盘点 /lakebase/public/ → /lakebase/panyue/private/{matrix,pools,features}/（有需要再查 factors/strategies）
+1. 【云上优先】先经 /auto-aliyun:aliyun-data-ops 盘点 /lakebase/public/ → /lakebase/<user>/private/{matrix,pools,features}/（有需要再查 factors/strategies）
 2. 云上无可用标准数据 → 查 PolarDB（配合 gild/gogoal 字典）与 /lakebase/public/data/，按 /auto-data 的 matrix/pool/feature 规则，经 /auto-aliyun:aliyun-data-build 直连构建到 private/{matrix,pools,features}/
 3. 【本地保留场景（ricequant/ifind/fmp/crsp 等 API 源）】优先查本地 .data/matrix → /auto-data:matrix (search 操作)；缺失时查 .data/raw → /auto-data:matrix (build 操作)；三层都没再调对应源 skill 拉 raw → 转 matrix
 ```
@@ -284,8 +284,8 @@ cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
 | 入口 | 用途 | 阶段 |
 |---|---|---|
 | `/auto-data:matrix` | matrix 层规则与本地管理总入口 — routes/list/inspect/get/build/stale/delete/audit/catalog-rebuild（云上落盘见 [[agent/skills/aliyun/aliyun-data-build/SKILL.md\|aliyun-data-build]]） | forward / lookup |
-| `/auto-data:pool` | 股票池 / 研究域（Pools）标准化构建规则（全 A `ALL`、PIT 成分回放、过滤规则；云上落 `/lakebase/panyue/private/pools/`） | forward |
-| `/auto-data:feature` | 特征数据集与离线张量包（Features）构建规则（全 A 统一构建不区分 pool；云上落 `/lakebase/panyue/private/features/`） | forward |
+| `/auto-data:pool` | 股票池 / 研究域（Pools）标准化构建规则（全 A `ALL`、PIT 成分回放、过滤规则；云上落 `/lakebase/<user>/private/pools/`） | forward |
+| `/auto-data:feature` | 特征数据集与离线张量包（Features）构建规则（全 A 统一构建不区分 pool；云上落 `/lakebase/<user>/private/features/`） | forward |
 | `/auto-data:align` | matrix 三方对齐 (class↔md↔parquet) + raw README↔parquet 质检 | align |
 | `/auto-data:dq` | 数据质量检查 (full/incremental) | align |
 

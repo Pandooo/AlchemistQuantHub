@@ -5,7 +5,7 @@ description: 聚源数据字典与缺口补拉规划 — 查询 .data/raw/gild/ 
 
 # gild_db — 聚源数据字典 + 缺口补拉规划
 
-> 上游: [[../gild/SKILL.md|gild 导出搬运 skill]] · 事故档案: [[references/INCIDENTS.md|INCIDENTS.md]]
+> 上游: [[gild/SKILL.md|gild 导出搬运 skill]] · 事故档案: [[references/INCIDENTS.md|INCIDENTS.md]]
 
 ## 这个 skill 现在是什么
 
@@ -90,8 +90,8 @@ scripts/
 - 字典判出的问题**只作预警**，不作定论
 - 字典说没问题**也不代表**远端没问题
 - 唯一能定音的是远端 `ALL_TAB_COLUMNS` 实测 —— 由 `gild_export.py` 的 `capture_failure()`
-  在失败时自动抓取，汇总在 [[../gild/references/remote_ddl.json|remote_ddl.json]]，
-  给 [[../gild/scripts/check_column_refs.py|check_column_refs.py]] 做列引用校验。
+  在失败时自动抓取，汇总在 [[gild/references/remote_ddl.json|remote_ddl.json]]，
+  给 [[gild/scripts/check_column_refs.py|check_column_refs.py]] 做列引用校验。
   **远端证据越攒越多，攒到哪就能校验到哪。**
 
 ## 当前数据状态 (2026-09-09)

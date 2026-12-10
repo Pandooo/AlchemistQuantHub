@@ -136,7 +136,7 @@ def load_shared_panels(start: str, end: str) -> dict:
     跑批方在 worker initializer 调用一次; Web 方按 (start, end) 窗口缓存复用。
     """
     import pandas as pd
-    from quant_core.data.matrix import MatrixAdapter
+    from quant_core.matrix import MatrixAdapter
     from quant_core.factor.backtest import (
         FactorScoreBacktestParams,
         _load_close_frame,

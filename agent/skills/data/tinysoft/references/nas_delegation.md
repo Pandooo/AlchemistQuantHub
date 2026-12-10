@@ -1,7 +1,7 @@
 # 天软数据委托绿联 NAS 维护 — 部署实录
 
 > 目标: Level-1 数据的拉取与每日增量全部由 NAS 无人值守完成, 本机只读。
-> 上游: [[../SKILL|/auto-data:tinysoft]] · 同构参考: [[../../ricequant/references/nas_delegation|米筐 NAS 托管]]
+> 上游: [[tinysoft/SKILL.md|/auto-data:tinysoft]] · 同构参考: [[ricequant/references/nas_delegation|米筐 NAS 托管]]
 > 状态: **2026-09-18 部署并验证通过, 同日按用户要求暂停** —— 只留外壳, 不落数据 (见 §10)
 
 ## 1. 架构

@@ -8,7 +8,7 @@
                            hub 为它开一个线程; 输出行都带 id, 各窗口从 out.log 只收自己的
 
 hub 支持的请求: 数据库查询 (下面的动作, 每个并发请求各用一条连接)、exec (在跳板机上起
-`bash -lc` 子进程, 输出以 base64 分块回传; aliyunGPU 的 gpu.py run 用它跑 kubectl exec)、
+`bash -lc` 子进程, 输出以 base64 分块回传)、
 cancel / jobs / info / auth。
 
 本地 (WSL) 子命令:
@@ -714,7 +714,8 @@ def run_server(blob):
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|\x1b[=>]")
 _CTL_STR = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _TAG_LINE = re.compile(r"^([A-Z_]+)\|(.*)$")
-PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(_HERE)))
+SKILL_DIR = os.path.dirname(_HERE)
+PACKAGE_ROOT = os.path.dirname(SKILL_DIR)
 
 
 class HubError(Exception):
@@ -1101,21 +1102,36 @@ def cmd_shutdown(a):
     return hub_shutdown(a.run, a.force)
 
 
+def _load_db_cfg():
+    explicit = os.environ.get("AQH_ACCESS_CONFIG", "").strip()
+    if explicit:
+        if not os.path.exists(explicit):
+            raise SystemExit("AQH_ACCESS_CONFIG 指定的配置文件不存在")
+        with open(explicit, encoding="utf-8-sig") as f:
+            return (json.load(f).get("database") or {})
+    candidates = (
+        os.path.join(os.getcwd(), "config.json"),
+        os.path.join(SKILL_DIR, "config.json"),
+        os.path.join(PACKAGE_ROOT, "config.json"),
+        os.path.join(SKILL_DIR, "config.example.json"),
+        os.path.join(PACKAGE_ROOT, "config.example.json"),
+    )
+    for path in candidates:
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8-sig") as f:
+                return (json.load(f).get("database") or {})
+    return {}
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "server":
         return run_server(sys.argv[2])
-    path = os.environ.get("AQH_ACCESS_CONFIG") or os.path.join(PACKAGE_ROOT, "config.json")
-    if not os.path.exists(path):
-        if os.environ.get("AQH_ACCESS_CONFIG"):
-            raise SystemExit("AQH_ACCESS_CONFIG 指定的配置文件不存在")
-        path = os.path.join(PACKAGE_ROOT, "config.example.json")
-    with open(path, encoding="utf-8-sig") as f:
-        db_cfg = (json.load(f).get("database") or {})
+    db_cfg = _load_db_cfg()
     db_host = db_cfg.get("host") or DEFAULT_HOST
     db_port = int(db_cfg.get("port", DEFAULT_PORT))
     db_user = db_cfg.get("user") or ""
     db_name = db_cfg.get("default_db") or "gogoal"
-    ap = argparse.ArgumentParser(description="aliyunDB read-only query via a shared concurrent bastion hub")
+    ap = argparse.ArgumentParser(description="aliyun-db-readonly read-only query via a shared concurrent bastion hub")
     sub = ap.add_subparsers(dest="mode")
     sub.required = True
     run_help = "共享包的会话目录，默认 /tmp/aqh-team-access/db"

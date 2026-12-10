@@ -5,7 +5,7 @@
 P8 个人级纯函数算子库（`ops/<user>/`），供本人研究脚本按显式函数名引用，发布提交时自动内联。
 
 ## 2. 允许写入与命名规范
-- 在 `ops/panyue/` 编写无副作用的纯 pandas / numpy / torch 数学与截面算子函数
+- 在 `ops/<user>/` 编写无副作用的纯 pandas / numpy / torch 数学与截面算子函数
 
 ## 3. 禁止事项
 - [硬] 禁止文件 I/O、网络/数据库访问或 `import quant_core` / `import factor` / `import strategy`
@@ -16,7 +16,7 @@ P8 个人级纯函数算子库（`ops/<user>/`），供本人研究脚本按显�
 
 ## 5. 校验命令
 ```bash
-.venv/bin/python3 -c 'import ops.panyue; print("ops import ok")'
+.venv/bin/python3 -c 'import ops.<user>; print("ops import ok")'
 ```
 
 ## 6. 下一路口

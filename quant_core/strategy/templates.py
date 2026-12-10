@@ -22,7 +22,7 @@ from __future__ import annotations
 import pandas as pd
 from rqalpha.apis import history_bars, order_target_percent, update_universe
 
-from quant_core.data.matrix import MatrixAdapter   # ★ 仅 prepare() 内调用; handle_bar 禁用
+from quant_core.matrix import MatrixAdapter   # ★ 仅 prepare() 内调用; handle_bar 禁用
 from quant_core.strategy import StrategyBase
 
 

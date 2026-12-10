@@ -12,7 +12,7 @@
 2. **向上追溯**：同级无路标/说明时，沿目录树向上读最近一级 `AGENTS.md` / `README.md`。
 3. **局部优先**：同级路标或局部 `README.md` 的约束优先于根规范的通用规则。
 4. **跨会话必重读**：同会话已读不重复读，新会话必须重读。
-5. **云上路标**：进入云上 `/lakebase/panyue/{workspace/aqh,private,submit}` 等目录前，先核对云上 `AGENTS.md` 与 `/lakebase/public/docs/AGENT_GUIDE.md`。
+5. **云上路标**：进入云上 `/lakebase/<user>/{workspace/<project>,private,submit}` 等目录前，先核对云上 `AGENTS.md` 与 `/lakebase/public/docs/AGENT_GUIDE.md`。
 
 ---
 
@@ -37,7 +37,7 @@
 - 有活跃 plan 时严格按 plan 施工
 
 ### 测试脚本目录纪律
-- **本地与云上统一使用根目录 `tests/`**（本地项目根 `tests/`；云上 `/lakebase/panyue/workspace/aqh/tests/`）
+- **本地与云上统一使用根目录 `tests/`**（本地项目根 `tests/`；云上 `/lakebase/<user>/workspace/<project>/tests/`）
 - **测试不入 git**：`.gitignore` 的 `tests/` 匹配任意层级；测试脚本为临时验证产物，不要用 `git add -f`
 - **禁止在模块子目录新增测试脚本或测试目录**：不在 `quant_core/**/tests/`、`factor/**/tests/`、`strategy/**/tests/` 下放 `test_*.py`
 - 运行测试统一从根目录执行：`.venv/bin/pytest tests/`

@@ -1,6 +1,6 @@
 ---
 name: aliyun-cloud-run
-description: "阿里云研究任务上云执行编排入口。负责本地研究代码同步至 /lakebase/panyue/workspace/aqh/、云上 CPU 长跑作业与 GPU 冒烟/训练编排（调用 aliyun-access 与 aliyun-gpu-queue）、统一约束中间产物/日志/测试落 workspace/aqh/{tmp,logs,tests}/、计算结果落云上 workspace/aqh/{factor,strategy}/.../rounds/rN/ 以及轻量报告回拉本地。触发词：/auto-aliyun:aliyun-cloud-run、上云跑、上云冒烟、同步代码到阿里云、拉回云上结果。"
+description: "阿里云研究任务上云执行编排入口。负责本地研究代码同步至 /lakebase/<user>/workspace/<project>/、云上 CPU 长跑作业与 GPU 冒烟/训练编排（调用 aliyun-access 与 aliyun-gpu-queue）、统一约束中间产物/日志/测试落 workspace/<project>/{tmp,logs,tests}/、计算结果落云上 workspace/<project>/{factor,strategy}/.../rounds/rN/ 以及轻量报告回拉本地。触发词：/auto-aliyun:aliyun-cloud-run、上云跑、上云冒烟、同步代码到阿里云、拉回云上结果。"
 ---
 
 # auto-aliyun:aliyun-cloud-run

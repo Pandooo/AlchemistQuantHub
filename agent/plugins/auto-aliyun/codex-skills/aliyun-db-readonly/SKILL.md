@@ -1,6 +1,6 @@
 ---
 name: aliyun-db-readonly
-description: "阿里云 PolarDB PostgreSQL 兼容业务库只读查询入口（已合并原 aqh-db-readonly 与 aliyunDB）。支持在 quant02 经只读角色查询 gild_normal_quant（聚源）、gogoal_normal_quant（朝阳永续）、mkt_normal_quant，核对表结构、中文编码与受限只读 SQL，同时保留跨平台并发 hub 工具 pgq.py。触发词：/auto-aliyun:aliyun-db-readonly、PolarDB、查聚源库、查朝阳永续库、只读 SQL。"
+description: "阿里云 PolarDB PostgreSQL 兼容业务库只读查询入口。支持在 quant02 经只读角色查询 gild_normal_quant（聚源）、gogoal_normal_quant（朝阳永续）、mkt_normal_quant，核对表结构、中文编码与受限只读 SQL，并提供跨平台并发 hub 工具 pgq.py。触发词：/auto-aliyun:aliyun-db-readonly、PolarDB、查聚源库、查朝阳永续库、只读 SQL。"
 ---
 
 # auto-aliyun:aliyun-db-readonly

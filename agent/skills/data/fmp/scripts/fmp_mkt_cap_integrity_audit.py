@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from matrix.fmp.us_acs_mkt_cap import build_repaired_market_cap_view
+from data.matrix.fmp.us_acs_mkt_cap import build_repaired_market_cap_view
 from quant_core.matrix import MatrixAdapter
 
 
